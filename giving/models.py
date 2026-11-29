@@ -623,6 +623,84 @@ class Transaction(models.Model):
             default=F("amount"),
             output_field=DecimalField(max_digits=14, decimal_places=2))
 
+    @staticmethod
+    def _apply_manual_receipt(t, value):
+        """Mutate ``t`` in memory to the marked / un-marked state and return
+        the list of changed field names (empty when nothing needed to change).
+        Shared by the single-row ``mark_manual_receipt`` and the bulk path so
+        the two can never disagree about what "marked" means."""
+        changed = []
+        if t.manual_receipt != value:
+            t.manual_receipt = value
+            changed.append("manual_receipt")
+        if value:
+            # being marked: also pull it out of the sabbath/review queues
+            if t.sabbath_confirm_pending:
+                t.sabbath_confirm_pending = False
+                changed.append("sabbath_confirm_pending")
+            if t.allocation_status == Transaction.Status.REVIEW:
+                t.allocation_status = Transaction.Status.MANUAL
+                changed.append("allocation_status")
+        # A receipted BANK credit is the same money as an envelope (which is
+        # the income), so it becomes a memo — excluded from income and detached
+        # from its fund — so it neither counts as income nor inflates the fund
+        # balance. Un-marking re-includes it (it returns to allocation).
+        if t.channel == Transaction.Channel.BANK:
+            if value:
+                if not t.excluded_from_income:
+                    t.excluded_from_income = True
+                    changed.append("excluded_from_income")
+                if t.department_id is not None:
+                    t.department = None
+                    changed.append("department")
+            else:
+                if t.excluded_from_income:
+                    t.excluded_from_income = False
+                    changed.append("excluded_from_income")
+        return changed
+
+    @classmethod
+    def bulk_mark_manual_receipt(cls, txns, value=True, user=None):
+        """Mark many entries as manual receipts in a handful of queries rather
+        than one save (and its signal fan-out) per row.
+
+        Equivalent to ``mark_manual_receipt(value, cascade_split=False)`` on
+        each entry: same field changes, history rows written, and the general
+        ledger brought in step (a bank memo carries no journal, so its prior
+        entry is withdrawn in one DELETE instead of per row). Returns the
+        number of entries that actually changed."""
+        from simple_history.utils import bulk_update_with_history
+        changed_txns, fields = [], set()
+        for t in txns:
+            changed = cls._apply_manual_receipt(t, value)
+            if changed:
+                changed_txns.append(t)
+                fields.update(changed)
+        if not changed_txns:
+            return 0
+        bulk_update_with_history(
+            changed_txns, cls, sorted(fields), default_user=user,
+            default_change_reason="Marked as manual receipt" if value
+            else "Manual receipt cleared")
+        cls._after_bulk_change(changed_txns)
+        return len(changed_txns)
+
+    @staticmethod
+    def _after_bulk_change(changed_txns):
+        """Side effects a per-row save() would have triggered via signals."""
+        try:
+            from core.perfcache import bump_data_version, cache_ttl
+            if cache_ttl() > 0:
+                bump_data_version()
+        except Exception:  # noqa: BLE001 — cache busting must never fail the save
+            from core.utils import log_exception as _lx; _lx("bulk manual receipt: cache bump")
+        try:
+            from ledger.services import posting
+            if posting.chart_ready():
+                posting.repost_transactions(changed_txns)
+        except Exception:  # noqa: BLE001 — the marking itself must still stand
+            from core.utils import log_exception as _lx; _lx("bulk manual receipt: ledger")
+
     def mark_manual_receipt(self, value=True, cascade_split=True):
         """Mark this entry as receipted MANUALLY on paper: no system envelope is
         created, and it is kept out of BOTH the review queue and the
@@ -635,34 +713,7 @@ class Transaction(models.Model):
         Offering covers the whole contribution). Returns the number of rows changed.
         """
         def _apply(t):
-            changed = []
-            if t.manual_receipt != value:
-                t.manual_receipt = value
-                changed.append("manual_receipt")
-            if value:
-                # being marked: also pull it out of the sabbath/review queues
-                if t.sabbath_confirm_pending:
-                    t.sabbath_confirm_pending = False
-                    changed.append("sabbath_confirm_pending")
-                if t.allocation_status == Transaction.Status.REVIEW:
-                    t.allocation_status = Transaction.Status.MANUAL
-                    changed.append("allocation_status")
-            # A receipted BANK credit is the same money as an envelope (which is
-            # the income), so it becomes a memo — excluded from income and detached
-            # from its fund — so it neither counts as income nor inflates the fund
-            # balance. Un-marking re-includes it (it returns to allocation).
-            if t.channel == Transaction.Channel.BANK:
-                if value:
-                    if not t.excluded_from_income:
-                        t.excluded_from_income = True
-                        changed.append("excluded_from_income")
-                    if t.department_id is not None:
-                        t.department = None
-                        changed.append("department")
-                else:
-                    if t.excluded_from_income:
-                        t.excluded_from_income = False
-                        changed.append("excluded_from_income")
+            changed = Transaction._apply_manual_receipt(t, value)
             if changed:
                 t.save(update_fields=changed)
                 return True

@@ -27,6 +27,7 @@ urlpatterns = [
     path("envelopes/reverse/", views.EnvelopeReversalView.as_view(), name="envelope_reverse"),
     path("envelopes/<int:pk>/reassign/", views.EnvelopeReassignView.as_view(), name="envelope_reassign"),
     path("envelopes/move/", views.EnvelopeBulkReassignView.as_view(), name="envelope_bulk_reassign"),
+    path("envelopes/renumber/", views.EnvelopeRenumberView.as_view(), name="envelope_renumber"),
     path("envelopes/sabbath.xlsx", views.EnvelopeSabbathExcelView.as_view(), name="envelope_sabbath_excel"),
     path("envelopes/month.xlsx", views.EnvelopeMonthExcelView.as_view(), name="envelope_month_excel"),
     path("envelopes/pull-bank/", views.EnvelopePullBankView.as_view(), name="envelope_pull_bank"),
