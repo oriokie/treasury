@@ -669,37 +669,71 @@ class Transaction(models.Model):
         ledger brought in step (a bank memo carries no journal, so its prior
         entry is withdrawn in one DELETE instead of per row). Returns the
         number of entries that actually changed."""
-        from simple_history.utils import bulk_update_with_history
         changed_txns, fields = [], set()
         for t in txns:
             changed = cls._apply_manual_receipt(t, value)
             if changed:
                 changed_txns.append(t)
                 fields.update(changed)
+        return cls.bulk_save_changed(
+            changed_txns, fields, user=user,
+            reason="Marked as manual receipt" if value else "Manual receipt cleared")
+
+    @classmethod
+    def bulk_save_changed(cls, changed_txns, fields, user=None, reason=""):
+        """Persist in-memory edits to ``fields`` of many transactions at once.
+
+        Stands in for N ``save(update_fields=...)`` calls: one UPDATE batch,
+        history rows via ``bulk_update_with_history``, then the effects the
+        post_save receivers would have had (ledger repost, pledge re-match,
+        aggregate-cache bust) run once for the whole set. Returns the number
+        of rows saved."""
+        from simple_history.utils import bulk_update_with_history
+        changed_txns = list(changed_txns)
         if not changed_txns:
             return 0
         bulk_update_with_history(
             changed_txns, cls, sorted(fields), default_user=user,
-            default_change_reason="Marked as manual receipt" if value
-            else "Manual receipt cleared")
-        cls._after_bulk_change(changed_txns)
+            default_change_reason=reason)
+        cls._after_bulk_change(changed_txns, fields)
         return len(changed_txns)
 
     @staticmethod
-    def _after_bulk_change(changed_txns):
+    def _after_bulk_change(changed_txns, fields=()):
         """Side effects a per-row save() would have triggered via signals."""
         try:
             from core.perfcache import bump_data_version, cache_ttl
             if cache_ttl() > 0:
                 bump_data_version()
         except Exception:  # noqa: BLE001 — cache busting must never fail the save
-            from core.utils import log_exception as _lx; _lx("bulk manual receipt: cache bump")
+            from core.utils import log_exception as _lx; _lx("bulk save: cache bump")
         try:
             from ledger.services import posting
             if posting.chart_ready():
                 posting.repost_transactions(changed_txns)
-        except Exception:  # noqa: BLE001 — the marking itself must still stand
-            from core.utils import log_exception as _lx; _lx("bulk manual receipt: ledger")
+        except Exception:  # noqa: BLE001 — the save itself must still stand
+            from core.utils import log_exception as _lx; _lx("bulk save: ledger")
+        try:
+            from pledges.signals import _MATCH_FIELDS
+            if _MATCH_FIELDS & set(fields):
+                from django.db import transaction as _tx
+                ids = [t.pk for t in changed_txns]
+
+                def _resync():
+                    from core.models import SiteConfig
+                    from pledges.services.matching import resync_contribution_pledges
+                    cfg = SiteConfig.get()
+                    # A gift with no fund and no existing pledge link (a bank
+                    # memo) has nothing for matching to keep or drop.
+                    relevant = (Transaction.objects.filter(pk__in=ids).filter(
+                        models.Q(department__isnull=False)
+                        | models.Q(pledge_payments__isnull=False)
+                        | models.Q(pledge_suggestions__isnull=False)).distinct())
+                    for t in relevant:
+                        resync_contribution_pledges(t, cfg=cfg)
+                _tx.on_commit(_resync)
+        except Exception:  # noqa: BLE001
+            from core.utils import log_exception as _lx; _lx("bulk save: pledges")
 
     def mark_manual_receipt(self, value=True, cascade_split=True):
         """Mark this entry as receipted MANUALLY on paper: no system envelope is
