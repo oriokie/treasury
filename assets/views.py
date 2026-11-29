@@ -49,9 +49,19 @@ class AssetCreate(TreasurerRequiredMixin, CreateView):
 
     def form_valid(self, form):
         from .models import Acquisition
+        source = form.cleaned_data.get("acq_source") or Acquisition.Source.PURCHASE
+        # Only a donation posts a journal on the acquisition date; a purchase is
+        # already in the cash book, and the register must stay free to record
+        # assets bought in years that have since been closed.
+        if source == Acquisition.Source.DONATION:
+            from core.models import period_locked
+            lock = period_locked(form.cleaned_data.get("acquired_on") or dt.date.today())
+            if lock:
+                form.add_error(None, f"{lock} is locked. Unlock the period (Controls) "
+                                     f"before recording a donated asset dated in it.")
+                return self.form_invalid(form)
         resp = super().form_valid(form)
         asset = self.object
-        source = form.cleaned_data.get("acq_source") or Acquisition.Source.PURCHASE
         Acquisition.objects.create(
             asset=asset, source=source,
             date=asset.acquired_on or dt.date.today(),
@@ -108,6 +118,12 @@ class AssetDisposeView(TreasurerRequiredMixin, View):
         except Exception:
             from core.utils import log_exception as _lx; _lx('assets/views.py')
             proceeds = Decimal("0")
+        from core.models import period_locked
+        lock = period_locked(on)
+        if lock:
+            messages.error(request, f"{lock} is locked. Unlock the period (Controls) "
+                                    f"before recording a disposal dated in it.")
+            return redirect("asset_detail", pk=pk)
         method = request.POST.get("method") or FixedAsset.DisposalMethod.SOLD
         fund_id = request.POST.get("fund")
         # The fund is required: it receives any proceeds AND carries the gain or

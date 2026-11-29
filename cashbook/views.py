@@ -717,6 +717,8 @@ class ExpenseApprove(TreasurerRequiredMixin, View):
         from core.models import SiteConfig
         exp = get_object_or_404(Expense, pk=pk)
         action = request.POST.get("action")
+        if _block_if_locked(request, exp.date):
+            return redirect("expense_list")
         cfg = SiteConfig.get()
         threshold = cfg.dual_approval_threshold or 0
         needs_two = threshold and exp.amount >= threshold
@@ -1641,6 +1643,8 @@ class PrepaymentCreate(DataEntryRequiredMixin, View):
         form = PrepaymentForm(request.POST)
         if form.is_valid():
             cd = form.cleaned_data
+            if _block_if_locked(request, cd["date"]):
+                return redirect("accruals")
             # the cash leaves now: record the payment as a PAID expense in the fund
             exp = Expense.objects.create(date=cd["date"], sabbath_week=sabbath_week_of(cd["date"]),
                 department=cd["department"], description=f"Prepayment: {cd['description']}",
@@ -2545,7 +2549,9 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
         type_col = next((i for i, h in enumerate(header)
                          if h.startswith("new type")), None)
 
-        updated = unchanged = bad = missing = typed = 0
+        from core.models import PeriodLock
+        locked_months = set(PeriodLock.objects.values_list("year", "month"))
+        updated = unchanged = bad = missing = typed = locked = 0
         bad_rows = []
         for row in ws.iter_rows(min_row=2, values_only=True):
             if id_col >= len(row) or row[id_col] in (None, ""):
@@ -2557,6 +2563,9 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
             exp = Expense.objects.filter(pk=eid).first()
             if not exp:
                 missing += 1
+                continue
+            if (exp.date.year, exp.date.month) in locked_months:
+                locked += 1
                 continue
             dirty = []
             # category
@@ -2602,6 +2611,8 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
             parts.append(f"{unchanged} unchanged")
         if missing:
             parts.append(f"{missing} not found")
+        if locked:
+            parts.append(f"{locked} skipped (period locked)")
         if bad:
             parts.append(f"{bad} with an unrecognised value")
         msg = ", ".join(parts) + "."
@@ -2890,6 +2901,14 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
         if not plan:
             messages.error(request, "No expense rows were found.")
             return redirect("expense_import")
+        from core.models import blocked_reasons
+        locked = blocked_reasons(
+            (_dt.date.fromisoformat(p["date"]) for p in plan if p["date"]),
+            check_sabbath=False)
+        for p in plan:
+            if p["date"] and _dt.date.fromisoformat(p["date"]) in locked:
+                p["ok"] = False
+                p["warn"] = "Period is locked — unlock it in Controls to import this row."
         request.session["expense_import_plan"] = plan
         from core.models import SiteConfig
         return render(request, self.template_name, {
@@ -2910,8 +2929,14 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
             return redirect("expense_import")
         auto = not SiteConfig.get().require_expense_approval
         created = skipped = 0
+        from core.models import blocked_reasons
+        import datetime as _dt0
+        locked = blocked_reasons(
+            (_dt0.date.fromisoformat(p["date"]) for p in plan if p.get("ok") and p.get("date")),
+            check_sabbath=False)
         for p in plan:
-            if not p["ok"]:
+            if not p["ok"] or (p.get("date")
+                               and _dt0.date.fromisoformat(p["date"]) in locked):
                 skipped += 1
                 continue
             fund = Department.objects.filter(pk=p["fund_id"]).first()
@@ -2948,7 +2973,8 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
         state = "approved" if auto else "pending approval"
         parts = [f"{created} expense(s) imported ({state})"]
         if skipped:
-            parts.append(f"{skipped} row(s) skipped (missing date, fund, description or amount)")
+            parts.append(f"{skipped} row(s) skipped (missing date, fund, description or "
+                         "amount, or dated in a locked period)")
         messages.success(request, ", ".join(parts) + ".")
         return redirect("expense_list")
 
@@ -4504,6 +4530,18 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
         if not has_line:
             messages.error(request, "No lines had both a description and an amount.")
             return self._redisplay(request, draft, **kwargs)
+
+        from core.models import period_locked
+        for d in sorted({ln["date"] or when for ln in lines
+                         if (ln.get("description") or "").strip()
+                         and str(ln.get("amount") or "").strip()}):
+            lock = period_locked(d)
+            if lock:
+                messages.error(
+                    request,
+                    f"Nothing was saved — {lock} is locked (a line is dated "
+                    f"{d:%d %b %Y}). Unlock the period (Controls) or change the date.")
+                return self._redisplay(request, draft, **kwargs)
 
         # A batch sent twice — the double click on a slow save — is one batch.
         # Claim only after the form is worth saving, so a validation miss does

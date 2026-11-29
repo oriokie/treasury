@@ -864,6 +864,32 @@ def entry_blocked(d):
     return None
 
 
+def blocked_reasons(dates, *, check_sabbath=True):
+    """`entry_blocked` for many dates in at most two queries.
+
+    Returns {date: reason} for the dates that are blocked (month locked, or —
+    when `check_sabbath` — a closed Sabbath). Dates that are open are absent, so
+    `blocked_reasons(ds).get(d)` behaves like `entry_blocked(d)` for each d."""
+    days = {d for d in dates if d}
+    if not days:
+        return {}
+    locks = {(lk.year, lk.month): lk for lk in PeriodLock.objects.filter(
+        year__in={d.year for d in days})}
+    closed = set()
+    if check_sabbath:
+        closed = set(SabbathClose.objects.filter(sabbath__in=days)
+                     .values_list("sabbath", flat=True))
+    out = {}
+    for d in days:
+        lk = locks.get((d.year, d.month))
+        if lk:
+            out[d] = f"{lk} is locked — unlock the period before changing entries in it."
+        elif d in closed:
+            out[d] = (f"Sabbath {d:%d %b %Y} is closed — reopen it from the Envelopes "
+                      "page before adding, editing or deleting its entries.")
+    return out
+
+
 def reconciled_period_warning(d):
     """Non-blocking warning when d falls within a bank reconciliation that
     already balances: editing/adding an entry here won't be stopped (unless

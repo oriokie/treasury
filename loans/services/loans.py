@@ -119,6 +119,17 @@ def loan_for_receipt(lender, fund, date, user=None, purpose=""):
 
 # ---- Recording loan money ---------------------------------------------------
 
+def _require_open_period(date):
+    """Loan money is dated like any other entry, so it follows the Controls
+    period locks: nothing may be posted into a locked month."""
+    from core.models import period_locked
+    lock = period_locked(date)
+    if lock:
+        raise ValidationError(
+            f"{lock} is locked. Unlock the period (Controls) before recording "
+            f"loan entries dated in it.")
+
+
 def _require_editable(loan):
     if not loan.is_editable:
         raise ValidationError(
@@ -131,7 +142,8 @@ def record_receipt(loan, *, date, amount, user=None, note="",
                    channel=None, core_ref=None, bank_receipt=None,
                    mpesa_ref="", payer_name="", payer_phone="",
                    raw_narration="", bank_account=None, statement_import=None,
-                   existing_transaction=None, into_petty_cash=False):
+                   existing_transaction=None, into_petty_cash=False,
+                   enforce_period_lock=True):
     """Loan money in. Creates (or adopts) the fund credit and indexes it.
     The credit is excluded_from_income: it raises the fund's available cash
     and the bank reconciliation exactly like any bank credit, but never its
@@ -146,6 +158,8 @@ def record_receipt(loan, *, date, amount, user=None, note="",
     """
     from giving.models import Transaction
     _require_editable(loan)
+    if enforce_period_lock:
+        _require_open_period(date)
     amount = Decimal(amount)
     if amount <= 0:
         raise ValidationError("A loan receipt must be a positive amount.")
@@ -219,6 +233,7 @@ def record_repayment(loan, *, date, amount, user, method=None, voucher_no="",
     remittance (a liability settlement is not expenditure)."""
     from cashbook.models import Expense
     _require_editable(loan)
+    _require_open_period(date)
     amount = Decimal(amount)
     if amount <= 0:
         raise ValidationError("A repayment must be a positive amount.")
@@ -251,6 +266,7 @@ def record_interest(loan, *, date, amount, user, method=None, voucher_no="",
     """Interest out — a genuine expense (in I&E), charged to the financed fund."""
     from cashbook.models import Expense
     _require_editable(loan)
+    _require_open_period(date)
     amount = Decimal(amount)
     if amount <= 0:
         raise ValidationError("An interest payment must be a positive amount.")
@@ -323,6 +339,7 @@ def _retire(loan, kind, *, date, amount, user, note, as_contribution):
     from core.models import service_sabbath_for
     from core.utils import sabbath_week_of
     _require_editable(loan)
+    _require_open_period(date)
     _require_different_approver(
         loan, user,
         "converting it to a donation" if kind == LoanTransaction.Kind.CONVERSION
@@ -443,7 +460,7 @@ def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
         payer_name=name or "", payer_phone=phone or "",
         core_ref=core_ref, bank_receipt=bank_receipt, mpesa_ref=mpesa_ref,
         raw_narration=raw_narration or "", bank_account=bank_account,
-        statement_import=statement_import)
+        statement_import=statement_import, enforce_period_lock=False)
 
 
 # ---- Departmental visibility (leaders & department-scoped staff) ------------

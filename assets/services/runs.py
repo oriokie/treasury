@@ -65,6 +65,11 @@ def post_run(run):
     from ledger.services import posting
     if run.status == DepreciationRun.Status.LOCKED:
         raise ValueError("This run is in a closed period and cannot be posted.")
+    from core.models import period_locked
+    lock = period_locked(run.run_date)
+    if lock:
+        raise ValueError(f"{lock} is locked — unlock the period (Controls) before "
+                         f"posting its depreciation.")
     entry = posting.post_depreciation_run(run)
     run.status = DepreciationRun.Status.POSTED
     run.posted_at = timezone.now()
