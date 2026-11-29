@@ -442,6 +442,221 @@ class EnvelopeBulkReassignView(DataEntryRequiredMixin, View):
         return redirect("envelope_sabbath_entries", date=from_raw)
 
 
+_RENUMBER_MAX = 500
+
+
+def _parse_renumber_pairs(raw):
+    """Parse pasted ``old new`` lines. Accepts a tab, comma, semicolon, ``=``,
+    ``->``, ``=>`` or plain whitespace between the two numbers. Returns
+    (pairs, bad_lines)."""
+    pairs, bad = [], []
+    for line in (raw or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p for p in re.split(r"\s*(?:->|=>|→|=|,|;|\t)\s*|\s+", line) if p]
+        if len(parts) == 2:
+            pairs.append((parts[0], parts[1]))
+        else:
+            bad.append(line)
+    return pairs, bad
+
+
+def _renumber_replace(old, find, repl, where):
+    if where == "start":
+        return repl + old[len(find):] if old.startswith(find) else old
+    if where == "end":
+        return old[:len(old) - len(find)] + repl if old.endswith(find) else old
+    return old.replace(find, repl)
+
+
+class EnvelopeRenumberView(DataEntryRequiredMixin, View):
+    """Correct receipt (serial) numbers on many posted envelopes at once.
+
+    A serial typo usually hits a run of receipts (20601 typed for 26601 and
+    so on down the page), and fixing them one Edit form at a time is slow and
+    easy to get wrong. Two ways in, both with a preview before anything is
+    written:
+
+    * Find & replace on the receipt numbers of the ticked rows (or the whole
+      Sabbath) — e.g. replace ``206`` with ``266`` at the start.
+    * Paste explicit ``old new`` pairs.
+
+    The whole batch is all-or-nothing: if any new number would collide with a
+    receipt that is not itself being renumbered, with another new number, or
+    with a number claimed by an open entry batch — or any receipt sits in a
+    locked period — nothing is changed. Swaps and shifts (A→B while B→C) work.
+    """
+    template_name = "envelopes/renumber.html"
+
+    def get(self, request):
+        return self._form(request, {"from": request.GET.get("from") or ""})
+
+    def post(self, request):
+        data = request.POST
+        stage = data.get("stage") or "form"
+        if stage == "form":
+            return self._form(request, data)
+        plan, errors = self._build_plan(data)
+        if errors:
+            for e in errors:
+                messages.error(request, e)
+            return self._form(request, data)
+        if stage == "apply" and plan and not any(p["problem"] for p in plan):
+            return self._apply(request, plan, data)
+        return self._form(request, data, plan=plan)
+
+    def _form(self, request, data, plan=None):
+        sabbath_raw = (data.get("from") or "")
+        try:
+            sabbath = dt.date.fromisoformat(sabbath_raw) if sabbath_raw else None
+        except ValueError:
+            sabbath = None
+        ids = [x for x in data.getlist("ids") if str(x).isdigit()] if hasattr(data, "getlist") else []
+        ok = [p for p in (plan or []) if not p["problem"]]
+        return render(request, self.template_name, {
+            "from_sabbath": sabbath,
+            "from_value": sabbath.isoformat() if sabbath else "",
+            "ids": ids,
+            "scope_count": len(ids),
+            "mode": data.get("mode") or "replace",
+            "find": data.get("find") or "",
+            "replace": data.get("replace") or "",
+            "where": data.get("where") or "anywhere",
+            "pairs": data.get("pairs") or "",
+            "plan": plan,
+            "ok_count": len(ok),
+            "problem_count": len(plan or []) - len(ok),
+        })
+
+    def _scope(self, data):
+        """Envelopes the replace mode operates on: the ticked rows, else the
+        whole Sabbath the treasurer came from."""
+        ids = [int(x) for x in data.getlist("ids") if str(x).isdigit()]
+        if ids:
+            return list(Envelope.objects.filter(pk__in=ids)), None
+        try:
+            sabbath = dt.date.fromisoformat(data.get("from") or "")
+        except ValueError:
+            return [], "Open this from a Sabbath page (or tick the receipts to correct) so the scope is clear."
+        lo = sabbath - dt.timedelta(days=6)
+        envs = Envelope.objects.filter(date__gte=lo, date__lte=sabbath)
+        return [e for e in envs if sabbath_bucket(e.date) == sabbath], None
+
+    def _build_plan(self, data):
+        """Returns (plan, errors). Each plan row: env, old, new, problem."""
+        from django.db.models.functions import Upper
+        mode = data.get("mode") or "replace"
+        rows = []   # (env, new)
+        extra = []  # plan rows that can never apply (unknown receipt, ...)
+        if mode == "map":
+            pairs, bad = _parse_renumber_pairs(data.get("pairs"))
+            if bad:
+                return [], [f"Could not read {len(bad)} line(s) — use “old new” on each line "
+                            f"(first: “{bad[0]}”)."]
+            if not pairs:
+                return [], ["Paste at least one “old new” pair."]
+            if len(pairs) > _RENUMBER_MAX:
+                return [], [f"At most {_RENUMBER_MAX} receipts can be renumbered at once."]
+            found = {e.receipt_no.upper(): e for e in
+                     Envelope.objects.annotate(_ru=Upper("receipt_no"))
+                     .filter(_ru__in=list({o.upper() for o, _ in pairs}))}
+            seen_old = set()
+            for old, new in pairs:
+                env = found.get(old.upper())
+                if env is None:
+                    extra.append({"env": None, "old": old, "new": new,
+                                  "problem": "No envelope has this receipt number."})
+                elif env.pk in seen_old:
+                    extra.append({"env": env, "old": env.receipt_no, "new": new,
+                                  "problem": "Listed more than once."})
+                else:
+                    seen_old.add(env.pk)
+                    rows.append((env, new.strip()))
+        else:
+            find = (data.get("find") or "").strip()
+            repl = (data.get("replace") or "").strip()
+            where = data.get("where") or "anywhere"
+            if not find:
+                return [], ["Enter the text to find in the receipt numbers."]
+            envs, err = self._scope(data)
+            if err:
+                return [], [err]
+            envs = sorted(envs, key=lambda e: e.receipt_no)
+            if len(envs) > _RENUMBER_MAX * 4:
+                return [], ["That is too many receipts at once — narrow the selection."]
+            for env in envs:
+                new = _renumber_replace(env.receipt_no, find, repl, where)
+                if new != env.receipt_no:
+                    rows.append((env, new))
+            if not rows:
+                return [], [f"None of the receipts contain “{find}”"
+                            + (" at the start" if where == "start" else
+                               " at the end" if where == "end" else "") + "."]
+        if len(rows) > _RENUMBER_MAX:
+            return [], [f"At most {_RENUMBER_MAX} receipts can be renumbered at once."]
+
+        old_set = {e.pk for e, _ in rows}
+        new_counts = {}
+        for _, new in rows:
+            new_counts[new.upper()] = new_counts.get(new.upper(), 0) + 1
+        new_keys = list(new_counts)
+        taken = {n.upper(): pk for pk, n in
+                 Envelope.objects.annotate(_ru=Upper("receipt_no"))
+                 .filter(_ru__in=new_keys).values_list("pk", "receipt_no")}
+        claimed = {n.upper() for n in
+                   EnvelopeBatchRow.objects.filter(receipt_no__in=list({n for _, n in rows}))
+                   .exclude(batch__status__in=[EnvelopeBatch.Status.POSTED,
+                                               EnvelopeBatch.Status.REJECTED])
+                   .values_list("receipt_no", flat=True)}
+        plan = []
+        for env, new in rows:
+            problem = ""
+            if not new:
+                problem = "The new receipt number is empty."
+            elif len(new) > 20:
+                problem = "Receipt numbers are at most 20 characters."
+            elif new_counts[new.upper()] > 1:
+                problem = "Two receipts would get this same number."
+            elif taken.get(new.upper()) not in (None, *old_set):
+                problem = "Already used by another envelope."
+            elif new.upper() in claimed:
+                problem = "Already claimed by an open entry batch."
+            else:
+                why = entry_blocked(env.date)
+                if why:
+                    problem = why
+            plan.append({"env": env, "old": env.receipt_no, "new": new, "problem": problem})
+        return plan + extra, []
+
+    def _apply(self, request, plan, data):
+        ids = [p["env"].pk for p in plan]
+        with db_tx.atomic():
+            envs = {e.pk: e for e in Envelope.objects.select_for_update().filter(pk__in=ids)}
+            old_set = {envs[i].receipt_no.upper() for i in ids if i in envs}
+            # A shift or swap (A→B while B→C) would trip the unique constraint
+            # row by row, so park the affected rows on a temporary number first.
+            overlap = any(p["new"].upper() in old_set for p in plan)
+            if overlap:
+                for pk in ids:
+                    Envelope.objects.filter(pk=pk).update(receipt_no=f"~{pk}")
+            for p in plan:
+                env = envs.get(p["env"].pk)
+                if env is None:
+                    continue
+                env.receipt_no = p["new"]
+                env.save(update_fields=["receipt_no"])
+        messages.success(
+            request, f"Renumbered {len(plan)} receipt{'s' if len(plan) != 1 else ''}.")
+        fallback = reverse("envelope_list")
+        try:
+            sab = dt.date.fromisoformat(data.get("from") or "")
+            fallback = reverse("envelope_sabbath_entries", args=[sab.isoformat()])
+        except ValueError:
+            pass
+        return redirect(_safe_next_url(data.get("next"), fallback))
+
+
 class EnvelopeDetailView(ReadAccessMixin, DetailView):
     model = Envelope
     template_name = "envelopes/detail.html"

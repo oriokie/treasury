@@ -1,0 +1,118 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}Correct receipt numbers · Envelopes · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="ws-head">
+  <div class="ws-titles">
+    <div class="eyebrow">
+      {% if from_sabbath %}<a class="link" href="{% url 'envelope_sabbath_entries' from_sabbath|date:'Y-m-d' %}">← Sabbath {{ from_sabbath|date:"d M Y" }}</a>
+      {% else %}<a class="link" href="{% url 'envelope_list' %}">← Envelopes</a>{% endif %}
+    </div>
+    <h1>Correct receipt numbers</h1>
+    <div class="ws-sub">Fix a serial typo across many posted envelopes at once. You will see exactly what changes before anything is saved.</div>
+  </div>
+</div>
+
+<div class="card u-mb" style="max-width:760px">
+  <div class="bd">
+    <form method="post" id="renumberForm">{% csrf_token %}
+      <input type="hidden" name="stage" value="preview">
+      {% if from_value %}<input type="hidden" name="from" value="{{ from_value }}">{% endif %}
+      {% for i in ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+
+      <div class="form-row">
+        <label>How do you want to correct them?</label>
+        <div class="rn-modes">
+          <label class="check-row"><input type="radio" name="mode" value="replace" {% if mode != "map" %}checked{% endif %}> <span>Find &amp; replace in the numbers</span></label>
+          <label class="check-row"><input type="radio" name="mode" value="map" {% if mode == "map" %}checked{% endif %}> <span>Paste old → new pairs</span></label>
+        </div>
+      </div>
+
+      <div id="rnReplace" {% if mode == "map" %}hidden{% endif %}>
+        <div class="help u-mb-sm">
+          {% if scope_count %}Applies to the <strong>{{ scope_count }} receipt{{ scope_count|pluralize }}</strong> you ticked.
+          {% elif from_sabbath %}Applies to <strong>every receipt on Sabbath {{ from_sabbath|date:"d M Y" }}</strong>. Tick specific rows on that page first to narrow it.
+          {% else %}Open this from a Sabbath page so it knows which receipts to look at.{% endif %}
+          Example: find <span class="mono">206</span>, replace with <span class="mono">266</span>, at the start — turns 20601 into 26601.
+        </div>
+        <div class="rn-grid">
+          <div class="form-row"><label for="id_find">Find</label>
+            <input id="id_find" name="find" class="field mono" value="{{ find }}" autocomplete="off"></div>
+          <div class="form-row"><label for="id_replace">Replace with</label>
+            <input id="id_replace" name="replace" class="field mono" value="{{ replace }}" autocomplete="off"></div>
+          <div class="form-row"><label for="id_where">Where in the number</label>
+            <select id="id_where" name="where" class="field--select">
+              <option value="anywhere" {% if where == "anywhere" %}selected{% endif %}>Anywhere</option>
+              <option value="start" {% if where == "start" %}selected{% endif %}>At the start</option>
+              <option value="end" {% if where == "end" %}selected{% endif %}>At the end</option>
+            </select></div>
+        </div>
+      </div>
+
+      <div id="rnMap" {% if mode != "map" %}hidden{% endif %}>
+        <div class="form-row">
+          <label for="id_pairs">Old and new receipt numbers</label>
+          <textarea id="id_pairs" name="pairs" class="field mono" rows="8"
+                    placeholder="20601 26601&#10;20602 26602&#10;20603, 26603">{{ pairs }}</textarea>
+          <div class="help">One pair per line: the number as recorded, then the corrected number. A space, comma, tab or <span class="mono">-&gt;</span> between them all work.</div>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <button class="btn" type="submit">Preview changes</button>
+        {% if from_sabbath %}<a class="btn btn-ghost" href="{% url 'envelope_sabbath_entries' from_sabbath|date:'Y-m-d' %}">Cancel</a>{% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+{% if plan is not None %}
+<div class="card u-mb"><div class="hd">Preview — {{ ok_count }} ready{% if problem_count %}, {{ problem_count }} need attention{% endif %}</div>
+  <div class="bd">
+    {% if problem_count %}<div class="alert alert-amber u-mb"><strong>Nothing has been changed.</strong> Fix the rows marked below (or remove them from the list) and preview again — a correction is applied all together or not at all, so numbers never end up half-fixed.</div>{% endif %}
+    <div class="table-wrap"><table class="ledger compact">
+      <thead><tr><th>Current receipt</th><th></th><th>New receipt</th><th>Contributor</th><th>Date</th><th></th></tr></thead>
+      <tbody>
+      {% for p in plan %}
+        <tr{% if p.problem %} class="row-mismatch"{% endif %}>
+          <td class="mono">{{ p.old }}</td><td class="muted">→</td><td class="mono"><strong>{{ p.new }}</strong></td>
+          <td>{% if p.env %}{{ p.env.contributor_name }}{% else %}—{% endif %}</td>
+          <td>{% if p.env %}{{ p.env.date|date:"d M Y" }}{% else %}—{% endif %}</td>
+          <td>{% if p.problem %}<span class="pill pill-amber">{{ p.problem }}</span>{% else %}<span class="pill pill-green">ok</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if ok_count and not problem_count %}
+    <form method="post" class="u-mt">{% csrf_token %}
+      <input type="hidden" name="stage" value="apply">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      <input type="hidden" name="find" value="{{ find }}">
+      <input type="hidden" name="replace" value="{{ replace }}">
+      <input type="hidden" name="where" value="{{ where }}">
+      <input type="hidden" name="pairs" value="{{ pairs }}">
+      {% if from_value %}<input type="hidden" name="from" value="{{ from_value }}">{% endif %}
+      {% for i in ids %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+      <button class="btn" type="submit" onclick="return confirm('Renumber {{ ok_count }} receipt{{ ok_count|pluralize }}? Receipts already printed or sent keep the old number.');">Apply to {{ ok_count }} receipt{{ ok_count|pluralize }}</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<style>
+.rn-modes{display:flex;gap:1.2rem;flex-wrap:wrap}
+.rn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem}
+</style>
+<script>
+(function(){
+  var form = document.getElementById("renumberForm");
+  function sync(){
+    var map = form.querySelector('input[name="mode"]:checked').value === "map";
+    document.getElementById("rnMap").hidden = !map;
+    document.getElementById("rnReplace").hidden = map;
+  }
+  form.addEventListener("change", sync);
+  sync();
+})();
+</script>
+{% endblock %}

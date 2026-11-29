@@ -150,9 +150,10 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
     except Exception:  # noqa: BLE001 — archiving must never block a repost
         archive_on = False
     if archive_on:
+        snapshots = []
         for je in qs.prefetch_related("lines__account", "lines__department"):
             try:
-                JournalEntryArchive.objects.create(
+                snapshots.append(JournalEntryArchive(
                     date=je.date, memo=je.memo, source_type=je.source_type,
                     source_id=je.source_id, original_entry_id=je.id,
                     original_number=je.number,
@@ -161,8 +162,13 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
                             "department_id": ln.department_id,
                             "department_name": ln.department.name if ln.department_id else None,
                             "debit": str(ln.debit), "credit": str(ln.credit)}
-                           for ln in je.lines.all()])
+                           for ln in je.lines.all()]))
             except Exception:  # noqa: BLE001 — one bad snapshot must not block the repost
+                from core.utils import log_exception as _lx; _lx("ledger archive")
+        if snapshots:
+            try:
+                JournalEntryArchive.objects.bulk_create(snapshots, batch_size=200)
+            except Exception:  # noqa: BLE001 — archiving must never block a repost
                 from core.utils import log_exception as _lx; _lx("ledger archive")
     qs.delete()
 
@@ -254,6 +260,23 @@ def post_transaction(txn):
         credit = _acct(_income_key_for(dept)) if dept else _acct("INC_OTHER")
     who = txn.payer_name or txn.reference or "Receipt"
     _post_pair(txn.date, f"Receipt: {who}", "transaction", txn.pk, cash, credit, txn.amount, dept)
+
+
+def repost_transactions(txns):
+    """Bring the ledger in step for many transactions after a bulk update that
+    bypassed post_save. Bank memos have no journal of their own, so all their
+    prior entries go in ONE delete (archived first when that is switched on);
+    anything else is reposted individually through ``post_transaction``."""
+    memo_ids, others = [], []
+    for t in txns:
+        (memo_ids if getattr(t, "is_bank_memo", False) else others).append(t)
+    if memo_ids:
+        _replace_entries(
+            "transaction",
+            filter_kwargs={"source_type": "transaction",
+                           "source_id__in": [t.pk for t in memo_ids]})
+    for t in others:
+        post_transaction(t)
 
 
 @db_tx.atomic

@@ -47,6 +47,7 @@
   {% endif %}
   {% if can_enter_data %}
   <a class="btn btn-ghost btn-sm" href="{% url 'envelope_bulk_reassign' %}?from={{ sabbath|date:'Y-m-d' }}" title="Paste a list of receipt numbers to move to another Sabbath">⇄ Move by numbers</a>
+  {% if sec.count %}<button type="submit" form="bulkMoveForm" formaction="{% url 'envelope_renumber' %}" name="stage" value="form" class="btn btn-ghost btn-sm" id="fixSerialsBtn" title="Correct a serial-number typo on many receipts at once (uses the ticked rows, or the whole Sabbath if none are ticked)">✎ Fix serials</button>{% endif %}
   <form method="post" action="{% url 'sabbath_close' %}" class="u-inline">{% csrf_token %}
     <input type="hidden" name="date" value="{{ sabbath|date:'Y-m-d' }}">
     <input type="hidden" name="next" value="{{ request.get_full_path }}">

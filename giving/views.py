@@ -1834,33 +1834,61 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
         }
 
     def _index_bank_credits_by_ref(self, refs):
-        """One query covering every pasted/uploaded reference → matches by
-        casefolded key. Avoids the previous per-row OR of four ``__iexact``
-        lookups, which timed out large mark-processed reviews before Apply."""
+        """References → bank-credit matches by casefolded key.
+
+        Pass 1 is a plain ``IN`` on the spellings people actually paste (as
+        typed, upper, lower) — no per-row SQL function, so the database can use
+        its indexes (core_ref, bank_receipt, mpesa_ref are indexed/unique).
+        Pass 2 runs the case-insensitive ``Lower()`` scan only for references
+        pass 1 did not find (odd mixed case), instead of forcing every lookup
+        through it — that scan is what made large reviews slow."""
         from collections import defaultdict
         from django.db.models.functions import Lower
-        keys = list({(r or "").casefold() for r in refs if r})
+        wanted = {(r or "").casefold(): r for r in refs if r}
         by_ref = defaultdict(list)
-        if not keys:
+        if not wanted:
             return by_ref
-        qs = (Transaction.objects.filter(
-                channel=Transaction.Channel.BANK,
-                direction=Transaction.Direction.CREDIT,
-                is_reversal=False, is_reversed=False)
-              .annotate(_ref=Lower("reference"), _core=Lower("core_ref"),
-                        _bank=Lower("bank_receipt"), _mpesa=Lower("mpesa_ref"))
-              .filter(Q(_ref__in=keys) | Q(_core__in=keys)
-                      | Q(_bank__in=keys) | Q(_mpesa__in=keys)))
-        for t in qs:
-            seen = set()
-            for val in (t.reference, t.core_ref, t.bank_receipt, t.mpesa_ref):
-                if not val:
-                    continue
-                k = val.casefold()
-                if k not in keys or k in seen:
-                    continue
-                seen.add(k)
-                by_ref[k].append(t)
+        base = Transaction.objects.filter(
+            channel=Transaction.Channel.BANK,
+            direction=Transaction.Direction.CREDIT,
+            is_reversal=False, is_reversed=False)
+        fields = ("reference", "core_ref", "bank_receipt", "mpesa_ref")
+        linked = set()
+        # Keep the bound-parameter count well under SQLite's limit on a
+        # large paste (each reference is bound once per column).
+        step = 200
+
+        def _collect(qs, keys):
+            for t in qs:
+                for f in fields:
+                    val = getattr(t, f)
+                    if not val:
+                        continue
+                    k = val.casefold()
+                    if k in keys and (t.pk, k) not in linked:
+                        linked.add((t.pk, k))
+                        by_ref[k].append(t)
+
+        keys = list(wanted)
+        for i in range(0, len(keys), step):
+            part = keys[i:i + step]
+            spellings = set()
+            for k in part:
+                raw = wanted[k].strip()
+                spellings.update({raw, raw.upper(), raw.lower()})
+            exact = Q()
+            for f in fields:
+                exact |= Q(**{f + "__in": spellings})
+            _collect(base.filter(exact), set(part))
+
+        missing = [k for k in keys if k not in by_ref]
+        for i in range(0, len(missing), step):
+            part = missing[i:i + step]
+            fallback = (base.annotate(_ref=Lower("reference"), _core=Lower("core_ref"),
+                                      _bank=Lower("bank_receipt"), _mpesa=Lower("mpesa_ref"))
+                        .filter(Q(_ref__in=part) | Q(_core__in=part)
+                                | Q(_bank__in=part) | Q(_mpesa__in=part)))
+            _collect(fallback, set(part))
         return by_ref
 
     def _build_plan(self, rows):
@@ -1972,9 +2000,10 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
         })
 
     # Apply in chunks so a large paste does not hold one mega-transaction
-    # (and one gunicorn worker) for minutes. Each chunk still uses the same
-    # mark_manual_receipt path as a single-row mark.
-    _APPLY_CHUNK = 40
+    # open for the whole run. Each chunk is a handful of queries (one fetch,
+    # one bulk update, one ledger delete), not one save + signal fan-out per
+    # entry, so the chunk can be large.
+    _APPLY_CHUNK = 500
 
     def _apply(self, request):
         plan = request.session.get(self.SESSION_KEY)
@@ -2025,16 +2054,12 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
         for i in range(0, len(unique_ids), self._APPLY_CHUNK):
             chunk = unique_ids[i:i + self._APPLY_CHUNK]
             with db_tx.atomic():
-                txns = {t.pk: t for t in Transaction.objects.filter(pk__in=chunk)}
-                for pk in chunk:
-                    txn = txns.get(pk)
-                    if not txn:
-                        continue
-                    # Cascade off: the plan already resolved the full split group.
-                    if txn.mark_manual_receipt(value=True, cascade_split=False) > 0:
-                        marked += 1
-                    else:
-                        already += 1
+                txns = list(Transaction.objects.filter(pk__in=chunk))
+                # Cascade off: the plan already resolved the full split group.
+                changed = Transaction.bulk_mark_manual_receipt(
+                    txns, value=True, user=request.user)
+                marked += changed
+                already += len(txns) - changed
 
         request.session.pop(self.SESSION_KEY, None)
         parts = [f"{marked} marked as manual receipt"]
