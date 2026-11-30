@@ -754,31 +754,51 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
         rows = list(self._held(imp))
         only = set(request.POST.getlist("confirm"))     # ids ticked, if any
         confirm_all = request.POST.get("confirm_all")
-        changed = 0
+        from core.models import blocked_reasons
+        locked_dates = blocked_reasons((t.date for t in rows), check_sabbath=False)
+        funds = {str(d.pk): d for d in Department.objects.filter(
+            pk__in={v for k, v in request.POST.items()
+                    if k.startswith("dept_") and str(v).isdigit()})}
+        changed = locked = 0
+        touched, fields = [], {"confirmed", "department", "allocation_status"}
         for t in rows:
+            if t.date in locked_dates:
+                if confirm_all or str(t.id) in only or request.POST.get(f"dept_{t.id}"):
+                    locked += 1
+                continue
+            dirty = False
             new_dept = request.POST.get(f"dept_{t.id}")
             # never re-point a split component from this screen — it's part of a
             # configured split and must stay put.
             if (new_dept and str(t.department_id) != new_dept
                     and t.department_id not in comp_ids):
-                d = Department.objects.filter(pk=new_dept).first()
+                d = funds.get(new_dept)
                 if d:
                     t.department = d
                     t.allocation_status = Transaction.Status.MANUAL
+                    dirty = True
             if confirm_all or str(t.id) in only:
                 t.confirmed = True
                 changed += 1
-            t.save()
-        # repost the ledger so confirmed rows now affect balances
+                dirty = True
+            if dirty:
+                touched.append(t)
+        # One bulk write, then the same side effects a save() fires (history,
+        # general-ledger posting, pledge matching) — the rows now affect balances.
         try:
-            from ledger.services import posting
-            if posting.chart_ready():
-                posting.rebuild()
+            Transaction.bulk_save_changed(
+                touched, fields, user=request.user,
+                reason="Confirmed from held-gifts review")
         except Exception:
             from core.utils import log_exception as _lx; _lx('statements/views.py')
-            pass
+            messages.error(request, "The entries could not be confirmed — nothing was changed.")
+            return redirect("held_gifts_review" if imp is None
+                            else "statement_detail", **({} if imp is None else {"pk": pk}))
         messages.success(request, f"Confirmed {changed} auto-allocated entr"
                                   f"{'y' if changed == 1 else 'ies'}. They now affect balances.")
+        if locked:
+            messages.warning(request, f"{locked} entr{'y was' if locked == 1 else 'ies were'} "
+                                      "left held because their period is locked.")
         if imp is None:
             return redirect("held_gifts_review")
         return redirect("statement_detail", pk=pk)

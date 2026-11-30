@@ -137,7 +137,6 @@
             <input name="split_amount" class="field mono split-amt" placeholder="Amount" inputmode="decimal">
             <select name="split_grp" class="field--select dev-pick" hidden>
               <option value="">Dev №…</option>
-              {% for g in dev_groups %}<option value="{{ g.id }}">№ {{ g.number }}</option>{% endfor %}
             </select>
           </div>
           {% endfor %}
@@ -442,6 +441,16 @@
     btn.addEventListener("click", function(){
       var p = btn.closest("form").querySelector(".q-split-panel");
       p.hidden = !p.hidden;
+      if(!p.hidden && !p.dataset.grpFilled){
+        p.dataset.grpFilled = "1";
+        p.querySelectorAll(".dev-pick").forEach(function(sel){
+          GROUPS.forEach(function(g){
+            var o = document.createElement("option");
+            o.value = g.v; o.textContent = "№ " + g.n;
+            sel.appendChild(o);
+          });
+        });
+      }
     });
   });
   document.addEventListener("input", function(e){

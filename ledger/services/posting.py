@@ -14,6 +14,8 @@ the fund reports). Bank DEBIT transactions are represented by their expense, so
 they are not posted twice.
 """
 import datetime as dt
+import threading
+from contextlib import contextmanager
 from decimal import Decimal
 
 from django.db import transaction as db_tx
@@ -103,8 +105,34 @@ def ensure_chart():
         stale.delete()
 
 
+_acct_cache = threading.local()
+
+
+@contextmanager
+def account_cache():
+    """Memoise `_acct` lookups for the duration of a batch posting.
+
+    A bulk repost resolved the same three or four system accounts once per
+    document; the chart of accounts does not change inside one posting pass, so
+    one lookup per key is enough. Nesting reuses the outer cache."""
+    outer = getattr(_acct_cache, "memo", None)
+    if outer is None:
+        _acct_cache.memo = {}
+    try:
+        yield
+    finally:
+        if outer is None:
+            _acct_cache.memo = None
+
+
 def _acct(key):
-    return Account.objects.filter(system_key=key).first()
+    memo = getattr(_acct_cache, "memo", None)
+    if memo is not None and key in memo:
+        return memo[key]
+    acct = Account.objects.filter(system_key=key).first()
+    if memo is not None:
+        memo[key] = acct
+    return acct
 
 
 def chart_ready():
@@ -211,7 +239,6 @@ def _post_pair(date, memo, stype, sid, debit_acct, credit_acct, amount, dept=Non
 
 
 # ---- Posting individual documents ----------------------------------------
-@db_tx.atomic
 def _is_trust(dept):
     """Authoritative trust test. Always read the fund_type field, never the
     cacheable is_trust flag, so the ledger classifies a fund exactly as the
@@ -234,7 +261,8 @@ def _is_loan_receipt(txn):
         return False
 
 
-def post_transaction(txn):
+@db_tx.atomic
+def post_transaction(txn, *, _replaced=False):
     """Income receipt. Skips bank-debit-direction rows (represented by expenses).
 
     Bank memos (``manual_receipt``) are the statement half of a paper receipt —
@@ -243,7 +271,8 @@ def post_transaction(txn):
     INC_OTHER entry for every memo it creates.
     """
     from giving.models import Transaction
-    _replace_entries("transaction", txn.pk)
+    if not _replaced:
+        _replace_entries("transaction", txn.pk)
     if (txn.direction != Transaction.Direction.CREDIT or not txn.confirmed
             or txn.is_reversed or txn.is_reversal):
         return
@@ -264,19 +293,21 @@ def post_transaction(txn):
 
 def repost_transactions(txns):
     """Bring the ledger in step for many transactions after a bulk update that
-    bypassed post_save. Bank memos have no journal of their own, so all their
-    prior entries go in ONE delete (archived first when that is switched on);
-    anything else is reposted individually through ``post_transaction``."""
-    memo_ids, others = [], []
-    for t in txns:
-        (memo_ids if getattr(t, "is_bank_memo", False) else others).append(t)
-    if memo_ids:
+    bypassed post_save. Every prior journal entry for the batch goes in ONE
+    delete (archived first when that is switched on), then each transaction that
+    still owns a journal is posted. Bank memos have no journal of their own, so
+    they only get the delete."""
+    txns = list(txns)
+    if not txns:
+        return
+    with db_tx.atomic(), account_cache():
         _replace_entries(
             "transaction",
             filter_kwargs={"source_type": "transaction",
-                           "source_id__in": [t.pk for t in memo_ids]})
-    for t in others:
-        post_transaction(t)
+                           "source_id__in": [t.pk for t in txns]})
+        for t in txns:
+            if not getattr(t, "is_bank_memo", False):
+                post_transaction(t, _replaced=True)
 
 
 @db_tx.atomic

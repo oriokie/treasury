@@ -22,6 +22,22 @@ from ..services.remittance import (                          # noqa: E402
 from ._shared import PeriodMixin
 
 
+def _locked_period(dates):
+    """The first PeriodLock covering any of `dates`, else None."""
+    from core.models import period_locked
+    for d in sorted({d for d in dates if d}):
+        lock = period_locked(d)
+        if lock:
+            return lock
+    return None
+
+
+def _refuse_locked(request, lock, what="record this remittance"):
+    messages.error(request, f"{lock} is locked. Unlock the period (Controls) before "
+                            f"you {what}, or date it in an open month.")
+
+
+
 class TrustFundView(PeriodMixin, TemplateView):
     template_name = "reports/trust.html"
 
@@ -82,6 +98,11 @@ class RemitTrustView(TreasurerRequiredMixin, View):
         except ValueError:
             paid = e
         bank_id = request.POST.get("bank_account") or ""
+
+        lock = _locked_period([paid])
+        if lock:
+            _refuse_locked(request, lock)
+            return redirect(f"{reverse('report_remittance')}?start={s}&end={e}")
 
         rows = balances.trust_summary(s, e)
         outstanding = [(r["department"], r["to_remit"]) for r in rows
@@ -235,6 +256,10 @@ class RemittanceBatchCreateView(TreasurerRequiredMixin, View):
         # date the remittance expense within the period it covers, so it ties to
         # the right month's trust collection
         rdate = end or today
+        lock = _locked_period([rdate])
+        if lock:
+            _refuse_locked(request, lock, "create this remittance batch")
+            return redirect("remittance_dashboard")
         plabel = (f" for {month}" if month else
                   f" for {start:%d %b %Y}–{end:%d %b %Y}" if (start and end) else "")
         # Same rule as RemitTrustView: a batch and its per-fund lines are one
@@ -285,6 +310,10 @@ class RemittanceBatchApproveView(TreasurerRequiredMixin, View):
         if batch.status != RemittanceBatch.Status.DRAFT:
             messages.error(request, "Only a draft batch can be approved.")
             return redirect("remittance_batch_detail", pk=pk)
+        lock = _locked_period(batch.expenses.values_list("date", flat=True))
+        if lock:
+            _refuse_locked(request, lock, "approve this batch")
+            return redirect("remittance_batch_detail", pk=pk)
         batch.status = RemittanceBatch.Status.APPROVED
         batch.approved_by = request.user
         batch.save(update_fields=["status", "approved_by"])
@@ -310,6 +339,11 @@ class RemittanceBatchRemitView(TreasurerRequiredMixin, View):
         primary = batch.payment or (instruments[0] if instruments else None)
         paid_date = ((primary.date_issued if primary else None)
                      or _dt.date.today())
+        lock = _locked_period(list(batch.expenses.values_list("date", flat=True))
+                              + [paid_date])
+        if lock:
+            _refuse_locked(request, lock, "mark this batch as sent")
+            return redirect("remittance_batch_detail", pk=pk)
         # voucher: primary first, else a brief concatenation of all refs
         refs = [p.instrument_number for p in instruments if p.instrument_number]
         if primary and primary.instrument_number:
@@ -407,6 +441,11 @@ class RemittanceBatchIssuePaymentView(TreasurerRequiredMixin, View):
 
         if not rows:
             messages.error(request, "Add at least one payment instrument.")
+            return redirect("remittance_batch_detail", pk=pk)
+
+        lock = _locked_period(r["issued"] for r in rows)
+        if lock:
+            _refuse_locked(request, lock, "issue this payment")
             return redirect("remittance_batch_detail", pk=pk)
 
         existing = batch.settled_amount

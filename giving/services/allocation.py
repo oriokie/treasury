@@ -403,9 +403,13 @@ def reallocate_pending():
             processed_via_envelope=False, manual_receipt=False))
 
     scanned = allocated = skipped_locked = skipped_split = 0
+    blocked_by_date = {}
     for t in qs.iterator():
         scanned += 1
-        if entry_blocked(t.service_sabbath or t.date):
+        when = t.service_sabbath or t.date
+        if when not in blocked_by_date:
+            blocked_by_date[when] = entry_blocked(when)
+        if blocked_by_date[when]:
             skipped_locked += 1
             continue
         resolver, status = allocate(t.reference, t.date)

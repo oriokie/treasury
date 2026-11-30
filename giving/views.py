@@ -813,11 +813,28 @@ class BulkAllocateView(AllocateRequiredMixin, View):
         use_picks = (len(pick_depts) == len(ids)
                      and any((d or "").strip() for d in pick_depts))
 
+        # Look every fund, split and group up ONCE. Resolving them inside the
+        # per-row loop cost two queries per contribution on top of the save.
+        depts = {str(d.pk): d for d in Department.objects.filter(active=True)}
+        groups = {str(g.pk): g for g in DevelopmentGroup.objects.all()}
+        splits = {f"sf:{sf.pk}": sf for sf in SplitFund.objects.filter(active=True)}
+        now = timezone.now()
+        pending = []      # plain fund allocations, saved together at the end
+        done = set()
+        from core.models import blocked_reasons
+        locked_dates = blocked_reasons((t.date for t in base.values()),
+                                       check_sabbath=False)
+        locked_skipped = []
+
         def _apply_one(txn, raw, grp_raw):
-            if not txn or not raw:
+            if not txn or not raw or txn.pk in done:
+                return False
+            if txn.date in locked_dates:
+                if txn.pk not in locked_skipped:
+                    locked_skipped.append(txn.pk)
                 return False
             if raw.startswith("sf:"):
-                sf = SplitFund.objects.filter(pk=raw[3:], active=True).first()
+                sf = splits.get(raw)
                 if not sf:
                     return False
                 parts = [(d, amt, None) for d, amt in sf.split(txn.amount)]
@@ -826,60 +843,79 @@ class BulkAllocateView(AllocateRequiredMixin, View):
                 except (ValueError, ArithmeticError):
                     return False
                 txn.claimed_by = request.user
-                txn.claimed_at = timezone.now()
+                txn.claimed_at = now
                 txn.save(update_fields=["claimed_by", "claimed_at"])
+                done.add(txn.pk)
                 return True
-            dept = Department.objects.filter(pk=raw, active=True).first()
+            dept = depts.get(raw.strip())
             if not dept:
                 return False
             grp = None
             if dept.category == Department.Category.DEVELOPMENT and grp_raw:
-                grp = DevelopmentGroup.objects.filter(pk=grp_raw).first()
+                grp = groups.get(str(grp_raw).strip())
             txn.department = dept
             txn.dev_group = grp
             txn.allocation_status = Transaction.Status.MANUAL
             txn.claimed_by = request.user
-            txn.claimed_at = timezone.now()
-            txn.save(update_fields=["department", "dev_group", "allocation_status",
-                                    "claimed_by", "claimed_at"])
+            txn.claimed_at = now
+            pending.append(txn)
+            done.add(txn.pk)
             return True
 
+        def _flush():
+            Transaction.bulk_save_changed(
+                pending, ("department", "dev_group", "allocation_status",
+                          "claimed_by", "claimed_at"),
+                user=request.user, reason="Allocated from review queue")
+
         n = 0
-        if use_picks:
-            for i, raw_id in enumerate(ids):
+        with db_tx.atomic():
+            if use_picks:
+                for i, raw_id in enumerate(ids):
+                    try:
+                        tid = int(raw_id)
+                    except (TypeError, ValueError):
+                        continue
+                    raw = (pick_depts[i] if i < len(pick_depts) else "").strip()
+                    grp_raw = (pick_grps[i] if i < len(pick_grps) else "").strip()
+                    if _apply_one(base.get(tid), raw, grp_raw):
+                        n += 1
+                _flush()
+                if n:
+                    messages.success(request, f"Allocated {n} contribution(s) from "
+                                              f"your saved picks.")
+                elif not locked_skipped:
+                    messages.error(request, "No picks could be applied — choose a "
+                                            "fund on each selected row.")
+                self._warn_locked(request, locked_skipped)
+                return redirect("queue")
+
+            if not raw_dept:
+                messages.error(request, "Choose a fund for the selection, or set a "
+                                        "fund on each row.")
+                return redirect("queue")
+            shared_grp = request.POST.get("dev_group") or ""
+            for raw_id in ids:
                 try:
                     tid = int(raw_id)
                 except (TypeError, ValueError):
                     continue
-                raw = (pick_depts[i] if i < len(pick_depts) else "").strip()
-                grp_raw = (pick_grps[i] if i < len(pick_grps) else "").strip()
-                if _apply_one(base.get(tid), raw, grp_raw):
+                if _apply_one(base.get(tid), raw_dept, shared_grp):
                     n += 1
-            if n:
-                messages.success(request, f"Allocated {n} contribution(s) from "
-                                          f"your saved picks.")
-            else:
-                messages.error(request, "No picks could be applied — choose a "
-                                        "fund on each selected row.")
-            return redirect("queue")
-
-        if not raw_dept:
-            messages.error(request, "Choose a fund for the selection, or set a "
-                                    "fund on each row.")
-            return redirect("queue")
-        shared_grp = request.POST.get("dev_group") or ""
-        for raw_id in ids:
-            try:
-                tid = int(raw_id)
-            except (TypeError, ValueError):
-                continue
-            if _apply_one(base.get(tid), raw_dept, shared_grp):
-                n += 1
+            _flush()
         if n:
             messages.success(request, f"Allocated {n} contribution(s).")
-        else:
+        elif not locked_skipped:
             messages.info(request, "No matching contributions to allocate.")
+        self._warn_locked(request, locked_skipped)
         return redirect("queue")
+
+    @staticmethod
+    def _warn_locked(request, skipped):
+        if skipped:
+            messages.warning(
+                request, f"{len(skipped)} contribution(s) were left in the queue because "
+                         "their period is locked — unlock it in Controls to allocate them.")
 
 
 class QueueInquirySmsEditView(AllocateRequiredMixin, View):
@@ -1695,30 +1731,48 @@ class QueueImportView(DataEntryRequiredMixin, View):
             messages.error(request, "Could not read that CSV.")
             return redirect("queue_import")
         funds = {d.name.lower(): d for d in Department.objects.filter(active=True)}
-        done = skipped = 0
+        wanted = []
         for row in reader:
             fund_name = (row.get("allocate_to_fund") or "").strip().lower()
             tid = (row.get("id") or "").strip()
             if not fund_name or not tid.isdigit():
                 continue
-            dept = funds.get(fund_name)
-            txn = Transaction.objects.filter(pk=tid,
-                  allocation_status=Transaction.Status.REVIEW).first()
-            if not dept or not txn:
+            wanted.append((int(tid), funds.get(fund_name)))
+        txns = Transaction.objects.in_bulk(
+            list({tid for tid, _ in wanted})) if wanted else {}
+        from core.models import blocked_reasons
+        locked_dates = blocked_reasons((t.date for t in txns.values()),
+                                       check_sabbath=False)
+        done = skipped = locked = 0
+        pending, seen = [], set()
+        for tid, dept in wanted:
+            txn = txns.get(tid)
+            if (not dept or not txn or tid in seen
+                    or txn.allocation_status != Transaction.Status.REVIEW):
                 skipped += 1
                 continue
+            if txn.date in locked_dates:
+                locked += 1
+                continue
+            seen.add(tid)
             txn.department = dept
             txn.allocation_status = Transaction.Status.MANUAL
-            txn.save(update_fields=["department", "allocation_status"])
+            pending.append(txn)
             done += 1
             if remember and txn.reference:
                 from .services.allocation import normalize_reference
                 AllocationRule.objects.get_or_create(
                     reference=normalize_reference(txn.reference),
                     defaults=dict(department=dept, source=AllocationRule.Source.LEARNED))
+        with db_tx.atomic():
+            Transaction.bulk_save_changed(
+                pending, ("department", "allocation_status"), user=request.user,
+                reason="Allocated from queue CSV import")
         msg = f"Allocated {done} item(s)."
         if skipped:
             msg += f" Skipped {skipped} (unknown fund or already allocated)."
+        if locked:
+            msg += f" {locked} left in the queue because their period is locked."
         messages.success(request, msg)
         return redirect("queue")
 
@@ -2051,10 +2105,17 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
                 seen.add(pk)
                 unique_ids.append(pk)
 
+        from core.models import PeriodLock
+        locked_months = set(PeriodLock.objects.values_list("year", "month"))
+        locked = 0
         for i in range(0, len(unique_ids), self._APPLY_CHUNK):
             chunk = unique_ids[i:i + self._APPLY_CHUNK]
             with db_tx.atomic():
                 txns = list(Transaction.objects.filter(pk__in=chunk))
+                open_txns = [t for t in txns
+                             if (t.date.year, t.date.month) not in locked_months]
+                locked += len(txns) - len(open_txns)
+                txns = open_txns
                 # Cascade off: the plan already resolved the full split group.
                 changed = Transaction.bulk_mark_manual_receipt(
                     txns, value=True, user=request.user)
@@ -2065,6 +2126,8 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
         parts = [f"{marked} marked as manual receipt"]
         if already:
             parts.append(f"{already} already marked")
+        if locked:
+            parts.append(f"{locked} left unchanged (period locked)")
         if mismatched:
             parts.append(f"{mismatched} amount mismatch")
         if ambiguous:

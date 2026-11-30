@@ -329,6 +329,13 @@ class EnvelopeReassignView(DataEntryRequiredMixin, View):
         except (TypeError, ValueError):
             messages.error(request, "Pick a valid Sabbath date.")
             return redirect("envelope_list")
+        for when in (env.date, new_date):
+            why = entry_blocked(when)
+            if why:
+                messages.error(request, f"Receipt {env.receipt_no} was not moved — {why}")
+                return redirect(_safe_next_url(
+                    request.POST.get("next"),
+                    reverse("envelope_sabbath_entries", args=[env.date.isoformat()])))
         _move_envelope_to_sabbath(env, new_date)
         messages.success(request, f"Moved receipt {env.receipt_no} to {new_date:%d %b %Y}.")
         fallback = reverse("envelope_sabbath_entries", args=[new_date.isoformat()])
@@ -401,8 +408,21 @@ class EnvelopeBulkReassignView(DataEntryRequiredMixin, View):
                 unique.append(e)
         envs = unique
 
+        from core.models import blocked_reasons
+        blocked = blocked_reasons([new_date] + [e.date for e in envs])
+        if new_date in blocked:
+            messages.error(request, f"Nothing was moved — {blocked[new_date]}")
+            return self._back(request)
         already = [e for e in envs if e.date == new_date]
-        to_move = [e for e in envs if e.date != new_date]
+        frozen = [e for e in envs if e.date != new_date and e.date in blocked]
+        to_move = [e for e in envs if e.date != new_date and e.date not in blocked]
+        if frozen:
+            messages.warning(
+                request,
+                f"{len(frozen)} receipt{'s' if len(frozen) != 1 else ''} left in place "
+                f"because their period is locked or their Sabbath is closed: "
+                f"{', '.join(e.receipt_no for e in frozen[:8])}"
+                f"{'…' if len(frozen) > 8 else ''}.")
         for env in to_move:
             _move_envelope_to_sabbath(env, new_date)
 
@@ -2401,6 +2421,12 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
         sab = request.POST.get("date", "")
         applied = 0
         from django.db.models import Q as _Q
+        from core.models import PeriodLock
+        locked_months = set(PeriodLock.objects.values_list("year", "month"))
+        skipped_locked = 0
+
+        def _is_locked(t):
+            return bool(t.date) and (t.date.year, t.date.month) in locked_months
 
         def _exclude_credit(t):
             # A receipted bank credit is the same money as an envelope (which is
@@ -2413,6 +2439,8 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
                     if base else Transaction.objects.filter(pk=t.pk))
             n = 0
             for s in sibs:
+                if _is_locked(s):
+                    continue
                 fields = []
                 if not s.excluded_from_income:
                     s.excluded_from_income = True
@@ -2436,7 +2464,9 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
         receipted = 0
         for tid in request.POST.getlist("mark_receipted"):
             t = Transaction.objects.filter(pk=tid).first()
-            if t and _exclude_credit(t):
+            if t and _is_locked(t):
+                skipped_locked += 1
+            elif t and _exclude_credit(t):
                 receipted += 1
         # (b) reclassify a CASH envelope as BANK — relabel only. The envelope is
         #     the income either way; its bank-statement credit is what gets
@@ -2459,6 +2489,9 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
             env = Envelope.objects.filter(pk=env_id).first()
             txn = Transaction.objects.filter(pk=txn_id).first()
             if not env or not txn:
+                continue
+            if _is_locked(txn):
+                skipped_locked += 1
                 continue
             changed = False
             # 1) relabel the envelope as a BANK item (it is bank giving)
@@ -2485,6 +2518,10 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
             bits.append(f"moved {to_bank} envelope(s) from cash to bank")
         if bits:
             messages.success(request, "Reconciliation: " + "; ".join(bits) + ".")
-        else:
+        elif not skipped_locked:
             messages.info(request, "Nothing was selected.")
+        if skipped_locked:
+            messages.warning(
+                request, f"{skipped_locked} bank credit(s) were left untouched because "
+                         "their period is locked — unlock it in Controls to reconcile them.")
         return redirect(f"{reverse('sabbath_reconcile')}?date={sab}")
