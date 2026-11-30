@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.19
+
+Automated patch release covering: Enforce period locks on remaining transaction-affecting input paths; Make queue bulk allocation and held-gifts review batch-efficient.
+
 ## 3.56.18
 
 Automated patch release: Bulk receipt renumbering, caps-insensitive ledger names, faster mark-processed.
