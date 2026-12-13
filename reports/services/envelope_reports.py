@@ -75,15 +75,30 @@ def sabbath_statement(date):
     }
 
 
-def monthly_summary(year, month):
-    """OFFERING SUMMARY style: funds (rows) x Sabbaths (cols) + total, trust then
-    local. Only funds with giving in the month appear; parents excluded.
-    Numbered sub-accounts consolidate under their parent, same as
-    sabbath_statement — see numbered_subgroup_parent_map for why only the
-    numbered case rolls up."""
+def saturdays_covering_period(start, end):
+    """Sabbaths whose week intersects [start, end], inclusive.
+
+    A remittance period often spills across two calendar months (e.g. 12 Nov
+    to 12 Dec). Columns are every Saturday from the Sabbath of ``start``
+    through the Sabbath of ``end``, so weekday giving in the window still
+    lands under the Sabbath it belongs to.
+    """
+    if start > end:
+        start, end = end, start
+    first = sabbath_bucket(start)
+    last = sabbath_bucket(end)
+    out = []
+    d = first
+    while d <= last:
+        out.append(d)
+        d += dt.timedelta(days=7)
+    return out
+
+
+def _summary_for_saturdays(saturdays, *, year=None, month=None, start=None, end=None):
+    """OFFERING SUMMARY grid for an explicit Sabbath list."""
     from departments.models import numbered_subgroup_parent_map
     rollup = numbered_subgroup_parent_map()
-    saturdays = _saturdays_in_month(year, month)
     grid = defaultdict(lambda: defaultdict(Decimal))   # fid -> {saturday: total}
     fund_obj = {}
     for sat in saturdays:
@@ -114,10 +129,28 @@ def monthly_summary(year, month):
         return sum((r["cols"][i] for r in rows), Decimal(0))
 
     return {
-        "year": year, "month": month, "saturdays": saturdays,
+        "year": year, "month": month, "start": start, "end": end,
+        "saturdays": saturdays,
         "trust_rows": trust_rows, "local_rows": local_rows,
         "trust_col_totals": [col_total(trust_rows, i) for i in range(len(saturdays))],
         "local_col_totals": [col_total(local_rows, i) for i in range(len(saturdays))],
         "trust_total": sum((r["total"] for r in trust_rows), Decimal(0)),
         "local_total": sum((r["total"] for r in local_rows), Decimal(0)),
     }
+
+
+def monthly_summary(year, month):
+    """OFFERING SUMMARY style: funds (rows) x Sabbaths (cols) + total, trust then
+    local. Only funds with giving in the month appear; parents excluded.
+    Numbered sub-accounts consolidate under their parent, same as
+    sabbath_statement — see numbered_subgroup_parent_map for why only the
+    numbered case rolls up."""
+    saturdays = _saturdays_in_month(year, month)
+    return _summary_for_saturdays(saturdays, year=year, month=month)
+
+
+def period_summary(start, end):
+    """Same offering-summary layout for an arbitrary inclusive date range —
+    used when a remittance period spills across months."""
+    saturdays = saturdays_covering_period(start, end)
+    return _summary_for_saturdays(saturdays, start=start, end=end)

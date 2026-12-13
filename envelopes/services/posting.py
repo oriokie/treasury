@@ -33,8 +33,32 @@ from giving.models import Transaction
 
 from ..models import Envelope, EnvelopeLine
 
+# Display order for envelope grid / Excel fund columns. Matching is
+# case-insensitive and tolerates the common LCB naming variants so a church
+# that named the fund "Local Church Budget" still gets it in the preferred
+# slot rather than sorted alphabetically among the locals.
 PREFERRED = ["Tithe", "Combined Offering", "Camp Meeting", "Development",
-             "LCB – Local Church Budget"]
+             "Local Church Budget", "LCB – Local Church Budget",
+             "LCB - Local Church Budget", "LCB"]
+
+
+def preferred_column_rank(label):
+    """Sort key that puts PREFERRED fund names first, in that order.
+
+    Unrecognised names sort after the preferred block, alphabetically. Used by
+    the Sabbath/month Excel export (column rearrange only — posting logic is
+    untouched) and available anywhere else a fund list should follow the same
+    church-facing order.
+    """
+    n = (label or "").strip().lower()
+    # Canonical preferred order (one slot for LCB under any common name).
+    order = ["tithe", "combined offering", "camp meeting", "development",
+             "local church budget"]
+    if n == "lcb" or "local church budget" in n:
+        n = "local church budget"
+    if n in order:
+        return (0, order.index(n))
+    return (1, n)
 
 
 def _is_building(name):
@@ -161,14 +185,9 @@ def column_catalog(for_import=False):
             c["default"] = c["key"] in rank_of
         return cols
 
-    pref = [p.lower() for p in PREFERRED]
-
-    def rank(c):
-        n = c["name"].lower()
-        return (0, pref.index(n)) if n in pref else (1, c["label"].lower())
-    cols.sort(key=rank)
+    cols.sort(key=lambda c: preferred_column_rank(c["name"]))
     for c in cols:
-        c["default"] = c["name"].lower() in set(pref)
+        c["default"] = preferred_column_rank(c["name"])[0] == 0
     return cols
 
 

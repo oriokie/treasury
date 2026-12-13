@@ -2,13 +2,34 @@
 {% block title %}Offering summary · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head no-print"><div><h1>Collection / Offering Summary</h1><div class="sub">{{ CHURCH_NAME }} · {{ month_label }}</div></div>
-<div class="btn-row"><a class="btn btn-ghost btn-sm" href="?year={{ year }}&month={{ month }}&export=csv">Export CSV</a><button class="btn btn-sm" onclick="window.print()">⎙ Print (landscape)</button></div></div>
+<div class="btn-row">
+  <a class="btn btn-sm" href="?{% if period_mode == 'range' %}start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}{% else %}year={{ year }}&month={{ month }}{% endif %}{% if pending %}&pending={{ pending.id }}{% endif %}&export=xlsx">⬇ Excel</a>
+  <a class="btn btn-ghost btn-sm" href="?{% if period_mode == 'range' %}start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}{% else %}year={{ year }}&month={{ month }}{% endif %}{% if pending %}&pending={{ pending.id }}{% endif %}&export=csv">Export CSV</a>
+  <button class="btn btn-sm" onclick="window.print()">⎙ Print (landscape)</button>
+</div></div>
 
 <form method="get" class="filters no-print">
-  <div class="f"><label>Year</label><input name="year" value="{{ year }}" class="field" style="width:90px"></div>
-  <div class="f"><label>Month</label><input name="month" value="{{ month }}" class="field" style="width:70px"></div>
+  <div class="f"><label>From</label><input type="date" name="start" value="{% if period_mode == 'range' %}{{ start|date:'Y-m-d' }}{% endif %}" class="field" title="Optional custom start — use for periods that spill across months"></div>
+  <div class="f"><label>To</label><input type="date" name="end" value="{% if period_mode == 'range' %}{{ end|date:'Y-m-d' }}{% endif %}" class="field" title="Optional custom end"></div>
+  <div class="f"><label>Or month</label>
+    <input type="number" name="year" value="{{ year }}" class="field" style="width:90px" min="2000" max="2100" title="Year">
+    <input type="number" name="month" value="{{ month }}" class="field" style="width:70px" min="1" max="12" title="Month">
+  </div>
+  {% if pending_periods %}
+  <div class="f"><label>Pending remittance</label>
+    <select name="pending" class="field field--select" style="min-width:180px" onchange="if(this.value){ this.form.start.value=''; this.form.end.value=''; this.form.submit(); }">
+      <option value="">— select period —</option>
+      {% for p in pending_periods %}
+      <option value="{{ p.id }}" {% if pending and pending.id == p.id %}selected{% endif %}>{{ p.get_period_display }}{% if p.deadline %} (due {{ p.deadline|date:"d M Y" }}){% endif %}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% endif %}
   <button class="btn btn-sm">View</button>
 </form>
+{% if period_mode == 'range' %}
+<p class="help no-print">Showing Sabbaths covering <strong>{{ start|date:"d M Y" }}</strong> to <strong>{{ end|date:"d M Y" }}</strong>{% if pending %} ({{ pending.get_period_display }}){% endif %}. Adjust the dates when a remittance period spills across months.</p>
+{% endif %}
 
 <div class="print-sheet"><div class="print-scale">
   <div class="print-head">

@@ -233,6 +233,28 @@ class WorkflowTests(_Seed):
         problems = bsvc.submit_batch(b, self.assistant)
         self.assertTrue(problems)
 
+    def test_submit_drops_empty_trailing_rows(self):
+        """Blank grid rows (auto-sequenced receipts, no name) must not reach
+        review — they clutter the batch and claim receipt numbers on screen."""
+        b, _ = bsvc.get_or_create_draft(self.assistant, None, SAB)
+        bsvc.autosave_rows(b, [
+            {"line_no": 1, "receipt_no": "E1", "contributor_name": "Jane Doe",
+             "channel": "CASH", "manual_total": "100",
+             "amounts": {str(self.tithe.id): "100"}},
+            {"line_no": 2, "receipt_no": "E2", "contributor_name": "",
+             "channel": "CASH", "manual_total": None, "amounts": {}},
+            {"line_no": 3, "receipt_no": "E3", "contributor_name": "  ",
+             "channel": "CASH", "manual_total": None, "amounts": {}},
+        ])
+        self.assertEqual(b.rows.count(), 3)
+        problems = bsvc.submit_batch(b, self.assistant)
+        self.assertFalse(problems)
+        b.refresh_from_db()
+        self.assertEqual(b.status, EnvelopeBatch.Status.REVIEW)
+        self.assertEqual(b.rows.count(), 1)
+        self.assertEqual(b.rows.get().receipt_no, "E1")
+        self.assertEqual(b.rows.get().line_no, 1)
+
     def test_full_happy_path_posts_correctly(self):
         b = self._draft_with_row()
         self.assertFalse(bsvc.submit_batch(b, self.assistant))

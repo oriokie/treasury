@@ -27,13 +27,18 @@ from statements.services.importer import _resolve   # reuse, never diverge
 _REVERSAL_FETCH_DAYS = 31
 
 
-def _movement_row(*, date, amount, direction, mpesa_ref, raw_narration):
+def _movement_row(*, date, amount, direction, mpesa_ref, raw_narration,
+                  core_ref=None, receipt=None):
     """One movement in the shape the statement importer's row-pairing reads.
 
     The importer works on parsed statement rows (credit/debit columns, a date, a
     reference and the narration); the live feed works on Transactions. Rendering
     a Transaction back into a row is what lets both be handed to the same
     predicate instead of a second one being written for this side.
+
+    ``core_ref`` and ``receipt`` travel with the row so a Cooperative Bank
+    reversal that re-uses only the Core Ref (and not the Channel REF) still
+    pairs — the same rule the file importer applies via ``_row_bank_refs``.
     """
     amt = abs(amount or Decimal(0))
     is_credit = direction == Transaction.Direction.CREDIT
@@ -41,11 +46,13 @@ def _movement_row(*, date, amount, direction, mpesa_ref, raw_narration):
             "credit": amt if is_credit else Decimal(0),
             "debit": Decimal(0) if is_credit else amt,
             "mpesa_ref": (mpesa_ref or "").strip().upper() or None,
+            "core_ref": (core_ref or "").strip().upper() or None,
+            "receipt": (receipt or "").strip().upper() or None,
             "raw_narration": raw_narration or ""}
 
 
 def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
-                          bank_account):
+                          bank_account, core_ref=None, receipt=None):
     """The earlier transaction this inbound event is undoing, or None.
 
     A bank entry made in ERROR and then undone is a NON-EVENT: the bank credits
@@ -68,10 +75,8 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
     back into statement rows and handed to the importer's own
     `_reversal_row_pairs`, so there is still exactly one definition of "these two
     entries are the bank undoing itself" — opposite direction, equal amount,
-    close in time, and either a shared bank reference or a narration that says
-    so. A keyword is required, and that conservatism is the point: a false
-    positive here suppresses real income, which is far worse than leaving a
-    genuine reversal unrecognised.
+    close in time, and either a shared bank reference (Channel REF, Core Ref or
+    receipt) or a narration that says so.
     """
     from statements.services.importer import _reversal_row_pairs
 
@@ -93,11 +98,13 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
                           date__gte=date - window, date__lte=date + window)
                   .order_by("-date", "-id"))
     incoming = _movement_row(date=date, amount=amount, direction=direction,
-                             mpesa_ref=mpesa_ref, raw_narration=raw_narration)
+                             mpesa_ref=mpesa_ref, raw_narration=raw_narration,
+                             core_ref=core_ref, receipt=receipt)
     for cand in candidates[:50]:
-        earlier = _movement_row(date=cand.date, amount=cand.amount,
-                                direction=cand.direction, mpesa_ref=cand.mpesa_ref,
-                                raw_narration=cand.raw_narration)
+        earlier = _movement_row(
+            date=cand.date, amount=cand.amount, direction=cand.direction,
+            mpesa_ref=cand.mpesa_ref, raw_narration=cand.raw_narration,
+            core_ref=cand.core_ref, receipt=cand.bank_receipt)
         if _reversal_row_pairs([incoming, earlier]):
             return cand
     return None
@@ -175,7 +182,8 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
     # simply pair two rows it holds at once.
     reversal_of = _reversal_counterpart(
         date=date, amount=amount, direction=direction, mpesa_ref=mpesa_ref,
-        raw_narration=raw_narration, bank_account=bank_account)
+        raw_narration=raw_narration, bank_account=bank_account,
+        core_ref=core_ref, receipt=bank_receipt)
 
     loan_hit = None
     if is_credit and reversal_of is None:
