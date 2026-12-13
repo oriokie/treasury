@@ -242,6 +242,24 @@ def looks_like_reversal(text):
     return bool(_REVERSAL_WORDS.search(text or ""))
 
 
+def _line_bank_refs(line):
+    """Every bank-issued handle a register line carries.
+
+    Same set the statement importer uses via ``_row_bank_refs``: Channel REF /
+    M-Pesa receipt, Core Ref, and the receipt column. Comparing only the first
+    segment of ``dedup_key`` missed pairs that share a Core Ref while carrying
+    different Channel REFs (the Co-operative Bank reversal shape), which then
+    flagged both halves as ``MISSING_IN_LEDGER`` after the importer correctly
+    skipped them.
+    """
+    refs = set()
+    for v in (line.mpesa_ref, line.core_ref, getattr(line, "receipt", "") or ""):
+        s = (v or "").strip().upper()
+        if s:
+            refs.add(s)
+    return refs
+
+
 def _reversal_pairs(lines):
     """Pairs of statement lines where one reverses the other.
 
@@ -252,8 +270,8 @@ def _reversal_pairs(lines):
 
     Two lines pair when they are opposite in direction, equal in amount, within
     a few days of each other, and at least one of them SAYS it is a reversal —
-    or they share a bank reference, which is the bank telling us the same thing
-    more precisely.
+    or they share a bank reference (Channel REF, Core Ref or receipt), which is
+    the bank telling us the same thing more precisely.
     """
     by_amount = {}
     for ln in lines:
@@ -267,6 +285,7 @@ def _reversal_pairs(lines):
         for a in group:
             if a.pk in used:
                 continue
+            a_refs = _line_bank_refs(a)
             for b in group:
                 if b.pk in used or b.pk == a.pk:
                     continue
@@ -276,11 +295,7 @@ def _reversal_pairs(lines):
                     continue
                 if abs((a.date - b.date).days) > 7:
                     continue
-                # the reversal debit carries the same bank reference as the credit
-                # it undoes — compare the reference itself, not the direction-tagged key
-                same_ref = bool(a.dedup_key
-                                and a.dedup_key.split("|")[0] == b.dedup_key.split("|")[0]
-                                and not a.dedup_key.startswith("SYN|"))
+                same_ref = bool(a_refs and (a_refs & _line_bank_refs(b)))
                 says_so = (looks_like_reversal(a.raw_narration)
                            or looks_like_reversal(b.raw_narration))
                 if not (same_ref or says_so):
