@@ -159,7 +159,24 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
                 direction=direction).exists():
             return None, "duplicate"
 
-    # avoid the core_ref UNIQUE collision when a batch shares one core_ref
+    # Is the bank undoing one of its own earlier entries? If so this event is one
+    # half of a NON-EVENT and must not be allocated to a fund, matched to a
+    # member or counted as income — and neither must the entry it undoes, which
+    # is already on the books. Both are marked below; see `_reversal_counterpart`
+    # for why the live feed has to look backwards where the file importer can
+    # simply pair two rows it holds at once.
+    #
+    # Match against the BANK's own Core Ref BEFORE any uniqueness suffix is
+    # applied for storage. A reversing debit that re-uses the credit's Core Ref
+    # would otherwise be rewritten to ``CB…-S1`` and fail to pair with the
+    # original ``CB…``, leaving the mistaken credit counted as income.
+    reversal_of = _reversal_counterpart(
+        date=date, amount=amount, direction=direction, mpesa_ref=mpesa_ref,
+        raw_narration=raw_narration, bank_account=bank_account,
+        core_ref=core_ref, receipt=bank_receipt)
+
+    # avoid the core_ref UNIQUE collision when a batch shares one core_ref —
+    # storage only; reversal pairing above already used the bank's original.
     if core_ref and Transaction.objects.filter(
             Q(core_ref=core_ref) | Q(core_ref__startswith=f"{core_ref}-S")).exists():
         n = 1
@@ -173,17 +190,6 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
     campaign_group = ""
     status = Transaction.Status.REVIEW
     attributed_via_code = False
-
-    # Is the bank undoing one of its own earlier entries? If so this event is one
-    # half of a NON-EVENT and must not be allocated to a fund, matched to a
-    # member or counted as income — and neither must the entry it undoes, which
-    # is already on the books. Both are marked below; see `_reversal_counterpart`
-    # for why the live feed has to look backwards where the file importer can
-    # simply pair two rows it holds at once.
-    reversal_of = _reversal_counterpart(
-        date=date, amount=amount, direction=direction, mpesa_ref=mpesa_ref,
-        raw_narration=raw_narration, bank_account=bank_account,
-        core_ref=core_ref, receipt=bank_receipt)
 
     loan_hit = None
     if is_credit and reversal_of is None:

@@ -232,6 +232,32 @@ class LiveFeedReversalTests(TestCase):
         self.assertTrue(Transaction.objects.get(core_ref="CB_CORE_X").is_reversed)
         self.assertTrue(Transaction.objects.get(core_ref="CB_CORE_Y").is_reversed)
 
+    def test_shared_core_ref_pairs_before_uniqueness_suffix(self):
+        """A reversing debit that re-uses the credit's Core Ref must pair on
+        that bank reference even though storage renames the second row to
+        ``…-S1`` to satisfy uniqueness."""
+        from datetime import date
+        from statements.services.ingest import ingest_event
+
+        ingest_event(
+            date=date(2026, 8, 1), amount=Decimal("4200"),
+            direction=Transaction.Direction.CREDIT, reference="tithe",
+            phone="254709", name="BANK ERROR",
+            raw_narration="OTHER~441211#tithe~254709~MPESAC2B~BANK ERROR",
+            core_ref="CB_SHARED_1", bank_receipt="RCPT_A",
+            mpesa_ref="OTHERAAAAA1", bank_account=self.account)
+        ingest_event(
+            date=date(2026, 8, 2), amount=Decimal("4200"),
+            direction=Transaction.Direction.DEBIT, reference="",
+            phone="", name="",
+            raw_narration="TO CLEAR DUPLICATE POSTING",
+            core_ref="CB_SHARED_1", bank_receipt="RCPT_B",
+            mpesa_ref="OTHERBBBBB2", bank_account=self.account)
+        credit = Transaction.objects.get(core_ref="CB_SHARED_1")
+        debit = Transaction.objects.get(core_ref="CB_SHARED_1-S1")
+        self.assertTrue(credit.is_reversed)
+        self.assertTrue(debit.is_reversed)
+
     def test_a_reversal_does_not_reach_back_past_the_pairing_window(self):
         """Close in time is part of the rule, and the rule is the importer's:
         a charge from two months ago is not what today's reversal is undoing."""

@@ -255,6 +255,28 @@ class ReversalTests(TestCase):
         self.assertEqual(si.reversals_skipped, 2)
         self.assertEqual(Transaction.objects.filter(statement_import=si).count(), 0)
 
+    def test_register_also_pairs_same_core_ref_without_a_keyword(self):
+        """The register must use the same ref-set rule as the importer — otherwise
+        a skipped reversal pair is flagged MISSING_IN_LEDGER on both halves."""
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Posting Date", "Value Date", "Core Ref", "Narration",
+                    "Channel REF", "Debit Amount", "Credit Amount", "Running Balance"])
+        w.writerow(["2026-11-02", "2026-11-02", "CB0687157261102",
+                    "UGIFT11111~441211#tithe~254700~MPESAC2B~BANK ERROR",
+                    "UGIFT11111", "0.00", "5,000.00", "5,000.00"])
+        w.writerow(["2026-11-03", "2026-11-03", "CB0687157261102",
+                    "TO CLEAR DUPLICATE POSTING",
+                    "SYBINSE00044253294320261103", "5,000.00", "0.00", "0.00"])
+        data = buf.getvalue().encode()
+        reg_bank.import_file(self.account, filename="same_ref.csv",
+                             user=self.treasurer, path_or_bytes=data)
+        reg_bank.recheck(self.account)
+        self.assertEqual(
+            RegisterException.objects.filter(
+                status=RegisterException.Status.OPEN).count(), 0,
+            "same-Core-Ref reversal halves must not raise missing-in-ledger")
+
 
 # ===========================================================================
 # Item 6 — the case statement (built to CASE_68.docx)
