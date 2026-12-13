@@ -412,10 +412,33 @@ def autosave_rows(batch, rows_payload):
 # Workflow transitions
 # ===========================================================================
 
+def drop_empty_rows(batch):
+    """Remove trailing / unused grid rows that have no contributor name.
+
+    The ledger keeps blank receipt-sequenced rows so the cashier can keep
+    typing; those rows are not errors (see ``row_is_active``). Once the batch
+    is submitted for review they are clutter — and a blank row that still
+    carries an auto-assigned receipt number can confuse the review screen.
+    Dropping them here (and only here) leaves drafts free to keep spare rows
+    while review/post only ever see real entries.
+    """
+    empty_ids = [r.id for r in batch.rows.all()
+                 if not row_is_active(r.contributor_name, r.amounts)]
+    if empty_ids:
+        EnvelopeBatchRow.objects.filter(id__in=empty_ids).delete()
+        # Keep display order contiguous after the prune.
+        for i, r in enumerate(batch.rows.order_by("line_no", "id"), start=1):
+            if r.line_no != i:
+                r.line_no = i
+                r.save(update_fields=["line_no"])
+    return len(empty_ids)
+
+
 def submit_batch(batch, user):
     problems = validate_batch_for_submit(batch)
     if problems:
         return problems
+    drop_empty_rows(batch)
     batch.status = EnvelopeBatch.Status.REVIEW
     batch.submitted_by = user
     batch.submitted_at = dt.datetime.now(dt.timezone.utc)

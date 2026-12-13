@@ -215,7 +215,8 @@ class ReversalTests(TestCase):
         """The safety rail. A church that receives 5,000 on Monday and pays a
         5,000 supplier on Tuesday has two perfectly real movements, and silently
         erasing both because they cancel out would be far worse than leaving a
-        genuine reversal unrecognised. A narration keyword is REQUIRED."""
+        genuine reversal unrecognised. Without a shared bank reference or a
+        narration keyword, they must both stand."""
         data = _csv([
             ["2026-09-01", "UGIFT99999~x#tithe~254700~C2B~A GIVER", "5000", "", "5000"],
             ["2026-09-02", "CHQ 000777 A SUPPLIER", "", "5000", "0"],
@@ -227,6 +228,32 @@ class ReversalTests(TestCase):
         self.assertEqual(si.reversals_skipped, 0,
                          "two real, unrelated movements were wrongly treated as a "
                          "reversal simply because they cancelled out")
+
+    def test_same_core_ref_debit_and_credit_pair_without_a_keyword(self):
+        """Co-operative Bank often re-issues the reversing debit under the SAME
+        Core Ref as the mistaken credit, with no REVERSAL word in the narration.
+        Matching only on Channel REF / M-Pesa receipt left those pairs posting
+        as income; Core Ref must count as the shared bank reference too."""
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Posting Date", "Value Date", "Core Ref", "Narration",
+                    "Channel REF", "Debit Amount", "Credit Amount", "Running Balance"])
+        w.writerow(["2026-11-02", "2026-11-02", "CB0687157261102",
+                    "UGIFT11111~441211#tithe~254700~MPESAC2B~BANK ERROR",
+                    "UGIFT11111", "0.00", "5,000.00", "5,000.00"])
+        # Narration deliberately has NO reversal keyword — pairing must rest
+        # on the shared Core Ref alone.
+        w.writerow(["2026-11-03", "2026-11-03", "CB0687157261102",
+                    "TO CLEAR DUPLICATE POSTING",
+                    "SYBINSE00044253294320261103", "5,000.00", "0.00", "0.00"])
+        data = buf.getvalue().encode()
+        si = StatementImport.objects.create(
+            uploaded_by=self.treasurer, filename="same_ref.csv",
+            bank_account=self.account)
+        imp_svc.run_import(si, path_or_bytes=data, filename="same_ref.csv")
+        si.refresh_from_db()
+        self.assertEqual(si.reversals_skipped, 2)
+        self.assertEqual(Transaction.objects.filter(statement_import=si).count(), 0)
 
 
 # ===========================================================================

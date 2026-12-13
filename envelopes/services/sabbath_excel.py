@@ -47,6 +47,8 @@ def _entry_columns(envs):
                 dept = subgroup_parent.get(l.department_id, l.department)
                 present.setdefault(("dept", dept.id), dept)
 
+    from .posting import preferred_column_rank
+
     entry_cols = []
     for key, val in present.items():
         if key[0] == "split":
@@ -60,14 +62,20 @@ def _entry_columns(envs):
                             if p.id == d.id}
             entry_cols.append({
                 "label": d.name, "is_trust": d.is_trust, "ids": ids})
-    entry_cols.sort(key=lambda c: (not c["is_trust"], c["label"]))
+    # Preferred funds (Tithe, Combined Offering, Camp Meeting, Development,
+    # Local Church Budget) lead the sheet; everything else follows. Posting is
+    # untouched — this is column order only.
+    entry_cols.sort(key=lambda c: (*preferred_column_rank(c["label"]),
+                                   not c["is_trust"], c["label"].lower()))
 
     present_real = {}
     for e in envs:
         for l in e.lines.all():
             dept = subgroup_parent.get(l.department_id, l.department)
             present_real[dept.id] = dept
-    funds = sorted(present_real.values(), key=lambda d: (not d.is_trust, d.name))
+    funds = sorted(present_real.values(),
+                   key=lambda d: (*preferred_column_rank(d.name),
+                                  not d.is_trust, d.name.lower()))
     return entry_cols, funds, subgroup_parent
 
 

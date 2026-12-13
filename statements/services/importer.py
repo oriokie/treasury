@@ -184,16 +184,36 @@ def verify_running_balance(rows):
                   f"across {len(have)} rows.")
 
 
+def _row_bank_refs(row):
+    """Every bank-issued handle a parsed statement row carries.
+
+    A Cooperative Bank reversal of its own mistake re-uses the *same*
+    reference the credit carried — sometimes the Channel REF / M-Pesa
+    receipt, sometimes only the Core Ref. Matching on ``mpesa_ref`` alone
+    left Core-Ref-only pairs unrecognised, so both halves posted and income
+    was overstated by the bank's mistake. Placeholder channel values
+    (STKPUSH, …) are already normalised away by the parser.
+    """
+    refs = set()
+    for key in ("mpesa_ref", "core_ref", "receipt"):
+        v = (row.get(key) or "").strip().upper()
+        if v:
+            refs.add(v)
+    return refs
+
+
 def _reversal_row_pairs(rows):
     """Indices of parsed rows that form a reversal pair — the bank's own error,
     undone. Same rule as `statements.services.register._reversal_pairs`: opposite
     direction, equal amount, within a week, and a narration that SAYS so (or a
     shared bank reference, which is the bank saying it more precisely).
 
-    A keyword is required. A church that receives a 5,000 gift on Monday and pays
-    a 5,000 supplier on Tuesday has two perfectly real movements, and silently
-    erasing both because they cancel out would be far worse than leaving a genuine
-    reversal unrecognised.
+    A keyword OR a shared reference is required. A church that receives a 5,000
+    gift on Monday and pays a 5,000 supplier on Tuesday has two perfectly real
+    movements, and silently erasing both because they cancel out would be far
+    worse than leaving a genuine reversal unrecognised — but when the bank
+    itself re-issues the debit under the same Core Ref / Channel REF / receipt
+    as the credit, that *is* the bank telling us the pair is one non-event.
     """
     from statements.services.register import looks_like_reversal
 
@@ -205,6 +225,7 @@ def _reversal_row_pairs(rows):
     for i, a in enumerate(rows):
         if i in used or not _amt(a):
             continue
+        a_refs = _row_bank_refs(a)
         for j, b in enumerate(rows):
             if j in used or j == i:
                 continue
@@ -212,8 +233,7 @@ def _reversal_row_pairs(rows):
                 continue
             if a.get("date") and b.get("date") and abs((a["date"] - b["date"]).days) > 7:
                 continue
-            same_ref = bool(a.get("mpesa_ref")
-                            and a.get("mpesa_ref") == b.get("mpesa_ref"))
+            same_ref = bool(a_refs and (a_refs & _row_bank_refs(b)))
             says_so = (looks_like_reversal(a.get("raw_narration"))
                        or looks_like_reversal(b.get("raw_narration")))
             if not (same_ref or says_so):

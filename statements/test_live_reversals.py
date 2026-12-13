@@ -191,8 +191,9 @@ class LiveFeedReversalTests(TestCase):
         """The same rail the importer has: a church that receives 5,000 on
         Monday and pays a 5,000 supplier on Tuesday has two perfectly real
         movements. Erasing both because they cancel out is far worse than
-        leaving a genuine reversal unrecognised, so a keyword is REQUIRED —
-        and a false positive here suppresses real income."""
+        leaving a genuine reversal unrecognised — without a shared bank
+        reference or a narration keyword they must both stand, and a false
+        positive here suppresses real income."""
         self._post(TransactionId="CB_OK_1", EventType="CREDIT", Amount="5000",
                    PaymentRef="08082026_8",
                    Narration="UGIFT99999~441211#tithe~254703~MPESAC2B~A GIVER")
@@ -205,6 +206,31 @@ class LiveFeedReversalTests(TestCase):
         income = (Transaction.objects.confirmed_credits()
                   .aggregate(t=Sum("amount"))["t"] or Decimal(0))
         self.assertEqual(income, Decimal("5000"))
+
+    def test_shared_mpesa_ref_pairs_without_a_reversal_keyword(self):
+        """Ingest path: the reversing debit re-uses the credit's M-Pesa / channel
+        ref with no REVERSAL word. ``bank_receipt`` stays unique per half (CBS
+        TransactionIds differ) while ``mpesa_ref`` is shared — that shared ref
+        must still pair them through ``_row_bank_refs``."""
+        from datetime import date
+        from statements.services.ingest import ingest_event
+
+        ingest_event(
+            date=date(2026, 8, 1), amount=Decimal("7500"),
+            direction=Transaction.Direction.CREDIT, reference="tithe",
+            phone="254709", name="BANK ERROR",
+            raw_narration="UGIFT55555~441211#tithe~254709~MPESAC2B~BANK ERROR",
+            core_ref="CB_CORE_X", bank_receipt="RCPT_X_UNIQUE",
+            mpesa_ref="UGIFT55555", bank_account=self.account)
+        ingest_event(
+            date=date(2026, 8, 2), amount=Decimal("7500"),
+            direction=Transaction.Direction.DEBIT, reference="",
+            phone="", name="",
+            raw_narration="TO CLEAR DUPLICATE POSTING",
+            core_ref="CB_CORE_Y", bank_receipt="RCPT_Y_UNIQUE",
+            mpesa_ref="UGIFT55555", bank_account=self.account)
+        self.assertTrue(Transaction.objects.get(core_ref="CB_CORE_X").is_reversed)
+        self.assertTrue(Transaction.objects.get(core_ref="CB_CORE_Y").is_reversed)
 
     def test_a_reversal_does_not_reach_back_past_the_pairing_window(self):
         """Close in time is part of the rule, and the rule is the importer's:
