@@ -952,45 +952,6 @@ understands that it covers a group. *Priority: Low.*
 
 ---
 
-## 132. Eight shared CSS classes are still used but never defined — OPEN
-
-`core.test_css_contract` was added in v3.20.0 after `.panel` and `.table` were
-found to be used across 38 templates with no definition anywhere. The same audit
-found nine more classes used in three or more templates that nothing defines
-(`callout` since fixed), so every screen using the remaining eight renders that
-element unstyled and nothing complains. Re-checked against the current test run: the
-same eight are still exactly the ones in `KNOWN_UNDEFINED` — the ratchet has neither
-grown nor shrunk — but two rows' template counts have drifted since this was written,
-both because `templates/intelligence/workspace.html` was reworked in an unrelated UI
-pass and stopped using either class (not because either was fixed):
-
-| class | templates | examples |
-|---|---|---|
-| `ph-sub` | 8 | `cashbook/petty_cash.html`, `reports/board_report.html`, `reports/cash_flows.html` |
-| `u-sm` | 4 (was 5) | `cashbook/payment_register.html`, `reports/component_catalogue.html`, `reports/metrics_catalogue.html` |
-| `btn-link` | 3 (was 4) | `reports/designer_edit.html`, `reports/designer_list.html`, `reports/schedule_list.html` |
-| `btn-primary` | 4 | `cashbook/fund_budget.html`, `elder_dashboard.html` |
-| `form-check` | 4 | `cashbook/advance_form.html`, `cashbook/expense_detail.html` |
-| `field-label` | 3 | `accounts/profile_form.html`, `giving/campaign_list.html` |
-| `head-actions` | 3 | `assets/board.html`, `reports/collections_detail.html` |
-| `report-table` | 3 | `reports/changes_in_net_assets.html`, `reports/collections_summary.html` |
-
-They are held in `KNOWN_UNDEFINED` in that test as a ratchet: the list may shrink
-and must never grow. Each needs deciding individually — some are near-misses for
-a class that already exists and does the job (`btn-primary` for `.btn`,
-`field-label` for the `.form-row label` rule, `report-table` for `.ledger`),
-which should be corrected in the template rather than given a second definition.
-Others (`ph-sub`, `head-actions`) look like genuine components that were never
-written and should be defined in `app.css`.
-
-**The general lesson.** A missing CSS class is silent by construction: the page
-loads, the markup is valid, and the only symptom is that a screen quietly looks
-unfinished. No render test, no status-code check and no review of the diff will
-show it, because nothing is wrong with the template — the definition is missing
-somewhere else entirely.
-
----
-
 ## 133. The demo seed creates payables but no suppliers — OPEN
 
 `seed_demo` creates open payables (e.g. "Mwangi Hardware") as free text with no
@@ -1241,7 +1202,6 @@ current source:
 | 128b | Batch expense entry has no draft or resume | Low |
 | 129a | A shared batch charge cannot be edited as a batch | Low |
 | 137d | Read-gated-view write sweep should become a standing guard test | Low |
-| 132 | Eight shared CSS classes used but never defined | Open (ratchet) |
 | 133 | Demo seed creates payables but no suppliers | Open |
 | 134 | Board report and executive overview bypass the Semantic Reporting Layer | Open |
 | 135 | Remaining lazy foreign keys on two screens (down from three) | Open (bounded) |

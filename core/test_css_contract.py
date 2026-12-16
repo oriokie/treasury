@@ -44,11 +44,9 @@ STYLESHEET = BASE / "static" / "css" / "app.css"
 SHARED_THRESHOLD = 3
 
 # Pre-existing gaps, outside the scope of the change that added this rule.
-# Tracked in docs/recommendations.md (#117). Shrink only.
-KNOWN_UNDEFINED = {
-    "btn-link", "btn-primary", "field-label", "form-check",
-    "head-actions", "ph-sub", "report-table", "u-sm",
-}
+# Tracked in docs/recommendations.md (#132). Shrink only. Emptied in full: the
+# last eight were defined or, for `btn-primary`, struck from the templates.
+KNOWN_UNDEFINED = set()
 
 CLASS_IN_CSS = re.compile(r"\.([A-Za-z][\w-]*)")
 # Only literal class attributes. Anything containing template syntax is skipped:
@@ -163,6 +161,13 @@ class ComponentsIntroducedForThePortalStayDefinedTests(SimpleTestCase):
         ("panel-amber", "accent rail on action-needed panels"),
         ("entry-grid", "the add-a-row forms under the payables registers"),
         ("field-xs", "inline settle-a-payable amount inputs"),
+        ("ph-sub", "the period line on printed statement letterheads"),
+        ("head-actions", "the action buttons in report and asset page headers"),
+        ("btn-link", "inline row actions on the report designer and schedules"),
+        ("field-label", "labels on the campaign, profile and correction forms"),
+        ("form-check", "checkboxes on the advance, expense and pattern forms"),
+        ("u-sm", "small text in catalogue tables and snapshot cards"),
+        ("report-table", "figure alignment on the financial statements"),
     ]
 
     def test_each_component_is_defined(self):
