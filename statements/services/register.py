@@ -29,6 +29,42 @@ def _is_mpesa_receipt(v):
     return bool(v and _MPESA_RECEIPT_RE.match(v))
 
 
+# The bank writes one Core Ref two ways. A statement prints CB0400914261119
+# (CB, a seven-digit sequence, then YYMMDD); the real-time feed sends the same
+# entry's TransactionId as CB0400914_19112026 (DDMMYYYY after an underscore).
+# Lines with no M-Pesa receipt (cheques, charges) are identified by that
+# reference alone, so unless both spellings are recognised a cheque that
+# arrived on the feed is posted a second time by the month's statement.
+_STMT_CORE_RE = _re.compile(r"^(CB\d{7})(\d{2})(\d{2})(\d{2})$")
+_FEED_CORE_RE = _re.compile(r"^(CB\d{7})_(\d{2})(\d{2})(\d{4})$")
+
+
+def core_ref_variants(ref):
+    """Every spelling of one bank Core Ref: as given, and in the other format."""
+    v = (ref or "").strip().upper()
+    if not v:
+        return []
+    out = [v]
+    m = _STMT_CORE_RE.match(v)
+    if m:
+        seq, yy, mm, dd = m.groups()
+        out.append(f"{seq}_{dd}{mm}20{yy}")
+    m = _FEED_CORE_RE.match(v)
+    if m:
+        seq, dd, mm, yyyy = m.groups()
+        out.append(f"{seq}{yyyy[2:]}{mm}{dd}")
+    return out
+
+
+def core_ref_q(ref, field="core_ref"):
+    """Q for a stored Core Ref that is this bank reference, in either spelling,
+    bare or with a "-S<n>" storage suffix."""
+    q = Q(pk__in=[])
+    for v in core_ref_variants(ref):
+        q |= Q(**{f"{field}__iexact": v}) | Q(**{f"{field}__istartswith": f"{v}-S"})
+    return q
+
+
 def dedup_key(row):
     """The bank's own unique identifier for a line.
 
@@ -242,24 +278,6 @@ def looks_like_reversal(text):
     return bool(_REVERSAL_WORDS.search(text or ""))
 
 
-def _line_bank_refs(line):
-    """Every bank-issued handle a register line carries.
-
-    Same set the statement importer uses via ``_row_bank_refs``: Channel REF /
-    M-Pesa receipt, Core Ref, and the receipt column. Comparing only the first
-    segment of ``dedup_key`` missed pairs that share a Core Ref while carrying
-    different Channel REFs (the Co-operative Bank reversal shape), which then
-    flagged both halves as ``MISSING_IN_LEDGER`` after the importer correctly
-    skipped them.
-    """
-    refs = set()
-    for v in (line.mpesa_ref, line.core_ref, getattr(line, "receipt", "") or ""):
-        s = (v or "").strip().upper()
-        if s:
-            refs.add(s)
-    return refs
-
-
 def _reversal_pairs(lines):
     """Pairs of statement lines where one reverses the other.
 
@@ -268,43 +286,20 @@ def _reversal_pairs(lines):
     paid, and treating either half as real puts income in the books that never
     existed.
 
-    Two lines pair when they are opposite in direction, equal in amount, within
-    a few days of each other, and at least one of them SAYS it is a reversal —
-    or they share a bank reference (Channel REF, Core Ref or receipt), which is
-    the bank telling us the same thing more precisely.
+    The rule is the statement importer's (`_reversal_row_pair_list`), so the
+    register exempts exactly the lines the importer declined to post: opposite
+    direction, equal amount, within a week, and either a shared bank reference
+    (Channel REF, Core Ref or receipt) or a narration that says so — the latter
+    only when it can mean one entry and no other.
     """
-    by_amount = {}
-    for ln in lines:
-        by_amount.setdefault(abs(ln.signed_amount), []).append(ln)
+    from statements.services.importer import _reversal_row_pair_list
 
-    pairs = []
-    used = set()
-    for amount, group in by_amount.items():
-        if amount == 0:
-            continue
-        for a in group:
-            if a.pk in used:
-                continue
-            a_refs = _line_bank_refs(a)
-            for b in group:
-                if b.pk in used or b.pk == a.pk:
-                    continue
-                if (a.credit or 0) and not (b.debit or 0):
-                    continue
-                if (a.debit or 0) and not (b.credit or 0):
-                    continue
-                if abs((a.date - b.date).days) > 7:
-                    continue
-                same_ref = bool(a_refs and (a_refs & _line_bank_refs(b)))
-                says_so = (looks_like_reversal(a.raw_narration)
-                           or looks_like_reversal(b.raw_narration))
-                if not (same_ref or says_so):
-                    continue
-                pairs.append((a, b))
-                used.add(a.pk)
-                used.add(b.pk)
-                break
-    return pairs
+    lines = list(lines)
+    rows = [{"date": ln.date, "credit": ln.credit, "debit": ln.debit,
+             "mpesa_ref": ln.mpesa_ref, "core_ref": ln.core_ref,
+             "receipt": getattr(ln, "receipt", "") or "",
+             "raw_narration": ln.raw_narration} for ln in lines]
+    return [(lines[i], lines[j]) for i, j in _reversal_row_pair_list(rows)]
 
 
 def _txn_keys(txn):
@@ -339,6 +334,9 @@ def _txn_keys(txn):
             # a split part carries "XY9-S1"; the bank only ever knew "XY9"
             out.add(v.split("-S")[0])
             out.add(v)
+            # a feed-delivered Core Ref is spelled differently from the
+            # statement's (see `core_ref_variants`)
+            out.update(core_ref_variants(v.split("-S")[0]))
     return out
 
 

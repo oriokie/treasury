@@ -52,7 +52,8 @@ def _movement_row(*, date, amount, direction, mpesa_ref, raw_narration,
 
 
 def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
-                          bank_account, core_ref=None, receipt=None):
+                          bank_account, core_ref=None, receipt=None,
+                          exclude_import=None):
     """The earlier transaction this inbound event is undoing, or None.
 
     A bank entry made in ERROR and then undone is a NON-EVENT: the bank credits
@@ -78,7 +79,7 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
     close in time, and either a shared bank reference (Channel REF, Core Ref or
     receipt) or a narration that says so.
     """
-    from statements.services.importer import _reversal_row_pairs
+    from statements.services.importer import pick_reversal_counterpart
 
     if amount is None or not amount:
         return None
@@ -97,17 +98,24 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
                           is_reversed=False, is_reversal=False,
                           date__gte=date - window, date__lte=date + window)
                   .order_by("-date", "-id"))
+    if exclude_import is not None:
+        candidates = candidates.exclude(statement_import=exclude_import)
     incoming = _movement_row(date=date, amount=amount, direction=direction,
                              mpesa_ref=mpesa_ref, raw_narration=raw_narration,
                              core_ref=core_ref, receipt=receipt)
-    for cand in candidates[:50]:
-        earlier = _movement_row(
-            date=cand.date, amount=cand.amount, direction=cand.direction,
-            mpesa_ref=cand.mpesa_ref, raw_narration=cand.raw_narration,
-            core_ref=cand.core_ref, receipt=cand.bank_receipt)
-        if _reversal_row_pairs([incoming, earlier]):
-            return cand
-    return None
+    cands = list(candidates[:50])
+    # A stored Core Ref may carry a "-S1" storage suffix; the bank only ever
+    # issued the bare reference, so that is what is compared.
+    earlier = [_movement_row(
+        date=c.date, amount=c.amount, direction=c.direction,
+        mpesa_ref=c.mpesa_ref, raw_narration=c.raw_narration,
+        core_ref=(c.core_ref or "").split("-S")[0] or None,
+        receipt=c.bank_receipt) for c in cands]
+    # Every candidate is weighed together, not one at a time: a reversal that
+    # quotes no reference must not be paired when several gifts of that amount
+    # could be the one it means (see `pick_reversal_counterpart`).
+    idx = pick_reversal_counterpart(incoming, earlier)
+    return cands[idx] if idx is not None else None
 
 
 def ingest_event(*, date, amount, direction, reference, phone, name, raw_narration,
@@ -135,7 +143,7 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
     bank_receipt = (bank_receipt or "").strip().upper() or None
     mpesa_ref = (mpesa_ref or "").strip().upper() or None
 
-    from statements.services.register import _is_mpesa_receipt
+    from statements.services.register import _is_mpesa_receipt, core_ref_q
 
     # database-level dedup (the bank re-delivers until it gets a 2XX).
     #
@@ -147,17 +155,29 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
     # So an unseen unique receipt is always new; and a core_ref match only counts
     # as a duplicate when the AMOUNT and DIRECTION also match — otherwise it is a
     # sibling line in the same batch and must not be dropped.
-    if bank_receipt and Transaction.objects.filter(bank_receipt=bank_receipt).exists():
+    #
+    # A receipt match only counts in the SAME direction. When the bank reverses
+    # a gift it can quote the gift's own M-Pesa receipt on the reversing debit;
+    # treating that as a repeat of the credit threw the reversal away and left
+    # the mistaken credit counted as income.
+    if bank_receipt and Transaction.objects.filter(
+            bank_receipt=bank_receipt, direction=direction).exists():
         return None, "duplicate"
 
     receipt_is_unique = _is_mpesa_receipt(bank_receipt)
     if not receipt_is_unique and core_ref:
-        base = core_ref
         if Transaction.objects.filter(
-                Q(core_ref__iexact=base) | Q(core_ref__istartswith=f"{base}-S"),
+                core_ref_q(core_ref),
                 amount=abs(amount),
                 direction=direction).exists():
             return None, "duplicate"
+
+    # bank_receipt is UNIQUE on Transaction: a reversal quoting the original's
+    # receipt keeps it on mpesa_ref / the narration, not on bank_receipt.
+    # Reversal pairing below still compares the receipt the bank sent.
+    bank_receipt_sent = bank_receipt
+    if bank_receipt and Transaction.objects.filter(bank_receipt=bank_receipt).exists():
+        bank_receipt = None
 
     # Is the bank undoing one of its own earlier entries? If so this event is one
     # half of a NON-EVENT and must not be allocated to a fund, matched to a
@@ -173,7 +193,7 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
     reversal_of = _reversal_counterpart(
         date=date, amount=amount, direction=direction, mpesa_ref=mpesa_ref,
         raw_narration=raw_narration, bank_account=bank_account,
-        core_ref=core_ref, receipt=bank_receipt)
+        core_ref=core_ref, receipt=bank_receipt_sent)
 
     # avoid the core_ref UNIQUE collision when a batch shares one core_ref —
     # storage only; reversal pairing above already used the bank's original.
