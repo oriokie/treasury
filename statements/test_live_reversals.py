@@ -284,8 +284,11 @@ class LiveFeedReversalTests(TestCase):
         self.assertFalse(Transaction.objects.get(core_ref="CB_AMT_2").is_reversed)
 
     def test_one_reversal_undoes_one_entry_and_not_every_entry_like_it(self):
-        """Two identical mistaken credits and a single reversal: the reversal
-        cannot cancel both, or the second real credit disappears with it."""
+        """Two credits of the same amount and a single reversal that quotes no
+        reference: the reversal must never cancel both, or a real credit
+        disappears with it. Nor may it pick one: nothing says which gift the
+        bank means, and guessing marks a real member's gift as the bank's
+        mistake. Both stay, and the debit waits in review for a person."""
         self._post(TransactionId="CB_TWO_1", EventType="CREDIT", Amount="3000",
                    PaymentRef="11082026_1",
                    Narration="UTWO1111111~441211#tithe~254706~MPESAC2B~GIVER ONE")
@@ -298,7 +301,5 @@ class LiveFeedReversalTests(TestCase):
                    Narration="REVERSAL OF WRONG CREDIT POSTED IN ERROR")
         reversed_count = Transaction.objects.filter(
             core_ref__in=["CB_TWO_1", "CB_TWO_2"], is_reversed=True).count()
-        self.assertEqual(reversed_count, 1)
-        income = (Transaction.objects.confirmed_credits()
-                  .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        self.assertEqual(income, Decimal("3000"), "one real gift survives")
+        self.assertEqual(reversed_count, 0)
+        self.assertFalse(Transaction.objects.get(core_ref="CB_TWO_3").is_reversed)

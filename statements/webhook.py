@@ -157,7 +157,21 @@ class CbsEventWebhookView(View):
         # idempotency: the bank re-delivers on non-2XX, so an already-seen event
         # is acknowledged with 200. A redelivery (or late attach) may still carry
         # StkGiver — apply it without creating a second transaction.
+        #
+        # A reversal can arrive under the SAME TransactionId as the entry it
+        # undoes, with the opposite EventType. That is a new movement, not a
+        # redelivery: acknowledging it as "Already received" dropped it before
+        # reversal pairing ran, and the mistaken credit stayed counted as income.
+        # It is stored as "<TransactionId>:<EventType>" (the column is unique)
+        # and is itself deduplicated under that id on redelivery.
+        event_type_sent = str(payload.get("EventType") or "").strip().upper()
+        event_id = txn_id
         existing = BankEvent.objects.filter(cbs_transaction_id=txn_id).first()
+        if (existing is not None and event_type_sent in ("DEBIT", "CREDIT")
+                and existing.event_type in ("DEBIT", "CREDIT")
+                and existing.event_type != event_type_sent):
+            event_id = f"{txn_id}:{event_type_sent}"[:80]
+            existing = BankEvent.objects.filter(cbs_transaction_id=event_id).first()
         if existing is not None:
             if giver:
                 apply_to_bank_event(existing, giver,
@@ -188,7 +202,7 @@ class CbsEventWebhookView(View):
                                  payload.get("TransactionDate"))
 
         evt = BankEvent.objects.create(
-            cbs_transaction_id=txn_id,
+            cbs_transaction_id=event_id,
             acct_no=str(payload.get("AcctNo") or "")[:40],
             amount=amount if amount is not None else None,
             event_type=event_type[:10],
@@ -252,7 +266,7 @@ class CbsEventWebhookView(View):
                 evt.transaction = txn
             evt.save(update_fields=["status", "transaction"] if txn is not None
                      else ["status"])
-            apply_pending_for(txn_id, evt, bank_name=bank_name)
+            apply_pending_for(event_id, evt, bank_name=bank_name)
             if giver:
                 apply_to_bank_event(evt, giver, bank_name=bank_name)
             return _reply("200", "Already received.", 200)
@@ -260,7 +274,7 @@ class CbsEventWebhookView(View):
         evt.status = BankEvent.Status.PROCESSED
         evt.transaction = txn
         evt.save(update_fields=["status", "transaction"])
-        apply_pending_for(txn_id, evt, bank_name=bank_name)
+        apply_pending_for(event_id, evt, bank_name=bank_name)
         if giver:
             apply_to_bank_event(evt, giver, bank_name=bank_name)
         elif event_type == "CREDIT":

@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from django.db import transaction as db_tx
 from django.db.models import Q
+from django.utils import timezone
 
 from core.utils import sabbath_week_of
 from departments.models import Department
@@ -202,48 +203,132 @@ def _row_bank_refs(row):
     return refs
 
 
-def _reversal_row_pairs(rows):
-    """Indices of parsed rows that form a reversal pair — the bank's own error,
-    undone. Same rule as `statements.services.register._reversal_pairs`: opposite
-    direction, equal amount, within a week, and a narration that SAYS so (or a
-    shared bank reference, which is the bank saying it more precisely).
+def _row_amt(r):
+    return (r.get("credit") or Decimal(0)) - (r.get("debit") or Decimal(0))
+
+
+def reversal_link(a, b):
+    """How strongly two parsed rows look like one entry and its reversal.
+
+    Returns "ref" when they share a bank reference, "keyword" when only a
+    narration says so, or None when they are not a reversal pair at all.
+    Opposite direction, equal amount and at most a week apart are required
+    either way.
+    """
+    from statements.services.register import looks_like_reversal
+
+    amt = _row_amt(a)
+    if not amt or amt != -_row_amt(b):
+        return None
+    if a.get("date") and b.get("date") and abs((a["date"] - b["date"]).days) > 7:
+        return None
+    a_refs = _row_bank_refs(a)
+    if a_refs and (a_refs & _row_bank_refs(b)):
+        return "ref"
+    if (looks_like_reversal(a.get("raw_narration"))
+            or looks_like_reversal(b.get("raw_narration"))):
+        return "keyword"
+    return None
+
+
+def _pick_keyword_partner(k_row, candidates):
+    """The one row a keyword-only reversal can safely be paired with, or None.
+
+    A narration that says "REVERSAL" but quotes no reference the church has on
+    file names an amount and nothing else. With several gifts of that amount in
+    the week (a statement can hold dozens of 500s), pairing it with whichever
+    came first or last would mark a real member's gift as the bank's mistake.
+    So a keyword pairs only when exactly one row fits; if several do, a row that
+    also says so is preferred when it alone does; otherwise nothing is paired
+    and the line goes to review like any other.
+    """
+    from statements.services.register import looks_like_reversal
+
+    if len(candidates) == 1:
+        return candidates[0]
+    saying = [c for c in candidates if looks_like_reversal(c[1].get("raw_narration"))]
+    if len(saying) == 1:
+        return saying[0]
+    return None
+
+
+def _reversal_row_pair_list(rows):
+    """(i, j) index pairs of rows that form a reversal pair — the bank's own
+    error, undone. The register's `_reversal_pairs` asks this same function.
+
+    Two passes. First, rows that share a bank reference (Channel REF, Core Ref
+    or receipt): the bank telling us precisely which entry it is undoing.
+    Then rows whose narration says it is a reversal but quotes nothing we can
+    match: those pair only when the match is unambiguous (see
+    `_pick_keyword_partner`).
 
     A keyword OR a shared reference is required. A church that receives a 5,000
     gift on Monday and pays a 5,000 supplier on Tuesday has two perfectly real
     movements, and silently erasing both because they cancel out would be far
-    worse than leaving a genuine reversal unrecognised — but when the bank
-    itself re-issues the debit under the same Core Ref / Channel REF / receipt
-    as the credit, that *is* the bank telling us the pair is one non-event.
+    worse than leaving a genuine reversal unrecognised.
     """
     from statements.services.register import looks_like_reversal
 
-    def _amt(r):
-        return (r.get("credit") or Decimal(0)) - (r.get("debit") or Decimal(0))
+    buckets = {}
+    for i, r in enumerate(rows):
+        amt = _row_amt(r)
+        if amt:
+            buckets.setdefault(abs(amt), []).append(i)
 
+    pairs, used = [], set()
+    # pass 1: a shared bank reference
+    for idxs in buckets.values():
+        for i in idxs:
+            if i in used:
+                continue
+            for j in idxs:
+                if j == i or j in used:
+                    continue
+                if reversal_link(rows[i], rows[j]) == "ref":
+                    pairs.append((i, j))
+                    used.update((i, j))
+                    break
+    # pass 2: a narration that says so, only when unambiguous
+    for idxs in buckets.values():
+        for k in idxs:
+            if k in used or not looks_like_reversal(rows[k].get("raw_narration")):
+                continue
+            cands = [(j, rows[j]) for j in idxs
+                     if j != k and j not in used
+                     and reversal_link(rows[k], rows[j]) is not None]
+            hit = _pick_keyword_partner(rows[k], cands)
+            if hit is not None:
+                pairs.append((k, hit[0]))
+                used.update((k, hit[0]))
+    return pairs
+
+
+def _reversal_row_pairs(rows):
+    """Indices of parsed rows that are either half of a reversal pair."""
     out = set()
-    used = set()
-    for i, a in enumerate(rows):
-        if i in used or not _amt(a):
-            continue
-        a_refs = _row_bank_refs(a)
-        for j, b in enumerate(rows):
-            if j in used or j == i:
-                continue
-            if _amt(a) != -_amt(b):
-                continue
-            if a.get("date") and b.get("date") and abs((a["date"] - b["date"]).days) > 7:
-                continue
-            same_ref = bool(a_refs and (a_refs & _row_bank_refs(b)))
-            says_so = (looks_like_reversal(a.get("raw_narration"))
-                       or looks_like_reversal(b.get("raw_narration")))
-            if not (same_ref or says_so):
-                continue
-            out.add(i)
-            out.add(j)
-            used.add(i)
-            used.add(j)
-            break
+    for i, j in _reversal_row_pair_list(rows):
+        out.update((i, j))
     return out
+
+
+def pick_reversal_counterpart(incoming, earlier_rows):
+    """Index into ``earlier_rows`` of the entry ``incoming`` reverses, or None.
+
+    Used where one new line has to be matched against entries already on the
+    books (the live feed, and a statement whose reversal falls in a later
+    month than the entry it undoes). Same rule as `_reversal_row_pair_list`:
+    a shared reference wins, the first one listed (callers list most recent
+    first); a keyword-only match counts only when it is unambiguous.
+    """
+    keyword = []
+    for idx, row in enumerate(earlier_rows):
+        link = reversal_link(incoming, row)
+        if link == "ref":
+            return idx
+        if link == "keyword":
+            keyword.append((idx, row))
+    hit = _pick_keyword_partner(incoming, keyword)
+    return hit[0] if hit is not None else None
 
 
 def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_account=None,
@@ -262,7 +347,7 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
     import_obj.total_rows = len(rows)
     import_obj.save(update_fields=["total_rows"])
 
-    imported = dup = queued = failed = reversals_skipped = 0
+    imported = dup = queued = failed = reversals_skipped = reversals_linked = 0
     row_errors = []
     # core_ref is UNIQUE on Transaction, but a bank can share one core_ref across
     # several distinct receipts in one batch (see the dedup note below). These
@@ -317,7 +402,8 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
         # under CB0170485260413). Deduping on that key, rather than on the bare
         # core_ref, is what stops those distinct lines collapsing into one and
         # silently dropping money.
-        from statements.services.register import dedup_key, _is_mpesa_receipt
+        from statements.services.register import (dedup_key, _is_mpesa_receipt,
+                                                  core_ref_q)
         _up = lambda v: (v or "").strip().upper() or None
         line_key = dedup_key(row)
 
@@ -343,21 +429,39 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
         # receipt and a repeat of it (anywhere) is a duplicate.
         mref_is_shared = bool(mref_up and rcpt_up and mref_up != rcpt_up
                               and _is_mpesa_receipt(rcpt_up))
+        # Every match is in the SAME direction: a bank reversing a gift can quote
+        # the gift's own receipt on the reversing debit, and that debit is a new
+        # line, not a repeat of the credit.
+        _dir = (Transaction.Direction.DEBIT if _amt < 0
+                else Transaction.Direction.CREDIT)
+        rcpt_is_mpesa = _is_mpesa_receipt(rcpt_up)
         if rcpt_up:
-            already = Transaction.objects.filter(bank_receipt=rcpt_up).exists()
-        if not already and rcpt_up and _is_mpesa_receipt(rcpt_up):
-            already = Transaction.objects.filter(mpesa_ref__iexact=rcpt_up).exists()
-        if not already and mref_up and not mref_is_shared:
-            already = (Transaction.objects.filter(bank_receipt=mref_up).exists()
-                       or Transaction.objects.filter(mpesa_ref__iexact=mref_up).exists())
-        if not already and core_ref:
-            base = core_ref.strip().upper()
             already = Transaction.objects.filter(
-                Q(core_ref__iexact=base) | Q(core_ref__istartswith=f"{base}-S"),
-                amount=abs(_amt),
-                direction=(Transaction.Direction.DEBIT if _amt < 0
-                           else Transaction.Direction.CREDIT),
-            ).exists()
+                bank_receipt=rcpt_up, direction=_dir).exists()
+        if not already and rcpt_up and rcpt_is_mpesa:
+            already = Transaction.objects.filter(
+                mpesa_ref__iexact=rcpt_up, direction=_dir).exists()
+        if not already and mref_up and not mref_is_shared:
+            already = (Transaction.objects.filter(
+                           bank_receipt=mref_up, direction=_dir).exists()
+                       or Transaction.objects.filter(
+                           mpesa_ref__iexact=mref_up, direction=_dir).exists())
+        if not already and core_ref:
+            # Same Core Ref (in either the statement's or the feed's spelling),
+            # amount and direction. But a mobile-banking batch puts several
+            # gifts under ONE Core Ref, and two of them can be the same amount
+            # (three KES 200 gifts on one batch is a real case). Each still has
+            # its own M-Pesa receipt, so an entry carrying a DIFFERENT receipt
+            # is a sibling in the batch, not this line imported before.
+            for other in Transaction.objects.filter(
+                    core_ref_q(core_ref), amount=abs(_amt), direction=_dir,
+            ).values_list("bank_receipt", flat=True):
+                other = (other or "").strip().upper()
+                if (rcpt_is_mpesa and _is_mpesa_receipt(other)
+                        and other != rcpt_up):
+                    continue
+                already = True
+                break
         # A line the bank gives NO unique handle at all — no M-Pesa receipt, no
         # channel ref, no Core Ref. Bare cheque and monthly-charge DEBITs on a
         # bank that leaves those columns blank are the common case, and with
@@ -380,6 +484,20 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
             dup += 1
             continue
         _line_keys_this_file.add(line_key)
+
+        # Does this line undo an entry already on the books from an EARLIER
+        # statement? A credit on 30 November reversed on 1 December lands in two
+        # files, so the in-file pairing above never sees both halves. The live
+        # feed has always looked back for this; the file import now asks the
+        # same question the same way (`ingest._reversal_counterpart`), using the
+        # bank's bare Core Ref before any storage suffix. Rows of THIS file are
+        # excluded: they were already weighed by the in-file pairing.
+        from statements.services.ingest import _reversal_counterpart
+        reversal_of = _reversal_counterpart(
+            date=row["date"], amount=abs(_amt), direction=_dir,
+            mpesa_ref=mref_up, raw_narration=row["raw_narration"],
+            bank_account=bank_account, core_ref=core_ref, receipt=rcpt_up,
+            exclude_import=import_obj)
 
         # core_ref and bank_receipt are UNIQUE columns. When a batch shares one
         # core_ref across several distinct lines, only the first stores it bare;
@@ -424,7 +542,7 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
                 attributed_via_code = False
 
                 loan_hit = None
-                if is_credit:
+                if is_credit and reversal_of is None:
                     # Loan narrations are recognised BEFORE ordinary allocation
                     # ('LOAN DEV' is a liability, never development income) and
                     # never create a church Member — a lender is its own entity.
@@ -456,14 +574,14 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
                 # ledger correct; getting the member right is what keeps the member's
                 # statement correct, and the first must never wait on the second.
                 ben_scheme = None
-                if is_credit and loan_hit is None:
+                if is_credit and loan_hit is None and reversal_of is None:
                     try:
                         from benevolent.services.allocation import detect_scheme
                         ben_scheme, _bk, _bs = detect_scheme(row["reference"])
                     except Exception:  # noqa: BLE001 — never break an import
                         ben_scheme = None
 
-                if is_credit and loan_hit is None:
+                if is_credit and loan_hit is None and reversal_of is None:
                     from members.services.matching import is_person_name
                     row_name = row["name"] or ""
                     if row_name and not is_person_name(row_name):
@@ -589,6 +707,13 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
                     bank_account=bank_account, confirmed=confirmed,
                     campaign=campaign, campaign_group=(campaign_group or ""),
                     attributed_via_code=attributed_via_code,
+                    # One half of the bank undoing itself across two statements:
+                    # recorded (the money moved) but never income. Both halves
+                    # are marked reversed, as the live feed does, so each signs
+                    # by its own direction and the pair nets to nothing.
+                    is_reversed=reversal_of is not None,
+                    reversed_at=(timezone.now() if reversal_of is not None
+                                 else None),
                     raw_narration=row["raw_narration"])
 
                 if split_fund is not None:
@@ -604,6 +729,14 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
                     txn = Transaction.objects.create(
                         amount=amount, department=dept, dev_group=dev_group,
                         core_ref=core_ref, bank_receipt=receipt, **common)
+                    if reversal_of is not None:
+                        # the earlier half: saving it withdraws its journal
+                        # entry through the ledger's post_save (see ingest.py)
+                        reversal_of.is_reversed = True
+                        reversal_of.reversed_at = timezone.now()
+                        reversal_of.save(update_fields=["is_reversed",
+                                                        "reversed_at"])
+                        reversals_linked += 1
 
                     if ben_scheme is not None and txn.confirmed:
                         # The money is banked and in the ledger. NOW work out whose
@@ -619,7 +752,9 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
                                 f"allocation failed ({type(_e).__name__}). The money is "
                                 f"in the fund; attach it to a member by hand.")
 
-                if status == Transaction.Status.REVIEW:
+                if reversal_of is not None:
+                    pass   # counted in reversals_linked, not as income or review
+                elif status == Transaction.Status.REVIEW:
                     queued += 1
                 else:
                     imported += 1
@@ -628,6 +763,11 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
             row_errors.append(f"{core_ref or receipt or row.get('date')}: "
                               f"{type(exc).__name__}: {str(exc)[:120]}")
 
+    if reversals_linked:
+        row_errors.insert(0, (
+            f"{reversals_linked} line(s) reverse an entry from an earlier "
+            f"statement. Both halves are recorded and marked reversed, so "
+            f"neither counts as income."))
     if row_errors:
         import_obj.error_detail = ((import_obj.error_detail or "") +
                                    "\n".join(row_errors[:25]))[:4000]
@@ -671,7 +811,8 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
     try:
         from cashbook.services.payments import auto_clear_cheques_for_debits
         debits = list(Transaction.objects.filter(
-            statement_import=import_obj, direction=Transaction.Direction.DEBIT))
+            statement_import=import_obj, direction=Transaction.Direction.DEBIT,
+            is_reversed=False))
         if debits:
             auto_clear_cheques_for_debits(debits, import_obj.uploaded_by)
     except Exception:  # noqa: BLE001
@@ -687,6 +828,7 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
         for t in Transaction.objects.filter(statement_import=import_obj,
                                              direction=Transaction.Direction.CREDIT,
                                              confirmed=True,
+                                             is_reversed=False,
                                              excluded_from_income=False):
             handle_new_contribution(t)
     except Exception:
