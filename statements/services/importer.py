@@ -376,6 +376,11 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
     # still recorded honestly — the money did leave and come back — while the
     # income never appears at all.
     reversal_rows = _reversal_row_pairs(rows)
+    # rows of this file by amount, for the cross-statement reversal lookback
+    _rows_by_amount = {}
+    for _i, _r in enumerate(rows):
+        if _i not in reversal_rows and _row_amt(_r):
+            _rows_by_amount.setdefault(abs(_row_amt(_r)), []).append(_i)
     cfg = SiteConfig.get()
     require_confirm = cfg.require_import_confirmation
     bank_account = bank_account or import_obj.bank_account or BankAccount.get_default()
@@ -497,7 +502,9 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
             date=row["date"], amount=abs(_amt), direction=_dir,
             mpesa_ref=mref_up, raw_narration=row["raw_narration"],
             bank_account=bank_account, core_ref=core_ref, receipt=rcpt_up,
-            exclude_import=import_obj)
+            exclude_import=import_obj,
+            pending_rows=[rows[j] for j in _rows_by_amount.get(abs(_amt), ())
+                          if j != _row_index])
 
         # core_ref and bank_receipt are UNIQUE columns. When a batch shares one
         # core_ref across several distinct lines, only the first stores it bare;

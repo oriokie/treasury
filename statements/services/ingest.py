@@ -53,7 +53,7 @@ def _movement_row(*, date, amount, direction, mpesa_ref, raw_narration,
 
 def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
                           bank_account, core_ref=None, receipt=None,
-                          exclude_import=None):
+                          exclude_import=None, pending_rows=()):
     """The earlier transaction this inbound event is undoing, or None.
 
     A bank entry made in ERROR and then undone is a NON-EVENT: the bank credits
@@ -104,6 +104,8 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
                              mpesa_ref=mpesa_ref, raw_narration=raw_narration,
                              core_ref=core_ref, receipt=receipt)
     cands = list(candidates[:50])
+    if not cands:
+        return None
     # A stored Core Ref may carry a "-S1" storage suffix; the bank only ever
     # issued the bare reference, so that is what is compared.
     earlier = [_movement_row(
@@ -114,8 +116,14 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
     # Every candidate is weighed together, not one at a time: a reversal that
     # quotes no reference must not be paired when several gifts of that amount
     # could be the one it means (see `pick_reversal_counterpart`).
-    idx = pick_reversal_counterpart(incoming, earlier)
-    return cands[idx] if idx is not None else None
+    #
+    # ``pending_rows`` are other lines of the statement being imported right
+    # now. They cannot be returned (they are not on the books, or were already
+    # weighed by the in-file pairing) but they still count as candidates: a
+    # keyword-only reversal with two gifts of its amount in this file and one in
+    # an earlier file is ambiguous, not a match for the earlier one.
+    idx = pick_reversal_counterpart(incoming, earlier + list(pending_rows))
+    return cands[idx] if idx is not None and idx < len(cands) else None
 
 
 def ingest_event(*, date, amount, direction, reference, phone, name, raw_narration,
@@ -165,6 +173,13 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
         return None, "duplicate"
 
     receipt_is_unique = _is_mpesa_receipt(bank_receipt)
+    # A reversal recorded first by a statement keeps the gift's receipt on
+    # mpesa_ref only (bank_receipt is unique and already the gift's), so the
+    # same debit arriving later on the feed is found there, as the importer
+    # does.
+    if receipt_is_unique and Transaction.objects.filter(
+            mpesa_ref__iexact=bank_receipt, direction=direction).exists():
+        return None, "duplicate"
     if not receipt_is_unique and core_ref:
         if Transaction.objects.filter(
                 core_ref_q(core_ref),
