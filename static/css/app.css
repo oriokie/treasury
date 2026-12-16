@@ -451,7 +451,7 @@ tr.is-danger td{background:var(--danger-soft)}
   .page-head,.ws-head{display:block!important;padding-bottom:.45rem;margin-bottom:.8rem}
   .page-head::after,.ws-head::after{border-top-color:#000;border-bottom-color:#666}
   .page-head .btn,.ws-head .btn,.page-head form,.ws-head form,
-  .page-head :is(.btn-row,.head-actions),.ws-head .ws-actions,.page-head .toolbar{display:none!important}
+  .page-head .btn-row,.page-head .head-actions,.ws-head .ws-actions,.page-head .toolbar{display:none!important}
   .shell{display:block}
   .main{display:block}
   .content{padding:0;max-width:none;margin:0;animation:none}
