@@ -350,17 +350,36 @@ def _refs(core_ref, mpesa_ref):
 
 
 def _ref_index(lines):
-    """(date, signed amount, reference) -> ids of held lines with no M-Pesa
-    receipt. A line with a receipt is identified by it, whatever the format."""
+    """(date, signed amount, reference) -> [(id, narration)] of held lines with
+    no M-Pesa receipt. A line with a receipt is identified by it, whatever the
+    format."""
     index = {}
     for ln in lines.values("id", "date", "credit", "debit", "core_ref",
-                           "mpesa_ref", "receipt"):
+                           "mpesa_ref", "receipt", "raw_narration"):
         if _is_mpesa_receipt((ln["receipt"] or "").strip().upper()):
             continue
         amt = (ln["credit"] or Decimal(0)) - (ln["debit"] or Decimal(0))
         for r in _refs(ln["core_ref"], ln["mpesa_ref"]):
-            index.setdefault((ln["date"], amt, r), []).append(ln["id"])
+            index.setdefault((ln["date"], amt, r), []).append(
+                (ln["id"], ln["raw_narration"] or ""))
     return index
+
+
+def _same_bank_text(a, b):
+    """Could two narrations be one bank line written in two layouts?
+
+    A bank journal can carry two different charges of one amount under one
+    reference (excise and another duty, say), told apart only by narration.
+    So the narrations must agree: the same cheque number when either names
+    one, otherwise one contains the other ("CHQ No.000442" and
+    "TREASURER CHQ No.000442")."""
+    ca, cb = _CHEQUE_RE.search(a or ""), _CHEQUE_RE.search(b or "")
+    if ca or cb:
+        return bool(ca and cb and
+                    (ca.group(1).lstrip("0") == cb.group(1).lstrip("0")))
+    na = _re.sub(r"\s+", " ", (a or "").strip().upper())
+    nb = _re.sub(r"\s+", " ", (b or "").strip().upper())
+    return na == nb or bool(na and nb and (na in nb or nb in na))
 
 
 def duplicate_lines(account):
@@ -383,9 +402,12 @@ def duplicate_lines(account):
             x = parent[x]
         return x
 
-    for ids in index.values():
-        for other in ids[1:]:
-            parent[find(other)] = find(ids[0])
+    for entries in index.values():
+        for n, (i, ti) in enumerate(entries):
+            find(i)
+            for j, tj in entries[n + 1:]:
+                if _same_bank_text(ti, tj):
+                    parent[find(j)] = find(i)
     groups = {}
     for i in parent:
         groups.setdefault(find(i), []).append(i)
@@ -430,9 +452,9 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
         account=account, uploaded_by=user, filename=filename[:255],
         rows_read=len(rows), notes=notes)
 
-    existing = set(
+    existing = dict(
         StatementLine.objects.filter(account=account)
-        .values_list("dedup_key", flat=True))
+        .values_list("dedup_key", "id"))
     # Lines with no M-Pesa receipt (cheques, charges) are keyed on reference +
     # amount + a narration fingerprint, and that key is only as stable as the
     # file. The same cheque exported in another format (another column layout,
@@ -460,14 +482,20 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
             # a line already in the register under EITHER key form is a duplicate:
             # this is what stops an upgrade of the key formula re-importing debits
             # that were stored under the old bare-reference key.
-            if any(k in existing for k in keys) or key in seen_this_file:
+            hit = next((existing[k] for k in keys if k in existing), None)
+            if hit is not None or key in seen_this_file:
+                # an exact match uses up its held line too, so the reference
+                # fallback below cannot match it a second time
+                if hit is not None:
+                    used_ref.add(hit)
                 dupes += 1
                 continue
             if not _is_mpesa_receipt((row.get("receipt") or "").strip().upper()):
                 amt = (row.get("credit") or Decimal(0)) - (row.get("debit") or Decimal(0))
                 held = [i for r in _refs(row.get("core_ref"), row.get("mpesa_ref"))
-                        for i in ref_index.get((row["date"], amt, r), ())
-                        if i not in used_ref]
+                        for i, text in ref_index.get((row["date"], amt, r), ())
+                        if i not in used_ref
+                        and _same_bank_text(text, row.get("raw_narration"))]
                 if held:
                     used_ref.add(held[0])
                     dupes += 1
