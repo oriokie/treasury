@@ -1,33 +1,86 @@
 {% extends 'base.html' %}{% load treasury_extras %}
 {% block title %}My requests · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
-    <div><div class="eyebrow">Claims and advances · {{ SITE_NAME }}</div>
-      <h1>My requests</h1>
-      <div class="period">Ask the treasurer to refund money you spent, or to advance money you need. You'll be told when each one is approved, returned or paid.</div></div>
-    <div class="rpt-actions no-print"><a class="btn btn-sm" href="#newRequest">New request</a></div>
-  </div><div class="rule"></div>
+<div class="page-head lr-head"><div><div class="eyebrow">Claims and advances</div>
+  <h1>My requests</h1>
+  <div class="sub">Ask the treasurer to refund money you spent, or to advance money you need. You'll be told when each one is approved, returned or paid.</div></div>
+  {% if can_request %}<div class="btn-row no-print"><a class="btn" href="#newRequest">＋ New request</a></div>{% endif %}
 </div>
 
-<div class="card u-mb"><div class="hd">Your requests</div><div class="bd">
-<table class="ledger compact" id="leaderRequests">
-  <thead><tr><th scope="col">Sent</th><th scope="col">Type</th><th scope="col">Fund</th><th scope="col">For</th><th scope="col" class="num">Amount</th><th scope="col">Status</th></tr></thead>
+{% if requests %}
+<div class="lr-stats" id="leaderRequestSummary">
+  <div class="stat"><div class="lbl">Waiting</div><div class="val">{{ summary.waiting }}</div>
+    <div class="foot">{% if summary.waiting %}{{ summary.waiting_amt|money }} with the treasurer{% else %}Nothing waiting{% endif %}</div></div>
+  <div class="stat accent"><div class="lbl">Approved</div><div class="val">{{ summary.approved }}</div>
+    <div class="foot">{% if summary.approved %}{{ summary.approved_amt|money }} to be paid{% else %}None awaiting payment{% endif %}</div></div>
+  <div class="stat{% if summary.returned %} warn{% endif %}"><div class="lbl">Returned to you</div><div class="val">{{ summary.returned }}</div>
+    <div class="foot">{% if summary.returned %}Needs your changes{% else %}All clear{% endif %}</div></div>
+  <div class="stat brass"><div class="lbl">Paid in {{ summary.year }}</div><div class="val">{{ summary.paid_amt|money }}</div>
+    <div class="foot">{{ summary.paid }} request{{ summary.paid|pluralize }}</div></div>
+</div>
+{% endif %}
+
+{% if returned %}
+<div class="card u-mb lr-attention" id="leaderRequestsReturned"><div class="hd">Returned to you <span class="pill pill-amber">{{ returned|length }}</span></div><div class="bd">
+  {% for r in returned %}<div class="lr-att-row">
+    <div><b>{{ r.description }}</b> <span class="muted">· {{ r.department.name }} · {{ r.amount|money }}</span>
+      {% if r.decision_note %}<div class="lr-note">“{{ r.decision_note }}”</div>{% endif %}</div>
+    <a class="btn btn-sm" href="{% url 'leader_request_detail' r.pk %}">Fix and resend</a>
+  </div>{% endfor %}
+</div></div>
+{% endif %}
+
+<div class="card u-mb"><div class="hd">Your requests
+  {% if requests %}<div class="lr-filter no-print" role="group" aria-label="Show">
+    <button type="button" class="active" data-show="all" aria-pressed="true">All</button>
+    <button type="button" data-show="open" aria-pressed="false">Open</button>
+    <button type="button" data-show="paid" aria-pressed="false">Paid</button>
+    <button type="button" data-show="closed" aria-pressed="false">Withdrawn</button>
+  </div>{% endif %}</div>
+<div class="bd lr-list">
+{% if requests %}
+<table class="ledger compact lr-table" id="leaderRequests">
+  <thead><tr><th scope="col">For</th><th scope="col">Fund</th><th scope="col">Sent</th><th scope="col" class="num">Amount</th><th scope="col">Status</th></tr></thead>
   <tbody>{% for r in requests %}
-  <tr><td>{{ r.created_at|date:"d M y" }}</td><td>{{ r.get_kind_display }}</td><td>{{ r.department.name }}</td>
-    <td><a class="link" href="{% url 'leader_request_detail' r.pk %}">{{ r.description|truncatechars:50 }}</a></td>
-    <td class="num mono">{{ r.amount|money }}</td>
-    <td><span class="pill {% if r.status == 'PAID' %}pill-green{% elif r.status == 'RETURNED' %}pill-amber{% elif r.status == 'CANCELLED' %}pill-grey{% endif %}">{{ r.get_status_display }}</span></td></tr>
-  {% empty %}<tr><td colspan="6" class="empty">You haven't sent any requests yet.</td></tr>{% endfor %}</tbody>
+  <tr data-state="{% if r.status == 'PAID' %}paid{% elif r.status == 'CANCELLED' %}closed{% else %}open{% endif %}">
+    <td class="lr-for"><span class="lr-kind lr-kind-{{ r.kind|lower }}" title="{{ r.get_kind_display }}">{% if r.kind == 'CLAIM' %}Claim{% else %}Advance{% endif %}</span>
+      <a class="link" href="{% url 'leader_request_detail' r.pk %}">{{ r.description|truncatechars:60 }}</a>
+      {% with n=r.attachments.all|length %}{% if n %}<span class="muted u-xs" title="Receipts attached"> · 📎 {{ n }}</span>{% endif %}{% endwith %}</td>
+    <td class="lr-fund">{{ r.department.name }}</td>
+    <td class="lr-date">{{ r.created_at|date:"d M Y" }}</td>
+    <td class="num mono lr-amt">{{ r.amount|money }}</td>
+    <td class="lr-status"><span class="pill {% if r.status == 'PAID' %}pill-green{% elif r.status == 'APPROVED' %}pill-blue{% elif r.status == 'RETURNED' %}pill-amber{% elif r.status == 'CANCELLED' %}pill-grey{% else %}lr-pill-wait{% endif %}">{{ r.get_status_display }}</span></td></tr>
+  {% endfor %}</tbody>
 </table>
+<p class="muted lr-none" hidden>Nothing to show here.</p>
+{% else %}
+<div class="lr-empty"><div class="lr-empty-ic" aria-hidden="true">🧾</div>
+  <b>You haven't sent any requests yet.</b>
+  <div class="muted">Spent church money from your own pocket? Send a claim with the receipt. Need money before an event? Ask for an advance.</div></div>
+{% endif %}
 </div></div>
 
 <div class="card" id="newRequest"><div class="hd">New request</div><div class="bd">
 {% if can_request %}
 <form method="post" enctype="multipart/form-data" id="newRequestForm">{% csrf_token %}
   {% include 'leaders/_request_form.html' %}
-  <div class="btn-row"><button class="btn">Send to the treasurer</button></div>
+  <div class="btn-row lr-submit"><button class="btn">Send to the treasurer</button></div>
 </form>
 {% else %}<p class="muted">You aren't assigned to a fund yet, so there is nothing to request against. Ask the treasurer to assign you.</p>{% endif %}
 </div></div>
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+(function(){
+  var bar=document.querySelector('.lr-filter'); if(!bar) return;
+  var rows=document.querySelectorAll('#leaderRequests tbody tr'), none=document.querySelector('.lr-none');
+  bar.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    bar.querySelectorAll('button').forEach(function(x){ x.classList.toggle('active',x===b); x.setAttribute('aria-pressed',x===b); });
+    var shown=0;
+    rows.forEach(function(r){ var ok=b.dataset.show==='all'||r.dataset.state===b.dataset.show; r.hidden=!ok; if(ok) shown++; });
+    none.hidden=shown>0;
+  });
+})();
+</script>
 {% endblock %}

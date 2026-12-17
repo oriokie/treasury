@@ -41,6 +41,18 @@ class FundRequestForm(forms.Form):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["department"].queryset = allowed_departments(user).order_by("name")
+        self.fields["department"].empty_label = "Choose a fund"
+        for name, f in self.fields.items():
+            if name != "kind":
+                f.widget.attrs.setdefault("class", "field")
+        attrs = {"amount": {"inputmode": "decimal", "placeholder": "0.00"},
+                 "description": {"placeholder": "e.g. Snacks for youth day"},
+                 "claimant": {"placeholder": "You", "autocomplete": "name"},
+                 "pay_to": {"placeholder": "07XX XXX XXX or bank details"},
+                 "phone": {"placeholder": "07XX XXX XXX", "inputmode": "tel",
+                           "autocomplete": "tel"}}
+        for name, a in attrs.items():
+            self.fields[name].widget.attrs.update(a)
 
     def clean(self):
         cd = super().clean()
@@ -86,9 +98,22 @@ class LeaderRequestListView(LeaderRequiredMixin, TemplateView):
             "department": self.request.GET.get("dept") or None,
             "phone": last.phone if last else "",
             "pay_to": last.pay_to if last else ""})
-        ctx["requests"] = (FundRequest.objects.filter(requested_by=user)
-                           .select_related("department").prefetch_related("attachments")[:100])
+        rows = list(FundRequest.objects.filter(requested_by=user)
+                    .select_related("department").prefetch_related("attachments")[:100])
+        ctx["requests"] = rows
         ctx["can_request"] = allowed_departments(user).exists()
+        S = FundRequest.Status
+        # The four questions a leader comes here to answer, at a glance.
+        waiting = [r for r in rows if r.status == S.SUBMITTED]
+        approved = [r for r in rows if r.status == S.APPROVED]
+        ctx["returned"] = [r for r in rows if r.status == S.RETURNED]
+        year = dt.date.today().year
+        paid = [r for r in rows if r.status == S.PAID and r.created_at.year == year]
+        ctx["summary"] = {
+            "waiting": len(waiting), "waiting_amt": sum(r.amount for r in waiting),
+            "approved": len(approved), "approved_amt": sum(r.amount for r in approved),
+            "returned": len(ctx["returned"]),
+            "paid": len(paid), "paid_amt": sum(r.amount for r in paid), "year": year}
         return ctx
 
     def post(self, request):

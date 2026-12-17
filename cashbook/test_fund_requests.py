@@ -311,6 +311,30 @@ class FundRequestTests(TestCase):
         sms.assert_called_once()
         self.assertIn("approved", sms.call_args[0][1])
 
+    def test_my_requests_page_summary_and_returned_list(self):
+        self._raise()
+        req = FundRequest.objects.get()
+        self.client.force_login(self.tr)
+        self.client.post(reverse("fund_request_act", args=[req.pk]),
+                         {"action": "return", "note": "Receipt is blurry"})
+        self.client.force_login(self.lead)
+        r = self.client.get(reverse("leader_requests"))
+        self.assertContains(r, 'id="leaderRequestSummary"')
+        self.assertContains(r, 'id="leaderRequestsReturned"')
+        self.assertContains(r, "Receipt is blurry")
+        self.assertContains(r, reverse("leader_request_detail", args=[req.pk]))
+        self.assertEqual(r.context["summary"]["returned"], 1)
+        self.assertContains(r, 'class="field"')
+        # the edit-and-resend page shares the form
+        d = self.client.get(reverse("leader_request_detail", args=[req.pk]))
+        self.assertContains(d, 'id="reqKind"')
+
+    def test_my_requests_page_empty_state(self):
+        self.client.force_login(self.lead)
+        r = self.client.get(reverse("leader_requests"))
+        self.assertContains(r, "haven't sent any requests yet")
+        self.assertNotContains(r, 'id="leaderRequestSummary"')
+
     def test_inbox_and_nav(self):
         self._raise()
         self.client.force_login(self.tr)
