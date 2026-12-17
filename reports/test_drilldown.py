@@ -92,3 +92,28 @@ class DrillDownTests(TestCase):
         self.assertIn("Expenses for Church Budget", a["text"])
         self.assertIn("850", a["text"])          # 600 + 300 - 50 refund
         self.assertIn(reverse("report_drill", args=["expenses"]), a["link"])
+
+    def test_unallocated_credits_are_left_out_like_the_report(self):
+        Transaction.objects.create(date=dt.date(2026, 3, 8), channel="CASH",
+                                   direction="CREDIT", amount=Decimal("999"),
+                                   confirmed=True, department=None)
+        rows = balances.department_summary(self.s, self.e)
+        _, items, all_rec = drilldown.rows("receipts", self.s, self.e)
+        self.assertEqual(all_rec, balances.totals(rows)["receipts"])
+        self.assertNotIn(Decimal("999"), [i["amount"] for i in items])
+
+    def test_assistant_all_time_links_to_all_time(self):
+        from core.services.assistant import _answer_rules
+        a = _answer_rules("list the expenses for all time")
+        self.assertIn("Expenses", a["text"])
+        self.assertIn("850", a["text"])
+        self.assertIn("period=all", a["link"])
+        r = self.c.get(a["link"])
+        self.assertEqual(r.status_code, 200)
+
+    def test_pending_expense_questions_keep_their_own_answer(self):
+        from core.services.assistant import _answer_rules
+        for q in ("which expenses are pending?", "list outstanding expenses"):
+            a = _answer_rules(q)
+            self.assertIn("awaiting payment", a["text"], q)
+            self.assertNotIn(reverse("report_drill", args=["expenses"]), a.get("link", ""), q)
