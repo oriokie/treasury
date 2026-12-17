@@ -15,6 +15,10 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_tx
 
 
+# states an instrument never leaves
+_FINAL_STATES = {"CANCELLED", "REJECTED", "VOIDED", "REVERSED", "EXPIRED",
+                 "STOPPED"}
+
 # event -> (resulting status, date field stamped by the event)
 _TRANSITIONS = {
     "APPROVE": ("APPROVED", None),
@@ -35,6 +39,43 @@ _NEEDS_ISSUED = {"PRESENT", "CLEAR", "REVERSE"}
 _BLOCKED_WHEN_CLEARED = {"APPROVE", "PREPARE", "ISSUE", "PRESENT", "CANCEL",
                          "REJECT", "VOID", "EXPIRE"}
 
+# The moves a person may make from the register, by the state the instrument
+# is in now. The service below stays permissive for system callers (imports,
+# remittance settlement, tests that walk a cheque straight to issued), but a
+# human clicking in the register must follow the approval chain: a draft is
+# approved before it is prepared or issued, and a cancelled, voided, reversed,
+# rejected or expired instrument is final — it is re-issued, never revived.
+REGISTER_MOVES = {
+    "APPROVE": {"DRAFT"},
+    "PREPARE": {"APPROVED"},
+    "ISSUE": {"APPROVED", "PREPARED"},
+    "PRESENT": {"ISSUED", "OUTSTANDING"},
+    "CLEAR": {"ISSUED", "OUTSTANDING", "PRESENTED"},
+    "CANCEL": {"DRAFT", "APPROVED", "PREPARED", "ISSUED", "OUTSTANDING",
+               "PRESENTED"},
+    "VOID": {"DRAFT", "APPROVED", "PREPARED", "ISSUED", "OUTSTANDING",
+             "PRESENTED"},
+    "REJECT": {"DRAFT", "APPROVED", "PREPARED"},
+    "EXPIRE": {"ISSUED", "OUTSTANDING", "PRESENTED"},
+    "REVERSE": {"CLEARED"},
+}
+
+
+def register_move_refusal(inst, event):
+    """Why a person may not make this move from the register, or "" if they
+    may. Kept beside the transitions so the rule and the buttons agree."""
+    event = (event or "").upper()
+    allowed = REGISTER_MOVES.get(event)
+    if allowed is None or inst.status in allowed:
+        return ""
+    if inst.status == "DRAFT" and event in ("PREPARE", "ISSUE"):
+        return "Approve this payment before it is prepared or issued."
+    if inst.status in _FINAL_STATES:
+        return (f"This payment is {inst.get_status_display().lower()} — that is "
+                f"final. Re-issue a replacement instead of changing it.")
+    return (f"A payment that is {inst.get_status_display().lower()} cannot be "
+            f"marked {_TRANSITIONS[event][0].lower()}.")
+
 
 @db_tx.atomic
 def apply_event(inst, event, user=None, *, on=None, comment="",
@@ -51,6 +92,13 @@ def apply_event(inst, event, user=None, *, on=None, comment="",
     new_status, date_field = _TRANSITIONS[event]
     on = on or dt.date.today()
 
+    if inst.status in _FINAL_STATES:
+        # a cancelled/voided/reversed cheque never comes back to life — it
+        # would reappear as outstanding on every reconciliation, or clear a
+        # bank debit that belongs to its replacement
+        raise ValidationError(
+            f"This payment is {inst.get_status_display().lower()} — that is "
+            f"final. Re-issue a replacement instead of changing it.")
     if inst.status == PaymentInstrument.Status.CLEARED \
             and event in _BLOCKED_WHEN_CLEARED:
         raise ValidationError(
@@ -196,6 +244,16 @@ def clear_for_bank_debit(txn, user, expenses=None):
                     bank_transaction=txn,
                     comment="Cleared by matched bank debit")
         cleared.append(inst)
+    # Instruments someone already marked cleared by hand in the register have
+    # no debit on them yet: this is that debit, so tie it on for the trail.
+    # Their status and cleared date stay as the person recorded them.
+    for inst in (PaymentInstrument.objects.filter(
+                    Q(expense_id__in=exp_ids) | Q(extra_expenses__id__in=exp_ids))
+                 .filter(status=PaymentInstrument.Status.CLEARED,
+                         bank_transaction__isnull=True)
+                 .distinct()):
+        inst.bank_transaction = txn
+        inst.save(update_fields=["bank_transaction"])
     return cleared
 
 
@@ -281,13 +339,29 @@ def _instrument_number_in_narration(number, narration, cheque_numbers):
       * the number appears literally in the narration;
       * the number with its leading zeros stripped appears in the narration.
     """
+    import re
     num = (number or "").strip().upper()
     if not num:
         return False
     bare = num.lstrip("0") or "0"
     if bare in cheque_numbers:
         return True
-    return any(v and v in narration for v in {num, num.lstrip("0")})
+    # A whole-number match, never a substring: cheque 12 must not "appear" in
+    # a narration about 1234 or account 5512. Digits are bounded by
+    # non-digits (so "CHQ412" and "No.000412" still match 412); a reference
+    # with letters in it (an M-Pesa code) is bounded by non-alphanumerics.
+    for v in {num, num.lstrip("0")}:
+        if not v:
+            continue
+        edge = r"\d" if v.isdigit() else r"[0-9A-Z]"
+        if v.isdigit():
+            # leading zeros the bank pads with are not a different number
+            pattern = rf"(?<!{edge})0*{re.escape(v.lstrip('0') or '0')}(?!{edge})"
+        else:
+            pattern = rf"(?<!{edge}){re.escape(v)}(?!{edge})"
+        if re.search(pattern, narration):
+            return True
+    return False
 
 
 def suggest_instrument_for_debit(txn):

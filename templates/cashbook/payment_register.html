@@ -6,7 +6,7 @@
 <div class="btn-row">
   <a class="btn btn-ghost btn-sm" href="{% url 'payment_outstanding' %}">Outstanding report</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'payment_analysis' %}">Analysis</a>
-  {% if can_enter_data %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="sync"><button class="btn btn-ghost btn-sm">⟳ Import from records</button></form>{% endif %}
+  {% if can_enter_data %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="sync"><button class="btn btn-ghost btn-sm">⟳ Import from records</button></form>{% endif %}
 </div></div>
 
 <div class="grid cols-4 u-mb">
@@ -48,19 +48,27 @@
   <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">🖶 Print</button>
 </form>
 
+{% if filtered_expense %}
+<div class="card u-mb"><div class="bd" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+  <div>Showing payments for expense <a class="link" href="{% url 'expense_detail' filtered_expense.id %}">{{ filtered_expense.voucher_no|default:filtered_expense.id }} · {{ filtered_expense.description|truncatechars:60 }}</a> ({{ CURRENCY }} {{ filtered_expense.amount|money }})</div>
+  <a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}">Show all payments</a>
+</div></div>
+{% endif %}
+
 <div class="card"><div class="hd">Payments</div><div class="bd">
 <div class="table-wrap"><table class="ledger">
   <thead><tr><th>Method / No.</th><th>Payee</th><th>Source</th><th>Fund</th><th class="num">Amount</th><th>Issued</th><th>Cleared</th><th>Status</th>{% if can_enter_data %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for c in cheques %}
+  {% with evs=c.events.all extras=c.extra_expenses.all %}
   <tr>
     <td><span class="pill pill-grey u-xs">{{ c.get_method_display }}</span> <span class="mono">{{ c.instrument_number|default:"—" }}</span>
-      {% if c.events.all %}<details class="u-inline"><summary class="link u-xs" style="cursor:pointer">history</summary>
-        <div class="help" style="min-width:230px">{% for ev in c.events.all %}
+      {% if evs %}<details class="u-inline"><summary class="link u-xs" style="cursor:pointer">history</summary>
+        <div class="help" style="min-width:230px">{% for ev in evs %}
           <div>{{ ev.on|date:"d/m/y" }} <strong>{{ ev.get_event_display }}</strong>{% if ev.user %} · {{ ev.user.username }}{% endif %}{% if ev.reference %} · {{ ev.reference }}{% endif %}{% if ev.comment %} — {{ ev.comment }}{% endif %}</div>
         {% endfor %}</div></details>{% endif %}</td>
     <td>{{ c.payee|default:"—" }}{% if c.signatory_1 %}<div class="help u-mt-0">✍ {{ c.signatory_1 }}{% if c.signatory_2 %}, {{ c.signatory_2 }}{% endif %}</div>{% endif %}</td>
-    <td class="u-xs">{% if c.expense_id %}<a class="link" href="{% url 'expense_detail' c.expense_id %}">{{ c.source_label|truncatechars:40 }}</a>{% if c.extra_expenses.count %} <span class="pill pill-blue u-xs" title="One payment covering several vouchers">+{{ c.extra_expenses.count }}</span>{% endif %}
+    <td class="u-xs">{% if c.expense_id %}<a class="link" href="{% url 'expense_detail' c.expense_id %}">{{ c.source_label|truncatechars:40 }}</a>{% if extras %} <span class="pill pill-blue u-xs" title="Also covers: {% for e in extras %}{{ e.voucher_no|default:e.id }}{% if not forloop.last %}, {% endif %}{% endfor %}">+{{ extras|length }}</span>{% endif %}
         {% elif c.remittance_batch_id %}<a class="link" href="{% url 'remittance_batch_detail' c.remittance_batch_id %}">{{ c.source_label|truncatechars:40 }}</a>
         {% else %}{{ c.source_label|truncatechars:40 }}{% endif %}</td>
     <td class="muted u-xs">{{ c.fund_names|default:"—" }}</td>
@@ -71,82 +79,214 @@
     <td>{% if c.status == 'CLEARED' %}<span class="pill pill-green u-xs">Cleared</span>
         {% elif c.status == 'VOIDED' or c.status == 'STOPPED' or c.status == 'CANCELLED' or c.status == 'REJECTED' or c.status == 'EXPIRED' %}<span class="pill pill-grey u-xs">{{ c.get_status_display }}</span>
         {% elif c.status == 'REVERSED' %}<span class="pill pill-red u-xs">Reversed</span>
-        {% elif c.status == 'DRAFT' %}<span class="pill pill-grey u-xs">Draft</span>
+        {% elif c.status == 'DRAFT' %}<span class="pill pill-grey u-xs" title="Needs approval before it can be printed or issued">Draft</span>
         {% elif c.status == 'APPROVED' or c.status == 'PREPARED' %}<span class="pill pill-blue u-xs">{{ c.get_status_display }}</span>
         {% else %}<span class="pill pill-amber u-xs">{{ c.get_status_display }}</span>{% endif %}</td>
     {% if can_enter_data %}<td class="u-nowrap u-right">
       {% if c.is_locked %}
-        <a class="link" href="{% url 'payment_print' c.id %}" target="_blank">Advice</a>{% if c.method == 'CHEQUE' %}
-        · <a class="link" href="{% url 'payment_print' c.id %}?mode=leaf" target="_blank" title="Print onto the real cheque leaf">On cheque</a>{% endif %}
-        {% if can_void %} · <form method="post" class="u-inline pay-act" data-verb="reverse" data-need-date="1">{% csrf_token %}<input type="hidden" name="action" value="reverse"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Reverse</button></form>{% endif %}
-      {% else %}
-        {% if c.status == 'DRAFT' and can_approve %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="approve"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Approve</button></form> · {% endif %}
-        {% if c.status == 'APPROVED' %}<form method="post" class="u-inline pay-act" data-verb="prepare">{% csrf_token %}<input type="hidden" name="action" value="prepare"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Prepare</button></form> · {% endif %}
-        {% if c.status == 'APPROVED' or c.status == 'PREPARED' %}<form method="post" class="u-inline pay-act" data-verb="issue" data-need-date="1">{% csrf_token %}<input type="hidden" name="action" value="issue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Issue</button></form> · {% endif %}
-        {% if c.status == 'ISSUED' or c.status == 'OUTSTANDING' %}<form method="post" class="u-inline pay-act" data-verb="present" data-need-date="1">{% csrf_token %}<input type="hidden" name="action" value="present"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Present</button></form> · {% endif %}
-        {% if c.is_outstanding and can_clear %}<form method="post" class="u-inline pay-act" data-verb="clear" data-need-date="1" data-date-label="Bank clearance date (from the statement)">{% csrf_token %}<input type="hidden" name="action" value="clear"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link"><strong>Clear</strong></button></form> · {% endif %}
+        <a class="link" href="{% url 'payment_print' c.id %}" target="_blank">Advice</a>
+        {% if can_void %} · <form method="post" class="u-inline pay-act" data-verb="Reverse" data-need-date="1" data-need-comment="1" data-danger="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reverse"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Reverse</button></form>{% endif %}
+      {% elif c.status == 'DRAFT' %}
+        {% if can_approve %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="approve"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Approve</button></form>{% else %}<span class="muted u-xs">awaiting approval</span>{% endif %}
+        {% if can_void %} · <form method="post" class="u-inline pay-act" data-verb="Delete this draft" data-danger="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Delete</button></form>{% endif %}
+      {% elif c.status == 'APPROVED' or c.status == 'PREPARED' or c.is_outstanding %}
+        {% if c.status == 'APPROVED' %}<form method="post" class="u-inline pay-act" data-verb="Prepare" data-need-date="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="prepare"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Prepare</button></form> · {% endif %}
+        {% if c.status == 'APPROVED' or c.status == 'PREPARED' %}<form method="post" class="u-inline pay-act" data-verb="Issue" data-need-date="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="issue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Issue</button></form> · {% endif %}
+        {% if c.status == 'ISSUED' or c.status == 'OUTSTANDING' %}<form method="post" class="u-inline pay-act" data-verb="Present" data-need-date="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="present"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Present</button></form> · {% endif %}
+        {% if c.is_outstanding and can_clear %}<form method="post" class="u-inline pay-act" data-verb="Clear" data-need-date="1" data-date-label="Date it cleared at the bank (from the statement)" data-min-date="{{ c.date_issued|date:'Y-m-d' }}">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="clear"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link"><strong>Clear</strong></button></form> · {% endif %}
         {% if c.method == 'CHEQUE' %}<a class="link" href="{% url 'payment_print' c.id %}?mode=leaf" target="_blank" title="Print onto the real cheque leaf">Print cheque</a> · {% endif %}
+        <a class="link" href="{% url 'payment_print' c.id %}" target="_blank">Advice</a>
         {% if can_void %}
-          {% if c.is_outstanding %}<form method="post" class="u-inline pay-act" data-verb="reissue" data-need-number="1">{% csrf_token %}<input type="hidden" name="action" value="reissue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link" title="Cancel this instrument (lost / stale / spoilt) and open a replacement draft">Re-issue</button></form> · {% endif %}
-          <form method="post" class="u-inline pay-act" data-verb="cancel" data-need-comment="1" onsubmit="return confirm('Cancel this payment instrument?')">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Cancel</button></form> ·
-          <form method="post" class="u-inline pay-act" data-verb="void" data-need-comment="1" onsubmit="return confirm('Void this payment instrument?')">{% csrf_token %}<input type="hidden" name="action" value="void"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Void</button></form>
+          {% if c.is_outstanding %} · <form method="post" class="u-inline pay-act" data-verb="Re-issue" data-need-number="1" data-need-comment="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reissue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link" title="Cancel this instrument (lost / stale / spoilt) and open a replacement draft">Re-issue</button></form>{% endif %}
+          · <form method="post" class="u-inline pay-act" data-verb="Cancel" data-need-comment="1" data-danger="1" data-help="The payment will not be made (stopped, lost, spoilt). It stays on the register with its history.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="cancel"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Cancel</button></form>
+          · <form method="post" class="u-inline pay-act" data-verb="Void" data-need-comment="1" data-danger="1" data-help="The instrument was written in error (wrong amount, wrong payee). It stays on the register with its history.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="void"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Void</button></form>
         {% endif %}
-      {% endif %}
+      {% else %}<span class="muted u-xs">final</span>{% endif %}
     </td>{% endif %}
   </tr>
-  {% empty %}<tr><td colspan="7" class="empty">No payments recorded yet.</td></tr>{% endfor %}
+  {% endwith %}
+  {% empty %}<tr><td colspan="{% if can_enter_data %}9{% else %}8{% endif %}" class="empty">{% if f.q or f.status or f.method or f.fund or f.bank or f.start or f.end or f.expense %}No payments match these filters.{% else %}No payments recorded yet.{% endif %}</td></tr>{% endfor %}
   </tbody>
 </table></div>
 {% include 'partials/pagination.html' %}
 </div></div>
 
+<dialog id="payActDlg" class="pay-dlg">
+  <form method="dialog" id="payActDlgForm">
+    <h3 id="payActTitle" class="u-mt-0">Confirm</h3>
+    <p class="help u-mt-0" id="payActHelp"></p>
+    <div class="form-row" id="payActDateRow"><label id="payActDateLbl" for="payActDate">Date</label>
+      <input type="date" id="payActDate" class="field"></div>
+    <div class="form-row" id="payActNumRow"><label for="payActNum">New instrument number for the replacement <span class="muted">(optional)</span></label>
+      <input type="text" id="payActNum" class="field mono" maxlength="40"></div>
+    <div class="form-row" id="payActCmtRow"><label for="payActCmt">Reason / comment <span class="muted">(optional)</span></label>
+      <input type="text" id="payActCmt" class="field" maxlength="200"></div>
+    <p class="u-xs" id="payActErr" style="color:var(--red,#b42318)" hidden></p>
+    <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="payActCancel">Back</button>
+      <button type="submit" class="btn btn-sm" id="payActOk">Confirm</button></div>
+  </form>
+</dialog>
+<style>
+.pay-dlg{border:1px solid var(--line,#ccc);border-radius:10px;padding:1.2rem 1.4rem;max-width:420px;width:92vw}
+.pay-dlg::backdrop{background:rgba(0,0,0,.35)}
+.pay-dlg .form-row{margin-bottom:.7rem}
+.pay-picker{max-height:260px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:8px}
+.pay-picker label{display:flex;gap:.6rem;align-items:baseline;padding:.35rem .6rem;border-bottom:1px solid var(--line,#eee);cursor:pointer;font-weight:normal}
+.pay-picker label:hover{background:rgba(0,0,0,.03)}
+.pay-picker .amt{margin-left:auto;white-space:nowrap}
+</style>
+
 <script>
-// lifecycle prompts: business date (defaults today), optional comment/number
-document.querySelectorAll("form.pay-act").forEach(function(f){
-  f.addEventListener("submit", function(e){
-    if (f.dataset.needDate){
-      var lbl = f.dataset.dateLabel || "Business date (YYYY-MM-DD)";
-      var d = prompt(lbl, new Date().toISOString().slice(0,10));
-      if (d === null){ e.preventDefault(); return; }
-      var i = document.createElement("input");
-      i.type = "hidden"; i.name = "on"; i.value = d; f.appendChild(i);
-    }
-    if (f.dataset.needComment){
-      var cmt = prompt("Reason / comment (optional)", "");
-      if (cmt === null){ e.preventDefault(); return; }
-      var c = document.createElement("input");
-      c.type = "hidden"; c.name = "comment"; c.value = cmt; f.appendChild(c);
-    }
-    if (f.dataset.needNumber){
-      var num = prompt("New instrument number for the replacement (optional)", "");
-      if (num === null){ e.preventDefault(); return; }
-      var n = document.createElement("input");
-      n.type = "hidden"; n.name = "new_number"; n.value = num; f.appendChild(n);
-    }
+// Lifecycle actions open one small dialog (date picker, reason, number)
+// instead of browser prompt() boxes, where a mistyped date used to slip
+// through. The server re-checks every date.
+(function(){
+  var dlg = document.getElementById("payActDlg");
+  if (!dlg || !dlg.showModal) return;   // very old browser: plain submit
+  var today = new Date().toISOString().slice(0,10);
+  var pending = null;
+  function row(id, show){ document.getElementById(id).hidden = !show; }
+  document.querySelectorAll("form.pay-act").forEach(function(f){
+    f.addEventListener("submit", function(e){
+      if (f.dataset.confirmed){ return; }
+      e.preventDefault();
+      pending = f;
+      document.getElementById("payActTitle").textContent = f.dataset.verb + "?";
+      document.getElementById("payActHelp").textContent = f.dataset.help || "";
+      row("payActDateRow", !!f.dataset.needDate);
+      row("payActNumRow", !!f.dataset.needNumber);
+      row("payActCmtRow", !!f.dataset.needComment);
+      document.getElementById("payActDateLbl").textContent = f.dataset.dateLabel || "Date";
+      var d = document.getElementById("payActDate");
+      d.value = today; d.max = today; d.min = f.dataset.minDate || "";
+      document.getElementById("payActNum").value = "";
+      document.getElementById("payActCmt").value = "";
+      document.getElementById("payActErr").hidden = true;
+      var ok = document.getElementById("payActOk");
+      ok.textContent = f.dataset.verb;
+      ok.className = "btn btn-sm" + (f.dataset.danger ? " btn-danger" : "");
+      dlg.showModal();
+    });
   });
-});
+  document.getElementById("payActCancel").addEventListener("click", function(){ dlg.close(); pending = null; });
+  document.getElementById("payActDlgForm").addEventListener("submit", function(e){
+    var f = pending; if (!f) return;
+    function add(name, val){
+      var i = document.createElement("input");
+      i.type = "hidden"; i.name = name; i.value = val; f.appendChild(i);
+    }
+    if (f.dataset.needDate){
+      var d = document.getElementById("payActDate");
+      if (!d.value || !d.checkValidity()){
+        e.preventDefault();
+        var err = document.getElementById("payActErr");
+        err.textContent = "Pick a date" + (d.min ? " between " + d.min + " and today." : " no later than today.");
+        err.hidden = false; return;
+      }
+      add("on", d.value);
+    }
+    if (f.dataset.needComment) add("comment", document.getElementById("payActCmt").value);
+    if (f.dataset.needNumber) add("new_number", document.getElementById("payActNum").value);
+    f.dataset.confirmed = "1";
+    f.submit();
+  });
+})();
 </script>
 
 {% if can_enter_data %}
-<div class="card u-mt"><div class="hd">Record a payment</div><div class="bd">
-  {% if prefill_id %}<p class="help u-mt-0">Prefilled to settle expense #{{ prefill_id }} — check the details below before saving.</p>{% endif %}
-  <form method="post" class="form-grid">{% csrf_token %}
+<div class="card u-mt" id="record"><div class="hd">Record a payment</div><div class="bd">
+  {% if prefill_id %}<p class="help u-mt-0">Prefilled to settle expense #{{ prefill_id }} — check the details below before saving.</p>
+  {% elif prefill_kind == 'PETTY_CASH' %}<p class="help u-mt-0">Prefilled as a petty cash replenishment — the float rises by this amount when the cheque is issued.</p>{% endif %}
+  <form method="post" class="form-grid" id="payAddForm">{% csrf_token %}
+    <input type="hidden" name="return_qs" value="{{ return_qs }}">
     <input type="hidden" name="action" value="add">
-    <div class="form-row"><label>Method</label><select name="method" class="field field--select">
+    <div class="form-row"><label for="payMethod">Method</label><select name="method" id="payMethod" class="field field--select">
       {% for v,l in methods %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
-    <div class="form-row"><label>Instrument number</label><input type="text" name="instrument_number" class="field mono" placeholder="Cheque no. / EFT ref"></div>
-    <div class="form-row"><label>Source obligation</label><select name="source_kind" class="field field--select">
+    <div class="form-row"><label for="payNum">Instrument number</label><input type="text" name="instrument_number" id="payNum" class="field mono" placeholder="Cheque no. / EFT ref" maxlength="40"></div>
+    {% if banks %}<div class="form-row"><label for="payBank">Paid from</label><select name="bank_account" id="payBank" class="field field--select">
+      <option value="">— bank account —</option>
+      {% for b in banks %}<option value="{{ b.id }}" {% if banks|length == 1 %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>{% endif %}
+    <div class="form-row"><label for="payKind">Source obligation</label><select name="source_kind" id="payKind" class="field field--select">
       {% for v,l in source_kinds %}<option value="{{ v }}" {% if prefill_kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div class="form-row"><label>Source ID</label><input type="number" name="source_id" class="field" placeholder="expense id — or 12,13,14 for one payment covering several" value="{{ prefill_id|default:'' }}"></div>
-    <div class="form-row"><label>Payee</label><input type="text" name="payee" class="field" value="{{ prefill_payee|default:'' }}"></div>
-    <div class="form-row"><label>Amount</label><input type="number" step="0.01" min="0.01" name="amount" class="field" required value="{{ prefill_amount|default:'' }}"></div>
-    <div class="form-row"><label>Date issued</label><input type="date" name="date_issued" class="field"></div>
-    <div class="form-row"><label>Signatory 1</label><input type="text" name="signatory_1" class="field"></div>
-    <div class="form-row"><label>Signatory 2</label><input type="text" name="signatory_2" class="field"></div>
-    <div class="form-row u-col-span"><label>Note</label><input type="text" name="note" class="field"></div>
+    <div class="form-row u-col-span" id="payExpRow">
+      <label for="payExpSearch">Expense(s) this pays</label>
+      <input type="search" id="payExpSearch" class="field" placeholder="Search approved expenses by description, voucher, fund, payee or amount…">
+      <div class="pay-picker u-mt-sm" id="payExpList">
+        {% for e in payable_expenses %}
+        <label data-search="{{ e.description|lower }} {{ e.voucher_no|lower }} {{ e.department.name|lower }} {{ e.payee|lower }} {{ e.claimant|lower }} {{ e.amount }}">
+          <input type="checkbox" value="{{ e.id }}" data-amount="{{ e.amount }}" data-payee="{{ e.payee|default:e.claimant|default:e.department.name }}" {% if prefill_id == e.id %}checked{% endif %}>
+          <span class="mono u-xs">{{ e.date|date:"d/m/y" }}</span>
+          <span>{{ e.description|truncatechars:50 }} <span class="muted u-xs">· {{ e.department.name }}{% if e.voucher_no %} · {{ e.voucher_no }}{% endif %}</span></span>
+          <span class="amt mono">{{ e.amount|money }}</span>
+        </label>
+        {% empty %}<p class="help" style="padding:.5rem .7rem">No approved expenses are waiting for a payment.</p>{% endfor %}
+      </div>
+      <p class="help u-mt-sm" id="payExpSum">Tick one expense, or several for one EFT that covers them all. The amount and payee fill in for you.</p>
+    </div>
+    <div class="form-row" id="paySrcRow"><label for="paySrc">Source ID</label><input type="text" inputmode="numeric" name="source_id" id="paySrc" class="field" placeholder="id of the remittance, refund or transfer" value="{{ prefill_id|default:'' }}"></div>
+    <div class="form-row"><label for="payPayee">Payee</label><input type="text" name="payee" id="payPayee" class="field" value="{{ prefill_payee|default:'' }}"></div>
+    <div class="form-row"><label for="payAmt">Amount</label><input type="number" step="0.01" min="0.01" name="amount" id="payAmt" class="field" required value="{{ prefill_amount|default:'' }}"></div>
+    <div class="form-row"><label for="payDate">Date issued</label><input type="date" name="date_issued" id="payDate" class="field"></div>
+    <div class="form-row"><label for="paySig1">Signatory 1</label><input type="text" name="signatory_1" id="paySig1" class="field"></div>
+    <div class="form-row"><label for="paySig2">Signatory 2</label><input type="text" name="signatory_2" id="paySig2" class="field"></div>
+    <div class="form-row u-col-span"><label for="payNote">Note</label><input type="text" name="note" id="payNote" class="field"></div>
     <div class="form-row"><button class="btn">Record payment</button></div>
   </form>
-  <p class="help u-mt-sm">Every payment must reference its source (expense voucher, remittance, refund or transfer). Standalone <em>Manual</em> or <em>Supplier</em> payments are allowed for treasurers. Recording a payment never posts a journal entry — the source already accounts for it; clearing only updates the status.</p>
+  <p class="help u-mt-sm">Every payment must reference its source (expense voucher, remittance, refund or transfer). Standalone <em>Manual</em> or <em>Supplier</em> payments are allowed for treasurers; a <em>Petty cash replenishment</em> needs no source. A new payment is a draft until approved — it can't be printed or issued before then. Recording a payment never posts a journal entry — the source already accounts for it; clearing marks its expenses paid.</p>
 </div></div>
+<script>
+// Expense picker: ticking expenses writes their ids into source_id (first =
+// main voucher), totals the amount and fills the payee. Other source types
+// keep the plain id box.
+(function(){
+  var kind = document.getElementById("payKind");
+  if (!kind) return;
+  var expRow = document.getElementById("payExpRow"), srcRow = document.getElementById("paySrcRow");
+  var src = document.getElementById("paySrc"), amt = document.getElementById("payAmt");
+  var payee = document.getElementById("payPayee"), sum = document.getElementById("payExpSum");
+  var boxes = Array.prototype.slice.call(document.querySelectorAll("#payExpList input[type=checkbox]"));
+  var order = boxes.filter(function(b){ return b.checked; }).map(function(b){ return b.value; });
+  function sync(){
+    var isExp = kind.value === "EXPENSE", noSrc = ["MANUAL","SUPPLIER","PETTY_CASH"].indexOf(kind.value) >= 0;
+    expRow.hidden = !isExp; srcRow.hidden = isExp || noSrc;
+    if (!isExp) return;
+    src.value = order.join(",");
+    var total = 0, picked = boxes.filter(function(b){ return b.checked; });
+    picked.forEach(function(b){ total += parseFloat(b.dataset.amount) || 0; });
+    if (picked.length){
+      amt.value = total.toFixed(2);
+      var first = boxes.filter(function(b){ return b.value === order[0]; })[0];
+      if (first && (!payee.value || payee.dataset.auto)){ payee.value = first.dataset.payee; payee.dataset.auto = "1"; }
+      sum.textContent = picked.length + " expense" + (picked.length > 1 ? "s" : "") + " · total " +
+        total.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+  }
+  boxes.forEach(function(b){
+    b.addEventListener("change", function(){
+      order = order.filter(function(v){ return v !== b.value; });
+      if (b.checked) order.push(b.value);
+      sync();
+    });
+  });
+  payee.addEventListener("input", function(){ delete payee.dataset.auto; });
+  kind.addEventListener("change", function(){ if (kind.value !== "EXPENSE") src.value = ""; sync(); });
+  var search = document.getElementById("payExpSearch");
+  search.addEventListener("input", function(){
+    var q = search.value.trim().toLowerCase();
+    document.querySelectorAll("#payExpList label").forEach(function(l){
+      l.hidden = q && l.dataset.search.indexOf(q) < 0;
+    });
+  });
+  document.getElementById("payAddForm").addEventListener("submit", function(e){
+    if (kind.value === "EXPENSE" && !src.value){
+      e.preventDefault();
+      sum.textContent = "Tick the expense(s) this payment settles.";
+      sum.style.color = "var(--red,#b42318)";
+      search.focus();
+    }
+  });
+  sync();
+})();
+</script>
 {% endif %}
 {% endblock %}
