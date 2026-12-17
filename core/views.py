@@ -627,7 +627,23 @@ class DepartmentBalanceView(DataEntryRequiredMixin, View):
         # enforcing another is how a treasurer gets refused by a balance the
         # page told them they had.
         p = spendable_balance_parts(dept)
+        budget = None
+        from core.models import SiteConfig
+        if SiteConfig.get().warn_budget_overspend:
+            import datetime as _dt
+            from reports.services.budget import fund_budget_position
+            try:
+                year = int(request.GET.get("year") or _dt.date.today().year)
+            except ValueError:
+                year = _dt.date.today().year
+            pos = fund_budget_position(dept, year)
+            if pos:
+                budget = {"fund": pos["fund"].name, "year": pos["year"],
+                          "budget": float(pos["budget"]), "spent": float(pos["spent"]),
+                          "pending": float(pos["pending"]),
+                          "available": float(pos["available"])}
         return JsonResponse({
+            "budget": budget,
             "ok": True, "name": dept.name,
             "fund_type": "Trust" if dept.is_trust else "Local",
             "opening": float(p["opening"] or 0),

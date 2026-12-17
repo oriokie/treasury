@@ -109,6 +109,7 @@
       {% endif %}{% endfor %}
       </div>
     </div>
+    {% if budget_warning %}<label class="check-row text-amber" id="budgetConfirm"><input type="checkbox" name="confirm_over_budget" value="1"> Record it anyway — this takes {{ budget_warning.fund.name }} {{ budget_warning.over_by|floatformat:2 }} over its {{ budget_warning.year }} budget</label>{% endif %}
     {% if overspend_warning %}<label class="check-row text-amber"><input type="checkbox" name="override_balance" value="1"> Override — record this expense even though it exceeds the fund's available balance</label>{% endif %}
 
     {% if not object or can_raise_payable or can_issue_payment_now %}
@@ -212,14 +213,35 @@ async function loadBudgetItems(){
 }
 if(biSel) biSel.addEventListener("change", showBudgetItemBal);
 
+let budgetLeft=null;
+function checkBudget(){
+  const over=document.getElementById("budgetOver"), amt=document.getElementById("id_amount");
+  if(!over||!budgetLeft||!amt) return;
+  over.style.display=(Number(amt.value||0)>budgetLeft.available)?"inline":"none";
+}
+document.addEventListener("input",e=>{ if(e.target&&e.target.id==="id_amount") checkBudget(); });
 async function showBal(){
   if(!deptHidden.value){ box.style.display="none"; return; }
-  try{ const d=await (await fetch(balUrl+"?id="+deptHidden.value)).json();
+  const dateEl=document.getElementById("id_date");
+  const yr=dateEl&&dateEl.value?"&year="+dateEl.value.slice(0,4):"";
+  try{ const d=await (await fetch(balUrl+"?id="+deptHidden.value+yr)).json();
     if(!d.ok){ box.style.display="none"; return; }
     // Just the figure a treasurer needs before committing — the available
     // balance. The opening/receipts/spent breakdown and the sub-account note
     // were more than the moment calls for and are left off here.
     box.innerHTML=`Available balance <strong>KES ${fmt(d.balance)}</strong>`;
+    // Budget left this year: only sent when Settings → Approvals → "warn
+    // before going over budget" is on, and only for a fund with a budget.
+    budgetLeft=null;
+    if(d.budget){
+      budgetLeft=d.budget;
+      box.innerHTML+=`<div id="budgetLeft">Budget left for ${d.budget.fund} in ${d.budget.year}`
+        +` <strong>KES ${fmt(d.budget.available)}</strong>`
+        +` <span class="muted">(budget ${fmt(d.budget.budget)} − spent ${fmt(d.budget.spent)}`
+        +(d.budget.pending?` − pending ${fmt(d.budget.pending)}`:"")+`)</span>`
+        +`<span id="budgetOver" class="text-danger" style="display:none"> — this expense goes over</span></div>`;
+      checkBudget();
+    }
     box.style.display="block";
   }catch(e){ box.style.display="none"; }
 }

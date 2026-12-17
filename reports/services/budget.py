@@ -57,6 +57,37 @@ def budget_amounts_bulk(year, depts):
     return out
 
 
+def fund_budget_position(dept, year=None, exclude_expense_id=None):
+    """How much of this year's budget is left for the fund an expense is
+    charged to, or None when that fund has no budget for the year.
+
+    Budgets are set on top-level funds and spend on a sub-account counts
+    against its parent, exactly as ``budget_vs_actual`` rolls it up, so a
+    sub-account is answered for its parent. ``spent`` is approved or paid
+    expenses (what Budget vs Actual counts); ``pending`` is expenses awaiting
+    approval, which will count once approved. ``exclude_expense_id`` leaves
+    out the expense being edited so it isn't weighed against itself.
+    """
+    year = year or dt.date.today().year
+    top = dept.parent if dept.parent_id else dept
+    annual = budget_amount(year, top)
+    if not annual:
+        return None
+    fund_ids = [top.id] + list(Department.objects.filter(parent=top)
+                               .values_list("id", flat=True))
+    base = Expense.objects.filter(department_id__in=fund_ids,
+                                  date__year=year)
+    if exclude_expense_id:
+        base = base.exclude(pk=exclude_expense_id)
+    spent = base.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID]
+                        ).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+    pending = base.filter(status=Expense.Status.PENDING
+                          ).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+    return {"fund": top, "year": year, "budget": annual, "spent": spent,
+            "pending": pending, "remaining": annual - spent,
+            "available": annual - spent - pending}
+
+
 def period_range(year, period="ANNUAL", month=None, quarter=None):
     """Return (start, end, fraction_of_year, label) for the chosen period."""
     period = (period or "ANNUAL").upper()

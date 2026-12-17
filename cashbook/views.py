@@ -367,6 +367,36 @@ class ExpenseListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         return ctx
 
 
+def _budget_overspend(exp, exclude_expense_id=None):
+    """The budget position when this expense would take its fund past the
+    year's budget, else None. Only when Settings → Approvals → "warn before
+    going over budget" is on (off by default). Counts what is already pending
+    as committed, so two pending claims can't each look affordable."""
+    from core.models import SiteConfig
+    if not SiteConfig.get().warn_budget_overspend or not exp.department_id:
+        return None
+    from reports.services.budget import fund_budget_position
+    pos = fund_budget_position(exp.department, exp.date.year,
+                               exclude_expense_id=exclude_expense_id)
+    if pos is None or exp.amount <= pos["available"]:
+        return None
+    pos["over_by"] = exp.amount - pos["available"]
+    return pos
+
+
+def _budget_warning_response(view, form, pos):
+    messages.warning(
+        view.request,
+        f"Not saved yet: this takes {pos['fund'].name} "
+        f"{pos['over_by']:,.2f} over its {pos['year']} budget "
+        f"(budget {pos['budget']:,.2f}, spent {pos['spent']:,.2f}, "
+        f"pending {pos['pending']:,.2f}). Tick “record it anyway” and save again "
+        f"to go ahead.")
+    ctx = view.get_context_data(form=form)
+    ctx["budget_warning"] = pos
+    return view.render_to_response(ctx)
+
+
 class ExpenseCreate(DataEntryRequiredMixin, CreateView):
     model = Expense
     form_class = ExpenseForm
@@ -487,6 +517,11 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
                 messages.warning(self.request,
                     f"Override: {exp.department.name} taken below zero by "
                     f"{exp.recorded_by if False else self.request.user.username}.")
+        # Budget warning (setting, off by default): asks, never blocks.
+        if not self.request.POST.get("confirm_over_budget"):
+            pos = _budget_overspend(exp)
+            if pos:
+                return _budget_warning_response(self, form, pos)
         exp.recorded_by = self.request.user
         exp.sabbath_week = sabbath_week_of(exp.date)
         issue_now = bool(self.request.POST.get("issue_payment"))
@@ -672,6 +707,13 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
                 messages.warning(self.request,
                     "Amount or fund changed — the expense was returned to pending "
                     "approval and must be re-approved.")
+        if not self.request.POST.get("confirm_over_budget") and original and (
+                original.amount != exp.amount
+                or original.department_id != exp.department_id
+                or original.date.year != exp.date.year):
+            pos = _budget_overspend(exp, exclude_expense_id=exp.pk)
+            if pos:
+                return _budget_warning_response(self, form, pos)
         exp.sabbath_week = sabbath_week_of(exp.date)
         # #139: an approved/paid expense that now draws on the petty float (newly
         # ticked, re-dated, or a bigger charge) must fit in it. Its own current
