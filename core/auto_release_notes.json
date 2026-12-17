@@ -40,6 +40,7 @@
   "3.56.3": "Automated patch release: Improve item pledges: fund-scoped groups, mobile UX, offline entry, smarter matching.",
   "3.56.30": "Automated patch release: Match register duplicates one for one across both paths, and only on agreeing narrations.",
   "3.56.31": "Automated patch release covering: Envelopes: keep and check development group numbers on the grid and in imports; Envelope ledger: match a page's retry save by a per-page token, not a time window; Envelope ledger: keep the unload save during a sheet's first save; Envelope ledger: fix comma totals, phantom drafts, lost nameless rows; tidy the grid.",
+  "3.56.32": "Automated patch release covering: Keep tab filter in the filter form; keep an inactive bank on draft edit; Payment register second batch: links in from other pages, tabs, bulk actions, draft editing.",
   "3.56.4": "Automated patch release covering: Define shared combo-input and combo-value CSS classes; Improve item desk UX, editable shared code, and queue allocate-picks.",
   "3.56.5": "Automated patch release: Add campaign sheet members, duplicate ignore, codes share, live board.",
   "3.56.6": "Automated patch release covering: Add migration for SiteConfig codes-page help text; Keep codes-page phones permanently masked and show group numbers.",
