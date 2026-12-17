@@ -91,6 +91,12 @@ class RegisterView(ReadAccessMixin, View):
             messages.error(request, "You don't have permission to set the "
                                     "register's opening balance.")
             return redirect(f"/bank-register/?account={account.pk}")
+        if request.POST.get("action") == "remove_duplicates":
+            from statements.services.register import remove_duplicate_lines
+            n = remove_duplicate_lines(account)
+            messages.success(request, f"Removed {n} duplicate line{'s' if n != 1 else ''} "
+                                      f"from the register.")
+            return redirect(f"/bank-register/?account={account.pk}")
         raw = (request.POST.get("register_opening_balance") or "").strip()
         raw_date = (request.POST.get("register_opening_date") or "").strip()
         from decimal import InvalidOperation
