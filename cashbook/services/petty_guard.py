@@ -37,16 +37,22 @@ def shortfall(entries, *, exclude_ids=(), cfg=None):
     entries = [(d, a) for d, a in entries if a > 0]
     if not entries or not enabled(cfg):
         return None
-    today = timezone.localdate()
-    days = sorted({d for d, _ in entries} | {max(today, max(d for d, _ in entries))})
+    # Every entry's own date, and today whatever the entries' dates are: a mix
+    # of back-dated and future-dated rows must not skip today's tin.
+    days = sorted({d for d, _ in entries} | {timezone.localdate()})
     given_back = list(Expense.objects.filter(
         pk__in=list(exclude_ids), paid_from_petty_cash=True,
         status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
         .values_list("date", "amount")) if exclude_ids else []
     for day in days:
-        avail = petty_balance_asof(day) + sum((a for d, a in given_back if d <= day), ZERO)
+        held = petty_balance_asof(day)          # with the edited expenses still in it
+        avail = held + sum((a for d, a in given_back if d <= day), ZERO)
         need = sum((a for d, a in entries if d <= day), ZERO)
-        if need > avail:
+        after = avail - need
+        # Refuse only a write that leaves the tin short AND worse off than it is
+        # now, so an edit to a record from before the float was short (a
+        # description, a category) still saves, as overdrawn() allows.
+        if after < 0 and after < held:
             return (f"The petty-cash float holds only KSh {avail:,.2f} on {day:%d %b %Y}, "
                     f"not enough for KSh {need:,.2f} paid from petty cash. Top up the "
                     f"float first, or untick “paid from petty cash”. (This check is "
@@ -67,7 +73,7 @@ def snapshot(dates):
     dates = {d for d in dates if d}
     if not dates:
         return {}
-    days = dates | {max(timezone.localdate(), max(dates))}
+    days = dates | {timezone.localdate()}
     return {d: petty_balance_asof(d) for d in days}
 
 
