@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.27
+
+Automated patch release covering: Describe where the register stands after each drift point, not only the change; Show where the bank register parts from the bank's balance.
+
 ## 3.56.26
 
 Automated patch release covering: Keep the 'Who was paid' heading the UI tests pin, with the claimant first; Batch entry: block invalid amounts; count an all-petty batch fee as petty cash; Redesign batch expense entry: claimant per line, per-line petty cash, keyboard-first.
