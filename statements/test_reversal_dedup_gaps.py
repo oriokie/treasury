@@ -222,3 +222,27 @@ class FeedAndStatementChequeTests(_Base):
         self.imp(self.CHQ)
         self._feed_cheque()
         self.assertEqual(Transaction.objects.count(), 1)
+
+
+class ReviewFollowUpTests(_Base):
+    def test_lookback_counts_this_files_gifts_when_judging_ambiguity(self):
+        self.imp(gift("25-11-2026", "UKR0000001", "500.00", "1500.00",
+                      "CB0000031261125", phone="254700000031", name="GIVER A"))
+        dec = (gift("27-11-2026", "UKR0000002", "500.00", "2000.00", "CB0000032261127",
+                    phone="254700000032", name="GIVER B")
+               + gift("27-11-2026", "UKR0000003", "500.00", "2500.00", "CB0000033261127",
+                      phone="254700000033", name="GIVER C")
+               + "28-11-2026,28-11-2026,REVERSAL OF WRONG CREDIT  ,X9,"
+                 "CB0000034261128,500.00,0.00,2000.00\n")
+        self.imp(dec)
+        self.assertFalse(Transaction.objects.filter(is_reversed=True).exists())
+
+    def test_feed_does_not_repost_a_reversal_the_statement_already_recorded(self):
+        self.imp(gift("30-11-2026", "UKR0000010", "500.00", "1500.00", "CB0000040261130"))
+        self.imp("01-12-2026,01-12-2026,REVERSAL UKR0000010  ,UKR0000010,"
+                 "CB0000041261201,500.00,0.00,1000.00\n")
+        self.assertEqual(Transaction.objects.filter(is_reversed=True).count(), 2)
+        self.post(TransactionId="CB0000041_01122026", EventType="DEBIT", Amount="500",
+                  PaymentRef="p", TransactionDate="2026-12-01",
+                  Narration="REVERSAL UKR0000010")
+        self.assertEqual(Transaction.objects.count(), 2)
