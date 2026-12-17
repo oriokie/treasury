@@ -453,6 +453,15 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
         return ctx
 
     def form_valid(self, form):
+        # A petty-cash expense is checked against the float (#139) under the
+        # float lock, so two entries cannot both spend the same notes.
+        if form.cleaned_data.get("paid_from_petty_cash"):
+            from .services.locks import petty_float_lock
+            with petty_float_lock():
+                return self._form_valid(form)
+        return self._form_valid(form)
+
+    def _form_valid(self, form):
         from core.models import SiteConfig
         from core.roles import is_treasurer
         exp = form.save(commit=False)
@@ -509,6 +518,12 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
             if refusal:
                 messages.error(self.request, refusal)
                 return self.render_to_response(self.get_context_data(form=form))
+        from .services import petty_guard
+        petty_refusal = petty_guard.shortfall(
+            petty_guard.expense_entries(exp, form.cleaned_data.get("charge")))
+        if petty_refusal:
+            form.add_error("paid_from_petty_cash", petty_refusal)
+            return self.render_to_response(self.get_context_data(form=form))
         exp.save()
         if self.request.POST.get("raise_payable"):
             bill = _raise_payable_from_expense(exp, self.request.user)
@@ -624,6 +639,13 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
         return initial
 
     def form_valid(self, form):
+        if form.cleaned_data.get("paid_from_petty_cash"):
+            from .services.locks import petty_float_lock
+            with petty_float_lock():
+                return self._form_valid(form)
+        return self._form_valid(form)
+
+    def _form_valid(self, form):
         from core.roles import is_treasurer
         exp = form.save(commit=False)
         # #1 — respect period locks on edits, just like creation
@@ -651,6 +673,20 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
                     "Amount or fund changed — the expense was returned to pending "
                     "approval and must be re-approved.")
         exp.sabbath_week = sabbath_week_of(exp.date)
+        # #139: an approved/paid expense that now draws on the petty float (newly
+        # ticked, re-dated, or a bigger charge) must fit in it. Its own current
+        # draw is given back first, so an unchanged save never trips.
+        if exp.paid_from_petty_cash and exp.status in (Expense.Status.APPROVED,
+                                                       Expense.Status.PAID):
+            from .services import petty_guard
+            own = [exp.pk] + list(Expense.objects.filter(charge_for=exp)
+                                  .values_list("pk", flat=True))
+            petty_refusal = petty_guard.shortfall(
+                petty_guard.expense_entries(exp, form.cleaned_data.get("charge")),
+                exclude_ids=own)
+            if petty_refusal:
+                form.add_error("paid_from_petty_cash", petty_refusal)
+                return self.render_to_response(self.get_context_data(form=form))
         exp.save()
         # An edited payment changes what a bill has been paid — by its amount,
         # by its date, or by being sent back to pending above, which stops it
@@ -712,8 +748,25 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
         return ctx
 
 
+def _petty_approval_refusal(exp):
+    """#139: approving (or paying) a pending petty-cash expense is when it
+    starts drawing on the float, so that is when the float must cover it, with
+    its pending charge."""
+    if not (exp.paid_from_petty_cash and exp.status == Expense.Status.PENDING):
+        return None
+    from .services import petty_guard
+    charges = sum(Expense.objects.filter(charge_for=exp, status=Expense.Status.PENDING)
+                  .values_list("amount", flat=True))
+    return petty_guard.shortfall([(exp.date, exp.amount + charges)])
+
+
 class ExpenseApprove(TreasurerRequiredMixin, View):
     def post(self, request, pk):
+        from .services.locks import petty_float_lock
+        with petty_float_lock():
+            return self._post(request, pk)
+
+    def _post(self, request, pk):
         from core.models import SiteConfig
         exp = get_object_or_404(Expense, pk=pk)
         action = request.POST.get("action")
@@ -728,7 +781,7 @@ class ExpenseApprove(TreasurerRequiredMixin, View):
         # behalf: at entry the payment is PENDING and discharges nothing, which
         # is exactly how one invoice came to be paid twice in full.
         if action in ("approve", "pay"):
-            refusal = _refuses_as_overpayment(exp)
+            refusal = _refuses_as_overpayment(exp) or _petty_approval_refusal(exp)
             if refusal:
                 messages.error(request, refusal)
                 return redirect("expense_list")
@@ -1704,13 +1757,27 @@ class PayableSettle(DataEntryRequiredMixin, View):
 
         obj = get_object_or_404(Payable, pk=pk)
         raw = (request.POST.get("amount") or "").strip()
+        petty = bool(request.POST.get("paid_from_petty_cash"))
+        from .services import petty_guard
+        from .services.expenses import PettyFloatShort
+        from .services.locks import petty_float_lock
         try:
-            expense = payable_svc.settle(
-                obj, amount=raw or None, user=request.user,
-                on=_parse_date(request.POST.get("paid_on")),
-                method=request.POST.get("method") or Expense.Method.BANK,
-                reference=request.POST.get("reference", ""),   # -> voucher_no
-                paid_from_petty_cash=bool(request.POST.get("paid_from_petty_cash")))
+            # #139: paying a bill from the tin must fit in the float; checked
+            # under the float lock and rolled back if it doesn't.
+            with petty_float_lock():
+                on = _parse_date(request.POST.get("paid_on"))
+                before = petty_guard.snapshot([on or dt.date.today()]) if petty else {}
+                expense = payable_svc.settle(
+                    obj, amount=raw or None, user=request.user, on=on,
+                    method=request.POST.get("method") or Expense.Method.BANK,
+                    reference=request.POST.get("reference", ""),   # -> voucher_no
+                    paid_from_petty_cash=petty)
+                refusal = petty_guard.overdrawn(before)
+                if refusal:
+                    raise PettyFloatShort(refusal)
+        except PettyFloatShort as exc:
+            messages.error(request, f"Nothing was paid — {exc}")
+            return redirect("accruals")
         except (ValidationError, InvalidOperation) as exc:
             msg = "; ".join(exc.messages) if hasattr(exc, "messages") \
                 else "That is not a valid amount."
@@ -2950,6 +3017,19 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
 
     @db_tx.atomic
     def _apply(self, request):
+        # #139: imported petty-cash rows must fit in the float; the whole
+        # import is one transaction under the float lock and is rolled back
+        # if they don't.
+        from .services.expenses import PettyFloatShort
+        from .services.locks import petty_float_lock
+        try:
+            with petty_float_lock():
+                return self._apply_locked(request)
+        except PettyFloatShort as exc:
+            messages.error(request, f"Nothing was imported — {exc}")
+            return redirect("expense_import")
+
+    def _apply_locked(self, request):
         from departments.models import Department
         from core.models import SiteConfig
         plan = request.session.get("expense_import_plan")
@@ -2958,6 +3038,11 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
             return redirect("expense_import")
         auto = not SiteConfig.get().require_expense_approval
         created = skipped = 0
+        from .services import petty_guard
+        import datetime as _dtp
+        before = petty_guard.snapshot(
+            _dtp.date.fromisoformat(p["date"]) for p in plan
+            if p.get("ok") and p.get("petty") and p.get("date"))
         from core.models import blocked_reasons
         import datetime as _dt0
         locked = blocked_reasons(
@@ -2998,6 +3083,10 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
             created += 1
             if charge_expense is not None:
                 created += 1
+        refusal = petty_guard.overdrawn(before)
+        if refusal:
+            from .services.expenses import PettyFloatShort
+            raise PettyFloatShort(refusal)
         request.session.pop("expense_import_plan", None)
         state = "approved" if auto else "pending approval"
         parts = [f"{created} expense(s) imported ({state})"]
@@ -3014,6 +3103,11 @@ class ExpenseBulkActionView(TreasurerRequiredMixin, View):
     action, and ones that don't qualify are skipped (and counted) rather than
     erroring the whole batch."""
     def post(self, request):
+        from .services.locks import petty_float_lock
+        with petty_float_lock():
+            return self._post(request)
+
+    def _post(self, request):
         import datetime as dt
         from django.shortcuts import redirect
         from core.models import SiteConfig
@@ -3035,7 +3129,8 @@ class ExpenseBulkActionView(TreasurerRequiredMixin, View):
             # over-settlement guard, or a batch approval becomes the way round
             # it: tick fifty claims and a second full payment on an already
             # discharged bill sails through with them.
-            if action in ("approve", "pay") and _refuses_as_overpayment(exp):
+            if action in ("approve", "pay") and (_refuses_as_overpayment(exp)
+                                                 or _petty_approval_refusal(exp)):
                 skipped += 1
                 continue
             if action == "approve" and exp.status == S.PENDING:
@@ -5097,6 +5192,10 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
                 header=header, lines=lines, user=request.user,
                 auto_approve=not SiteConfig.get().require_expense_approval,
                 shared_charge=post.get("shared_charge"))
+        except expense_svc.PettyFloatShort as exc:
+            # #139: a refusal, not a fault — nothing to log
+            messages.error(request, f"Nothing was saved — {exc}")
+            return self._redisplay(request, draft, **kwargs)
         except Exception as exc:
             from core.utils import log_exception as _lx
             _lx("cashbook/views.py")

@@ -13,6 +13,16 @@ from .test_expense_batch_import import Base, TODAY
 
 
 class PerLinePettyCashTests(Base):
+    def setUp(self):
+        super().setUp()
+        # These tests are about the per-line choice, not the float: the tin is
+        # empty in this fixture, and the float check (#139) has its own tests
+        # in test_petty_float_enforced.
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.enforce_petty_float = False
+        cfg.save()
+
     def _post(self, **over):
         data = {
             "date": TODAY.isoformat(), "department": self.fund.pk,

@@ -1018,27 +1018,10 @@ current source:
 
 ---
 
-## 139. The "enforce petty float" setting is not read anywhere — OPEN
-
-`SiteConfig.enforce_petty_float` (default on, shown under Settings → Approvals as
-"Block petty cash disbursements that exceed the float on hand") is never read by
-any code path. Advances, advance top-ups and float-to-bank deposits always check
-the float regardless of the setting, and an ordinary expense ticked "paid from
-petty cash" is never checked against the float at all. So the setting neither
-turns the existing checks off nor turns a check on for petty expenses.
-
-Wiring it in would start refusing petty-cash expenses that exceed the float,
-which is a behaviour change for a church that has been recording them, so it is
-the owner's decision rather than a quiet fix. Found while adding the float lock
-(formerly #3). *Priority: Medium.*
-
----
-
 ## Summary table
 
 | # | Item | Priority |
 |---|---|---|
-| 139 | `enforce_petty_float` setting is never read; petty expenses are not checked against the float | Medium |
 | 7 | `cashbook/views.py` remains a "god file" (`reports/views.py` has since been split into a package) | Medium |
 | 10 | Legacy-import-only opening-balance fields are a duplicate, easily-misused source of truth | Medium |
 | 24 | Executive + leader dashboards don't assemble figures via `ReportContext` | Medium |
