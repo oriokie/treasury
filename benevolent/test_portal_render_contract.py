@@ -58,7 +58,7 @@ from .services import schemes as scheme_svc
 PORTAL_PAGES = [
     "portal_home", "portal_contributions", "portal_statement", "portal_standing",
     "portal_household", "portal_cases", "portal_requests", "portal_documents",
-    "portal_notifications", "portal_profile",
+    "portal_notifications", "portal_profile", "portal_giving", "portal_pledges",
 ]
 
 

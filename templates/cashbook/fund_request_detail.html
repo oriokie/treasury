@@ -1,0 +1,53 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}{{ req.get_kind_display }} #{{ req.pk }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Leader requests</div>
+      <h1>{{ req.get_kind_display }} #{{ req.pk }}: {{ CURRENCY }} {{ req.amount|money }}</h1>
+      <div class="desc">{{ req.department.name }} · from {{ req.requested_by.get_full_name|default:req.requested_by.username }} · sent {{ req.created_at|date:"d M Y H:i" }}</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'fund_request_list' %}">All requests</a></div>
+  </div><div class="rule"></div>
+</div>
+
+<div class="grid cols-2">
+<div class="card"><div class="hd">Request</div><div class="bd">
+<table class="ledger compact"><tbody>
+  <tr><td class="muted">Status</td><td><b id="fundRequestStatus">{{ req.get_status_display }}</b>{% if req.decided_by %} · {{ req.decided_by.get_full_name|default:req.decided_by.username }}, {{ req.decided_at|date:"d M Y" }}{% endif %}</td></tr>
+  {% if req.decision_note %}<tr><td class="muted">Note</td><td>{{ req.decision_note }}</td></tr>{% endif %}
+  <tr><td class="muted">For</td><td>{{ req.description }}</td></tr>
+  {% if req.category %}<tr><td class="muted">Category</td><td>{{ req.get_category_display }}</td></tr>{% endif %}
+  {% if req.spent_on %}<tr><td class="muted">Spent on</td><td>{{ req.spent_on|date:"d M Y" }}</td></tr>{% endif %}
+  {% if req.needed_by %}<tr><td class="muted">Needed by</td><td>{{ req.needed_by|date:"d M Y" }}</td></tr>{% endif %}
+  <tr><td class="muted">Pay</td><td>{{ req.claimant }}{% if req.pay_to %} · {{ req.pay_to }}{% endif %}</td></tr>
+  <tr><td class="muted">Receipts</td><td>{% for a in req.attachments.all %}<a class="link" href="{{ a.file.url }}" target="_blank">📄 {{ a.filename }}</a><br>{% empty %}None{% endfor %}</td></tr>
+  {% if req.expense %}<tr><td class="muted">Expense</td><td><a class="link" href="{% url 'expense_detail' req.expense.pk %}">{{ req.expense.voucher_no|default:"Open" }} · {{ req.expense.get_status_display }}</a></td></tr>{% endif %}
+  {% if req.advance %}<tr><td class="muted">Advance</td><td><a class="link" href="{% url 'advance_detail' req.advance.pk %}">Issued {{ req.advance.date_issued|date:"d M Y" }}</a></td></tr>{% endif %}
+</tbody></table>
+</div></div>
+
+<div class="card" id="fundRequestActions"><div class="hd">Next step</div><div class="bd">
+{% if req.is_open %}
+  {% if can_record and not req.expense and not req.advance %}
+    {% if req.kind == 'CLAIM' %}<a class="btn btn-sm" id="recordExpense" href="{% url 'expense_create' %}?fund_request={{ req.pk }}">Record the expense</a>
+    {% else %}<a class="btn btn-sm" id="issueAdvance" href="{% url 'advance_new' %}?fund_request={{ req.pk }}">Issue the advance</a>{% endif %}
+    <p class="help">Opens the normal screen filled in from this request{% if req.kind == 'CLAIM' %}, with the receipts attached{% endif %}. Recording it approves the request if you haven't already.</p>
+  {% elif req.expense %}<p>The expense is recorded. The request is marked paid when the expense is marked paid.</p>{% endif %}
+  {% if can_act %}
+    {% if req.status == 'SUBMITTED' and not own %}
+    <form method="post" action="{% url 'fund_request_act' req.pk %}" class="u-mt">{% csrf_token %}
+      <input type="hidden" name="action" value="approve">
+      <input class="field" name="note" placeholder="Note to the leader (optional)" maxlength="300">
+      <button class="btn btn-sm u-mt" id="approveRequest">Approve</button></form>
+    {% elif own %}<p class="muted">This is your own request, so another treasurer must approve it.</p>{% endif %}
+    {% if not req.expense and not req.advance %}
+    <form method="post" action="{% url 'fund_request_act' req.pk %}" class="u-mt">{% csrf_token %}
+      <input type="hidden" name="action" value="return">
+      <input class="field" name="note" placeholder="What needs fixing (required)" maxlength="300" required>
+      <button class="btn btn-ghost btn-sm u-mt" id="returnRequest">Return to the leader</button></form>
+    {% endif %}
+  {% endif %}
+{% else %}<p class="muted">Nothing to do: this request is {{ req.get_status_display|lower }}.</p>{% endif %}
+</div></div>
+</div>
+{% endblock %}

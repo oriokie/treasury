@@ -427,6 +427,10 @@ class PortalAccessLog(models.Model):
         DOWNLOAD_STATEMENT = "DOWNLOAD_STATEMENT", "Downloaded a statement"
         DOWNLOAD_RECEIPT = "DOWNLOAD_RECEIPT", "Downloaded a receipt"
         DOWNLOAD_DOCUMENT = "DOWNLOAD_DOCUMENT", "Downloaded a document"
+        VIEW_GIVING = "VIEW_GIVING", "Viewed giving history"
+        VIEW_PLEDGES = "VIEW_PLEDGES", "Viewed pledges"
+        PAY_PLEDGE = "PAY_PLEDGE", "Started a pledge payment"
+        CLAIMED = "CLAIMED", "Opened their own login"
         DENIED = "DENIED", "Refused access to something"
 
     account = models.ForeignKey(MemberAccount, null=True, blank=True,
@@ -452,3 +456,37 @@ class PortalAccessLog(models.Model):
 
     def __str__(self):
         return f"{self.get_action_display()} — {self.account_id} @ {self.at:%Y-%m-%d %H:%M}"
+
+
+class PortalClaimCode(models.Model):
+    """A one-time code for a member claiming their own portal login (D2).
+
+    A claim starts from the phone number already on the roll: the person types
+    that number and their name, and the code goes by SMS to the number the
+    church holds, never to one the person typed in. Whoever can read that
+    phone's messages is who the church already believes the member to be.
+
+    Kept apart from ``accounts.PasswordResetCode`` because there is no login
+    yet to hang the code on, and creating a login for every number typed into
+    a public form would be the side effect this design avoids. The same rules
+    apply: six digits, hashed, ten minutes, single use, five guesses.
+    """
+    MAX_VERIFY_ATTEMPTS = 5
+    TTL_MINUTES = 10
+
+    member = models.ForeignKey("members.Member", on_delete=models.CASCADE,
+                               related_name="portal_claim_codes")
+    phone = models.CharField(max_length=32)
+    code_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["member", "used_at", "expires_at"]),
+                   models.Index(fields=["phone", "created_at"])]
+
+    def __str__(self):
+        return f"Claim code for member {self.member_id}"

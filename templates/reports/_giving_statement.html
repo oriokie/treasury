@@ -1,0 +1,11 @@
+{% load treasury_extras %}
+{# One layout for a member's giving statement: the office copy and the member's own (D5). #}
+<div class="card giving-statement" id="givingStatement"><div class="bd">
+  <div class="gs-head"><b>{{ st.member.name }}</b> · Giving statement · {{ st.start|date:"d M Y" }} – {{ st.end|date:"d M Y" }}</div>
+  <table class="ledger plain u-mt-sm">
+    <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Gifts</th><th scope="col" class="num">Amount</th></tr></thead>
+    <tbody>{% for r in st.by_fund %}<tr><td>{{ r.department__name|default:"Unallocated" }}</td><td class="num mono">{{ r.n }}</td><td class="num mono">{{ r.total|money }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">No giving in this period.</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th>Total</th><th class="num mono">{{ st.count }}</th><th class="num mono">{{ st.total|money }}</th></tr></tfoot>
+  </table>
+  <div class="note u-mt-sm">Thank you for your faithful giving. Please retain this statement for your records.</div>
+</div></div>

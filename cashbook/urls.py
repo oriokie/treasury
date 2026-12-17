@@ -2,6 +2,8 @@ from django.urls import path
 from django.views.generic import RedirectView
 from . import views
 from . import liabilities
+from . import claimants
+from . import fund_requests
 
 urlpatterns = [
     path("reports/fund/<int:pk>/budget/", views.FundBudgetView.as_view(), name="fund_budget"),
@@ -9,6 +11,21 @@ urlpatterns = [
     path("reports/fund/<int:pk>/budget/items.png", views.BudgetItemsPngView.as_view(), name="budget_items_png"),
     path("expenses/budget-items/", views.BudgetItemsJSONView.as_view(), name="budget_items_json"),
     path("expenses/", views.ExpenseListView.as_view(), name="expense_list"),
+    path("expenses/requests/", fund_requests.FundRequestListView.as_view(), name="fund_request_list"),
+    path("expenses/requests/<int:pk>/", fund_requests.FundRequestDetailView.as_view(),
+         name="fund_request_detail"),
+    path("expenses/requests/<int:pk>/act/", fund_requests.FundRequestActionView.as_view(),
+         name="fund_request_act"),
+    path("expenses/claimants/", claimants.ClaimantListView.as_view(), name="claimant_list"),
+    path("expenses/claimants/new/", claimants.ClaimantSaveView.as_view(), name="claimant_create"),
+    path("expenses/claimants/set-up/", claimants.ClaimantSuggestionsView.as_view(),
+         name="claimant_suggestions"),
+    path("expenses/claimants/search/", claimants.ClaimantSearchView.as_view(),
+         name="claimant_search"),
+    path("expenses/claimants/<int:pk>/", claimants.ClaimantDetailView.as_view(),
+         name="claimant_detail"),
+    path("expenses/claimants/<int:pk>/save/", claimants.ClaimantSaveView.as_view(),
+         name="claimant_save"),
     path("expenses/receipts/", views.ReceiptArchiveView.as_view(), name="receipt_archive"),
     path("expenses/missing-receipts/", views.MissingReceiptsView.as_view(), name="missing_receipts"),
     path("expenses/import/", views.ExpenseImportView.as_view(), name="expense_import"),

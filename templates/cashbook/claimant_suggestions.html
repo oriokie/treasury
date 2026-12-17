@@ -1,0 +1,54 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Set up claimants · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Cash book · Claimants</div>
+      <h1>Set up from existing names</h1>
+      <div class="desc">These are the claimant names already typed on expenses and staff advances
+        that are not on the register yet, grouped where only case, punctuation or word order
+        differ. Tick the ones to confirm. Confirming creates the record (or adds the name to an
+        existing one) and links those expenses to it. The names typed on them are not changed,
+        and a mistake can be split off again from the claimant's page.</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'claimant_list' %}">All claimants</a></div>
+  </div><div class="rule"></div>
+</div>
+
+{% if groups %}
+<form method="post" id="suggestForm">{% csrf_token %}
+<div class="panel">
+<table class="ledger compact" id="suggestTable">
+  <thead><tr><th><input type="checkbox" id="suggestAll" aria-label="Select all"></th>
+    <th>Name to use</th><th>Spellings seen</th><th class="num">Expenses</th><th class="num">Advances</th>
+    <th class="num">Total</th><th>Kind</th><th>Or add to</th></tr></thead>
+  <tbody>
+  {% for g in groups %}
+  <tr>
+    <td><input type="checkbox" name="key" value="{{ g.key }}" class="suggest-pick"></td>
+    <td><input class="field" name="name_{{ g.key }}" value="{{ g.name }}" maxlength="120" style="min-width:12rem">
+      {% if g.member %}<div class="help">Matches member {{ g.member.name }}<input type="hidden" name="member_{{ g.key }}" value="{{ g.member.pk }}"></div>{% endif %}
+      {% if g.vendor %}<div class="help">Matches supplier {{ g.vendor.name }}<input type="hidden" name="vendor_{{ g.key }}" value="{{ g.vendor.pk }}"></div>{% endif %}</td>
+    <td class="muted">{{ g.spellings|join:", " }}</td>
+    <td class="num mono">{{ g.expenses|default:"—" }}</td>
+    <td class="num mono">{{ g.advances|default:"—" }}</td>
+    <td class="num mono">{{ g.total|money }}</td>
+    <td><select class="field" name="kind_{{ g.key }}">{% for v, l in kinds %}<option value="{{ v }}" {% if g.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+    <td><select class="field" name="into_{{ g.key }}"><option value="">New record</option>
+      {% for c in claimants %}<option value="{{ c.pk }}" {% if g.owner_id == c.pk %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="u-mt"><button class="btn" id="suggestConfirm">Confirm ticked names</button></div>
+</form>
+{% else %}
+<div class="panel empty" id="suggestEmpty">Every claimant name typed so far is on the register.</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+const all=document.getElementById("suggestAll");
+if(all){ all.addEventListener("change",()=>document.querySelectorAll(".suggest-pick").forEach(c=>c.checked=all.checked)); }
+</script>
+{% endblock %}

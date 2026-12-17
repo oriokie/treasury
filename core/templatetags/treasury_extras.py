@@ -185,3 +185,14 @@ def is_negative(value):
         return float(value) < 0
     except (TypeError, ValueError):
         return False
+
+
+@register.simple_tag
+def portal_claim_open():
+    """Whether the sign-in page offers members a way to open their own portal
+    login (D2): the setting is on and SMS can actually be sent."""
+    try:
+        from benevolent.services.portal_claim import enabled
+        return enabled()
+    except Exception:  # noqa: BLE001 — the sign-in page must always render
+        return False

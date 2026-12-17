@@ -63,7 +63,7 @@
       <div class="help u-mb-sm">These settings decide how tightly the
       system enforces approvals and balances. Tighten them as your church's controls require.</div>
       <div class="form-grid">
-        {% for f in form %}{% if f.name in 'require_expense_approval enforce_fund_balance enforce_petty_float require_dual_yearend require_import_confirmation require_different_approver require_separate_batch_poster auto_lock_on_reconciliation archive_replaced_ledger_entries' %}
+        {% for f in form %}{% if f.name in 'require_expense_approval enforce_fund_balance warn_budget_overspend enforce_petty_float require_dual_yearend require_import_confirmation require_different_approver require_separate_batch_poster portal_self_claim_enabled auto_lock_on_reconciliation archive_replaced_ledger_entries' %}
           <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
             {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
         {% endif %}{% endfor %}
@@ -221,7 +221,7 @@
     <div class="card"><div class="bd">
       <div class="help u-mb-sm">Advanta bulk SMS (see <span class="mono">advantasms.com/bulksms-api</span>).</div>
       <div class="form-grid">
-      {% for f in form %}{% if f.name in 'sms_enabled sms_receipt_scope sms_include_breakdown sms_api_url sms_api_key sms_partner_id sms_shortcode sms_receipt_template queue_inquiry_phone queue_inquiry_sms_template' %}
+      {% for f in form %}{% if f.name in 'sms_enabled sms_receipt_scope sms_include_breakdown sms_api_url sms_api_key sms_partner_id sms_shortcode sms_cost_per_message sms_receipt_template queue_inquiry_phone queue_inquiry_sms_template' %}
         <div class="form-row">{% if f.field.widget.input_type == 'checkbox' %}<div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
           {% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}

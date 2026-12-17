@@ -1,0 +1,55 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}Giving summaries · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Giving summaries</h1>
+  <div class="sub">Thank members for a quarter's or a year's giving by SMS or email. You see who gets what, and what it costs, before anything is sent.</div></div>
+  <div class="btn-row"><a class="btn btn-ghost" href="{% url 'member_list' %}">Members</a></div></div>
+
+<form method="get" class="filter-bar u-mb">
+  <input type="hidden" name="preview" value="1">
+  <div class="fb-field"><label for="gs-kind">Period</label>
+    <select class="field" name="kind" id="gs-kind"><option value="quarter" {% if kind == 'quarter' %}selected{% endif %}>Quarter</option><option value="year" {% if kind == 'year' %}selected{% endif %}>Whole year</option></select></div>
+  <div class="fb-field"><label for="gs-q">Quarter</label>
+    <select class="field" name="quarter" id="gs-q">{% for q in "1234" %}<option value="{{ q }}" {% if quarter|stringformat:"s" == q %}selected{% endif %}>Q{{ q }}</option>{% endfor %}</select></div>
+  <div class="fb-field"><label for="gs-y">Year</label>
+    <select class="field" name="year" id="gs-y">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div>
+  <div class="fb-field"><label for="gs-c">Send by</label>
+    <select class="field" name="channel" id="gs-c">{% for v, l in channels %}<option value="{{ v }}" {% if v == channel %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <button class="btn btn-sm">Preview</button>
+</form>
+
+{% if plan %}
+<div class="grid-3 u-mb" id="summaryPlan">
+  <div class="stat"><div class="lbl">By SMS</div><div class="val mono">{{ plan.sms_count }}</div>
+    <div class="foot">{{ plan.sms_parts }} message{{ plan.sms_parts|pluralize }} billed{% if not plan.sms_ready and plan.sms_count %} · SMS is not set up{% endif %}</div></div>
+  <div class="stat"><div class="lbl">Estimated SMS cost</div>
+    <div class="val mono" id="smsCost">{% if plan.sms_price %}{{ CURRENCY }} {{ plan.sms_cost|money }}{% else %}—{% endif %}</div>
+    <div class="foot">{% if plan.sms_price %}{{ plan.sms_parts }} × {{ CURRENCY }} {{ plan.sms_price }}{% else %}Set the price of one SMS under <a class="link" href="{% url 'settings' %}?tab=sms">Settings → SMS</a> to see a cost{% endif %}</div></div>
+  <div class="stat"><div class="lbl">By email</div><div class="val mono">{{ plan.email_count }}</div>
+    <div class="foot">{% if not plan.email_ready and plan.email_count %}Email is not set up{% else %}No cost{% endif %}</div></div>
+</div>
+<p class="muted">Dry run for <b>{{ plan.label }}</b>: nothing has been sent. Members who already received this period's summary by the same channel are skipped.</p>
+{% if plan.rows %}
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="year" value="{{ year }}">
+  <input type="hidden" name="quarter" value="{{ quarter|default:'' }}"><input type="hidden" name="channel" value="{{ channel }}">
+  <div class="card u-mb"><div class="table-wrap"><table class="ledger">
+    <thead><tr><th scope="col">Send</th><th scope="col">Member</th><th scope="col">By</th><th scope="col" class="num">Given</th><th scope="col">Message</th></tr></thead>
+    <tbody>{% for r in plan.rows %}<tr>
+      <td><input type="checkbox" name="member" value="{{ r.member.pk }}" checked aria-label="Send to {{ r.member.name }}"></td>
+      <td>{{ r.member.name }}</td>
+      <td>{{ r.channel|title }}{% if r.parts > 1 %} <span class="muted u-xs">({{ r.parts }} parts)</span>{% endif %}</td>
+      <td class="num mono">{{ r.total|money }}</td>
+      <td class="muted u-xs" style="max-width:32rem">{% if r.subject %}<b>{{ r.subject }}</b><br>{% endif %}{{ r.text|truncatechars:220 }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div></div>
+  <button class="btn" onclick="return confirm('Send the ticked summaries now?')">Send the ticked summaries</button>
+</form>
+{% else %}<div class="card"><div class="bd muted">Nobody to send to for this period and channel.</div></div>{% endif %}
+{% if plan.skipped %}
+<details class="u-mt"><summary>Skipped ({{ plan.skipped|length }})</summary>
+  <table class="ledger compact"><thead><tr><th scope="col">Member</th><th scope="col">Why</th></tr></thead>
+  <tbody>{% for m, why in plan.skipped %}<tr><td>{{ m.name }}</td><td>{{ why }}</td></tr>{% endfor %}</tbody></table></details>
+{% endif %}
+{% endif %}
+{% endblock %}

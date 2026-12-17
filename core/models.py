@@ -104,6 +104,11 @@ class SiteConfig(models.Model):
     sms_partner_id = EncryptedCharField(max_length=500, blank=True)
     sms_shortcode = models.CharField(
         max_length=40, blank=True, help_text="Registered sender ID / shortcode.")
+    sms_cost_per_message = models.DecimalField(
+        max_digits=6, decimal_places=2, default=Decimal("0"),
+        help_text="What one SMS (160 characters) costs you, in shillings. Used to "
+                  "estimate the cost of a send before anything goes out. Leave 0 "
+                  "to show the number of messages only.")
     sms_receipt_template = models.CharField(
         max_length=320, blank=True,
         default="Dear {name}, we received your offering of KES {amount} "
@@ -284,6 +289,11 @@ class SiteConfig(models.Model):
         default=True,
         help_text="Block expenses that would take a fund's available balance negative. "
                   "Treasurers may override with a logged note; assistants are always blocked.")
+    warn_budget_overspend = models.BooleanField(
+        default=False,
+        help_text="Show the budget left for the year on the expense screen, and ask "
+                  "for confirmation before recording an expense that would take the "
+                  "fund over its annual budget. A warning only: nothing is blocked.")
     enforce_petty_float = models.BooleanField(
         default=True,
         help_text="Block petty cash disbursements that exceed the float on hand.")
@@ -299,6 +309,13 @@ class SiteConfig(models.Model):
         help_text="Block a treasurer from approving an expense they recorded themselves, "
                   "for every expense (not just those above the dual-approval threshold). "
                   "Leave off if there is only one active treasurer.")
+    portal_self_claim_enabled = models.BooleanField(
+        default=False,
+        help_text="Let a member enrolled in a scheme open their own portal login "
+                  "from the sign-in page: they give the phone number on the roll "
+                  "and their name, and a code is sent by SMS to that number. Needs "
+                  "SMS sending set up. Leave off to invite members only from "
+                  "Portal accounts.")
     require_separate_batch_poster = models.BooleanField(
         default=False,
         help_text="Block the treasurer who approved an envelope batch from also "

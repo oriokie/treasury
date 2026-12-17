@@ -1,0 +1,25 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Budget proposals · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Funds · Budget</div>
+      <h1>Budget proposals</h1>
+      <div class="desc">Budgets proposed by fund leaders. Approving one makes it the fund's budget for the year; every version is kept.</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">Budgets</a></div>
+  </div><div class="rule"></div>
+</div>
+<form method="get" class="filter-bar no-print u-mb">
+  <select class="field" name="status" onchange="this.form.submit()">
+    {% for v, l in statuses %}<option value="{{ v }}" {% if status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    <option value="all" {% if status == 'all' %}selected{% endif %}>All</option></select>
+</form>
+<div class="panel"><table class="ledger compact" id="proposalTable">
+  <thead><tr><th>Fund</th><th>Year</th><th>Version</th><th>From</th><th>Submitted</th><th class="num">Total</th><th>Status</th></tr></thead>
+  <tbody>{% for p in page %}
+  <tr><td><a class="link" href="{% url 'budget_proposal_detail' p.pk %}">{{ p.department.name }}</a></td><td>{{ p.year }}</td><td>v{{ p.version }}</td>
+    <td>{{ p.created_by.get_full_name|default:p.created_by.username }}</td><td>{{ p.submitted_at|date:"d M Y"|default:"—" }}</td>
+    <td class="num mono">{{ p.total|money }}</td><td>{{ p.get_status_display }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="empty">No proposals here.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

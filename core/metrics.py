@@ -1071,3 +1071,105 @@ metrics.register(Metric(
     "depreciation runs through the date are posted.",
     "core.metrics._register_vs_ledger", inputs="as_of"),
     lambda as_of=None: _register_vs_ledger(as_of))
+
+
+# ===========================================================================
+# Fund-group (leader-scope) metrics — recommendation C4 (#24, #31).
+#
+# A leader sees a fund and its sub-accounts. These are the report definitions
+# restricted to that set of funds, so the leader pages read the same figures
+# the reports do instead of computing their own: income uses THE income-credit
+# filter above; spend is the report's operating expense per fund
+# (approved/paid, liability vouchers excluded, refunds netted).
+# ===========================================================================
+
+def _ids(fund_ids):
+    return sorted(set(fund_ids or ()))
+
+
+def _fund_income(start=None, end=None, fund_ids=()):
+    from django.db.models import Sum
+    return (income_credits(start, end).filter(department_id__in=_ids(fund_ids))
+            .aggregate(s=Sum("amount"))["s"] or Decimal(0))
+
+
+def _fund_income_count(start=None, end=None, fund_ids=()):
+    return income_credits(start, end).filter(department_id__in=_ids(fund_ids)).count()
+
+
+def _fund_spend(start=None, end=None, fund_ids=()):
+    per = _b().expenses_by_department(start, end, include_remittance=False)
+    return sum((per.get(i, Decimal(0)) for i in _ids(fund_ids)), Decimal(0))
+
+
+def _fund_income_by_month(start=None, end=None, fund_ids=()):
+    from django.db.models import Sum
+    from django.db.models.functions import ExtractMonth
+    return {r["m"]: (r["t"] or Decimal(0)) for r in
+            income_credits(start, end).filter(department_id__in=_ids(fund_ids))
+            .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
+
+
+def _fund_spend_by_month(start=None, end=None, fund_ids=()):
+    """Operating spend per calendar month, on the same basis as _fund_spend
+    (refunds netted in the month they were received)."""
+    from django.db.models import Sum
+    from django.db.models.functions import ExtractMonth
+    from cashbook.models import Expense, ExpenseRefund
+    ids = _ids(fund_ids)
+    f = dict(department_id__in=ids)
+    if start:
+        f["date__gte"] = start
+    if end:
+        f["date__lte"] = end
+    out = {r["m"]: (r["t"] or Decimal(0)) for r in
+           Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
+                                  **f)
+           .exclude(doc_class=Expense.DocClass.LIABILITY)
+           .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
+    rf = {k.replace("department_id", "expense__department_id"): v for k, v in f.items()}
+    refunds = (ExpenseRefund.objects.filter(
+        expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID], **rf)
+        .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount")))
+    for r in refunds:
+        out[r["m"]] = out.get(r["m"], Decimal(0)) - (r["t"] or Decimal(0))
+    return out
+
+
+def _fund_income_by_channel(start=None, end=None, fund_ids=()):
+    from django.db.models import Sum
+    return [(r["channel"], r["t"] or Decimal(0)) for r in
+            income_credits(start, end).filter(department_id__in=_ids(fund_ids))
+            .values("channel").annotate(t=Sum("amount")).order_by("-t")]
+
+
+def _fund_top_givers(start=None, end=None, fund_ids=(), limit=6):
+    from django.db.models import Count, Sum
+    return [{"name": r["member__name"] or r["payer_name"], "total": r["t"] or Decimal(0),
+             "count": r["n"]} for r in
+            income_credits(start, end).filter(department_id__in=_ids(fund_ids))
+            .values("member__name", "payer_name")
+            .annotate(t=Sum("amount"), n=Count("id")).order_by("-t")[:limit]]
+
+
+for _key, _label, _cat, _defn, _fn in (
+    ("fund_group_income", "Income for a group of funds", "Income",
+     "Income credits (see income_credit_filter) into the given funds.", _fund_income),
+    ("fund_group_gift_count", "Number of gifts to a group of funds", "Income",
+     "Count of income credits into the given funds.", _fund_income_count),
+    ("fund_group_spend", "Operating spend for a group of funds", "Expense",
+     "expenses_by_department(include_remittance=False) summed over the given "
+     "funds: approved/paid, liability vouchers excluded, refunds netted.", _fund_spend),
+    ("fund_group_income_by_month", "Monthly income for a group of funds", "Income",
+     "fund_group_income split by calendar month.", _fund_income_by_month),
+    ("fund_group_spend_by_month", "Monthly spend for a group of funds", "Expense",
+     "fund_group_spend split by calendar month.", _fund_spend_by_month),
+    ("fund_group_income_by_channel", "Income by channel for a group of funds", "Income",
+     "fund_group_income split by receipt channel, largest first.", _fund_income_by_channel),
+    ("fund_group_top_givers", "Top contributors to a group of funds", "Income",
+     "The largest contributors by fund_group_income.", _fund_top_givers),
+):
+    metrics.register(Metric(_key, _label, _cat, _defn, f"core.metrics.{_fn.__name__}",
+                            unit="count" if _key.endswith("count") else "KES",
+                            inputs="start, end, fund_ids",
+                            notes="Leader pages (C4)."), _fn)

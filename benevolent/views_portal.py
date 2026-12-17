@@ -230,6 +230,181 @@ class PortalReceiptView(PortalBase):
 
 
 # ---------------------------------------------------------------------------
+# Church giving and pledges (D1, D5)
+# ---------------------------------------------------------------------------
+
+def _year_range(request, years):
+    """The year the member asked for, as (label, start, end).
+
+    ``?year=all`` is every year. With no choice, the most recent year that has
+    giving in it, so the first screen is never an empty current January.
+    """
+    raw = (request.GET.get("year") or "").strip()
+    if raw == "all":
+        return "all", None, None
+    if raw.isdigit():
+        y = int(raw)
+    else:
+        y = years[0] if years else timezone.localdate().year
+    return str(y), _dt.date(y, 1, 1), _dt.date(y, 12, 31)
+
+
+class PortalGivingView(PortalBase):
+    """Everything the member has given to the church, with the annual
+    statement in the same layout as the office's copy."""
+    template_name = "benevolent/portal/giving.html"
+    portal_title = "My giving"
+    log_action = Action.VIEW_GIVING
+
+    def nav_key(self):
+        return "giving"
+
+    def _selection(self):
+        from reports.services.member_giving import years
+        ys = years(self.account.member)
+        year, start, end = _year_range(self.request, ys)
+        return ys, year, start, end
+
+    def get(self, request, *args, **kwargs):
+        fmt = request.GET.get("export")
+        if fmt in {"csv", "xlsx"}:
+            return self._export(fmt)
+        return super().get(request, *args, **kwargs)
+
+    def _export(self, fmt):
+        from core.models import SiteConfig
+        from .exports import export_response
+        _ys, year, start, end = self._selection()
+        rows = [[g.date.isoformat(), g.department.name if g.department_id else "",
+                 g.get_channel_display(), g.mpesa_ref or g.bank_receipt or "",
+                 float(g.amount)]
+                for g in self.scope().giving(start, end)]
+        label = "all years" if year == "all" else year
+        portal_svc.log_access(self.account, Action.DOWNLOAD_STATEMENT, request=self.request,
+                              detail=f"{fmt} giving statement for {label}")
+        return export_response(
+            fmt, filename=f"giving-{self.account.member.name}-{year}".replace(" ", "-"),
+            title=f"Giving statement — {label}",
+            header=["Date", "Fund", "Channel", "Reference", "Amount"], rows=rows,
+            church=SiteConfig.get().church_name)
+
+    def get_context_data(self, **kwargs):
+        from reports.services.member_giving import statement
+        ctx = super().get_context_data(**kwargs)
+        ys, year, start, end = self._selection()
+        gifts = self.scope().giving(start, end)
+        st = statement(self.account.member, start, end)
+        if start is None and ys:
+            st["start"], st["end"] = _dt.date(ys[-1], 1, 1), _dt.date(ys[0], 12, 31)
+        ctx.update({"years": ys, "year": year, "st": st,
+                    "page": Paginator(gifts, 25).get_page(self.request.GET.get("page")),
+                    "generated_at": timezone.now()})
+        return ctx
+
+
+class PortalGiftReceiptView(PortalBase):
+    """The receipt for one gift to the church."""
+    template_name = "benevolent/portal/gift_receipt.html"
+    portal_title = "Receipt"
+
+    def nav_key(self):
+        return "giving"
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        gift = self.scope().gift(self.kwargs["pk"])
+        ctx["gift"] = gift
+        ctx["generated_at"] = timezone.now()
+        portal_svc.log_access(self.account, Action.DOWNLOAD_RECEIPT, request=self.request,
+                              object_ref=f"transaction:{gift.pk}")
+        return ctx
+
+
+def _pledge_fund_id(pledge, cfg):
+    return pledge.campaign.target_department_id or cfg.contrib_fund_id
+
+
+class PortalPledgesView(PortalBase):
+    """The member's pledges, what is paid and what is left, and a way to pay
+    the balance by M-Pesa prompt when the church has M-Pesa set up."""
+    template_name = "benevolent/portal/pledges.html"
+    portal_title = "My pledges"
+    log_action = Action.VIEW_PLEDGES
+
+    def nav_key(self):
+        return "pledges"
+
+    def get_context_data(self, **kwargs):
+        from core.models import SiteConfig
+        from giving.models import ContributionAttempt
+        from giving.services import contrib_link
+        ctx = super().get_context_data(**kwargs)
+        cfg = SiteConfig.get()
+        ready, _reason = contrib_link.payment_ready(cfg, for_pledge=True)
+        # Prompts first: one still waiting for a PIN is checked with Safaricom
+        # once, and a confirmed one is booked and credited, before the
+        # balances below are worked out, so both tell the same story.
+        attempts = list(self.scope().pledge_payments()[:10])
+        for i, a in enumerate(attempts):
+            if a.status == ContributionAttempt.Status.SENT:
+                try:
+                    attempts[i] = contrib_link.refresh_from_daraja(a)
+                except Exception:  # noqa: BLE001 — the page must still render
+                    pass
+        rows = []
+        for p in self.scope().pledges():
+            payable = (ready and p.accepts_payment and p.outstanding > 0
+                       and bool(_pledge_fund_id(p, cfg)))
+            rows.append({"p": p, "paid": p.paid, "outstanding": p.outstanding,
+                         "payable": payable})
+        ctx.update({
+            "rows": rows, "attempts": attempts,
+            "total_pledged": sum((r["p"].amount for r in rows), Decimal(0)),
+            "total_paid": sum((r["paid"] for r in rows), Decimal(0)),
+            "total_outstanding": sum((r["outstanding"] for r in rows), Decimal(0)),
+            "pay_ready": ready,
+            "default_phone": self.account.member.phone or "",
+        })
+        return ctx
+
+    def post(self, request, *args, **kwargs):
+        from core.models import SiteConfig
+        from giving.services import contrib_link
+        try:
+            pledge = self.scope().pledge(request.POST.get("pledge"))
+        except (PermissionDenied, ValueError, TypeError):
+            portal_svc.log_access(self.account, Action.DENIED, request=request,
+                                  detail="pledge payment for a pledge not theirs")
+            raise PermissionDenied("Not your pledge.")
+        cfg = SiteConfig.get()
+        if not pledge.accepts_payment or pledge.outstanding <= 0:
+            messages.error(request, "This pledge is not open for payment.")
+            return redirect("portal_pledges")
+        amount, err = contrib_link.parse_amount(request.POST.get("amount"))
+        if not err and amount > pledge.outstanding:
+            err = (f"That is more than the balance of {pledge.outstanding:,.0f}. "
+                   "Enter the balance or less.")
+        if err:
+            messages.error(request, err)
+            return redirect("portal_pledges")
+        pledge.ensure_match_code()
+        attempt, err = contrib_link.start_prompt(
+            self.account.member, request.POST.get("phone"), amount, request=request,
+            cfg=cfg, giver_name=self.account.member.name,
+            fund_id=_pledge_fund_id(pledge, cfg), account_ref=pledge.match_code)
+        portal_svc.log_access(self.account, Action.PAY_PLEDGE, request=request,
+                              object_ref=f"pledge:{pledge.pk}",
+                              detail=(err or f"prompt for {amount:,.0f}")[:200])
+        if err:
+            messages.error(request, err)
+        else:
+            messages.success(request, "A payment prompt is on its way to your phone. "
+                             "Enter your M-Pesa PIN to finish. Your balance updates "
+                             "once the payment is confirmed.")
+        return redirect("portal_pledges")
+
+
+# ---------------------------------------------------------------------------
 # Standing, eligibility, benefits
 # ---------------------------------------------------------------------------
 

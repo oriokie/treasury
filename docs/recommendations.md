@@ -375,9 +375,10 @@ figures (fund summary, trust summary, trust-to-remit, giving by group, income by
 channel, tithe) through a single `ReportContext`, so they equal the reports'
 metrics by construction (verified by reconciliation test).
 
-**What remains.** The executive dashboard's blended live+historical trend and the
-leader dashboards remain on their bespoke paths — a larger, separate migration. See
-also #31, which is the same work described from the Phase 7 angle.
+**What remains.** The leader dashboard and department page now read through a
+scope-bound `ReportContext` and the `fund_group_*` metrics (C4,
+`leaders/test_reporting_layer.py`). The executive dashboard's blended
+live+historical trend remains on its bespoke path. See also #31.
 
 **Priority: Medium.**
 
@@ -431,8 +432,8 @@ remaining work is structural, not correctness: routing the executive dashboard's
 blended live+historical trend and the leader dashboards through `ReportContext` for
 provenance/memoization consistency. Confirmed still true: `core/services/dashboard.py`'s
 `charts()` and `core/services/forecast.py`'s `horizons()` still build trend series from
-raw querysets/aggregation with no `ReportContext` involved, and `leaders/views.py` has
-zero `ReportContext` usage anywhere in the file.
+raw querysets/aggregation with no `ReportContext` involved. (The leader pages moved
+onto `ReportContext` in C4.)
 
 **Recommendation.** Introduce period/scope-aware metrics for the historical-trend
 figures, then route these dashboards through `ReportContext`. Larger than the
@@ -741,22 +742,14 @@ existing `notify` service (SMS/email) plus an in-portal inbox refreshed on page
 load. Genuine push (websocket / web push / HTMX SSE) is a new transport, not a
 portal feature, and was left out rather than half-built. *Priority: Low.*
 
-**120b. Self-registration for the portal.** Access is granted by an officer from
-`portal_admin_accounts`. A member-initiated "claim my record" flow (verify by the
-phone number already on the roll, then set a password) would remove the last
-manual step, but identity-proofing a stranger against the roll deserves its own
-design — it is the one place this feature could hand someone else's record over.
-*Priority: Medium.*
-
-**120c. Portal figures are not yet Report Engine sections.** The statement and
-receipt are bespoke templates in the portal's own design language. They read
-registry-sourced services, so they are correct, but a `ComponentSection` would let
-a member's statement and the office's member statement share one layout.
-*Priority: Medium.*
-
-**120d. Bulk invitation.** Inviting a congregation one dropdown at a time is fine
-for a pilot and tedious for a rollout. An "invite everyone enrolled and active"
-action with a dry run is the obvious next step. *Priority: Medium.*
+**120c. The scheme statement is still the portal's own layout.** The church
+giving statement is now one service and one partial
+(`reports/services/member_giving.statement`, `reports/_giving_statement.html`)
+shared by the office's member statement and the portal's "My giving", so the two
+copies cannot disagree. The benevolent-scheme contribution statement and receipt
+are still bespoke portal templates. They read registry-sourced services, so they
+are correct, but moving them onto the same pattern would finish the job.
+*Priority: Low.*
 
 **120f. Two-factor for member logins.** `TwoFactorMiddleware` supports members
 already (it is role-agnostic), but `require_2fa_for_treasurers` has no member
@@ -1029,9 +1022,7 @@ current source:
 | 31 | Executive/leader dashboards still compute figures inline (consolidation) | Medium |
 | 56b | No benevolent sections wired into the Board Pack itself (components exist; wiring does not) | Low |
 | 119 | EAM Phases 3–7 unbuilt; asset improvements not separately datable (componentisation); design doc (`ASSET_EAM_DESIGN.md`) missing from the repo entirely | Medium |
-| 120b | No portal self-registration ("claim my record") | Medium |
-| 120c | Portal figures are not Report Engine sections | Medium |
-| 120d | No bulk portal invitation | Medium |
+| 120c | Scheme statement still uses the portal's own layout | Low |
 | 124a | No contracts module (belongs with the EAM work) | Medium |
 | 124b | No REST API (DRF decision, jointly with the assets API) | Medium |
 | 124c | No cross-supplier dashboard / ageing summary | Medium |

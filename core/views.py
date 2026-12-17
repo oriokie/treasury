@@ -627,7 +627,34 @@ class DepartmentBalanceView(DataEntryRequiredMixin, View):
         # enforcing another is how a treasurer gets refused by a balance the
         # page told them they had.
         p = spendable_balance_parts(dept)
+        budget = None
+        from core.models import SiteConfig
+        if SiteConfig.get().warn_budget_overspend:
+            import datetime as _dt
+            from reports.services.budget import fund_budget_position
+            try:
+                year = int(request.GET.get("year") or _dt.date.today().year)
+            except ValueError:
+                year = _dt.date.today().year
+            # On an edit the page passes the expense's id, so it and its linked
+            # charge are left out, exactly as the save-time check does.
+            exclude = []
+            try:
+                eid = int(request.GET.get("exclude") or 0)
+            except ValueError:
+                eid = 0
+            if eid:
+                from cashbook.models import Expense
+                exclude = [eid] + list(Expense.objects.filter(charge_for_id=eid)
+                                       .values_list("pk", flat=True))
+            pos = fund_budget_position(dept, year, exclude_expense_id=exclude or None)
+            if pos:
+                budget = {"fund": pos["fund"].name, "year": pos["year"],
+                          "budget": float(pos["budget"]), "spent": float(pos["spent"]),
+                          "pending": float(pos["pending"]),
+                          "available": float(pos["available"])}
         return JsonResponse({
+            "budget": budget,
             "ok": True, "name": dept.name,
             "fund_type": "Trust" if dept.is_trust else "Local",
             "opening": float(p["opening"] or 0),
@@ -851,6 +878,34 @@ class GlobalSearchView(ReadAccessMixin, View):
             pass
 
         return JsonResponse({"results": out[:30]})
+
+
+class InboxView(ReadAccessMixin, View):
+    """One list of everything waiting on this user, across every work queue
+    they may act on (recommendation B1). See core.services.inbox."""
+    template_name = "core/inbox.html"
+
+    def get(self, request):
+        from core.services.inbox import build_inbox, sort_items
+        how = "largest" if request.GET.get("sort") == "largest" else "oldest"
+        sources = build_inbox(request, order=how)
+        only = request.GET.get("source") or ""
+        shown = [s for s in sources if not only or s.key == only]
+        return render(request, self.template_name, {
+            "sources": sources, "items": sort_items(shown, how), "sort": how,
+            "only": only, "total": sum(s.total for s in sources),
+            "shown_total": sum(s.total for s in shown),
+            "shown_listed": sum(len(s.items) for s in shown),
+        })
+
+
+class InboxCountView(ReadAccessMixin, View):
+    """The sidebar's Inbox number, fetched after the page loads so it adds no
+    queries to every page render."""
+
+    def get(self, request):
+        from core.services.inbox import inbox_total
+        return JsonResponse({"total": inbox_total(request)})
 
 
 class ControlsView(TreasurerRequiredMixin, View):

@@ -50,3 +50,16 @@ def expense_asset_cost_presave(sender, instance, **kwargs):
 def expense_asset_cost_postdelete(sender, instance, **kwargs):
     if instance.capitalized_asset_id:
         _adjust_asset_cost(instance.capitalized_asset_id, -instance.amount)
+
+
+from django.db.models.signals import post_save  # noqa: E402
+
+
+@receiver(post_save, sender=Expense)
+def expense_fund_request_sync(sender, instance, **kwargs):
+    """A leader's claim (C1) follows its expense: paid when the expense is
+    paid, returned when it is rejected. Only those two states can change a
+    claim, so other saves cost nothing."""
+    if instance.status in (Expense.Status.PAID, Expense.Status.REJECTED):
+        from .services.fund_requests import sync_from_expense
+        sync_from_expense(instance)

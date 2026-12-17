@@ -664,12 +664,9 @@ class MemberStatementView(PeriodMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         member = get_object_or_404(Member, pk=kwargs["pk"])
-        s, e = ctx["start"], ctx["end"]
-        txns = (Transaction.objects.confirmed_credits().filter(
-            member=member, date__gte=s, date__lte=e,
-            excluded_from_income=False).values("department__name")
-            .annotate(total=Sum("amount")).order_by("-total"))
-        ctx["member"] = member
-        ctx["rows"] = txns
-        ctx["total"] = sum(r["total"] for r in txns)
+        # The same statement the member sees in the portal (D5): one service,
+        # one template partial.
+        from reports.services.member_giving import statement
+        st = statement(member, ctx["start"], ctx["end"])
+        ctx.update({"member": member, "st": st, "rows": st["by_fund"], "total": st["total"]})
         return ctx

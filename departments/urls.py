@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 from . import views_dev_share as dev_share
 from . import views_fund_leaders as leaders
+from . import budget_proposals
 
 urlpatterns = [
     path("dev/share/", dev_share.DevShareControlView.as_view(), name="dev_share_control"),
@@ -35,6 +36,12 @@ urlpatterns = [
     path("dev-groups/sms/", views.DevGroupSmsView.as_view(), name="dev_group_sms"),
     path("dev-groups/<int:pk>/sms/", views.DevGroupSmsView.as_view(), name="dev_group_sms_one"),
     path("budget/", views.BudgetView.as_view(), name="budget"),
+    path("budget/proposals/", budget_proposals.BudgetProposalListView.as_view(),
+         name="budget_proposal_list"),
+    path("budget/proposals/<int:pk>/", budget_proposals.BudgetProposalDetailView.as_view(),
+         name="budget_proposal_detail"),
+    path("budget/proposals/<int:pk>/act/", budget_proposals.BudgetProposalActionView.as_view(),
+         name="budget_proposal_act"),
     path("funds/bulk-import/", views.BulkFundImportView.as_view(), name="bulk_fund_import"),
     path("funds/structure-import/", views.FundStructureImportView.as_view(), name="fund_structure_import"),
     path("budget/template/", views.BudgetTemplateDownloadView.as_view(), name="budget_template_download"),
