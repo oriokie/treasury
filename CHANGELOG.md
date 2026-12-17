@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.24
+
+Automated patch release: Weigh this file's gifts in reversal lookback; dedup feed reversals on mpesa_ref.
+
 ## 3.56.23
 
 Automated patch release: Close reversal and duplicate gaps in statement import and bank feed.
