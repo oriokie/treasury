@@ -36,6 +36,7 @@
   "3.56.26": "Automated patch release covering: Keep the 'Who was paid' heading the UI tests pin, with the claimant first; Batch entry: block invalid amounts; count an all-petty batch fee as petty cash; Redesign batch expense entry: claimant per line, per-line petty cash, keyboard-first.",
   "3.56.27": "Automated patch release covering: Describe where the register stands after each drift point, not only the change; Show where the bank register parts from the bank's balance.",
   "3.56.28": "Automated patch release: Payment register: stop double payments, enforce approval, fix petty cash and links.",
+  "3.56.29": "Automated patch release covering: Stop the bank register holding a cheque twice; let a treasurer remove existing duplicates; Payment register: default bank account; import from records via a reviewed preview; Payment register: don't mark a part-paid voucher paid; keep older vouchers reachable from the picker.",
   "3.56.3": "Automated patch release: Improve item pledges: fund-scoped groups, mobile UX, offline entry, smarter matching.",
   "3.56.4": "Automated patch release covering: Define shared combo-input and combo-value CSS classes; Improve item desk UX, editable shared code, and queue allocate-picks.",
   "3.56.5": "Automated patch release: Add campaign sheet members, duplicate ignore, codes share, live board.",
