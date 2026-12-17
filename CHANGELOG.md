@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.33
+
+Automated patch release: Add bank opening prompt, separate batch poster setting, petty-float lock, read-gate sweep test.
+
 ## 3.56.32
 
 Automated patch release covering: Keep tab filter in the filter form; keep an inactive bank on draft edit; Payment register second batch: links in from other pages, tabs, bulk actions, draft editing.
