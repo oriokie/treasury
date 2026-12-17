@@ -146,3 +146,11 @@ class ChequeUploadedTwiceTests(TestCase):
         self.assertEqual(StatementLine.objects.filter(core_ref="CB0000002261102").count(), 1)
         self.assertEqual(reg.drift_breaks(self.account)["count"], 0)
         self.assertEqual(reg.duplicate_lines(self.account), [])
+
+    def test_a_different_charge_under_the_same_reference_is_still_added(self):
+        one = row(3, "EXCISE DUTY", "J1", "CB0000009261103", "300.00", "0.00", "700.00")
+        other = row(3, "OTHER DUTY", "J1", "CB0000009261103", "300.00", "0.00", "400.00")
+        self._up(one)
+        again = self._up(one + other)
+        self.assertEqual(again.lines_added, 1)
+        self.assertEqual(reg.duplicate_lines(self.account), [])
