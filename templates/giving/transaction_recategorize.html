@@ -82,7 +82,7 @@
   {% csrf_token %}<input type="hidden" name="apply" value="1">
   <div class="card"><div class="bd bd-flush">
     <table class="ledger compact">
-      <thead><tr><th>Reference</th><th>Now</th><th></th></tr></thead>
+      <thead><tr><th scope="col">Reference</th><th scope="col">Now</th><th scope="col"></th></tr></thead>
       <tbody>
       {% for p in plan %}<tr>
         <td class="mono">{{ p.reference }}{% if p.amount %}<div class="muted u-xs">amount {{ p.amount }}</div>{% endif %}</td>

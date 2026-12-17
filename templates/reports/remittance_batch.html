@@ -16,7 +16,7 @@
 </div>
 
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Trust fund</th><th>Status</th><th class="num">Amount</th></tr></thead>
+  <thead><tr><th scope="col">Trust fund</th><th scope="col">Status</th><th scope="col" class="num">Amount</th></tr></thead>
   <tbody>
   {% for e in lines %}
     <tr><td>{{ e.department.name }}</td>
@@ -30,7 +30,7 @@
 {% if settlement_payments %}
 <div class="card u-mt"><div class="hd">Settlement payment{% if settlement_payments|length > 1 %}s{% endif %}</div><div class="bd">
   <div class="table-wrap"><table class="ledger">
-    <thead><tr><th>Method</th><th>Reference</th><th>Issued</th><th>Bank</th><th>Status</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th scope="col">Method</th><th scope="col">Reference</th><th scope="col">Issued</th><th scope="col">Bank</th><th scope="col">Status</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for p in settlement_payments %}
       <tr>
@@ -67,7 +67,7 @@
         {% endif %}
         <form method="post" action="{% url 'remittance_batch_issue_payment' batch.id %}" class="u-m-0" id="issueForm">{% csrf_token %}
           <div class="table-wrap"><table class="ledger" id="instTable">
-            <thead><tr><th>Method</th><th>Reference / number</th><th>Date</th>{% if bank_accounts %}<th>Bank account</th>{% endif %}<th class="num">Amount</th><th></th></tr></thead>
+            <thead><tr><th scope="col">Method</th><th scope="col">Reference / number</th><th scope="col">Date</th>{% if bank_accounts %}<th scope="col">Bank account</th>{% endif %}<th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
             <tbody id="instRows"></tbody>
           </table></div>
           <div class="btn-row u-mt-sm" style="justify-content:space-between;flex-wrap:wrap;gap:.5rem">

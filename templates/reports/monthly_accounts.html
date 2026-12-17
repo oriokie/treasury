@@ -6,7 +6,7 @@
 
 <h2 class="u-mt">Collections per account</h2>
 <div class="table-wrap"><table class="ledger report-table">
-  <thead><tr><th>Account</th>{% for m,lbl in coll.months %}<th class="num">{{ lbl }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <thead><tr><th scope="col">Account</th>{% for m,lbl in coll.months %}<th scope="col" class="num">{{ lbl }}</th>{% endfor %}<th scope="col" class="num">Total</th></tr></thead>
   <tbody>
   {% for r in coll.rows %}
     <tr><td {% if r.dept.parent_id %}class="u-indent-1" class="muted"{% endif %}>{% if r.dept.parent_id %}↳ {{ r.dept.name }}{% else %}<strong>{{ r.dept.name }}</strong>{% endif %}</td>
@@ -19,7 +19,7 @@
 
 <h2 class="u-mt-lg">Expenses per account</h2>
 <div class="table-wrap"><table class="ledger report-table">
-  <thead><tr><th>Account</th>{% for m,lbl in exp.months %}<th class="num">{{ lbl }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <thead><tr><th scope="col">Account</th>{% for m,lbl in exp.months %}<th scope="col" class="num">{{ lbl }}</th>{% endfor %}<th scope="col" class="num">Total</th></tr></thead>
   <tbody>
   {% for r in exp.rows %}
     <tr><td {% if r.dept.parent_id %}class="u-indent-1" class="muted"{% endif %}>{% if r.dept.parent_id %}↳ {{ r.dept.name }}{% else %}<strong>{{ r.dept.name }}</strong>{% endif %}</td>

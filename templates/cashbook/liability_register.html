@@ -38,7 +38,7 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Date</th><th>Reference</th><th>Transaction type</th><th>Liability</th><th>Description</th><th>Fund</th><th>Lender / trust</th><th class="num">Amount</th><th>Effect</th><th>Status</th><th>By</th></tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col">Transaction type</th><th scope="col">Liability</th><th scope="col">Description</th><th scope="col">Fund</th><th scope="col">Lender / trust</th><th scope="col" class="num">Amount</th><th scope="col">Effect</th><th scope="col">Status</th><th scope="col">By</th></tr></thead>
 <tbody>{% for r in rows %}<tr>
   <td>{{ r.date|date:"d M y" }}</td>
   <td class="mono u-xs"><a class="link" href="{{ r.url }}">{{ r.ref }}</a></td>

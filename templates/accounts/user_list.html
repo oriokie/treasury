@@ -32,7 +32,7 @@
 
 {% if users %}
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th><th>2FA</th><th>Last login</th><th></th></tr></thead>
+  <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">2FA</th><th scope="col">Last login</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for u in users %}
     <tr>

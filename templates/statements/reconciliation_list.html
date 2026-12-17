@@ -14,7 +14,7 @@
   <div class="rule"></div>
 </div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Statement date</th><th class="num">Bank balance</th><th class="num">Adjusted</th><th class="num">Book balance</th><th>Status</th>{% if is_treasurer %}<th class="no-print"></th>{% endif %}</tr></thead>
+  <thead><tr><th scope="col">Statement date</th><th scope="col" class="num">Bank balance</th><th scope="col" class="num">Adjusted</th><th scope="col" class="num">Book balance</th><th scope="col">Status</th>{% if is_treasurer %}<th scope="col" class="no-print"></th>{% endif %}</tr></thead>
   <tbody>
   {% for r in reconciliations %}
     <tr>

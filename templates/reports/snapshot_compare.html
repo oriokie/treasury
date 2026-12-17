@@ -20,7 +20,7 @@
 
 <div class="card"><div class="hd">Section differences</div><div class="bd">
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Section</th><th>Status</th></tr></thead>
+<thead><tr><th scope="col">Section</th><th scope="col">Status</th></tr></thead>
 <tbody>{% for row in diff %}<tr>
   <td>{{ row.title }}</td>
   <td>{% if row.status == 'unchanged' %}<span class="pill pill-grey">unchanged</span>

@@ -30,16 +30,24 @@ class AdministrationMenuTests(TestCase):
     def _sidebar(self):
         return self.client.get(reverse("dashboard")).content.decode()
 
-    def test_envelope_columns_is_in_the_menu(self):
+    def _setup_pages(self):
+        return self.client.get(reverse("settings") + "?tab=setup").content.decode()
+
+    # B4 moved these configuration pages out of the sidebar into Settings →
+    # Setup pages, and the sidebar's Settings link says "Settings & setup".
+    # The guard is the same one: each page must be one click from somewhere
+    # a treasurer already goes.
+    def test_envelope_columns_is_reachable(self):
+        self.assertIn(reverse("settings"), self._sidebar())
         self.assertIn(
-            reverse("envelope_columns"), self._sidebar(),
+            reverse("envelope_columns"), self._setup_pages(),
             "The envelope-columns settings page is built, gated and tested but "
-            "appears in no menu, so a treasurer cannot reach it without typing "
+            "appears on no page, so a treasurer cannot reach it without typing "
             "the URL.")
 
     def test_it_sits_with_the_sibling_it_was_built_alongside(self):
         """Both or neither: a lone link is how the other one went missing."""
-        body = self._sidebar()
+        body = self._setup_pages()
         self.assertIn(reverse("allocation_priority"), body)
         self.assertIn(reverse("envelope_columns"), body)
 

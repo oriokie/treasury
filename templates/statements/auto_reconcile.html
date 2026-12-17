@@ -9,7 +9,7 @@
 
 <div class="card"><div class="hd">Suggested matches</div><div class="bd">
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Bank debit</th><th>Matched expense</th><th>Why</th><th class="num">Amount</th><th class="num">Confidence</th>{% if is_treasurer %}<th></th>{% endif %}</tr></thead>
+  <thead><tr><th scope="col">Bank debit</th><th scope="col">Matched expense</th><th scope="col">Why</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Confidence</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for m in matches %}
     <tr>
@@ -30,7 +30,7 @@
 
 {% if recent %}
 <div class="card u-mt-lg"><div class="hd">Recently confirmed</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Date</th><th>Expense</th><th class="num">Amount</th><th class="num">Confidence</th></tr></thead><tbody>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">Expense</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Confidence</th></tr></thead><tbody>
 {% for m in recent %}<tr><td class="mono">{{ m.transaction.date|date:"d/m/y" }}</td><td>{{ m.expense.description|default:"—"|truncatechars:30 }}</td><td class="num mono">{{ m.transaction.amount|money }}</td><td class="num"><span class="pill pill-green">{{ m.confidence }}%</span></td></tr>{% endfor %}
 </tbody></table>
 </div></div>

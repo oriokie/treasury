@@ -48,7 +48,7 @@
 
     {% if req.is_open %}
     <form method="post" enctype="multipart/form-data" class="u-mt no-print">{% csrf_token %}
-      <input class="field" type="file" name="documents" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.webp">
+      <input class="field" type="file" name="documents" multiple accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" data-camera>
       <button class="btn btn-sm u-mt" name="action" value="upload">Attach</button>
     </form>
     {% endif %}

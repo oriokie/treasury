@@ -38,7 +38,7 @@
 
 <form method="post"><input type="hidden" name="year" value="{{ year }}">{% csrf_token %}
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Fund</th><th>Type</th><th class="num">Opening {{ year }} <span class="muted u-xxs">(derived)</span></th><th class="num">Founding b/f <span class="muted u-xxs">(one-time)</span></th><th class="num">Annual budget {{ year }}</th><th>Breakdown</th></tr></thead>
+  <thead><tr><th scope="col">Fund</th><th scope="col">Type</th><th scope="col" class="num">Opening {{ year }} <span class="muted u-xxs">(derived)</span></th><th scope="col" class="num">Founding b/f <span class="muted u-xxs">(one-time)</span></th><th scope="col" class="num">Annual budget {{ year }}</th><th scope="col">Breakdown</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>

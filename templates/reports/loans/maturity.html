@@ -9,7 +9,7 @@
   <div class="stat"><div class="lbl">Long-term (&gt;12 months)</div><div class="val mono">{{ CURRENCY }} {{ long_term_total|money }}</div></div>
 </div>
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Maturity</th><th>Loan</th><th>Lender</th><th>Fund</th><th class="num">Outstanding</th><th class="num">Days</th><th>Class</th></tr></thead>
+<thead><tr><th scope="col">Maturity</th><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col">Fund</th><th scope="col" class="num">Outstanding</th><th scope="col" class="num">Days</th><th scope="col">Class</th></tr></thead>
 <tbody>{% for r in rows %}<tr {% if r.overdue %}style="background:rgba(176,0,0,.04)"{% endif %}>
   <td>{{ r.maturity_date|date:"d M Y" }}</td><td class="mono">{{ r.loan.number }}</td>
   <td>{{ r.loan.lender.name }}</td><td class="muted">{{ r.loan.fund.name }}</td>

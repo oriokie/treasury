@@ -36,7 +36,7 @@
 </div></div>
 {% else %}
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Period</th><th>Deadline</th><th>Reporting Sabbath</th><th>Status</th>{% if is_treasurer %}<th></th>{% endif %}</tr></thead>
+  <thead><tr><th scope="col">Period</th><th scope="col">Deadline</th><th scope="col">Reporting Sabbath</th><th scope="col">Status</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for d in deadlines %}
     <tr class="{% if d.is_overdue %}row-danger{% elif d.is_due_soon %}row-warn{% endif %}">

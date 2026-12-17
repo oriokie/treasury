@@ -1,6 +1,6 @@
 {% load humanize treasury_extras %}
 <table class="ledger compact">
-  <thead><tr><th>Member</th><th class="no-print">Tags</th><th class="num">Pledged</th><th class="num">Given</th><th class="num">Balance</th><th style="width:150px">Progress</th><th>Status</th></tr></thead>
+  <thead><tr><th scope="col">Member</th><th scope="col" class="no-print">Tags</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Given</th><th scope="col" class="num">Balance</th><th scope="col" style="width:150px">Progress</th><th scope="col">Status</th></tr></thead>
   <tbody>
   {% for r in rows %}<tr data-member-row data-name="{{ r.member.name|lower }}" {% if r.pct >= 100 %}class="row-complete"{% endif %}>
     <td>{{ r.member.name }}</td>

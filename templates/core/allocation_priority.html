@@ -61,7 +61,7 @@ claimed it, reorder, check again".{% endcomment %}
         matching only if the gift’s fund matches and same-fund matching is on):</div>
       <table class="ledger compact u-mt">
         <thead><tr>
-          <th>Campaign</th><th>Fund</th><th>Status</th><th class="num">Outstanding</th><th></th>
+          <th scope="col">Campaign</th><th scope="col">Fund</th><th scope="col">Status</th><th scope="col" class="num">Outstanding</th><th scope="col"></th>
         </tr></thead>
         <tbody>
         {% for row in probe.code.open_pledges %}
@@ -102,7 +102,7 @@ claimed it, reorder, check again".{% endcomment %}
         for someone to allocate by hand.{% endif %}</p>
     {% endif %}
     <table class="ledger compact">
-      <thead><tr><th>Source</th><th>Would send it to</th><th></th></tr></thead>
+      <thead><tr><th scope="col">Source</th><th scope="col">Would send it to</th><th scope="col"></th></tr></thead>
       <tbody>
       {% for row in probe.rows %}
         <tr{% if row.wins %} class="row-hit"{% endif %}>

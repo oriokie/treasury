@@ -6,7 +6,7 @@
 <form method="get" class="filters no-print"><div class="f"><label>Year</label><select name="year" class="field--select" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></div></form>
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Cash flow {{ year }}</div></div>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Month</th><th class="num">Inflow</th><th class="num">Outflow</th><th class="num">Net</th><th class="num">Running</th></tr></thead>
+  <thead><tr><th scope="col">Month</th><th scope="col" class="num">Inflow</th><th scope="col" class="num">Outflow</th><th scope="col" class="num">Net</th><th scope="col" class="num">Running</th></tr></thead>
   <tbody>{% for r in rows %}<tr><td>{{ r.month }}</td><td class="num mono">{{ r.inflow|money }}</td><td class="num mono">{{ r.outflow|money }}</td>
     <td class="num mono {% if r.net < 0 %}row-debit{% endif %}">{{ r.net|money }}</td>
     <td class="num mono {% if r.running < 0 %}row-debit{% endif %}">{{ r.running|money }}</td></tr>{% endfor %}</tbody>

@@ -4,7 +4,7 @@
 <div class="page-head"><div><h1>Remittance batches</h1></div>
 <a class="btn btn-ghost btn-sm" href="{% url 'remittance_dashboard' %}">Dashboard</a></div>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Batch</th><th>Date</th><th class="num">Total</th><th>Status</th><th>Cheque</th><th>Approved by</th></tr></thead>
+  <thead><tr><th scope="col">Batch</th><th scope="col">Date</th><th scope="col" class="num">Total</th><th scope="col">Status</th><th scope="col">Cheque</th><th scope="col">Approved by</th></tr></thead>
   <tbody>
   {% for b in batches %}
     <tr><td><a class="link" href="{% url 'remittance_batch_detail' b.id %}">{{ b.batch_number }}</a></td>

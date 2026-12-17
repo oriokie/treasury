@@ -80,7 +80,7 @@
         <span class="gmeta">{% if g.label and g.number != None %}{{ g.label }} · {% endif %}{{ g.rows|length }} code{{ g.rows|length|pluralize }}</span>
       </div>
       <table>
-        <thead><tr><th>Name</th><th>Code</th><th>Phone</th><th>Group №</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col">Phone</th><th scope="col">Group №</th></tr></thead>
         <tbody>
         {% for r in g.rows %}
           <tr data-row data-q="{{ r.name|lower }} {{ r.code|lower }}">

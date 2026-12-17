@@ -13,7 +13,7 @@
   <div class="rule"></div>
 </div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Name</th><th>Type</th><th>Category</th><th class="num">Opening</th><th class="num">Budget</th><th></th></tr></thead>
+  <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Budget</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for node in fund_tree %}
     <tr>
@@ -53,7 +53,7 @@
 
 <div class="page-head" style="margin-top:1.6rem"><div><h2 class="u-m-0">Split offerings</h2><div class="sub">Lump sums that divide automatically across funds (e.g. 50% trust / 50% local)</div></div></div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Collection</th><th>Splits into</th><th>Status</th></tr></thead>
+  <thead><tr><th scope="col">Collection</th><th scope="col">Splits into</th><th scope="col">Status</th></tr></thead>
   <tbody>
   {% for sf in split_funds %}
     <tr>

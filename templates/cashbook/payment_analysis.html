@@ -22,9 +22,9 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>{{ group|title }}</th><th class="num">Payments</th><th class="num">Total</th>
-<th class="num">Cleared</th><th class="num">Outstanding</th><th class="num">Outstanding KES</th>
-<th class="num">Cancelled</th><th class="num">Avg days to clear</th><th class="num">Slowest</th></tr></thead>
+<thead><tr><th scope="col">{{ group|title }}</th><th scope="col" class="num">Payments</th><th scope="col" class="num">Total</th>
+<th scope="col" class="num">Cleared</th><th scope="col" class="num">Outstanding</th><th scope="col" class="num">Outstanding KES</th>
+<th scope="col" class="num">Cancelled</th><th scope="col" class="num">Avg days to clear</th><th scope="col" class="num">Slowest</th></tr></thead>
 <tbody>{% for r in rows %}<tr>
   <td>{{ r.group }}</td><td class="num">{{ r.count }}</td>
   <td class="num mono">{{ r.total|money }}</td>

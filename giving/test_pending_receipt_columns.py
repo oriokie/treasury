@@ -105,7 +105,7 @@ class DownloadColumnsTests(_Seed):
     def test_the_page_keeps_the_fund_column(self):
         self._credit("ALPHA ONE", "100", "aref")
         body = self.c.get("/transactions/pending-receipt/").content.decode()
-        self.assertIn("<th>Fund</th>", body)
+        self.assertRegex(body, r"<th[^>]*>Fund</th>")
         self.assertIn("PrcTrust", body)
 
 

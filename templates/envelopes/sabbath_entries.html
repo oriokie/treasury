@@ -85,9 +85,9 @@
   <div class="ws-table sticky">
     <table class="ledger env-table">
       <thead><tr>
-        {% if can_enter_data %}<th class="chk"><input type="checkbox" id="envCheckAll" title="Select all visible" aria-label="Select all visible"></th>{% endif %}
-        <th>Receipt</th><th>Contributor</th><th>Channel</th><th>Funds</th>
-        <th class="num">Total</th>{% if can_enter_data %}<th>Sabbath</th><th></th>{% endif %}
+        {% if can_enter_data %}<th scope="col" class="chk"><input type="checkbox" id="envCheckAll" title="Select all visible" aria-label="Select all visible"></th>{% endif %}
+        <th scope="col">Receipt</th><th scope="col">Contributor</th><th scope="col">Channel</th><th scope="col">Funds</th>
+        <th scope="col" class="num">Total</th>{% if can_enter_data %}<th scope="col">Sabbath</th><th scope="col"></th>{% endif %}
       </tr></thead>
       <tbody id="envRows">
       {% for e in sec.items %}
@@ -146,7 +146,7 @@
 
 <div class="card"><div class="hd">Fund summary — Sabbath {{ sabbath|date:"d M Y" }}</div><div class="bd">
   <div class="table-wrap"><table class="ledger">
-    <thead><tr><th>Fund</th><th></th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th scope="col">Fund</th><th scope="col"></th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for f in sec.funds %}
       <tr>

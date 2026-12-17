@@ -24,7 +24,7 @@
 </form>
 
 <div class="card u-mt"><div class="hd u-between">Recipients <span class="muted">{{ recipient_count }}</span></div><div class="bd bd-flush">
-  <table class="ledger compact"><thead><tr><th>Member</th><th>Group</th><th>Phone</th></tr></thead><tbody>
+  <table class="ledger compact"><thead><tr><th scope="col">Member</th><th scope="col">Group</th><th scope="col">Phone</th></tr></thead><tbody>
   {% for m in recipients %}<tr><td>{{ m.name }}</td><td class="muted">{{ m.dev_group.label }}</td><td class="mono">{{ m.phone }}</td></tr>
   {% empty %}<tr><td colspan="3" class="empty">No members with a phone in {% if group %}this group{% else %}any development group{% endif %}.</td></tr>{% endfor %}
   </tbody></table>

@@ -29,9 +29,9 @@ finger turns into a figure nobody meant.{% endcomment %}
 <div class="card"><div class="bd bd-flush">
   <table class="ledger compact">
     <thead><tr>
-      <th style="width:2.2rem"><input type="checkbox" id="pickAll" aria-label="Select all"></th>
-      <th>Member</th><th>Campaign</th><th class="num">Amount</th>
-      <th>Recorded</th><th>Source</th>
+      <th scope="col" style="width:2.2rem"><input type="checkbox" id="pickAll" aria-label="Select all"></th>
+      <th scope="col">Member</th><th scope="col">Campaign</th><th scope="col" class="num">Amount</th>
+      <th scope="col">Recorded</th><th scope="col">Source</th>
     </tr></thead>
     <tbody>
     {% for p in rows %}<tr>

@@ -24,7 +24,7 @@
 </form>
 
 <div class="card u-mt"><div class="hd u-between">Recipients <span class="muted">{{ recipient_count }} · total {{ total|money:0 }}</span></div><div class="bd bd-flush">
-  <table class="ledger compact"><thead><tr><th>Member</th><th>Phone</th><th class="num">Total this period</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Member</th><th scope="col">Phone</th><th scope="col" class="num">Total this period</th></tr></thead>
   <tbody>
   {% for m, amt in recipients %}<tr>
     <td>{{ m.name }}</td><td class="mono">{{ m.phone }}</td>

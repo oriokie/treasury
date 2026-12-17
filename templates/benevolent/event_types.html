@@ -6,7 +6,7 @@
 <div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'benevolent_scheme_detail' scheme.id %}">← {{ scheme.name }}</a></div></div>
 
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Event</th><th>Code</th><th>Covers dependants</th><th>Documents needed</th><th>Active</th><th></th></tr></thead>
+<thead><tr><th scope="col">Event</th><th scope="col">Code</th><th scope="col">Covers dependants</th><th scope="col">Documents needed</th><th scope="col">Active</th><th scope="col"></th></tr></thead>
 <tbody>{% for e in event_types %}<tr>
   <td>{{ e.name }}{% if e.description %}<div class="muted u-xs">{{ e.description }}</div>{% endif %}</td>
   <td class="mono">{{ e.code }}</td>

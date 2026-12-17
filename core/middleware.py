@@ -75,6 +75,8 @@ class PortalConfinementMiddleware:
         "/2fa/",
         "/static/", "/media/", "/healthz",
         "/c/",
+        # installing the app on a phone (G1): no church data behind these
+        "/manifest.webmanifest", "/sw.js", "/offline/",
     )
 
     def __init__(self, get_response):

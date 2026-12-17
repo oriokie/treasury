@@ -17,7 +17,7 @@
 </div></div>
 
 <div class="card u-mb"><div class="hd">Patterns</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Order</th><th>Label</th><th>Pattern</th><th>Type</th><th>Status</th><th></th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Order</th><th scope="col">Label</th><th scope="col">Pattern</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>
   {% for p in patterns %}
   <tr{% if not p.enabled %} class="muted"{% endif %}>
     <td class="mono">{{ p.sort_order }}</td>
@@ -37,7 +37,7 @@
 
 <div class="card u-mb"><div class="hd">Exemptions</div><div class="bd">
   <p class="help u-mb-sm">When a narration would match a pattern above but is not development giving — for example <span class="mono">aymissiongrp2</span> looking like group 2 — add an exemption. Checked before the patterns run.</p>
-  <table class="ledger"><thead><tr><th>Label</th><th>When</th><th>Value</th><th>Status</th><th></th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Label</th><th scope="col">When</th><th scope="col">Value</th><th scope="col">Status</th><th scope="col"></th></tr></thead><tbody>
   {% for ex in exemptions %}
   <tr{% if not ex.enabled %} class="muted"{% endif %}>
     <td>{{ ex.label }}{% if ex.note %}<div class="help u-mt-0">{{ ex.note }}</div>{% endif %}</td>

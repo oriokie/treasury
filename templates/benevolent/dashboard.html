@@ -69,9 +69,9 @@
 
 <h2 class="u-mt">Schemes</h2>
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Scheme</th><th>Fund</th><th class="num">Opening</th><th class="num">Contributions</th>
-<th class="num">Benefits paid</th><th class="num">Closing</th><th class="num">Members</th>
-<th class="num">Open cases</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Scheme</th><th scope="col">Fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Contributions</th>
+<th scope="col" class="num">Benefits paid</th><th scope="col" class="num">Closing</th><th scope="col" class="num">Members</th>
+<th scope="col" class="num">Open cases</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for r in rows %}<tr>
   <td><a class="link" href="{% url 'benevolent_scheme_detail' r.scheme.id %}">{{ r.scheme.name }}</a>
       <div class="muted u-xs">{{ r.scheme.get_kind_display }}</div></td>
@@ -92,8 +92,8 @@
 {% if action %}
 <h2 class="u-mt">Needs attention</h2>
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Case</th><th>Scheme</th><th>Beneficiary</th><th>Event</th><th>Event date</th>
-<th class="num">Approved</th><th class="num">Outstanding</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Case</th><th scope="col">Scheme</th><th scope="col">Beneficiary</th><th scope="col">Event</th><th scope="col">Event date</th>
+<th scope="col" class="num">Approved</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for c in action %}<tr>
   <td class="mono">{{ c.number }}</td>
   <td class="muted">{{ c.scheme.code }}</td>

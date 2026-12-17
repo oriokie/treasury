@@ -4,7 +4,7 @@
 <div class="page-head"><div><h1>Expense categories</h1><div class="sub">Built-in categories plus any your church adds</div></div>
 <a class="btn btn-ghost btn-sm" href="{% url 'expense_list' %}">← Expenses</a></div>
 <div class="card"><div class="hd">Custom categories</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Code</th><th>Label</th><th>Status</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Code</th><th scope="col">Label</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for c in custom %}<tr>
   <td class="mono">{{ c.code }}</td><td>{{ c.label }}</td>
   <td>{% if c.active %}<span class="pill pill-green">Active</span>{% else %}<span class="muted">Inactive</span>{% endif %}

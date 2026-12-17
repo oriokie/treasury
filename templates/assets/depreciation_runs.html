@@ -17,7 +17,7 @@
       <div class="desc">The fixed-asset control accounts should equal the register once the opening balance and every monthly run to that date are posted.</div>
     </div>
     <div class="table-wrap"><table class="ledger compact">
-      <thead><tr><th></th><th class="num">Register</th><th class="num">Ledger</th><th class="num">Difference</th></tr></thead>
+      <thead><tr><th scope="col"></th><th scope="col" class="num">Register</th><th scope="col" class="num">Ledger</th><th scope="col" class="num">Difference</th></tr></thead>
       <tbody>
         <tr><td>Cost</td><td class="num mono">{{ control.cost.register|money }}</td><td class="num mono">{{ control.cost.ledger|money }}</td><td class="num mono">{{ control.cost.diff|money_acct }}</td></tr>
         <tr><td>Accumulated depreciation</td><td class="num mono">{{ control.accdep.register|money }}</td><td class="num mono">{{ control.accdep.ledger|money }}</td><td class="num mono">{{ control.accdep.diff|money_acct }}</td></tr>
@@ -57,7 +57,7 @@
 
 <div class="card"><div class="bd">
   <div class="table-wrap"><table class="ledger compact">
-    <thead><tr><th>Period</th><th>Status</th><th class="num">Assets</th><th class="num">Charge</th><th>Journal</th>{% if can_manage %}<th></th>{% endif %}</tr></thead>
+    <thead><tr><th scope="col">Period</th><th scope="col">Status</th><th scope="col" class="num">Assets</th><th scope="col" class="num">Charge</th><th scope="col">Journal</th>{% if can_manage %}<th scope="col"></th>{% endif %}</tr></thead>
     <tbody>
     {% for r in runs %}
       <tr>

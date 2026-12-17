@@ -13,7 +13,7 @@
 
 <div class="card"><div class="bd">
   <table class="ledger compact">
-    <thead><tr><th>Line</th><th>Category</th><th>Quarter</th><th>Source of funds</th><th class="num">Amount</th><th></th></tr></thead>
+    <thead><tr><th scope="col">Line</th><th scope="col">Category</th><th scope="col">Quarter</th><th scope="col">Source of funds</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
     <tbody>
     {% for ln in lines %}
       <tr><td>{{ ln.name }}</td><td class="muted">{{ ln.get_category_display|default:ln.category|default:"—" }}</td>

@@ -6,7 +6,7 @@
 <div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'loan_dashboard' %}">← Loans</a></div></div>
 
 <div class="table-wrap u-mb"><table class="ledger">
-<thead><tr><th>Pattern</th><th>Match</th><th>Meaning</th><th>Fund (receipts)</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Pattern</th><th scope="col">Match</th><th scope="col">Meaning</th><th scope="col">Fund (receipts)</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for p in patterns %}<tr {% if not p.active %}style="opacity:.5"{% endif %}>
   <td class="mono">{{ p.pattern }}</td><td class="muted">{{ p.get_match_type_display }}</td>
   <td><span class="pill {% if p.kind == 'RECEIPT' %}pill-blue{% elif p.kind == 'CONVERSION' %}pill-brass{% else %}pill-green{% endif %} u-xs">{{ p.get_kind_display }}</span></td>

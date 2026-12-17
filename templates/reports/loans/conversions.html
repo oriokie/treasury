@@ -8,7 +8,7 @@
   <div class="stat"><div class="lbl">Written off</div><div class="val mono">{{ CURRENCY }} {{ writeoff_total|money }}</div></div>
 </div>
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Date</th><th>Type</th><th>Loan</th><th>Lender</th><th>Fund</th><th>Member credited</th><th class="num">Amount</th></tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col">Fund</th><th scope="col">Member credited</th><th scope="col" class="num">Amount</th></tr></thead>
 <tbody>{% for t in rows %}<tr><td>{{ t.date|date:"d M y" }}</td>
   <td><span class="pill u-xs {% if t.kind == 'CONVERSION' %}pill-green{% else %}pill-brass{% endif %}">{{ t.get_kind_display }}</span></td>
   <td class="mono">{{ t.loan.number }}</td><td>{{ t.loan.lender.name }}</td><td class="muted">{{ t.loan.fund.name }}</td>

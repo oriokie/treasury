@@ -34,7 +34,7 @@
   {% csrf_token %}<input type="hidden" name="apply" value="1">
   <div class="card"><div class="bd bd-flush">
     <table class="ledger compact">
-      <thead><tr><th>Reference</th><th>Match</th><th>Allocates to</th><th>Valid</th><th></th></tr></thead>
+      <thead><tr><th scope="col">Reference</th><th scope="col">Match</th><th scope="col">Allocates to</th><th scope="col">Valid</th><th scope="col"></th></tr></thead>
       <tbody>
       {% for p in plan %}<tr>
         <td class="mono">{{ p.reference }}</td>

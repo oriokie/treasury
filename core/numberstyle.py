@@ -13,6 +13,9 @@ returns the default, so nothing that runs outside a request has to care.
 from contextvars import ContextVar
 
 _NEGATIVES = ContextVar("negatives_style", default="MINUS")
+# One UserPreference read per request (see UserPreference.get_for). None
+# outside a request, so a shell, a test or a worker always reads fresh.
+_pref_slot = ContextVar("request_userpreference", default=None)
 
 
 def negatives_style():
@@ -40,6 +43,13 @@ class NumberStyleMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        slot_token = _pref_slot.set({})
+        try:
+            return self._call(request)
+        finally:
+            _pref_slot.reset(slot_token)
+
+    def _call(self, request):
         style = "MINUS"
         user = getattr(request, "user", None)
         if user is not None and getattr(user, "is_authenticated", False):

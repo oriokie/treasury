@@ -34,6 +34,10 @@ PUBLIC_URL_NAMES = {
     "password_reset_confirm",  # Django's emailed-link reset confirm
     "twofactor_verify",      # the 2FA gate, completed mid-login before auth finishes
     "healthz",               # uptime/readiness probe, exposes nothing sensitive
+    # Installing the app on a phone (G1): the manifest, the service worker and
+    # the offline page. None carries church data, and the phone fetches them
+    # before anyone signs in.
+    "pwa_manifest", "pwa_sw", "pwa_offline",
     "cbs_webhook",           # bank machine-to-machine; auth'd by token/HMAC, not a session
     "stk_giver_update",      # late StkGiver attach; same bank-feed auth as cbs_webhook
     "public_pledge",         # deliberately public member pledge form (off by default)

@@ -57,7 +57,7 @@
 
 <h2 class="u-mt">Policy versions</h2>
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Version</th><th>Effective</th><th>Benefit</th><th>Contributions</th><th>Status</th><th>Locked</th><th></th></tr></thead>
+<thead><tr><th scope="col">Version</th><th scope="col">Effective</th><th scope="col">Benefit</th><th scope="col">Contributions</th><th scope="col">Status</th><th scope="col">Locked</th><th scope="col"></th></tr></thead>
 <tbody>{% for p in policies %}<tr>
   <td class="mono">v{{ p.version }}</td>
   <td>{{ p.effective_from|date:"d M y" }}{% if p.effective_to %} – {{ p.effective_to|date:"d M y" }}{% endif %}</td>
@@ -85,7 +85,7 @@
 
 <h2 class="u-mt">Recent cases</h2>
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Case</th><th>Beneficiary</th><th>Event</th><th>Date</th><th class="num">Approved</th><th class="num">Paid</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Case</th><th scope="col">Beneficiary</th><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">Approved</th><th scope="col" class="num">Paid</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for c in cases %}<tr>
   <td class="mono">{{ c.number }}</td><td>{{ c.beneficiary_display }}</td>
   <td class="muted">{{ c.event_type.name }}</td><td>{{ c.event_date|date:"d M y" }}</td>

@@ -11,7 +11,7 @@
 </form>
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">General Ledger — {{ account.code }} {{ account.name }}</div></div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>JV #</th><th>Date</th><th>Detail</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead>
+  <thead><tr><th scope="col">JV #</th><th scope="col">Date</th><th scope="col">Detail</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th><th scope="col" class="num">Balance</th></tr></thead>
   <tbody>
   {% for r in rows %}<tr><td class="mono u-xs">{{ r.number|default:"—" }}</td><td class="mono">{{ r.date|date:"d/m/y" }}</td><td>{{ r.memo }}</td>
     <td class="num mono">{% if r.debit %}{{ r.debit|money }}{% endif %}</td>

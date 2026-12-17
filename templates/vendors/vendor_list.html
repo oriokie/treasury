@@ -39,8 +39,8 @@
 
 <div class="panel">
 <table class="ledger compact">
-  <thead><tr><th>Supplier</th><th>Category</th><th>Terms</th><th class="num">Open bills</th>
-    <th class="num">Outstanding</th><th class="num">Overdue</th><th class="num">Total spend</th></tr></thead>
+  <thead><tr><th scope="col">Supplier</th><th scope="col">Category</th><th scope="col">Terms</th><th scope="col" class="num">Open bills</th>
+    <th scope="col" class="num">Outstanding</th><th scope="col" class="num">Overdue</th><th scope="col" class="num">Total spend</th></tr></thead>
   <tbody>
   {% for row in rows %}
   <tr {% if row.vendor.status == 'ARCHIVED' %}class="muted"{% endif %}>

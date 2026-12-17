@@ -47,7 +47,7 @@
   {% if row.schedule %}
   <h3 class="u-mt">Recent contribution periods</h3>
   <table class="table pt-stack">
-    <thead><tr><th>Period</th><th class="num">Due</th><th class="num">Paid</th><th>Status</th></tr></thead>
+    <thead><tr><th scope="col">Period</th><th scope="col" class="num">Due</th><th scope="col" class="num">Paid</th><th scope="col">Status</th></tr></thead>
     <tbody>{% for d in row.schedule %}
       {% comment %} Keys come from contributions.dues_schedule: period, due, paid,
          outstanding, waived, policy_version. Written against that dict rather
@@ -75,7 +75,7 @@
     nominee, the time allowed to report — are not part of it. A real claim is assessed
     on its own merits when it is made.</p>
   <table class="table pt-stack">
-    <thead><tr><th>If this happened</th><th>Indication</th><th class="num">Benefit</th></tr></thead>
+    <thead><tr><th scope="col">If this happened</th><th scope="col">Indication</th><th scope="col" class="num">Benefit</th></tr></thead>
     <tbody>{% for b in row.benefits %}
       <tr><td data-label="If this happened">{{ b.event_type.name }}</td>
         <td data-label="Indication">

@@ -43,7 +43,7 @@
   A levy, a transfer in, or fewer commitments would change this.</div></div>
 {% endif %}
 <table class="ledger">
-  <thead><tr><th>Month</th><th class="num">Opening</th><th class="num">In</th><th class="num">Out</th><th class="num">Closing</th></tr></thead>
+  <thead><tr><th scope="col">Month</th><th scope="col" class="num">Opening</th><th scope="col" class="num">In</th><th scope="col" class="num">Out</th><th scope="col" class="num">Closing</th></tr></thead>
   <tbody>
     {% for m in forecast.months %}
     <tr {% if m.negative %}class="is-danger"{% endif %}>

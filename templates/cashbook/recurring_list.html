@@ -28,9 +28,9 @@
 
 <div class="table-wrap"><table class="ledger">
   <thead><tr>
-    <th>Description</th><th>Fund</th><th>Frequency</th>
-    <th class="num">Amount</th><th>Claimant</th><th>Next due</th><th>Status</th>
-    {% if can_enter_data %}<th class="num">Actions</th>{% endif %}
+    <th scope="col">Description</th><th scope="col">Fund</th><th scope="col">Frequency</th>
+    <th scope="col" class="num">Amount</th><th scope="col">Claimant</th><th scope="col">Next due</th><th scope="col">Status</th>
+    {% if can_enter_data %}<th scope="col" class="num">Actions</th>{% endif %}
   </tr></thead>
   <tbody>
   {% for r in rows %}

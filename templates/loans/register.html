@@ -18,8 +18,8 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Loan</th><th>Lender</th><th>Fund</th><th>Loan date</th><th>Maturity</th>
-<th class="num">Received</th><th class="num">Repaid</th><th class="num">Outstanding</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col">Fund</th><th scope="col">Loan date</th><th scope="col">Maturity</th>
+<th scope="col" class="num">Received</th><th scope="col" class="num">Repaid</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for l in loans %}<tr>
   <td class="mono">{{ l.number }}</td>
   <td>{{ l.lender.name }}</td><td class="muted">{{ l.fund.name }}</td>

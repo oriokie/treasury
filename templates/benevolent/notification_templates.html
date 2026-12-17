@@ -14,7 +14,7 @@
 
 {% for e in events %}
 <div class="card u-mb"><div class="hd">{{ e.label }}</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Channel</th><th>Subject</th><th>Body</th><th>Active</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Channel</th><th scope="col">Subject</th><th scope="col">Body</th><th scope="col">Active</th><th scope="col"></th></tr></thead>
 <tbody>{% for t in e.templates %}<tr>
   <td>{{ t.get_channel_display }}</td>
   <td class="muted u-xs">{{ t.subject|default:"—"|truncatechars:40 }}</td>

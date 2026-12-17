@@ -39,7 +39,7 @@
     nobody gave.</p>
   {% endif %}
   {% if problems %}
-  <table class="ledger compact"><thead><tr><th>Row</th><th>Name</th><th>Problem</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Row</th><th scope="col">Name</th><th scope="col">Problem</th></tr></thead>
   <tbody>{% for row_n, name, problem in problems %}<tr>
     <td class="mono">{{ row_n }}</td><td>{{ name }}</td><td class="muted">{{ problem }}</td>
   </tr>{% endfor %}</tbody></table>

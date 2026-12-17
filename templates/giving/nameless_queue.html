@@ -100,8 +100,8 @@
 <div class="ws-table sticky">
   <table class="ledger">
     <thead><tr>
-      {% if can_enter_data %}<th style="width:28px"></th>{% endif %}
-      <th>Date</th><th>Amount</th><th>Phone</th><th>Reference</th><th>Narration</th><th>Fund</th>
+      {% if can_enter_data %}<th scope="col" style="width:28px"></th>{% endif %}
+      <th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Phone</th><th scope="col">Reference</th><th scope="col">Narration</th><th scope="col">Fund</th>
     </tr></thead>
     <tbody>
     {% for t in items %}

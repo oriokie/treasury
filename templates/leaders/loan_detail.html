@@ -21,7 +21,7 @@
 {% if loan.purpose %}<p class="help">{{ loan.purpose }}</p>{% endif %}
 
 <div class="card"><div class="hd">Loan statement</div><div class="bd">
-<table class="ledger"><thead><tr><th>Date</th><th>Type</th><th>Detail</th><th class="num">Amount</th><th class="num">Outstanding after</th></tr></thead>
+<table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Detail</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Outstanding after</th></tr></thead>
 <tbody>{% for r in rows %}<tr {% if not r.effective %}style="opacity:.55"{% endif %}>
   <td>{{ r.t.date|date:"d M y" }}</td>
   <td><span class="pill u-xs {% if r.t.kind == 'RECEIPT' %}pill-blue{% elif r.t.kind == 'PRINCIPAL' %}pill-green{% elif r.t.kind == 'INTEREST' %}pill-amber{% else %}pill-brass{% endif %}">{{ r.t.get_kind_display }}</span></td>

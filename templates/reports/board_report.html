@@ -62,7 +62,7 @@
 {% elif key == 'funds' %}
 <div class="board-h">Fund balances</div>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Fund</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Payments</th><th class="num">Closing</th></tr></thead>
+  <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Payments</th><th scope="col" class="num">Closing</th></tr></thead>
   <tbody>
   {% for r in local_rows %}<tr><td>{{ r.department.name|sentence_fund }}</td>
     <td class="num mono">{{ r.opening|money:0 }}</td>
@@ -80,7 +80,7 @@
 {% elif key == 'trust' %}
 <div class="board-h">Trust funds and remittance</div>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Trust fund</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Remitted</th><th class="num">To remit</th></tr></thead>
+  <thead><tr><th scope="col">Trust fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Remitted</th><th scope="col" class="num">To remit</th></tr></thead>
   <tbody>
   {% for r in trust_summary %}<tr><td>{{ r.department.name|sentence_fund }}</td>
     <td class="num mono">{{ r.opening|money:0 }}</td>
@@ -97,7 +97,7 @@
 {% if goals %}
 <div class="board-h">Goals and targets ({{ goals_year }})</div>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Goal</th><th>Type</th><th class="num">Target</th><th class="num">Collected</th><th class="num">Variance</th><th class="num">Complete</th></tr></thead>
+  <thead><tr><th scope="col">Goal</th><th scope="col">Type</th><th scope="col" class="num">Target</th><th scope="col" class="num">Collected</th><th scope="col" class="num">Variance</th><th scope="col" class="num">Complete</th></tr></thead>
   <tbody>
   {% for g in goals %}<tr>
     <td>{{ g.name }}</td>
@@ -114,7 +114,7 @@
 {% elif key == 'trend' %}
 <div class="board-h">Multi-year trend{{ trend_ytd_label }}</div>
 <div class="table-wrap u-narrow-md"><table class="ledger compact">
-  <thead><tr><th>Year</th><th class="num">Income</th><th class="num">Expenditure</th><th class="num">Net</th></tr></thead>
+  <thead><tr><th scope="col">Year</th><th scope="col" class="num">Income</th><th scope="col" class="num">Expenditure</th><th scope="col" class="num">Net</th></tr></thead>
   <tbody>
   {% for t in trend %}<tr><td class="mono">{{ t.year }}</td>
     <td class="num mono">{{ t.income|money:0 }}</td>
@@ -132,7 +132,7 @@
 {% endfor %}
 
 <style>
-.two-col{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media(max-width:760px){.two-col{grid-template-columns:1fr}}
+.two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}@media(max-width:760px){.two-col{grid-template-columns:minmax(0,1fr)}}
 .section-row td{background:var(--card-head)}.total-row td{border-top:1.5px solid var(--line)}
 .grand-row td{border-top:2px solid var(--forest);background:var(--forest-soft)}
 .board-h{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:1.18rem;color:var(--ink);

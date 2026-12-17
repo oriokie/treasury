@@ -44,7 +44,7 @@ on a page naming the appeal, with nothing to choose but what they promise.{% end
 </form>
 
 <div class="ws-table"><table class="ledger compact">
-  <thead><tr><th>Member</th><th>Code</th><th>Status</th><th class="num">Pledged</th><th class="num">Paid</th><th class="num">Outstanding</th><th>Progress</th><th>Added</th>{% if can_enter_data %}<th></th>{% endif %}</tr></thead><tbody>
+  <thead><tr><th scope="col">Member</th><th scope="col">Code</th><th scope="col">Status</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Outstanding</th><th scope="col">Progress</th><th scope="col">Added</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead><tbody>
   {% for p in pledges %}
     <tr><td><a class="link" href="{% url 'pledge_detail' p.id %}">{{ p.member.name }}</a>
         {% if p.note %}<div class="muted u-xs">{{ p.note|truncatechars:40 }}</div>{% endif %}</td>

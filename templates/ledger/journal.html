@@ -6,7 +6,7 @@
   <div class="toolbar"><a class="btn btn-sm btn-ghost" href="?export=xlsx{% if start %}&start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}{% endif %}">⬇ Excel</a> <a class="btn btn-sm btn-ghost" href="{% url 'journal_archive' %}">🗄 Archive</a>{% if is_treasurer %} <a class="btn btn-sm" href="{% url 'manual_journal' %}">+ Manual entry</a>{% endif %}</div></div>
 {% include 'ledger/_period.html' %}
 <div class="table-wrap sticky"><table class="ledger">
-  <thead><tr><th>JV #</th><th>Date</th><th>Memo</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+  <thead><tr><th scope="col">JV #</th><th scope="col">Date</th><th scope="col">Memo</th><th scope="col">Account</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
   <tbody>
   {% for e in entries %}{% for l in e.lines.all %}
     <tr>

@@ -104,7 +104,7 @@
 </div>
 <div class="table-wrap u-mb-lg">
   <table class="ledger" id="localFundsTable" data-period="{{ start|date:'j M Y' }} – {{ end|date:'j M Y' }}" data-church="{{ CHURCH_NAME|default:SITE_NAME }}">
-    <thead><tr><th>Fund</th><th class="num">Opening</th><th class="num">Receipts</th>{% if local_show_expenses %}<th class="num">Expenses</th>{% endif %}<th class="num">Closing</th></tr></thead>
+    <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th>{% if local_show_expenses %}<th scope="col" class="num">Expenses</th>{% endif %}<th scope="col" class="num">Closing</th></tr></thead>
     <tbody>
     {% for r in local_rows %}
       <tr>
@@ -199,7 +199,7 @@ function downloadLocalFundsPng(){
     <div class="sec-h">Trust funds (remit to {{ field_name|default:"conference" }})</div>
     <div class="table-wrap">
       <table class="ledger">
-        <thead><tr><th>Fund</th><th class="num">Receipts</th><th class="num">Remitted</th><th class="num">To remit</th></tr></thead>
+        <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Remitted</th><th scope="col" class="num">To remit</th></tr></thead>
         <tbody>
         {% for r in trust_rows %}
           <tr><td>{{ r.department.name }}</td>

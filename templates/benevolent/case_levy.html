@@ -29,7 +29,7 @@
 {% endif %}
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Member</th><th class="num">Levied</th><th class="num">Paid</th><th class="num">Outstanding</th><th></th></tr></thead>
+<thead><tr><th scope="col">Member</th><th scope="col" class="num">Levied</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Outstanding</th><th scope="col"></th></tr></thead>
 <tbody>{% for r in levy.rows %}<tr>
   <td><a class="link" href="{% url 'benevolent_membership_detail' r.membership.id %}">{{ r.membership.member.name }}</a>
     <span class="muted u-xs mono">{{ r.membership.number }}</span></td>

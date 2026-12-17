@@ -37,8 +37,8 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Membership</th><th>Member</th><th>Scheme</th><th>Registration</th><th>Covers</th>
-<th>Standing <span class="muted u-xs">(computed)</span></th><th>Lifecycle <span class="muted u-xs">(decided)</span></th><th></th></tr></thead>
+<thead><tr><th scope="col">Membership</th><th scope="col">Member</th><th scope="col">Scheme</th><th scope="col">Registration</th><th scope="col">Covers</th>
+<th scope="col">Standing <span class="muted u-xs">(computed)</span></th><th scope="col">Lifecycle <span class="muted u-xs">(decided)</span></th><th scope="col"></th></tr></thead>
 <tbody>{% for m in memberships %}<tr>
   <td class="mono">{{ m.number }}</td>
   <td>{{ m.member.name }}{% if m.succeeded_from %}<div class="muted u-xs">inherited from {{ m.succeeded_from.name }}</div>{% endif %}</td>

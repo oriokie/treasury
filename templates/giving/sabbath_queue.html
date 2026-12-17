@@ -19,8 +19,8 @@
     </span></div>
   <div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger compact">
-    <thead><tr><th style="width:30px"><input type="checkbox" onclick="this.closest('form').querySelectorAll('input[name=txn]').forEach(c=>c.checked=this.checked)"></th>
-      <th>Date given</th><th>Payer</th><th>Fund / reference</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th scope="col" style="width:30px"><input type="checkbox" onclick="this.closest('form').querySelectorAll('input[name=txn]').forEach(c=>c.checked=this.checked)"></th>
+      <th scope="col">Date given</th><th scope="col">Payer</th><th scope="col">Fund / reference</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for t in g.items %}
       <tr><td><input type="checkbox" name="txn" value="{{ t.id }}"></td>

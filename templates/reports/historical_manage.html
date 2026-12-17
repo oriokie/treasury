@@ -23,7 +23,7 @@
   {% if month_rows %}
   {% for r in month_rows %}
   <details class="hist-year"><summary><strong>{{ r.year }}</strong> · {{ r.count }}/12 months · collection {{ r.collection|money:0 }} · trust {{ r.trust_fund|money:0 }} · exp {{ r.expenditure|money:0 }}</summary>
-  <table class="ledger compact u-mt-sm"><thead><tr><th>Month</th><th class="num">Collection</th><th class="num">Trust fund</th><th class="num">Expenditure</th><th></th></tr></thead><tbody>
+  <table class="ledger compact u-mt-sm"><thead><tr><th scope="col">Month</th><th scope="col" class="num">Collection</th><th scope="col" class="num">Trust fund</th><th scope="col" class="num">Expenditure</th><th scope="col"></th></tr></thead><tbody>
     {% for m in r.cells %}{% if m %}<tr>
       <td>{{ m.month_label }}</td>
       <td class="num mono">{{ m.collection|money:0 }}</td>
@@ -50,7 +50,7 @@
 </div></div>
 
 <div class="card u-mt"><div class="hd">Recorded years</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Year</th><th class="num">Collection</th><th class="num">Trust fund</th><th class="num">Expenditure</th><th>Note</th><th></th></tr></thead>
+  <table class="ledger"><thead><tr><th scope="col">Year</th><th scope="col" class="num">Collection</th><th scope="col" class="num">Trust fund</th><th scope="col" class="num">Expenditure</th><th scope="col">Note</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for h in years %}
     <tr>

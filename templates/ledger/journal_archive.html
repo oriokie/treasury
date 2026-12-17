@@ -10,7 +10,7 @@
 {% if not archiving_on %}<div class="info-panel">Archiving of replaced ledger entries is currently switched off in Settings, so no new snapshots will be added. Existing ones below are still kept.</div>{% endif %}
 
 <div class="table-wrap sticky"><table class="ledger">
-  <thead><tr><th>Replaced at</th><th>Entry date</th><th>Source</th><th>Memo</th><th>Lines (as they were before)</th></tr></thead>
+  <thead><tr><th scope="col">Replaced at</th><th scope="col">Entry date</th><th scope="col">Source</th><th scope="col">Memo</th><th scope="col">Lines (as they were before)</th></tr></thead>
   <tbody>
   {% for a in archives %}
     <tr>

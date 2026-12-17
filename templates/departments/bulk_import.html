@@ -46,7 +46,7 @@
 
   <div class="ws-table">
   <table class="ledger compact">
-    <thead><tr><th>Fund in file</th><th class="num">B/F</th><th class="num">Proj. income</th><th class="num">Proj. expense</th><th>Maps to</th></tr></thead>
+    <thead><tr><th scope="col">Fund in file</th><th scope="col" class="num">B/F</th><th scope="col" class="num">Proj. income</th><th scope="col" class="num">Proj. expense</th><th scope="col">Maps to</th></tr></thead>
     <tbody>
     {% for p in plan %}
     <tr class="{% if not p.match_id %}row-warn{% endif %}">
@@ -120,7 +120,7 @@ document.querySelectorAll(".map-select").forEach(function(s){
 
   <div class="ws-table">
   <table class="ledger compact">
-    <thead><tr><th>Department</th><th>Line item</th><th>Category</th><th class="num">Amount</th><th>Funded by</th></tr></thead>
+    <thead><tr><th scope="col">Department</th><th scope="col">Line item</th><th scope="col">Category</th><th scope="col" class="num">Amount</th><th scope="col">Funded by</th></tr></thead>
     <tbody>
     {% for l in lines %}
     <tr class="{% if not l.dept_id or l.src_name and not l.src_id %}row-warn{% endif %}">

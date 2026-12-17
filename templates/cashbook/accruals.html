@@ -79,8 +79,8 @@
   <div class="ob-table-wrap">
   <table class="ledger compact">
     <thead><tr>
-      <th>Date</th><th>Supplier / description</th><th>Fund</th><th>Due</th>
-      <th class="num">Amount</th><th class="num">Paid</th><th class="num">Balance</th><th></th>
+      <th scope="col">Date</th><th scope="col">Supplier / description</th><th scope="col">Fund</th><th scope="col">Due</th>
+      <th scope="col" class="num">Amount</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Balance</th><th scope="col"></th>
     </tr></thead>
     <tbody>
     {% for p in payables %}
@@ -203,8 +203,8 @@
   <div class="ob-table-wrap">
   <table class="ledger compact">
     <thead><tr>
-      <th>Period</th><th>Description</th><th>Fund</th>
-      <th class="num">Amount</th><th class="num">Paid</th><th class="num">Balance</th><th></th>
+      <th scope="col">Period</th><th scope="col">Description</th><th scope="col">Fund</th>
+      <th scope="col" class="num">Amount</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Balance</th><th scope="col"></th>
     </tr></thead>
     <tbody>
     {% for a in accruals %}
@@ -272,8 +272,8 @@
   <div class="ob-table-wrap">
   <table class="ledger compact">
     <thead><tr>
-      <th>Date</th><th>Description</th><th>Fund</th>
-      <th class="num">Paid</th><th>Spread</th><th class="num">Unexpired</th><th></th>
+      <th scope="col">Date</th><th scope="col">Description</th><th scope="col">Fund</th>
+      <th scope="col" class="num">Paid</th><th scope="col">Spread</th><th scope="col" class="num">Unexpired</th><th scope="col"></th>
     </tr></thead>
     <tbody>
     {% for p in prepayments %}

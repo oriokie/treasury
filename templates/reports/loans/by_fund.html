@@ -4,7 +4,7 @@
 <div class="page-head"><div><h1>Loans by Fund</h1><div class="sub">As at {{ as_of_date|date:"d M Y" }}</div></div></div>
 {% with show_asof=1 %}{% include 'reports/loans/_filters.html' %}{% endwith %}
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Fund</th><th class="num">Loans</th><th class="num">Received</th><th class="num">Repaid</th><th class="num">Outstanding</th></tr></thead>
+<thead><tr><th scope="col">Fund</th><th scope="col" class="num">Loans</th><th scope="col" class="num">Received</th><th scope="col" class="num">Repaid</th><th scope="col" class="num">Outstanding</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.fund.name }}</td><td class="num">{{ r.count }}</td>
   <td class="num mono">{{ r.received|money }}</td><td class="num mono">{{ r.repaid|money }}</td>
   <td class="num mono">{{ r.outstanding|money }}</td></tr>

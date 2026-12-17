@@ -50,8 +50,8 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Date</th><th class="num">Amount</th><th>Narration</th><th>Paid by</th><th>Scheme</th>
-<th>Best guess</th><th>Matched via</th><th class="num">Confidence</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Narration</th><th scope="col">Paid by</th><th scope="col">Scheme</th>
+<th scope="col">Best guess</th><th scope="col">Matched via</th><th scope="col" class="num">Confidence</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for i in items %}<tr>
   <td>{{ i.date|date:"d M y" }}</td>
   <td class="num mono">{{ i.amount|money }}</td>

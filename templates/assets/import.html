@@ -18,7 +18,7 @@
 {% if problems %}
 <div class="card u-mt"><div class="hd">Left out — {{ problems|length }} row{{ problems|length|pluralize }}</div><div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger compact">
-    <thead><tr><th>Row</th><th>Name</th><th class="num">Cost</th><th>Why it was left out</th></tr></thead>
+    <thead><tr><th scope="col">Row</th><th scope="col">Name</th><th scope="col" class="num">Cost</th><th scope="col">Why it was left out</th></tr></thead>
     <tbody>
       {% for p in problems %}
       <tr><td class="mono">{{ p.row }}</td><td>{{ p.name|default:"—" }}</td>
@@ -32,8 +32,8 @@
 {% if ready %}
 <div class="card u-mt"><div class="hd">Ready to bring in</div><div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger compact">
-    <thead><tr><th>Row</th><th>Name</th><th>Class</th><th>Fund</th><th>Acquired</th>
-      <th class="num">Cost</th><th>Depreciates from</th></tr></thead>
+    <thead><tr><th scope="col">Row</th><th scope="col">Name</th><th scope="col">Class</th><th scope="col">Fund</th><th scope="col">Acquired</th>
+      <th scope="col" class="num">Cost</th><th scope="col">Depreciates from</th></tr></thead>
     <tbody>
       {% for r in ready %}
       <tr><td class="mono">{{ r.row }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td>
@@ -88,7 +88,7 @@
     An <strong>acquisition date</strong> is strongly recommended: depreciation is charged
     from the date an asset came into service, and the register states what was owned at
     any past date.</p>
-  <table class="ledger compact"><thead><tr><th>Column</th><th>Headings I recognise</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Column</th><th scope="col">Headings I recognise</th></tr></thead>
     <tbody>
       {% for field, aliases in headers.items %}
       <tr><td>{{ field }}</td><td class="muted">{{ aliases|join:", " }}</td></tr>

@@ -95,7 +95,7 @@
       <p class="help u-mt-0">{{ s.extra|get_item:'text' }}</p>
 
     {% elif s.kind == 'signature' %}
-      <table class="ledger"><thead><tr>{% for c in s.columns %}<th>{{ c.label }}</th>{% endfor %}</tr></thead>
+      <table class="ledger"><thead><tr>{% for c in s.columns %}<th scope="col">{{ c.label }}</th>{% endfor %}</tr></thead>
       <tbody>{% for r in s.rows %}<tr>
         <td>{{ r.cells.role }}</td>
         <td style="min-width:180px;border-bottom:1px solid #999">&nbsp;</td>
@@ -121,7 +121,7 @@
 
     {% else %}
       <div class="table-wrap {% if s.rows|length > 15 %}sticky{% endif %}"><table class="ledger">
-        <thead><tr>{% for c in s.columns %}<th {% if c.numeric %}class="num"{% endif %}>{{ c.label }}</th>{% endfor %}</tr></thead>
+        <thead><tr>{% for c in s.columns %}<th scope="col" {% if c.numeric %}class="num"{% endif %}>{{ c.label }}</th>{% endfor %}</tr></thead>
         <tbody>
         {% for r in s.rows %}<tr class="{% if r.emphasis %}row-emph{% endif %}{% if r.meta.level %} row-{{ r.meta.level }}{% endif %}">
           {% for c in s.columns %}

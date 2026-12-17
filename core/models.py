@@ -1287,10 +1287,20 @@ class UserPreference(models.Model):
     def get_for(cls, user):
         if not user or not getattr(user, "is_authenticated", False):
             return None
+        # Read once per request: the number-style middleware opens a
+        # per-request slot (core.numberstyle.request_pref_cache) and the
+        # context processor and views reuse the same row from it. Outside a
+        # request (shell, tests, workers) there is no slot and it reads fresh.
+        from core.numberstyle import _pref_slot
+        slot = _pref_slot.get()
+        if slot is not None and slot.get("user_id") == user.pk:
+            return slot["pref"]
         pref, created = cls.objects.get_or_create(user=user)
         if created or not pref.dashboard_widgets:
             pref.dashboard_widgets = [dict(w) for w in cls.DEFAULT_WIDGETS]
             pref.save(update_fields=["dashboard_widgets"])
+        if slot is not None:
+            slot["user_id"], slot["pref"] = user.pk, pref
         return pref
 
     @property

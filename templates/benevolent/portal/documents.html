@@ -5,7 +5,7 @@
 <form method="post" enctype="multipart/form-data" class="panel u-mb no-print">{% csrf_token %}
   <label class="lbl" for="id_documents">Upload (PDF or a photo, up to 10 MB each)</label>
   <input class="field" type="file" name="documents" id="id_documents" multiple
-         accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" required>
+         accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" required data-camera>
   <label class="lbl u-mt" for="id_kind">What is it?</label>
   <select class="field" name="document_kind" id="id_kind">
     {% for value, label in kinds %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
@@ -17,7 +17,7 @@
 
 <div class="panel">
 <table class="table pt-stack">
-  <thead><tr><th>Document</th><th>Type</th><th>Uploaded</th><th>Attached to</th><th class="no-print"></th></tr></thead>
+  <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Uploaded</th><th scope="col">Attached to</th><th scope="col" class="no-print"></th></tr></thead>
   <tbody>
   {% for d in documents %}
   <tr><td data-label="Document">{{ d.label|default:d.original_name|default:"Document" }}</td>

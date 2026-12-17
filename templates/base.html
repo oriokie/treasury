@@ -11,6 +11,11 @@
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
+  {# Installing the app on a phone (G1) #}
+  <link rel="manifest" href="{% url 'pwa_manifest' %}">
+  <meta name="theme-color" content="#1f5f4f">
+  <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
+  <script src="{% static 'js/camera.js' %}" defer></script>
 </head>
 <body>
 <div id="htmx-progress" aria-hidden="true"></div>
@@ -71,6 +76,40 @@
       {% if is_treasurer %}<a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>{% endif %}
       <a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><span class="ic">💬</span> Assistant</a>
 
+      {% comment %} B4: what this role reaches for most, then the user's own
+         favourite reports, above the full menu. The same pages stay in their
+         groups below; these are shortcuts, so nothing moves out of reach. {% endcomment %}
+      <div class="navsec" id="navMostUsed" data-role="{{ nav_role }}">
+        <div class="navsec-h">Most used</div>
+        {% if nav_role == 'treasurer' %}
+        <a href="{% url 'expense_list' %}" data-short>Expenses{% if expense_badge %}<span class="badge">{{ expense_badge }}</span>{% endif %}</a>
+        <a href="{% url 'queue' %}" data-short>Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
+        <a href="{% url 'statement_list' %}" data-short>Statement imports</a>
+        <a href="{% url 'reconciliation_list' %}" data-short>Bank reconciliation</a>
+        <a href="{% url 'report_board' %}" data-short>Monthly Treasurer's Report</a>
+        {% elif nav_role == 'auditor' %}
+        <a href="{% url 'general_ledger' %}" data-short>General ledger</a>
+        <a href="{% url 'trial_balance' %}" data-short>Trial balance</a>
+        <a href="{% url 'reconciliation_list' %}" data-short>Bank reconciliation</a>
+        <a href="{% url 'report_index' %}" data-short>All reports</a>
+        <a href="{% url 'report_audit' %}" data-short>Audit log</a>
+        {% else %}
+        <a href="{% url 'envelope_list' %}" data-short>Envelopes</a>
+        <a href="{% url 'count_list' %}" data-short>Cash counts</a>
+        <a href="{% url 'transaction_list' %}" data-short>Transactions</a>
+        <a href="{% url 'expense_batch' %}" data-short>Batch entry</a>
+        <a href="{% url 'queue' %}" data-short>Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
+        {% endif %}
+      </div>
+      {% if nav_favourites %}
+      <div class="navsec" id="navFavourites">
+        <div class="navsec-h">★ Favourite reports</div>
+        {% for f in nav_favourites %}<a href="{% url 'engine_report' f.key %}" data-short>{{ f.title }}</a>{% endfor %}
+      </div>
+      {% elif can.view_reports %}
+      <div class="navsec-tip muted" id="navFavouritesTip">Star a report in the <a href="{% url 'report_library' %}">report library</a> to pin it here.</div>
+      {% endif %}
+
       <details class="navgrp" data-grp="giving">
         <summary><span class="ic">♥</span> Giving <span class="chev">▾</span></summary>
         <div class="grp-links">
@@ -127,7 +166,6 @@
           {% if can.view_benevolent %}<a href="{% url 'benevolent_overrides_exceptions' %}" class="{% if 'overrides_exceptions' in request.resolver_match.url_name %}active{% endif %}">Overrides &amp; exceptions</a>{% endif %}
           {% if can.view_benevolent %}<a href="{% url 'benevolent_fraud_scan' %}" class="{% if 'fraud' in request.resolver_match.url_name %}active{% endif %}">Red flags</a>{% endif %}
           {% if can.view_benevolent %}<a href="{% url 'benevolent_task_list' %}" class="{% if 'task' in request.resolver_match.url_name %}active{% endif %}">Review tasks{% if benevolent_task_badge %}<span class="badge">{{ benevolent_task_badge }}</span>{% endif %}</a>{% endif %}
-          {% if can.manage_benevolent_settings %}<a href="{% url 'benevolent_notification_templates' %}" class="{% if 'notification_template' in request.resolver_match.url_name %}active{% endif %}">Notification templates</a>{% endif %}
           {% if can.view_benevolent %}<a href="{% url 'benevolent_notification_history' %}" class="{% if 'notification_history' in request.resolver_match.url_name %}active{% endif %}">Notification history</a>{% endif %}
           {% comment %} The office side of the member self-service portal. Built in
              v3.11.0 and left out of this menu, so for four releases the only
@@ -135,10 +173,10 @@
           {% if can.manage_benevolent %}<a href="{% url 'portal_admin_queue' %}" class="{% if request.resolver_match.url_name == 'portal_admin_queue' or request.resolver_match.url_name == 'portal_admin_review' %}active{% endif %}">Member requests{% if portal_queue_count %}<span class="badge">{{ portal_queue_count }}</span>{% endif %}</a>
           <a href="{% url 'portal_admin_accounts' %}" class="{% if request.resolver_match.url_name == 'portal_admin_accounts' %}active{% endif %}">Portal accounts</a>{% endif %}
           {% if can.view_reports %}<a href="{% url 'report_library' %}?q=benevolent">Reports</a>{% endif %}
+          {% comment %} B4: the scheme's setup pages (settings, notification templates, policy profiles,
+             the Constitution Wizard) are reached from this one entry; the settings page links each. {% endcomment %}
+          {% if can.manage_benevolent_settings %}<a href="{% url 'benevolent_settings' %}" id="navSchemeSetup" class="{% if 'wizard' in request.resolver_match.url_name or 'notification_template' in request.resolver_match.url_name or request.resolver_match.url_name == 'benevolent_settings' or 'benevolent_profile' in request.resolver_match.url_name %}active{% endif %}">Scheme setup</a>{% elif can.manage_benevolent_schemes %}<a href="{% url 'benevolent_profile_list' %}" id="navSchemeSetup" class="{% if 'wizard' in request.resolver_match.url_name or 'notification_template' in request.resolver_match.url_name or request.resolver_match.url_name == 'benevolent_settings' or 'benevolent_profile' in request.resolver_match.url_name %}active{% endif %}">Scheme setup</a>{% endif %}
           <a href="{% url 'benevolent_scheme_list' %}" class="{% if 'benevolent_scheme' in request.resolver_match.url_name or 'benevolent_policy' in request.resolver_match.url_name %}active{% endif %}">Schemes &amp; policies</a>
-          {% if can.manage_benevolent_schemes %}<a href="{% url 'benevolent_wizard_start' %}" class="{% if 'wizard' in request.resolver_match.url_name %}active{% endif %}">Constitution wizard</a>
-          <a href="{% url 'benevolent_profile_list' %}" class="{% if 'profile' in request.resolver_match.url_name %}active{% endif %}">Policy profiles</a>{% endif %}
-          {% if can.manage_benevolent_settings %}<a href="{% url 'benevolent_settings' %}" class="{% if request.resolver_match.url_name == 'benevolent_settings' %}active{% endif %}">Settings</a>{% endif %}
         </div>
       </details>
       {% endif %}
@@ -235,9 +273,7 @@
           <a href="{% url 'user_list' %}" class="{% if 'user' in request.resolver_match.url_name %}active{% endif %}">Users &amp; roles</a>
           <a href="{% url 'profile_list' %}" class="{% if 'profile' in request.resolver_match.url_name %}active{% endif %}">Profiles &amp; rights</a>
           <a href="{% url 'controls' %}" class="{% if request.resolver_match.url_name == 'controls' %}active{% endif %}">Period locks &amp; controls</a>
-          <a href="{% url 'settings' %}" class="{% if request.resolver_match.url_name == 'settings' %}active{% endif %}">Settings</a>
-          <a href="{% url 'allocation_priority' %}" class="{% if request.resolver_match.url_name == 'allocation_priority' %}active{% endif %}">Allocation priority</a>
-          <a href="{% url 'envelope_columns' %}" class="{% if request.resolver_match.url_name == 'envelope_columns' %}active{% endif %}">Envelope columns</a>
+          <a href="{% url 'settings' %}" id="navSettings" class="{% if request.resolver_match.url_name == 'settings' or request.resolver_match.url_name == 'allocation_priority' or request.resolver_match.url_name == 'envelope_columns' %}active{% endif %}">Settings &amp; setup</a>
           <a href="/admin/">Django admin</a>
         </div>
       </details>
@@ -416,7 +452,10 @@
   // --- command palette ---
   var pal=document.getElementById("palette"), inp=document.getElementById("paletteInput"),
       list=document.getElementById("paletteList"), items=[], sel=0;
+  var seenHref={};
   document.querySelectorAll("#mainnav a").forEach(function(a){
+    if(a.hasAttribute("data-short")||seenHref[a.getAttribute("href")]) return;
+    seenHref[a.getAttribute("href")]=1;
     var grp=a.closest(".navgrp"), gname=grp?grp.querySelector("summary").textContent.replace("▾","").trim():"";
     items.push({label:a.textContent.replace(/\d+$/,"").trim(), href:a.getAttribute("href"), group:gname});
   });
@@ -551,6 +590,12 @@ document.addEventListener("click", function(e){
   {% block auth %}{% endblock %}
 {% endif %}
 {% block scripts %}{% endblock %}
+<script>
+// Installing the app on a phone (G1). The worker caches static files only.
+if("serviceWorker" in navigator && (location.protocol==="https:" || location.hostname==="localhost")){
+  window.addEventListener("load",function(){ navigator.serviceWorker.register("{% url 'pwa_sw' %}",{scope:"/"}).catch(function(){}); });
+}
+</script>
 <script>
 // The Inbox number is fetched after the page has loaded (core.views.InboxCountView),
 // so counting thirteen queues never slows down the page itself.

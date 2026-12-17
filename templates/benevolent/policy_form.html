@@ -55,8 +55,8 @@
   lines still override the policy default for the events they name — which is how one policy carries different
   amounts for, say, the loss of a spouse and the loss of a parent.</p>
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Event</th><th class="num">Amount</th><th class="num">Percent</th><th class="num">Cap</th>
-<th class="num">Wait (days)</th><th class="num">Max / year</th><th></th></tr></thead>
+<thead><tr><th scope="col">Event</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Percent</th><th scope="col" class="num">Cap</th>
+<th scope="col" class="num">Wait (days)</th><th scope="col" class="num">Max / year</th><th scope="col"></th></tr></thead>
 <tbody>{% for r in rules %}<tr>
   <td>{{ r.event_type.name }}</td>
   <td class="num mono">{{ r.amount|money }}</td>

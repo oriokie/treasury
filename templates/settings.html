@@ -24,6 +24,7 @@
   </div>
   <div class="st-group"><span class="st-grouplabel">System</span>
     <button type="button" class="tab" data-tab="assistant">Assistant</button>
+    <button type="button" class="tab" data-tab="setup">Setup pages</button>
     <button type="button" class="tab" data-tab="about">About &amp; updates</button>
     {% if unplaced_settings %}<button type="button" class="tab" data-tab="other" style="color:var(--brass)">Other ⚠</button>{% endif %}
   </div>
@@ -281,7 +282,7 @@
     <div class="card"><div class="hd">What the bot can do</div><div class="bd">
       <div class="help u-mb-sm">Send <span class="mono">/help</span> in the chat for this list at any time. Anything that changes money is saved as <strong>PENDING</strong> for approval in the web app; everything else is read-only.</div>
       <table class="ledger compact">
-        <thead><tr><th>Command</th><th>What it returns</th></tr></thead>
+        <thead><tr><th scope="col">Command</th><th scope="col">What it returns</th></tr></thead>
         <tbody>
           <tr><td class="mono">/summary</td><td>Collections, expenses and surplus this month</td></tr>
           <tr><td class="mono">/trust</td><td>Trust collected, remitted and still outstanding</td></tr>
@@ -324,7 +325,7 @@
         <div class="form-row" style="align-self:end"><button class="btn" type="submit" form="telegram-pin-form">Save my PIN</button></div>
       </div>
       {% if telegram_users %}
-      <table class="ledger compact u-mt"><thead><tr><th>User</th><th>Role</th><th>Personal PIN set?</th></tr></thead><tbody>
+      <table class="ledger compact u-mt"><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Personal PIN set?</th></tr></thead><tbody>
         {% for u in telegram_users %}<tr><td>{{ u.name }}</td><td>{{ u.role }}</td><td>{% if u.has_pin %}<span class="pill pill-green">Yes</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}
       </tbody></table>{% endif %}
     </div></div>
@@ -479,6 +480,28 @@
     </div></div>
   </section>
 
+  <section class="tabpane" data-pane="setup" id="setupPages">
+    <h3>Setup pages</h3>
+    <p class="help u-mt-0">Configuration you visit a few times a year, kept here rather than in the sidebar so the sidebar stays about the weekly work.</p>
+    <div class="grid-2">
+      <div class="card"><div class="bd"><strong>Recording money</strong>
+        <ul class="u-mt-xs">
+          <li><a class="link" href="{% url 'allocation_priority' %}">Allocation priority</a> — the order rules are tried when a gift arrives</li>
+          <li><a class="link" href="{% url 'envelope_columns' %}">Envelope columns</a> — which funds appear on the envelope sheet</li>
+          <li><a class="link" href="{% url 'rule_list' %}">Allocation rules</a></li>
+          <li><a class="link" href="{% url 'controls' %}">Period locks &amp; controls</a></li>
+        </ul></div></div>
+      {% if can.manage_benevolent_settings or can.manage_benevolent_schemes %}
+      <div class="card" id="setupBenevolent"><div class="bd"><strong>Benevolent schemes</strong>
+        <ul class="u-mt-xs">
+          {% if can.manage_benevolent_settings %}<li><a class="link" href="{% url 'benevolent_settings' %}">Scheme settings</a></li>
+          <li><a class="link" href="{% url 'benevolent_notification_templates' %}">Notification templates</a></li>{% endif %}
+          {% if can.manage_benevolent_schemes %}<li><a class="link" href="{% url 'benevolent_profile_list' %}">Policy profiles</a></li>
+          <li><a class="link" href="{% url 'benevolent_wizard_start' %}">Constitution wizard</a></li>{% endif %}
+        </ul></div></div>
+      {% endif %}
+    </div>
+  </section>
   <section class="tabpane" data-pane="about">
     <div class="card"><div class="hd">About this app</div><div class="bd">
       <table class="ledger compact"><tbody>
@@ -571,7 +594,7 @@
     <button class="btn btn-sm" name="send_test" value="1">Send test</button>
   </form>
   <table class="ledger u-mt">
-    <thead><tr><th>When</th><th>To</th><th>Status</th><th>Response</th></tr></thead>
+    <thead><tr><th scope="col">When</th><th scope="col">To</th><th scope="col">Status</th><th scope="col">Response</th></tr></thead>
     <tbody>
     {% for s in recent_sms %}
       <tr><td class="mono">{{ s.created_at|date:"d/m/y H:i" }}</td><td class="mono">{{ s.to }}</td>

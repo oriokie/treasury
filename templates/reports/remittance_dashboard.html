@@ -41,7 +41,7 @@
 {% if period_start and not period_month %}<input type="hidden" name="start" value="{{ period_start|date:'Y-m-d' }}">{% endif %}
 {% if period_end and not period_month %}<input type="hidden" name="end" value="{{ period_end|date:'Y-m-d' }}">{% endif %}
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr>{% if is_treasurer %}<th style="width:30px"></th>{% endif %}<th>Trust fund</th><th class="num">Collected</th><th class="num">Remitted</th><th class="num">Outstanding<br><span class="u-xs muted">receipted</span></th><th class="num">Unreceipted</th><th class="num">Days</th></tr></thead>
+  <thead><tr>{% if is_treasurer %}<th scope="col" style="width:30px"></th>{% endif %}<th scope="col">Trust fund</th><th scope="col" class="num">Collected</th><th scope="col" class="num">Remitted</th><th scope="col" class="num">Outstanding<br><span class="u-xs muted">receipted</span></th><th scope="col" class="num">Unreceipted</th><th scope="col" class="num">Days</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
@@ -66,7 +66,7 @@
 
 <h2 style="margin-top:1.6rem">Recent batches <span class="muted u-subtle">— last 10</span></h2>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Batch</th><th>Date</th><th class="num">Total</th><th>Status</th><th>Cheque</th></tr></thead>
+  <thead><tr><th scope="col">Batch</th><th scope="col">Date</th><th scope="col" class="num">Total</th><th scope="col">Status</th><th scope="col">Cheque</th></tr></thead>
   <tbody>
   {% for b in batches %}
     <tr><td><a class="link" href="{% url 'remittance_batch_detail' b.id %}">{{ b.batch_number }}</a></td>

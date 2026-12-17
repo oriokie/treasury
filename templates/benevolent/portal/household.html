@@ -29,7 +29,7 @@
 <div class="panel">
   <h3>Covered with you</h3>
   <table class="table pt-stack">
-    <thead><tr><th>Name</th><th>Relationship</th><th>Scheme</th><th>Registered</th><th class="no-print"></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Scheme</th><th scope="col">Registered</th><th scope="col" class="no-print"></th></tr></thead>
     <tbody>
     {% for d in dependants %}
     <tr><td data-label="Name">{% if d.name %}{{ d.name }}{% else %}{{ d.member.name }}{% endif %}</td>

@@ -70,7 +70,7 @@
   one. Tick specific ones to pay only those, or leave all ticked to pay in order.</p>
 <form method="post">{% csrf_token %}
   <input type="hidden" name="obligation_membership" value="{{ obligation_member.id }}">
-  <table class="ledger compact"><thead><tr><th></th><th>Obligation</th><th>Detail</th><th class="num">Outstanding</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col"></th><th scope="col">Obligation</th><th scope="col">Detail</th><th scope="col" class="num">Outstanding</th></tr></thead>
   <tbody>
   {% for o in obligations %}<tr>
     <td><input type="checkbox" name="targets" value="{{ o.key }}" checked></td>

@@ -10,7 +10,7 @@
 {% for category, items in by_category.items %}
 <div class="card u-mb"><div class="hd">{{ category }}</div><div class="bd">
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Component</th><th>Key</th><th>Description</th></tr></thead>
+<thead><tr><th scope="col">Component</th><th scope="col">Key</th><th scope="col">Description</th></tr></thead>
 <tbody>{% for c in items %}<tr>
   <td><strong>{{ c.label }}</strong></td>
   <td class="mono u-xs">{{ c.key }}</td>
@@ -23,7 +23,7 @@
 <div class="card u-mb"><div class="hd">Engine reports</div><div class="bd">
 <p class="help u-mt-0">Reports registered on the engine. Each gets a URL, HTML, exports, drill-down and a dependency map automatically.</p>
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Report</th><th>Category</th><th>Open</th></tr></thead>
+<thead><tr><th scope="col">Report</th><th scope="col">Category</th><th scope="col">Open</th></tr></thead>
 <tbody>{% for r in reports %}<tr>
   <td><strong>{{ r.title }}</strong><div class="help u-mt-0">{{ r.description }}</div></td>
   <td>{{ r.category }}</td>

@@ -16,7 +16,7 @@
 {% if snapshots %}
 <form method="get" id="cmp" onsubmit="return goCompare(event)">
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th></th><th>Report</th><th>Period</th><th>Generated</th><th>By</th><th>App ver</th><th>Tmpl</th><th>Payload checksum</th></tr></thead>
+<thead><tr><th scope="col"></th><th scope="col">Report</th><th scope="col">Period</th><th scope="col">Generated</th><th scope="col">By</th><th scope="col">App ver</th><th scope="col">Tmpl</th><th scope="col">Payload checksum</th></tr></thead>
 <tbody>{% for s in snapshots %}<tr>
   <td><input type="checkbox" name="pick" value="{{ s.id }}" onclick="limitTwo(this)"></td>
   <td class="mono u-xs">{{ s.report_key }}</td>

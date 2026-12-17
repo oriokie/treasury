@@ -85,7 +85,7 @@
     was actually decided here.</p>
   <p><strong>Policy v{{ snapshot.policy_version }}</strong> ·
     {% if snapshot.eligible %}<span class="pill pill-green u-xs">Meets the policy</span>{% else %}<span class="pill pill-red u-xs">Does not meet the policy</span>{% endif %}</p>
-  <table class="ledger compact"><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
   <tbody>{% for c in snapshot.checks %}<tr>
     <td>{{ c.label }}{% if not c.blocking %} <span class="muted u-xs">(advisory)</span>{% endif %}</td>
     <td>{% if c.passed %}<span class="pill pill-green u-xs">Pass</span>{% else %}<span class="pill {% if c.blocking %}pill-red{% else %}pill-amber{% endif %} u-xs">Fail</span>{% endif %}</td>
@@ -101,7 +101,7 @@
 {% elif preview %}
   <p class="help">A preview against the policy in force on the event date. It becomes the permanent record only when
     the case is assessed.</p>
-  <table class="ledger compact"><thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Check</th><th scope="col">Result</th><th scope="col">Detail</th></tr></thead>
   <tbody>{% for c in preview.checks %}<tr>
     <td>{{ c.label }}{% if not c.blocking %} <span class="muted u-xs">(advisory)</span>{% endif %}</td>
     <td>{% if c.passed %}<span class="pill pill-green u-xs">Pass</span>{% else %}<span class="pill {% if c.blocking %}pill-red{% else %}pill-amber{% endif %} u-xs">Fail</span>{% endif %}</td>
@@ -115,7 +115,7 @@
 <div class="card u-mb"><div class="hd">Payment vouchers</div><div class="bd">
 <p class="help">A benefit leaves the church through an ordinary expense voucher on {{ case.scheme.fund.name }},
   category "Benevolence". It still needs the usual expense approval — this module never approves its own payments.</p>
-<table class="ledger compact"><thead><tr><th>Date</th><th>Payee</th><th class="num">Amount</th><th>Voucher status</th><th>Counts</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">Payee</th><th scope="col" class="num">Amount</th><th scope="col">Voucher status</th><th scope="col">Counts</th><th scope="col"></th></tr></thead>
 <tbody>{% for p in payouts %}<tr>
   <td>{{ p.date|date:"d M y"|default:"—" }}</td><td>{{ p.payee_name }}</td>
   <td class="num mono">{{ p.amount|money }}</td>
@@ -224,7 +224,7 @@
     headcount — {% if committee.chair_approved %}the Chair has approved.{% else %}the Chair ({{ committee.chair_seat.user }})
     has not yet voted.{% endif %}</p>{% endif %}
 
-  <table class="ledger compact"><thead><tr><th>Member</th><th>Decision</th><th class="num">Would approve</th><th>Note</th><th>When</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Member</th><th scope="col">Decision</th><th scope="col" class="num">Would approve</th><th scope="col">Note</th><th scope="col">When</th></tr></thead>
   <tbody>{% for v in committee.votes %}<tr>
     <td>{{ v.user.get_full_name|default:v.user.username }}
       {% if committee.chair_seat and v.user_id == committee.chair_seat.user_id %}<span class="pill pill-amber u-xs">Chair</span>{% endif %}</td>
@@ -286,7 +286,7 @@
 <div class="card u-mt"><div class="hd">Everything that has happened on this case</div><div class="bd">
 <p class="help u-mt-0">The audit log tells you what a field was on a given day. This tells you <em>what happened, and
   why</em> — which is what a treasurer, a board and the family or member behind a case actually ask for.</p>
-<table class="ledger compact"><thead><tr><th>Date</th><th>What</th><th>Why</th><th>Who</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Why</th><th scope="col">Who</th></tr></thead>
 <tbody>{% for e in events %}<tr>
   <td>{{ e.on|date:"d M Y" }}</td>
   <td>{{ e.summary }}</td>

@@ -28,7 +28,7 @@
 
 <div class="card"><div class="hd">Their household ({{ app.household_size }})</div><div class="bd">
 {% if app.dependants.all %}
-<table class="ledger compact"><thead><tr><th>Name</th><th>Relationship</th><th>Phone</th><th>Born</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Phone</th><th scope="col">Born</th></tr></thead>
 <tbody>{% for d in app.dependants.all %}<tr>
   <td>{{ d.full_name }}</td><td>{{ d.get_relationship_display }}</td>
   <td class="mono u-xs">{{ d.phone|default:"—" }}</td>

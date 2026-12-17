@@ -7,7 +7,7 @@
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Trial Balance — as at {{ end|date:"d M Y" }}</div></div>
 {% if not ready %}<div class="info-panel">No ledger yet — use Rebuild to post the general ledger.</div>{% endif %}
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Code</th><th>Account</th><th>Type</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+  <thead><tr><th scope="col">Code</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
   <tbody>
   {% for r in rows %}<tr><td class="mono">{{ r.account.code }}</td><td>{{ r.account.name }}</td><td class="muted">{{ r.account.get_type_display }}</td>
     <td class="num mono">{% if r.debit %}{{ r.debit|money_acct }}{% endif %}</td>

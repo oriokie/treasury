@@ -6,7 +6,7 @@
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Trust Fund Submission to {{ field_name }}</div><div class="ph-sub">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</div></div>
 
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Trust fund</th><th class="num">Collected</th><th class="num">Remitted</th><th class="num">To remit</th></tr></thead>
+  <thead><tr><th scope="col">Trust fund</th><th scope="col" class="num">Collected</th><th scope="col" class="num">Remitted</th><th scope="col" class="num">To remit</th></tr></thead>
   <tbody>{% for r in rows %}<tr><td>{{ r.department.name }}</td><td class="num mono">{{ r.collected|money }}</td><td class="num mono">{{ r.remitted|money }}</td><td class="num mono">{{ r.to_remit|money }}</td></tr>{% endfor %}</tbody>
   <tfoot><tr class="total-row"><td><strong>TOTAL</strong></td><td class="num mono"><strong>{{ totals.collected|money }}</strong></td><td class="num mono"><strong>{{ totals.remitted|money }}</strong></td><td class="num mono"><strong>{{ totals.to_remit|money }}</strong></td></tr></tfoot>
 </table></div>

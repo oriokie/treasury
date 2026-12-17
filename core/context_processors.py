@@ -52,6 +52,30 @@ def site_context(request):
                                 PortalRequest.Status.UNDER_REVIEW]).count()
         except Exception:
             pass
+    # The sidebar's top section (B4): the signed-in user's favourite reports,
+    # and which "most used" set to show for their role.
+    ctx["nav_favourites"] = []
+    ctx["nav_role"] = ""
+    if ctx["is_staff_role"] and not ctx["is_leader"] and not ctx["is_elder"]:
+        ctx["nav_role"] = ("treasurer" if ctx["is_treasurer"]
+                           else "auditor" if ctx["is_auditor"] and not ctx["can_enter_data"]
+                           else "entry")
+        try:
+            from core.reporting import registry
+            from reports.models import ReportFavourite
+            for key in ReportFavourite.objects.filter(user=user).values_list(
+                    "report_key", flat=True)[:6]:
+                r = registry.get(key)
+                if r is None and key.startswith("def__"):
+                    # Designed reports are registered lazily, per worker, the
+                    # first time they are opened; resolve a starred one from
+                    # its saved definition so it shows after a restart too.
+                    from reports.views.engine import EngineReportView
+                    r = EngineReportView._resolve_definition(key)
+                if r is not None:
+                    ctx["nav_favourites"].append({"key": key, "title": r.title})
+        except Exception:  # noqa: BLE001 — the sidebar must always render
+            pass
     from . import rights as _rights
     _granted = _rights.user_rights(user) if user else set()
     ctx["rights"] = _granted

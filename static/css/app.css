@@ -498,6 +498,13 @@ kbd{font-family:"IBM Plex Mono",monospace;font-size:.68rem;background:rgba(255,2
   padding:.05rem .32rem;color:inherit}
 .content kbd,.palette kbd,.searchbox kbd{background:var(--paper-2);border-color:var(--line-strong);color:var(--ink-soft)}
 
+/* sidebar: "Most used" by role and favourite reports, above the groups (B4) */
+.navsec{margin:.35rem 0 .45rem;padding:.2rem 0 .35rem;border-bottom:1px solid rgba(255,255,255,.08)}
+.navsec-h{font-size:.66rem;text-transform:uppercase;letter-spacing:.1em;color:#8fb3a3;
+  padding:.35rem .8rem .2rem;font-weight:700}
+.nav .navsec a{padding:.34rem .8rem .34rem 1.1rem;font-size:.86rem;color:#d4e3dc}
+.navsec-tip{font-size:.75rem;padding:.2rem .8rem .5rem;color:#8fb3a3}
+.navsec-tip a{color:#cadbd2;text-decoration:underline;display:inline;padding:0}
 /* sidebar group accordions */
 .navgrp{margin:1px 0}
 .navgrp summary{display:flex;align-items:center;gap:.65rem;padding:.5rem .8rem;border-radius:9px;
@@ -1435,3 +1442,7 @@ table:is(.ledger,.table) tr.row-grand > td{
     background:transparent;border-top:2px solid #000;border-bottom:3px double #000}
   table:is(.ledger,.table) tr.row-heading > td{color:#000;border-bottom:1px solid #666}
 }
+
+/* Receipt photos from the camera (G1, static/js/camera.js) */
+.camera-btn{margin-top:.4rem}
+.camera-note{margin-left:.4rem}

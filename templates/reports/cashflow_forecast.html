@@ -20,8 +20,8 @@
 </div></div>
 
 <div class="card u-mt"><div class="hd">How each horizon is built</div><div class="bd bd-flush">
-  <table class="ledger"><thead><tr><th>Component</th>
-    {% for label, h in horizons.items %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+  <table class="ledger"><thead><tr><th scope="col">Component</th>
+    {% for label, h in horizons.items %}<th scope="col" class="num">{{ label }}</th>{% endfor %}</tr></thead>
   <tbody>
     <tr><td>Opening cash (today)</td>{% for label, h in horizons.items %}<td class="num mono">{{ h.opening|money:0 }}</td>{% endfor %}</tr>
     <tr><td>+ Projected giving (run-rate)</td>{% for label, h in horizons.items %}<td class="num mono">{{ h.proj_giving|money:0 }}</td>{% endfor %}</tr>

@@ -6,7 +6,7 @@
 <button class="btn btn-ghost no-print" onclick="window.print()">⎙ Print</button></div>
 {% include 'partials/period_filter.html' %}
 <div class="table-wrap u-mt"><table class="ledger">
-  <thead><tr><th>Date</th><th>Detail</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead>
+  <thead><tr><th scope="col">Date</th><th scope="col">Detail</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th><th scope="col" class="num">Balance</th></tr></thead>
   <tbody>
   {% for e in entries %}
     <tr><td class="mono">{{ e.date|date:"d/m/y" }}</td><td>{{ e.desc }}</td>

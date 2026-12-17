@@ -26,7 +26,7 @@
 <div class="card"><div class="bd">
 {% if schedules %}
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Name</th><th>Report</th><th>Frequency</th><th>Period</th><th>Next run</th><th>Last</th><th></th></tr></thead>
+<thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Frequency</th><th scope="col">Period</th><th scope="col">Next run</th><th scope="col">Last</th><th scope="col"></th></tr></thead>
 <tbody>{% for s in schedules %}<tr>
   <td><strong>{{ s.name }}</strong>{% if not s.enabled %} <span class="pill pill-grey u-xs">off</span>{% endif %}</td>
   <td class="mono u-xs">{{ s.report_key }}</td>

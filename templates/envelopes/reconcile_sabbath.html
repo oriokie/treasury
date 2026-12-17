@@ -48,7 +48,7 @@
   {% csrf_token %}<input type="hidden" name="date" value="{{ sabbath|date:'Y-m-d' }}">
   <div class="card u-mb"><div class="hd u-between">Matched ({{ matched|length }}){% if can_enter_data %}<button class="btn btn-sm" type="submit">Apply selected as bank giving</button>{% endif %}</div><div class="bd bd-flush">
   <table class="ledger compact">
-    <thead><tr>{% if can_enter_data %}<th style="width:34px"></th>{% endif %}<th>Bank giver</th><th>Envelope contributor</th><th>Match</th><th class="num">Amount</th></tr></thead>
+    <thead><tr>{% if can_enter_data %}<th scope="col" style="width:34px"></th>{% endif %}<th scope="col">Bank giver</th><th scope="col">Envelope contributor</th><th scope="col">Match</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>{% for m in matched %}<tr>
       {% if can_enter_data %}<td>{% if not m.env.is_bank %}<input type="checkbox" name="pair" value="env:{{ m.env.id }}:bank:{{ m.bank.id }}" title="Mark this envelope as bank giving">{% else %}<span class="pill pill-blue u-xxs" title="Already a bank item">bank</span>{% endif %}</td>{% endif %}
       <td>{{ m.bank.who }}{% if m.bank.reference %} <span class="mono muted u-xs">{{ m.bank.reference }}</span>{% endif %}</td>
@@ -67,7 +67,7 @@
     <form method="post" action="{% url 'reconcile_apply' %}">
     {% csrf_token %}<input type="hidden" name="date" value="{{ sabbath|date:'Y-m-d' }}">
     <table class="ledger compact">
-      <thead><tr>{% if can_enter_data %}<th style="width:30px"></th>{% endif %}<th>Giver</th><th>Status</th><th class="num">Amount</th></tr></thead>
+      <thead><tr>{% if can_enter_data %}<th scope="col" style="width:30px"></th>{% endif %}<th scope="col">Giver</th><th scope="col">Status</th><th scope="col" class="num">Amount</th></tr></thead>
       <tbody>{% for b in bank_unmatched %}<tr>
         {% if can_enter_data %}<td>{% if b.status == 'income' %}<input type="checkbox" name="mark_receipted" value="{{ b.id }}" title="Mark this bank credit as receipted (a confirmation — no envelope link needed)">{% endif %}</td>{% endif %}
         <td>{{ b.who }}{% if b.reference %} <span class="mono muted u-xs">{{ b.reference }}</span>{% endif %}</td>
@@ -81,7 +81,7 @@
 
   <div class="card"><div class="hd">Unmatched envelopes ({{ env_unmatched|length }})</div><div class="bd bd-flush">
     <table class="ledger compact">
-      <thead><tr><th>Contributor</th><th>Channel</th><th class="num">Amount</th></tr></thead>
+      <thead><tr><th scope="col">Contributor</th><th scope="col">Channel</th><th scope="col" class="num">Amount</th></tr></thead>
       <tbody>{% for e in env_unmatched %}<tr>
         <td>{{ e.who }} <span class="muted mono u-xs">#{{ e.receipt }}</span>{% if e.funds %}<br><span class="muted u-xs">{{ e.funds }}</span>{% endif %}</td>
         <td><span class="pill {% if e.is_bank %}pill-blue{% else %}pill-green{% endif %}">{{ e.channel }}</span></td>

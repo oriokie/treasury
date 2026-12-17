@@ -130,7 +130,7 @@
   {% if membership.registration_type == 'HOUSEHOLD' %}{{ membership.household_name }}{% else %}Who is covered{% endif %}</div><div class="bd">
 <p class="help u-mt-0">Everyone this one registration covers. A person on the church roll is <strong>linked</strong> to
   their member record, not typed in again — one person, one record.</p>
-<table class="ledger compact"><thead><tr><th>Person</th><th>Role</th><th>On the roll?</th><th>Covered from</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">On the roll?</th><th scope="col">Covered from</th><th scope="col"></th></tr></thead>
 <tbody>{% for h in household %}<tr>
   <td>{% if h.member %}<a class="link" href="/members/{{ h.member.id }}/">{{ h.member.name }}</a>{% else %}{{ h.person.display_name }}{% endif %}</td>
   <td class="muted">{{ h.role }}</td>
@@ -192,7 +192,7 @@
 <p class="help u-mt-0">A member formally excused from contributing. Recorded, reasoned and approved by a second person —
   because an exemption without a written reason is indistinguishable from favouritism, and one that a single person can
   grant is worse.</p>
-<table class="ledger compact"><thead><tr><th>Kind</th><th>Period</th><th>Excuses</th><th>Policy</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Kind</th><th scope="col">Period</th><th scope="col">Excuses</th><th scope="col">Policy</th><th scope="col">Reason</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for e in exemptions %}<tr>
   <td>{{ e.get_kind_display }}</td>
   <td>{{ e.from_date|date:"d M y" }} – {% if e.to_date %}{{ e.to_date|date:"d M y" }}{% else %}<span class="muted">no end</span>{% endif %}</td>
@@ -231,7 +231,7 @@
 <div class="card u-mb"><div class="hd">Nominees</div><div class="bd">
 <p class="help u-mt-0">Who this member's benefit is paid to on their own death, and in what share. Recorded before the
   event, never asserted after it.</p>
-<table class="ledger compact"><thead><tr><th>Name</th><th>Relationship</th><th class="num">Share</th><th>Successor</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col" class="num">Share</th><th scope="col">Successor</th></tr></thead>
 <tbody>{% for n in nominees %}<tr>
   <td>{{ n.name }}</td><td class="muted">{{ n.relationship }}</td>
   <td class="num mono">{{ n.share_percent }}%</td>
@@ -269,7 +269,7 @@
   charged is not income — nobody has paid it, and they may never; it becomes income on the day it is actually paid,
   as an ordinary receipt. A waiver is not an expense — no money left the church; it simply stopped asking. What they
   change is one number: what this member owes.</p>
-<table class="ledger compact"><thead><tr><th>Date</th><th>Kind</th><th class="num">Amount</th><th class="num">Effect on what they owe</th><th>Why</th><th>Status</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">Kind</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Effect on what they owe</th><th scope="col">Why</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for a in adjustments %}<tr>
   <td>{{ a.on|date:"d M y" }}</td>
   <td>{{ a.get_kind_display }}{% if a.automated %} <span class="pill pill-brass u-xs" title="Raised automatically under a published policy">Auto</span>{% endif %}</td>
@@ -312,7 +312,7 @@
   that was <em>correct</em>, where money is genuinely handed back, is <strong>refunded</strong>: the church really
   received it and is really paying it out, and both facts belong in the cash book. So a refund is an ordinary payment
   voucher, and it clears the usual approval like any other.</p>
-<table class="ledger compact"><thead><tr><th>Date</th><th class="num">Amount</th><th>Why</th><th>Voucher</th><th>Counts</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Why</th><th scope="col">Voucher</th><th scope="col">Counts</th></tr></thead>
 <tbody>{% for r in refunds %}<tr>
   <td>{{ r.date|date:"d M y"|default:"—" }}</td>
   <td class="num mono">{{ r.amount|money }}</td>
@@ -336,7 +336,7 @@
 <!-- Dues -->
 {% if dues %}
 <div class="card u-mb"><div class="hd">Dues</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Period</th><th class="num">Due</th><th class="num">Paid</th><th class="num">Outstanding</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Period</th><th scope="col" class="num">Due</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Outstanding</th></tr></thead>
 <tbody>{% for d in dues %}<tr><td class="mono">{{ d.period }}</td>
   <td class="num mono">{{ d.due|money }}{% if d.waived %} <span class="pill pill-blue u-xs">waived</span>{% endif %}</td>
   <td class="num mono">{{ d.paid|money }}</td>
@@ -347,7 +347,7 @@
 
 <!-- Cases -->
 <div class="card u-mb"><div class="hd">Cases</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Case</th><th>Event</th><th>Date</th><th class="num">Approved</th><th class="num">Paid</th><th>Status</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Case</th><th scope="col">Event</th><th scope="col">Date</th><th scope="col" class="num">Approved</th><th scope="col" class="num">Paid</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for c in cases %}<tr>
   <td class="mono">{{ c.number }}</td><td class="muted">{{ c.event_type.name }}</td>
   <td>{{ c.event_date|date:"d M y" }}</td>
@@ -362,7 +362,7 @@
 <div class="card"><div class="hd">Everything that has happened to this membership</div><div class="bd">
 <p class="help u-mt-0">The audit log tells you what a field was on a given day. This tells you <em>what happened, and
   why</em> — which is what a treasurer, a board and a bereaved family actually ask for.</p>
-<table class="ledger compact"><thead><tr><th>Date</th><th>What</th><th>Why</th><th>Who</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Why</th><th scope="col">Who</th></tr></thead>
 <tbody>{% for e in events %}<tr>
   <td>{{ e.on|date:"d M Y" }}</td>
   <td>{{ e.summary }}</td>

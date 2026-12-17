@@ -7,12 +7,18 @@ from django.contrib.auth.decorators import login_not_required
 from accounts import views as accounts_views
 from accounts import password_reset as self_reset_views
 from benevolent import views_claim as benevolent_claim_views
+from core import views_pwa
 
 from core.views import DashboardView
 from accounts.auth import TwoFactorLoginView
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # Installing the app on a phone (G1)
+    path("manifest.webmanifest", login_not_required(views_pwa.ManifestView.as_view()),
+         name="pwa_manifest"),
+    path("sw.js", login_not_required(views_pwa.ServiceWorkerView.as_view()), name="pwa_sw"),
+    path("offline/", login_not_required(views_pwa.OfflineView.as_view()), name="pwa_offline"),
     path("accounts/login/", login_not_required(TwoFactorLoginView.as_view()), name="login"),
     path("accounts/logout/", accounts_views.SignOutView.as_view(), name="logout"),
     path("accounts/password_change/", auth_views.PasswordChangeView.as_view(

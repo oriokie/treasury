@@ -32,8 +32,8 @@
 
 {% if recent %}
 <div class="card u-mt" style="max-width:820px"><div class="hd">Recent imports</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>When</th><th>File</th><th>Period</th>
-  <th class="num">New</th><th class="num">Skipped</th><th class="num">Failed</th><th>By</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">When</th><th scope="col">File</th><th scope="col">Period</th>
+  <th scope="col" class="num">New</th><th scope="col" class="num">Skipped</th><th scope="col" class="num">Failed</th><th scope="col">By</th><th scope="col"></th></tr></thead>
 <tbody>{% for i in recent %}<tr>
   <td class="u-xs">{{ i.uploaded_at|date:"d M Y H:i" }}</td>
   <td class="u-xs">{{ i.filename|truncatechars:28 }}</td>

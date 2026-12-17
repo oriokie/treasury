@@ -10,7 +10,7 @@
     <div class="muted">Pledge statement — {{ year }}</div>
   </div>
   <p><strong>{{ member.name }}</strong></p>
-  <table class="ledger compact"><thead><tr><th>Campaign</th><th class="num">Pledged</th><th class="num">Received in {{ year }}</th><th class="num">Total received</th><th class="num">Outstanding</th><th>Status</th></tr></thead><tbody>
+  <table class="ledger compact"><thead><tr><th scope="col">Campaign</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Received in {{ year }}</th><th scope="col" class="num">Total received</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th></tr></thead><tbody>
   {% for r in rows %}
     <tr><td>{{ r.pledge.campaign.name }}</td><td class="num mono">{{ r.pledge.amount|money }}</td><td class="num mono">{{ r.year_paid|money }}</td><td class="num mono">{{ r.pledge.paid|money }}</td><td class="num mono">{{ r.pledge.outstanding|money }}</td><td>{{ r.pledge.get_status_display }}</td></tr>
   {% empty %}<tr><td colspan="6" class="empty">No pledges on record.</td></tr>{% endfor %}

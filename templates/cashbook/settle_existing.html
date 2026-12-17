@@ -10,7 +10,7 @@
     {{ kind }} marked settled — no second expense is created. Only unlinked expenses on
     <strong>{{ obj.department.name }}</strong> are shown.</p>
   <form method="post">{% csrf_token %}
-    <table class="ledger compact"><thead><tr><th></th><th>Date</th><th>Description</th><th>Claimant</th><th class="num">Amount</th></tr></thead>
+    <table class="ledger compact"><thead><tr><th scope="col"></th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Claimant</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for e in candidates %}<tr>
       <td><input type="radio" name="expense" value="{{ e.id }}" required></td>

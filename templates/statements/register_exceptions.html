@@ -76,8 +76,8 @@
 
 <div class="table-wrap"><table class="ledger">
 <thead><tr>
-  {% if can_enter_data and f_status == 'OPEN' %}<th class="no-print"><input type="checkbox" onclick="toggleAll(this)"></th>{% endif %}
-  <th>Kind</th><th>Date</th><th class="num">Amount</th><th>Reference</th><th>Detail</th><th>Status</th><th></th></tr></thead>
+  {% if can_enter_data and f_status == 'OPEN' %}<th scope="col" class="no-print"><input type="checkbox" onclick="toggleAll(this)"></th>{% endif %}
+  <th scope="col">Kind</th><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Reference</th><th scope="col">Detail</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for row in rows %}{% with e=row.exc %}<tr>
   {% if can_enter_data and f_status == 'OPEN' %}<td class="no-print">{% if e.is_open and row.dispositions %}<input type="checkbox" name="selected" value="{{ e.id }}" form="bulkForm" class="bulkChk">{% endif %}</td>{% endif %}
   <td><span class="pill {% if e.kind == 'MISSING_IN_LEDGER' %}pill-amber{% else %}pill-red{% endif %} u-xs">{{ e.get_kind_display }}</span></td>
@@ -148,7 +148,7 @@ function confirmBulk(){
   there is nothing to match them against. This is <strong>not</strong> a discrepancy: we cannot say the bank disagrees,
   only that we have no way to ask. Almost always a hand-entered transaction. Give it a reference, or check it was
   really a bank payment and not cash.</p>
-<table class="ledger compact"><thead><tr><th>Date</th><th class="num">Amount</th><th>Fund</th><th>Reference</th><th>Member</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Fund</th><th scope="col">Reference</th><th scope="col">Member</th></tr></thead>
 <tbody>{% for t in unverifiable %}<tr>
   <td>{{ t.date|date:"d M y" }}</td><td class="num mono">{{ t.amount|money }}</td>
   <td class="u-xs">{{ t.department.name|default:"—" }}</td>
