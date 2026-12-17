@@ -375,9 +375,10 @@ figures (fund summary, trust summary, trust-to-remit, giving by group, income by
 channel, tithe) through a single `ReportContext`, so they equal the reports'
 metrics by construction (verified by reconciliation test).
 
-**What remains.** The executive dashboard's blended live+historical trend and the
-leader dashboards remain on their bespoke paths — a larger, separate migration. See
-also #31, which is the same work described from the Phase 7 angle.
+**What remains.** The leader dashboard and department page now read through a
+scope-bound `ReportContext` and the `fund_group_*` metrics (C4,
+`leaders/test_reporting_layer.py`). The executive dashboard's blended
+live+historical trend remains on its bespoke path. See also #31.
 
 **Priority: Medium.**
 
@@ -431,8 +432,8 @@ remaining work is structural, not correctness: routing the executive dashboard's
 blended live+historical trend and the leader dashboards through `ReportContext` for
 provenance/memoization consistency. Confirmed still true: `core/services/dashboard.py`'s
 `charts()` and `core/services/forecast.py`'s `horizons()` still build trend series from
-raw querysets/aggregation with no `ReportContext` involved, and `leaders/views.py` has
-zero `ReportContext` usage anywhere in the file.
+raw querysets/aggregation with no `ReportContext` involved. (The leader pages moved
+onto `ReportContext` in C4.)
 
 **Recommendation.** Introduce period/scope-aware metrics for the historical-trend
 figures, then route these dashboards through `ReportContext`. Larger than the
