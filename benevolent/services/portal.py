@@ -741,7 +741,8 @@ def _unique_username(member):
 
 
 @db_tx.atomic
-def invite(member, *, user=None, actor=None, username=None, email="", phone=""):
+def invite(member, *, user=None, actor=None, username=None, email="", phone="",
+           notify=True):
     """Give a member of the congregation access to their own record.
 
     Creates the login if it does not exist, binds it to the member, puts it in
@@ -792,7 +793,8 @@ def invite(member, *, user=None, actor=None, username=None, email="", phone=""):
     except Exception:
         pass
 
-    _notify_invited(account)
+    if notify:
+        _notify_invited(account)
     return account
 
 

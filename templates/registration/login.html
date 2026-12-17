@@ -47,6 +47,7 @@
       </form>
 
       <p class="sf-help"><a href="{% url 'self_reset_request' %}">Forgot your password?</a> · Or contact your church treasurer.</p>
+      {% load treasury_extras %}{% portal_claim_open as claim_open %}{% if claim_open %}<p class="sf-help" id="portalClaimLink">Church member without a login? <a href="{% url 'portal_claim_start' %}">Open your member portal</a></p>{% endif %}
     </div>
     <div class="sf-legal">Secured access · authorised users only</div>
   </main>

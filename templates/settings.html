@@ -63,7 +63,7 @@
       <div class="help u-mb-sm">These settings decide how tightly the
       system enforces approvals and balances. Tighten them as your church's controls require.</div>
       <div class="form-grid">
-        {% for f in form %}{% if f.name in 'require_expense_approval enforce_fund_balance warn_budget_overspend enforce_petty_float require_dual_yearend require_import_confirmation require_different_approver require_separate_batch_poster auto_lock_on_reconciliation archive_replaced_ledger_entries' %}
+        {% for f in form %}{% if f.name in 'require_expense_approval enforce_fund_balance warn_budget_overspend enforce_petty_float require_dual_yearend require_import_confirmation require_different_approver require_separate_batch_poster portal_self_claim_enabled auto_lock_on_reconciliation archive_replaced_ledger_entries' %}
           <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
             {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
         {% endif %}{% endfor %}

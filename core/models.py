@@ -304,6 +304,13 @@ class SiteConfig(models.Model):
         help_text="Block a treasurer from approving an expense they recorded themselves, "
                   "for every expense (not just those above the dual-approval threshold). "
                   "Leave off if there is only one active treasurer.")
+    portal_self_claim_enabled = models.BooleanField(
+        default=False,
+        help_text="Let a member enrolled in a scheme open their own portal login "
+                  "from the sign-in page: they give the phone number on the roll "
+                  "and their name, and a code is sent by SMS to that number. Needs "
+                  "SMS sending set up. Leave off to invite members only from "
+                  "Portal accounts.")
     require_separate_batch_poster = models.BooleanField(
         default=False,
         help_text="Block the treasurer who approved an envelope batch from also "
