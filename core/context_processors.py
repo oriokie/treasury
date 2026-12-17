@@ -56,6 +56,18 @@ def site_context(request):
     # and which "most used" set to show for their role.
     ctx["nav_favourites"] = []
     ctx["nav_role"] = ""
+    # The user's own pinned pages, any page they chose (one small query), and
+    # whether the page being shown is one of them, for the star's state.
+    ctx["nav_fav_pages"] = []
+    ctx["fav_here"] = False
+    if user and getattr(user, "is_authenticated", False) and not ctx["is_portal_member"]:
+        try:
+            from .services.favourites import pages_for
+            ctx["nav_fav_pages"] = pages_for(user)
+            here = request.get_full_path()
+            ctx["fav_here"] = any(p["path"] == here for p in ctx["nav_fav_pages"])
+        except Exception:  # noqa: BLE001 — the sidebar must always render
+            pass
     if ctx["is_staff_role"] and not ctx["is_leader"] and not ctx["is_elder"]:
         ctx["nav_role"] = ("treasurer" if ctx["is_treasurer"]
                            else "auditor" if ctx["is_auditor"] and not ctx["can_enter_data"]
