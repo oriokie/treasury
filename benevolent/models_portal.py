@@ -427,6 +427,9 @@ class PortalAccessLog(models.Model):
         DOWNLOAD_STATEMENT = "DOWNLOAD_STATEMENT", "Downloaded a statement"
         DOWNLOAD_RECEIPT = "DOWNLOAD_RECEIPT", "Downloaded a receipt"
         DOWNLOAD_DOCUMENT = "DOWNLOAD_DOCUMENT", "Downloaded a document"
+        VIEW_GIVING = "VIEW_GIVING", "Viewed giving history"
+        VIEW_PLEDGES = "VIEW_PLEDGES", "Viewed pledges"
+        PAY_PLEDGE = "PAY_PLEDGE", "Started a pledge payment"
         DENIED = "DENIED", "Refused access to something"
 
     account = models.ForeignKey(MemberAccount, null=True, blank=True,

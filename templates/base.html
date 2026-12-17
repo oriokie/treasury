@@ -33,6 +33,8 @@
          this file leads somewhere the confinement middleware would refuse. {% endcomment %}
       <a href="{% url 'portal_home' %}" class="{% if portal_nav == 'home' %}active{% endif %}"><span class="ic">▦</span> My scheme</a>
       <a href="{% url 'portal_contributions' %}" class="{% if portal_nav == 'contributions' %}active{% endif %}"><span class="ic">💰</span> My contributions</a>
+      <a href="{% url 'portal_giving' %}" id="navPortalGiving" class="{% if portal_nav == 'giving' %}active{% endif %}"><span class="ic">🙏</span> My giving</a>
+      <a href="{% url 'portal_pledges' %}" id="navPortalPledges" class="{% if portal_nav == 'pledges' %}active{% endif %}"><span class="ic">🎯</span> My pledges</a>
       <a href="{% url 'portal_standing' %}" class="{% if portal_nav == 'standing' %}active{% endif %}"><span class="ic">📋</span> My standing</a>
       <a href="{% url 'portal_household' %}" class="{% if portal_nav == 'household' %}active{% endif %}"><span class="ic">👪</span> My household</a>
       <a href="{% url 'portal_cases' %}" class="{% if portal_nav == 'cases' %}active{% endif %}"><span class="ic">🤝</span> My cases</a>
