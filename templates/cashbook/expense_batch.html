@@ -236,6 +236,7 @@ const DRAFT_KEY="treasury.expense_batch.draft.v1";
 const PETTY_FLOAT={% if petty_balance is not None %}{{ petty_balance|stringformat:"s" }}{% else %}null{% endif %};
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const AMOUNT_RE=/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/;
 const num=v=>{ const n=Number(String(v||"").replace(/[,\s]/g,"")); return isFinite(n)?n:0; };
 const body=$("xbBody"), tpl=$("xbLineTpl");
 let fundBalance=null;
@@ -455,22 +456,25 @@ function ensureTrailingBlank(){
 
 // ---------------------------------------------------------------- totals
 function total(){
-  let a=0,c=0,n=0,petty=0,other=0,onFund=0;
+  let a=0,c=0,n=0,petty=0,other=0,onFund=0,allPetty=true;
   body.querySelectorAll(".xb-line").forEach(li=>{
     const v=num(li.querySelector(".xb-amt").value), ch=num(li.querySelector(".xb-chg").value);
     const filled=lineFilled(li);
     li.classList.toggle("xb-line--filled", filled);
     if(!filled) return;
     n++; a+=v; c+=ch;
-    if(li.dataset.petty==="1") petty+=v+ch; else other+=v+ch;
+    if(li.dataset.petty==="1") petty+=v+ch; else { other+=v+ch; allPetty=false; }
     if(!li.querySelector(".xb-fund-id").value) onFund+=v+ch;
   });
   const shared=num($("bSharedCharge").value);
   $("xbLineCount").textContent=n;
   $("xbTotal").textContent=fmt(a);
   $("xbCharges").textContent=fmt(c+shared);
+  // Same rule as record_batch: the one fee for the stack comes out of petty
+  // cash only when every receipt it settled did.
+  if(n && allPetty) petty+=shared; else other+=shared;
   $("xbPettyTotal").textContent=fmt(petty);
-  $("xbOtherTotal").textContent=fmt(other+shared);
+  $("xbOtherTotal").textContent=fmt(other);
   const fw=$("xbFloatWarn");
   if(PETTY_FLOAT!==null && petty>PETTY_FLOAT+0.005){
     fw.innerHTML=`Petty-cash lines come to <b>${fmt(petty)}</b>, more than the <b>${fmt(PETTY_FLOAT)}</b> in the float. Top it up first, or switch some lines off petty cash.`;
@@ -541,7 +545,7 @@ body.addEventListener("paste",e=>{
     row.split("\t").forEach((cell,ci)=>{
       const name=cols[start+ci]; if(!name) return;
       let v=cell.trim();
-      if(name==="line_amount") v=v.replace(/[^\d.\-]/g,"");
+      if(name==="line_amount") v=v.replace(/^(KES|KSh|Ksh|Sh)\.?\s*/i,"").replace(/\s/g,"");
       li.querySelector(`[name="${name}"]`).value=v;
     });
   });
@@ -608,6 +612,7 @@ function applyDraft(draft){
 // ---------------------------------------------------------------- events
 document.addEventListener("input",e=>{
   if(!e.target.closest("#xbForm")) return;
+  if(e.target.classList.contains("xb-amt")) e.target.classList.remove("xb-invalid");
   const li=e.target.closest(".xb-line");
   if(li && li===body.lastElementChild && lineFilled(li)) addRow();
   total(); scheduleDraft();
@@ -634,8 +639,22 @@ $("xbForm").addEventListener("submit",function(e){
     $("bFundSearch").focus(); return;
   }
   if(!$("bDate").value){ e.preventDefault(); alert("Choose the date first."); $("bDate").focus(); return; }
-  // Amounts may be typed with thousands separators; the server wants plain numbers.
-  body.querySelectorAll(".xb-amt").forEach(i=>{ if(i.value.trim()) i.value=String(num(i.value)); });
+  // Amounts may be typed with thousands separators; the server wants plain
+  // numbers. A typo ("12oo", "1.200.00") must stop the save, not become zero
+  // and quietly drop that receipt from the batch.
+  let bad=null;
+  body.querySelectorAll(".xb-amt").forEach(i=>{
+    const raw=i.value.trim(); i.classList.remove("xb-invalid");
+    if(!raw) return;
+    if(!AMOUNT_RE.test(raw) || num(raw)<=0){ i.classList.add("xb-invalid"); bad=bad||i; return; }
+    i.value=String(num(raw));
+  });
+  if(bad){
+    e.preventDefault();
+    alert("Line "+bad.closest(".xb-line").querySelector(".xb-num").textContent+
+          ": “"+bad.value+"” is not an amount. Use digits, e.g. 1200 or 1,200.50.");
+    bad.focus(); bad.select(); return;
+  }
   // Keep the draft until a successful save clears it on the expenses list.
   saveDraft();
   this.dataset.sent="1";
@@ -696,6 +715,7 @@ total();
 .xb-num{font:600 .75rem "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);text-align:center}
 .xb-line--filled .xb-num{color:var(--forest-deep)}
 .xb-amt{text-align:right;font-weight:600}
+.xb-amt.xb-invalid{border-color:var(--danger);background:var(--danger-soft)}
 .xb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .xb-petty{display:inline-flex;align-items:center;gap:.4rem;justify-content:flex-start;width:100%;
   padding:.38rem .55rem;border-radius:var(--radius-pill,999px);border:1px dashed var(--line-strong,#c9c3b3);
