@@ -179,6 +179,24 @@ class ReportContext:
     def loans_outstanding(self, as_of=None):
         return self.metric("loans_outstanding", as_of or self.end)
 
+    # ---- scoped (leader) accessors — recommendation C4 ----
+    # A leader's pages bind the context to the funds they may see; these apply
+    # that scope so every section of the page reads the same set of funds
+    # through the same registered definitions as the reports.
+
+    def _scope_ids(self):
+        return tuple(sorted(self.scope or ()))
+
+    def scoped_fund_rows(self, consolidated=False):
+        """fund_summary rows for the funds in scope only."""
+        ids = set(self.scope or ())
+        return [r for r in self.fund_summary(consolidated=consolidated)
+                if r["department"].id in ids]
+
+    def scoped(self, name, **kw):
+        """A fund-group metric (``fund_group_*``) for the funds in scope."""
+        return self.metric(name, self.start, self.end, self._scope_ids(), **kw)
+
     # ---- introspection (adoption audit / AI provenance) ----
 
     def metrics_used(self):

@@ -25,12 +25,19 @@ def _parse_date(raw):
         return None
 
 
+def _report_ctx(user, start, end):
+    """The reporting-layer context for this leader: bound to the period and to
+    exactly the funds they may see (C4). Filtering stays server-side, on the id
+    set, and every figure comes from the same registered metrics as the reports."""
+    from core.reporting.context import ReportContext
+    ids = frozenset(allowed_departments(user).values_list("id", flat=True))
+    return ReportContext.for_period(start, end, scope=ids, label="leader")
+
+
 def _scoped_rows(user, start, end):
     """Per-department balance rows (un-consolidated) limited to the leader's
-    departments. Filtering happens here, server-side, on the id set."""
-    allowed_ids = set(allowed_departments(user).values_list("id", flat=True))
-    rows = balances.department_summary(start, end, consolidated=False)
-    return [r for r in rows if r["department"].id in allowed_ids]
+    departments."""
+    return _report_ctx(user, start, end).scoped_fund_rows(consolidated=False)
 
 
 class LeaderDashboardView(LeaderRequiredMixin, TemplateView):
@@ -164,8 +171,6 @@ class LeaderDepartmentDetailView(LeaderRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         import json
         from decimal import Decimal
-        from django.db.models import Sum, Count
-        from django.db.models.functions import ExtractMonth
         from giving.models import Transaction
         from cashbook.models import Expense
         ctx = super().get_context_data(**kwargs)
@@ -175,12 +180,10 @@ class LeaderDepartmentDetailView(LeaderRequiredMixin, TemplateView):
         ctx["dept"] = dept
 
         # this department's row + its sub-accounts (the leader may see those)
-        allowed_ids = set(allowed_departments(self.request.user).values_list("id", flat=True))
-        rows = balances.department_summary(start, end, consolidated=False)
+        rctx = _report_ctx(self.request.user, start, end)
+        rows = rctx.scoped_fund_rows(consolidated=False)
         ctx["row"] = next((r for r in rows if r["department"].id == dept.id), None)
-        ctx["subrows"] = [r for r in rows
-                          if r["department"].parent_id == dept.id
-                          and r["department"].id in allowed_ids]
+        ctx["subrows"] = [r for r in rows if r["department"].parent_id == dept.id]
         # item 5: largest closing first
         ctx["subrows"].sort(key=lambda r: r["closing"] or Decimal(0), reverse=True)
         # item 6: when every sub-account (and this fund) is collection-only, the
@@ -200,36 +203,26 @@ class LeaderDepartmentDetailView(LeaderRequiredMixin, TemplateView):
         dept_ids = {dept.id} | {r["department"].id for r in ctx["subrows"]}
 
         MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        credit_q = dict(department_id__in=dept_ids,
-                        direction=Transaction.Direction.CREDIT, confirmed=True,
-                        is_reversal=False, is_reversed=False, excluded_from_income=False)
+        # The page's figures for "this fund and the sub-accounts shown", read
+        # through the reporting layer (C4) so they are the reports' own
+        # definitions: income credits for receipts, operating spend (approved
+        # or paid, liability vouchers out, refunds netted) for spend.
+        from core.reporting.context import ReportContext
+        area = ReportContext.for_period(start, end, scope=frozenset(dept_ids), label="leader")
 
         # --- headline KPIs ---------------------------------------------------
-        receipts = (Transaction.objects.filter(date__gte=start, date__lte=end, **credit_q)
-                    .aggregate(s=Sum("amount"))["s"] or Decimal(0))
-        spend = (Expense.objects.filter(department_id__in=dept_ids,
-                    status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-                    date__gte=start, date__lte=end)
-                 .exclude(doc_class=Expense.DocClass.LIABILITY)
-                 .aggregate(s=Sum("amount"))["s"] or Decimal(0))
-        gift_count = (Transaction.objects.filter(date__gte=start, date__lte=end, **credit_q)
-                      .count())
+        receipts = area.scoped("fund_group_income")
+        spend = area.scoped("fund_group_spend")
         ctx["kpi"] = {
             "closing": ctx["row"]["closing"] if ctx["row"] else Decimal(0),
-            "receipts": receipts, "spend": spend, "gifts": gift_count,
+            "receipts": receipts, "spend": spend,
+            "gifts": area.scoped("fund_group_gift_count"),
             "net": receipts - spend,
         }
 
         # --- monthly trend (receipts vs spend) -------------------------------
-        mrec = {r["m"]: float(r["t"] or 0) for r in
-                Transaction.objects.filter(date__gte=start, date__lte=end, **credit_q)
-                .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
-        mexp = {r["m"]: float(r["t"] or 0) for r in
-                Expense.objects.filter(department_id__in=dept_ids,
-                    status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-                    date__gte=start, date__lte=end)
-                .exclude(doc_class=Expense.DocClass.LIABILITY)
-                .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
+        mrec = {m: float(v) for m, v in area.scoped("fund_group_income_by_month").items()}
+        mexp = {m: float(v) for m, v in area.scoped("fund_group_spend_by_month").items()}
         active_m = sorted(set(mrec) | set(mexp))
         ctx["monthly_json"] = json.dumps({
             "labels": [MN[m - 1] for m in active_m],
@@ -239,20 +232,18 @@ class LeaderDepartmentDetailView(LeaderRequiredMixin, TemplateView):
 
         # --- income by channel ----------------------------------------------
         ch_labels = {"BANK": "Bank / M-Pesa", "CASH": "Cash", "ENVELOPE": "Envelopes"}
-        ch = (Transaction.objects.filter(date__gte=start, date__lte=end, **credit_q)
-              .values("channel").annotate(t=Sum("amount")).order_by("-t"))
+        ch = area.scoped("fund_group_income_by_channel")
         ctx["channel_json"] = safe_json([
-            {"label": ch_labels.get(c["channel"], c["channel"] or "Other"),
-             "value": float(c["t"] or 0)} for c in ch if c["t"]])
+            {"label": ch_labels.get(c, c or "Other"), "value": float(t)}
+            for c, t in ch if t])
         ctx["has_channel"] = bool(ch)
 
         # --- top contributors ------------------------------------------------
-        top = (Transaction.objects.filter(date__gte=start, date__lte=end, **credit_q)
-               .values("member__name", "payer_name")
-               .annotate(t=Sum("amount"), n=Count("id")).order_by("-t")[:6])
         ctx["top_givers"] = [{
-            "who": display_giver(self.request.user, r["member__name"] or r["payer_name"]) or "—",
-            "total": r["t"] or Decimal(0), "n": r["n"]} for r in top]
+            "who": display_giver(self.request.user, r["name"]) or "—",
+            "total": r["total"], "n": r["count"]}
+            for r in area.scoped("fund_group_top_givers")]
+        ctx["metrics_used"] = area.metrics_used()
 
         # --- budget vs actual ------------------------------------------------
         if dept.annual_budget:
