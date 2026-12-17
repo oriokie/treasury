@@ -43,6 +43,7 @@
   "3.56.32": "Automated patch release covering: Keep tab filter in the filter form; keep an inactive bank on draft edit; Payment register second batch: links in from other pages, tabs, bulk actions, draft editing.",
   "3.56.33": "Automated patch release: Add bank opening prompt, separate batch poster setting, petty-float lock, read-gate sweep test.",
   "3.56.34": "Automated patch release covering: Define the shared Save button style in app.css; Section the recurring-expense form; bulk approve, return and post envelope batches.",
+  "3.56.35": "Automated patch release covering: Petty-cash guard: allow edits that leave a deficit unchanged, always check today, include the shared charge's date; Make 'block petty cash disbursements that exceed the float' actually block.",
   "3.56.4": "Automated patch release covering: Define shared combo-input and combo-value CSS classes; Improve item desk UX, editable shared code, and queue allocate-picks.",
   "3.56.5": "Automated patch release: Add campaign sheet members, duplicate ignore, codes share, live board.",
   "3.56.6": "Automated patch release covering: Add migration for SiteConfig codes-page help text; Keep codes-page phones permanently masked and show group numbers.",
