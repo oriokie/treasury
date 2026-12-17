@@ -87,7 +87,11 @@ class BusyPagesUiTests(TestCase):
         import pathlib
         import re
         src = pathlib.Path("templates/cashbook/form.html").read_text()
-        lists = re.findall(r"f\.name (?:not )?in '([^']+)'", src)
+        # `|in_names:` is the exact-match filter that replaced Django's
+        # substring `in` (recommendation #127a-i); the old spelling must not
+        # come back on this page.
+        self.assertNotRegex(src, r"f\.name (?:not )?in '")
+        lists = re.findall(r"f\.name\|in_names:'([^']+)'", src)
         self.assertGreaterEqual(len(lists), 4)
         *groups, exclusion = lists
         grouped = set()
