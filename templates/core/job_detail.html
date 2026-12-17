@@ -1,0 +1,43 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}{{ job.title }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">{{ job.get_kind_display }}</div><h1>{{ job.title }}</h1>
+  <div class="sub">Queued {{ job.created_at|date:"d M Y H:i" }}{% if job.created_by %} by {{ job.created_by.username }}{% endif %}</div></div>
+  <div class="btn-row">{% if job.return_url %}<a class="btn btn-ghost" href="{{ job.return_url }}">Back</a>{% endif %}<a class="btn btn-ghost" href="{% url 'job_list' %}">All jobs</a></div></div>
+{% if job.is_open %}{% include "core/_worker_banner.html" %}{% endif %}
+<div class="card u-mb" id="jobCard" data-url="{% url 'job_status' job.pk %}"><div class="bd">
+  <div class="u-between"><b id="jobStatus">{{ job.get_status_display }}</b>
+    <span class="mono" id="jobCount">{% if job.total %}{{ job.done|add:job.failed }} of {{ job.total }}{% endif %}</span></div>
+  <div role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ job.pct }}" id="jobBar"
+       style="height:.6rem;border-radius:99px;background:var(--line);margin-top:.6rem;overflow:hidden">
+    <div id="jobFill" style="height:100%;width:{{ job.pct }}%;background:var(--forest,#1f5f4f);transition:width .4s"></div></div>
+  {% if job.failed %}<div class="muted u-xs u-mt-xs">{{ job.failed }} failed</div>{% endif %}
+  <p class="u-mt-sm" id="jobResult" style="white-space:pre-line">{{ job.result }}</p>
+  {% if is_treasurer and job.is_open %}
+  <form method="post" action="{% url 'job_action' job.pk %}" class="btn-row u-mt-sm">{% csrf_token %}
+    {% if job.kind == 'STATEMENT_IMPORT' and job.status == 'QUEUED' and not worker.ok %}<button class="btn btn-sm" name="action" value="run_here">Import it here now</button>{% endif %}
+    <button class="btn btn-ghost btn-sm" name="action" value="cancel" onclick="return confirm('Cancel this job?')">Cancel</button>
+  </form>{% endif %}
+</div></div>
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+(function(){
+  const card=document.getElementById("jobCard"); if(!card) return;
+  {% if not job.is_open %}return;{% endif %}
+  const tick=async()=>{
+    try{
+      const d=await (await fetch(card.dataset.url)).json();
+      document.getElementById("jobStatus").textContent=d.status_label;
+      document.getElementById("jobCount").textContent=d.total?`${d.done+d.failed} of ${d.total}`:"";
+      document.getElementById("jobFill").style.width=d.pct+"%";
+      document.getElementById("jobBar").setAttribute("aria-valuenow",d.pct);
+      document.getElementById("jobResult").textContent=d.result||"";
+      if(!d.open){ setTimeout(()=>location.reload(),800); return; }
+    }catch(e){}
+    setTimeout(tick,4000);
+  };
+  setTimeout(tick,4000);
+})();
+</script>
+{% endblock %}

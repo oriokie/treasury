@@ -40,25 +40,17 @@ likely smaller and more scattered.
 
 ---
 
-## 5. Large file imports (bank statements, envelope sheets) run synchronously
+## 5. Envelope-sheet imports still run inside the page
 
-**Description.** Statement and envelope-sheet imports are processed inline within the
-request/response cycle. For a single church's typical statement size (weeks to a few
-months of transactions), this is fast and unremarkable. For an unusually large import
-(e.g. importing several years of historical statements at once, or a bulk backfill),
-this could tie up a web worker for an extended period and risk a request timeout.
+**Description.** Bank statement imports can now run in the background (Settings →
+SMS → background jobs, off by default; `manage.py run_jobs` under cron, with a
+progress page). Envelope-sheet imports still run inside the request. A normal
+weekly sheet is small, so this only matters for a bulk backfill.
 
-**Reason not fixed.** Moving imports to a background task queue (Celery,
-Django-RQ, or similar) is a genuine architectural addition — a new infrastructure
-dependency and deployment component — not a quick, low-risk change.
+**Expected benefit.** The same queued-job pattern (`core/services/jobs.py`) would
+cover them: store the file on the import row, queue a job naming it.
 
-**Expected benefit.** Removes any risk of a large import timing out or blocking a web
-worker, and would allow a progress indicator for long-running imports.
-
-**Priority: Low** given this church's actual usage pattern (regular, modestly-sized
-statement imports), but worth planning for if the application is adopted by larger
-congregations with bigger transaction volumes, or if historical bulk backfills become
-a common operation.
+**Priority: Low.**
 
 ---
 
@@ -826,18 +818,6 @@ carries the same fields as the expense form but not the same sectioning, so the
 two screens no longer look alike. Worth applying the same grouping.
 *Priority: Medium.*
 
-**127c-ii. A genuinely large SMS group will still time out.** The integrity problem
-is fixed — `CampaignMessage` is opened *before* the first message and checkpointed
-every 25, with a `state` of RUNNING / DONE / INTERRUPTED and an `intended_count`, so
-an interrupted send is visible rather than erased. The scale problem is not: sending
-is still a synchronous loop inside the request, called directly from a view's
-`post()`. The remaining fix is to move sending out of the request entirely, following
-the pattern the benevolent module already uses — a queued row processed by a
-management command under cron — rather than adding a task-queue dependency.
-`CampaignMessage` is already shaped for it (it carries state and counts, so a worker
-would resume rather than restart). Also unaddressed: no rate limit against the
-provider. *Priority: Medium.*
-
 ---
 
 ## 128. Batch expense entry — follow-ups
@@ -1043,7 +1023,6 @@ current source:
 | 124c | No cross-supplier dashboard / ageing summary | Medium |
 | 126a | "Every built screen is reachable" guard names two screens instead of deriving | Medium |
 | 127a-ii | Recurring-expense form lacks the expense form's sectioning | Medium |
-| 127c-ii | Large SMS sends still run in-request and can time out; no provider rate limit | Medium |
 | 138 | `test_portal_render_contract` sweeps only argument-less portal URLs | Medium |
 | 11 | Data tables lack `scope="col"` on header cells (4 templates now do; 212 don't) | Low-Medium |
 | 19 | Per-session detail (device/IP/last-seen, individual termination) not built | Low-Medium |
@@ -1054,7 +1033,7 @@ current source:
 | 50d | Maker-checker: bulk actions on the Review Queue | Low-Medium |
 | 54 | Canvas-export duplication (loan-retirement segregation of duties item is closed) | Low-Medium |
 | 4 | No systematic N+1/index audit against real production traffic | Low |
-| 5 | Large file imports run synchronously, no background task queue | Low |
+| 5 | Envelope-sheet imports still run inside the page | Low |
 | 6 | `StaffAdvance.balance` computed per-row on the advance list | Low |
 | 8 | Department-dropdown queryset construction repeated (non-identically) across 6 forms | Low |
 | 12 | No dedicated mobile layout audit performed | Low |

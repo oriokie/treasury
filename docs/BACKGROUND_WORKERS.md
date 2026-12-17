@@ -1,6 +1,9 @@
 # Background workers — use cases and how they'd run
 
-**Status: review document. No code has been written for any of this.**
+**Status: review document.** Rows #5 (campaign SMS) and #7 (statement imports) are
+now built as queued jobs run by `manage.py run_jobs` (`core/services/jobs.py`),
+behind Settings → SMS → *Run statement imports and campaign SMS sends in the
+background*, off by default. Cron line: `* * * * * … manage.py run_jobs`.
 
 Written to answer three questions: what work actually wants to run on its own,
 whether it can run under gunicorn, and whether starting it can be automated.

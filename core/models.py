@@ -104,6 +104,15 @@ class SiteConfig(models.Model):
     sms_partner_id = EncryptedCharField(max_length=500, blank=True)
     sms_shortcode = models.CharField(
         max_length=40, blank=True, help_text="Registered sender ID / shortcode.")
+    background_jobs_enabled = models.BooleanField(
+        default=False,
+        help_text="Run statement imports and campaign SMS sends in the background "
+                  "instead of inside the page, with a progress bar. Needs a cron "
+                  "job running 'manage.py run_jobs' every minute; the job page "
+                  "says so if it isn't running. Leave off to keep them in the page.")
+    sms_rate_per_minute = models.PositiveIntegerField(
+        default=60,
+        help_text="The most SMS messages a background send puts out per minute.")
     sms_cost_per_message = models.DecimalField(
         max_digits=6, decimal_places=2, default=Decimal("0"),
         help_text="What one SMS (160 characters) costs you, in shillings. Used to "
@@ -1363,3 +1372,6 @@ from core.models_intelligence import (  # noqa: E402,F401
 
 # One-time form submission tokens (a double-clicked form saves once).
 from core.models_submission import FormSubmission  # noqa: E402,F401
+
+# Background jobs and the worker's heartbeat (B6).
+from core.models_jobs import BackgroundJob, WorkerHeartbeat  # noqa: E402,F401

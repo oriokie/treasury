@@ -1,0 +1,164 @@
+"""Background statement imports and campaign SMS sends (B6)."""
+import datetime as dt
+from unittest import mock
+
+from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import BackgroundJob, SiteConfig, SmsLog, WorkerHeartbeat
+from core.services import jobs
+from departments.models import Department
+from giving.models import Campaign, CampaignMessage
+from members.models import Member
+
+
+def _sent(*a, **k):
+    return SmsLog(to="x", message="m", status=SmsLog.Status.SENT)
+
+
+class Fixture(TestCase):
+    def setUp(self):
+        self.tr = User.objects.create_user("tr_jobs", password="x", is_superuser=True)
+        self.tr.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
+        self.c = Client()
+        self.c.force_login(self.tr)
+        fund = Department.objects.create(name="Camp", fund_type="LOCAL", category="MINISTRY")
+        self.campaign = Campaign.objects.create(name="Camp Meeting", department=fund,
+                                                triggers="camp")
+        for i in range(5):
+            Member.objects.create(name=f"Person {i} Test", phone=f"07110000{i:02d}")
+
+    def _enable(self, rate=60):
+        cfg = SiteConfig.get()
+        cfg.background_jobs_enabled = True
+        cfg.sms_rate_per_minute = rate
+        cfg.save()
+
+
+class OffByDefaultTests(Fixture):
+    def test_setting_is_off(self):
+        self.assertFalse(SiteConfig.get().background_jobs_enabled)
+        self.assertFalse(jobs.enabled())
+
+
+class CampaignSmsJobTests(Fixture):
+    def _queue(self):
+        from giving.services import campaign_sms
+        group = campaign_sms.ALL_GROUPS
+        with mock.patch("giving.services.campaign_sms.audience",
+                        return_value=list(Member.objects.order_by("name"))):
+            return jobs.enqueue_campaign_sms(self.campaign, group, "Hello {name}", user=self.tr)
+
+    def test_queue_freezes_recipients_and_sends_nothing(self):
+        job = self._queue()
+        self.assertEqual(job.total, 5)
+        self.assertEqual(len(job.params["recipients"]), 5)
+        self.assertFalse(SmsLog.objects.exists())
+        self.assertFalse(CampaignMessage.objects.exists())
+
+    def test_worker_sends_paced_and_records(self):
+        self._enable(rate=30)
+        job = self._queue()
+        sleeps = []
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send:
+            jobs.run_pending(budget_seconds=600, sleep=sleeps.append)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.DONE)
+        self.assertEqual((job.done, job.failed), (5, 0))
+        self.assertEqual(send.call_count, 5)
+        self.assertEqual(sleeps, [2.0] * 4)              # 30 a minute
+        rec = CampaignMessage.objects.get()
+        self.assertEqual((rec.sent_count, rec.state), (5, CampaignMessage.State.DONE))
+        self.assertTrue(WorkerHeartbeat.objects.filter(pk="run_jobs").exists())
+
+    def test_runs_out_of_time_and_continues_from_the_next_message(self):
+        job = self._queue()
+        clock = iter([0, 0, 0, 0, 100, 100, 100, 100, 100, 100, 100, 100])
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send, \
+                mock.patch("core.services.jobs.time.monotonic", lambda: next(clock, 1000)):
+            jobs.run_pending(budget_seconds=50, sleep=lambda s: None)
+        job.refresh_from_db()
+        first = send.call_count
+        self.assertEqual(job.status, BackgroundJob.Status.QUEUED)
+        self.assertEqual(job.params["next"], first)
+        self.assertLess(first, 5)
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send2:
+            jobs.run_pending(budget_seconds=600, sleep=lambda s: None)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.DONE)
+        self.assertEqual(first + send2.call_count, 5)    # nobody twice
+        self.assertEqual(CampaignMessage.objects.count(), 1)
+
+    def test_a_dead_worker_is_never_restarted(self):
+        job = self._queue()
+        BackgroundJob.objects.filter(pk=job.pk).update(
+            status=BackgroundJob.Status.RUNNING, done=2,
+            touched_at=timezone.now() - dt.timedelta(minutes=30))
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send:
+            jobs.run_pending(budget_seconds=600, sleep=lambda s: None)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.FAILED)
+        self.assertIn("not restarted", job.result)
+        send.assert_not_called()
+
+    def test_cancel_stops_it(self):
+        job = self._queue()
+        jobs.cancel(job)
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send:
+            call_command("run_jobs", "--seconds", "5")
+        send.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.CANCELLED)
+
+    def test_confirm_send_queues_when_enabled(self):
+        self._enable()
+        from giving.services import campaign_sms
+        with mock.patch("giving.services.campaign_sms.audience",
+                        return_value=list(Member.objects.all())):
+            r = self.c.post(reverse("campaign_group_sms", args=[self.campaign.pk]), {
+                "group": campaign_sms.ALL_GROUPS, "message": "Hi {name}", "confirm": "yes"})
+        job = BackgroundJob.objects.get()
+        self.assertRedirects(r, reverse("job_detail", args=[job.pk]),
+                             fetch_redirect_response=False)
+        self.assertFalse(SmsLog.objects.exists())
+
+
+class PagesTests(Fixture):
+    def test_job_page_says_when_the_worker_is_not_running(self):
+        job = jobs.enqueue_campaign_sms(self.campaign, "", "Hi")
+        r = self.c.get(reverse("job_detail", args=[job.pk]))
+        self.assertContains(r, 'id="workerDown"')
+        self.assertContains(r, "manage.py run_jobs")
+        WorkerHeartbeat.objects.create(pk="run_jobs", seen_at=timezone.now())
+        r = self.c.get(reverse("job_detail", args=[job.pk]))
+        self.assertNotContains(r, 'id="workerDown"')
+        d = self.c.get(reverse("job_status", args=[job.pk])).json()
+        self.assertEqual(d["status"], "QUEUED")
+        self.assertTrue(d["worker_ok"])
+        self.assertEqual(self.c.get(reverse("job_list")).status_code, 200)
+
+
+class ImportJobTests(Fixture):
+    def test_upload_queues_and_the_worker_imports(self):
+        self._enable()
+        f = SimpleUploadedFile("s.csv", b"not,a,real,statement\n", content_type="text/csv")
+        with mock.patch("statements.views.run_import") as inline:
+            r = self.c.post(reverse("statement_upload"), {"file": f})
+        inline.assert_not_called()
+        job = BackgroundJob.objects.get(kind=BackgroundJob.Kind.STATEMENT_IMPORT)
+        self.assertRedirects(r, reverse("job_detail", args=[job.pk]),
+                             fetch_redirect_response=False)
+
+        def fake_import(imp, content, name, **kw):
+            self.assertEqual(content, b"not,a,real,statement\n")
+            imp.status, imp.imported = imp.Status.DONE, 3
+            imp.save()
+        with mock.patch("statements.services.importer.run_import", side_effect=fake_import):
+            jobs.run_pending(budget_seconds=60)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.DONE)
+        self.assertIn("Imported 3", job.result)

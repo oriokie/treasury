@@ -1,10 +1,15 @@
 from django.urls import path
 from . import views
+from . import views_jobs
 from . import intelligence_views as iv
 from .telegram_webhook import TelegramWebhookView
 
 urlpatterns = [
     path("healthz/", views.HealthCheckView.as_view(), name="healthz"),
+    path("jobs/", views_jobs.JobListView.as_view(), name="job_list"),
+    path("jobs/<int:pk>/", views_jobs.JobDetailView.as_view(), name="job_detail"),
+    path("jobs/<int:pk>/status/", views_jobs.JobStatusView.as_view(), name="job_status"),
+    path("jobs/<int:pk>/action/", views_jobs.JobActionView.as_view(), name="job_action"),
     path("update/", views.UpdateRunView.as_view(), name="update_run"),
     path("update/status/", views.UpdateStatusView.as_view(), name="update_status"),
     path("backup/database/", views.BackupView.as_view(), name="backup_database"),
