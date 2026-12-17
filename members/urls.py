@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import views_family
 from giving.views_contrib import ContributionLinkSmsOneView, ContributionLinkSmsView
 
 urlpatterns = [
@@ -19,6 +20,13 @@ urlpatterns = [
     path("members/merge/", views.MergeMembersView.as_view(), name="member_merge"),
     path("members/duplicates/ignore/", views.IgnoreDuplicateView.as_view(),
          name="member_duplicate_ignore"),
+    path("members/households/", views_family.HouseholdListView.as_view(), name="household_list"),
+    path("members/households/<int:pk>/", views_family.HouseholdDetailView.as_view(),
+         name="household_detail"),
+    path("members/<int:pk>/household/", views_family.MemberHouseholdView.as_view(),
+         name="member_household"),
+    path("members/giving-summaries/", views_family.GivingSummaryView.as_view(),
+         name="giving_summaries"),
     path("members/<int:pk>/", views.MemberDetailView.as_view(), name="member_detail"),
     path("members/<int:pk>/edit/", views.MemberUpdateView.as_view(), name="member_edit"),
     path("members/<int:pk>/phones/add/", views.MemberPhoneAddView.as_view(),

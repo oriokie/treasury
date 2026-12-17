@@ -125,6 +125,48 @@ class MemberTag(models.Model):
         return self.name
 
 
+class Household(models.Model):
+    """A family whose giving can be shown together (D4).
+
+    Only a grouping: every gift stays credited to the person who gave it, and a
+    member's own statement is unchanged by being in a household.
+    """
+    name = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class GivingSummaryLog(models.Model):
+    """One giving summary sent to one member for one period (D3). Kept so a
+    summary is never sent twice for the same period and channel."""
+
+    class Channel(models.TextChoices):
+        SMS = "SMS", "SMS"
+        EMAIL = "EMAIL", "Email"
+
+    member = models.ForeignKey("members.Member", on_delete=models.CASCADE,
+                               related_name="giving_summaries")
+    start = models.DateField()
+    end = models.DateField()
+    channel = models.CharField(max_length=5, choices=Channel.choices)
+    total = models.DecimalField(max_digits=14, decimal_places=2)
+    ok = models.BooleanField(default=False)
+    detail = models.CharField(max_length=200, blank=True, default="")
+    sent_by = models.ForeignKey("auth.User", null=True, blank=True,
+                                on_delete=models.SET_NULL, related_name="+")
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-sent_at"]
+        indexes = [models.Index(fields=["start", "end", "channel"])]
+
+
 class Member(models.Model):
     class Group(models.TextChoices):
         YOUTH = "YOUTH", "Youth"
@@ -144,6 +186,14 @@ class Member(models.Model):
     name = models.CharField(max_length=120)
     name_key = models.CharField(max_length=120, db_index=True, editable=False)
     phone = models.CharField(max_length=12, blank=True, null=True, db_index=True)
+    email = models.EmailField(
+        blank=True, default="",
+        help_text="Optional. Used for giving summaries by email.")
+    household = models.ForeignKey(
+        "members.Household", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="members",
+        help_text="Optional. Members of one household can be shown on one family "
+                  "giving statement. Each person's own record is unchanged.")
     group = models.CharField(max_length=12, choices=Group.choices, blank=True, null=True)
     member_type = models.CharField(
         max_length=12, choices=MemberType.choices, blank=True, null=True,

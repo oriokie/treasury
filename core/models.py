@@ -104,6 +104,11 @@ class SiteConfig(models.Model):
     sms_partner_id = EncryptedCharField(max_length=500, blank=True)
     sms_shortcode = models.CharField(
         max_length=40, blank=True, help_text="Registered sender ID / shortcode.")
+    sms_cost_per_message = models.DecimalField(
+        max_digits=6, decimal_places=2, default=Decimal("0"),
+        help_text="What one SMS (160 characters) costs you, in shillings. Used to "
+                  "estimate the cost of a send before anything goes out. Leave 0 "
+                  "to show the number of messages only.")
     sms_receipt_template = models.CharField(
         max_length=320, blank=True,
         default="Dear {name}, we received your offering of KES {amount} "
