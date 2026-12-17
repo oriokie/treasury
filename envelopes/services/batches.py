@@ -74,6 +74,7 @@ ERR_NO_RECEIPT = "NO_RECEIPT"
 ERR_DUPLICATE_RECEIPT = "DUPLICATE_RECEIPT"
 ERR_NO_ALLOCATION = "NO_ALLOCATION"
 ERR_AMOUNT_TOO_LARGE = "AMOUNT_TOO_LARGE"
+ERR_NO_NAME = "NO_NAME"
 # Shown when a typed figure cannot fit the DECIMAL(12, 2) money columns.
 # 12 digits with 2 scale leaves 10 digits before the point.
 _AMOUNT_TOO_LARGE_DETAIL = (
@@ -110,6 +111,12 @@ def validate_row(*, contributor_name, receipt_no, amounts, manual_total):
     (error_code, error_detail, computed_total); error_code is "" when clean."""
     computed = recompute_row_total(amounts)
     if not row_is_active(contributor_name, amounts):
+        # A nameless row is a spare and is deleted at submit
+        # (drop_empty_rows). If it carries money, that deletion would lose a
+        # keyed envelope without a word, so it blocks instead.
+        if computed or manual_total:
+            return (ERR_NO_NAME, "Enter the contributor's name — a row "
+                    "without a name is discarded when you submit.", computed)
         return "", "", computed
     if not (receipt_no or "").strip():
         return ERR_NO_RECEIPT, "Enter a receipt number.", computed
@@ -151,8 +158,14 @@ def find_duplicate_receipts(batch):
     for key in posted:
         conflicts.setdefault(key, "Already used by a posted envelope.")
 
+    # Only NAMED rows in other batches hold a number. A draft's spare blank
+    # rows carry pre-filled receipt numbers too (the grid numbers rows ahead
+    # of the cashier), and they are dropped at submit — counting them meant
+    # a colleague's half-finished sheet, or an empty draft left by opening
+    # the page, blocked receipts nobody had actually used.
     other_open = (EnvelopeBatchRow.objects
                   .filter(receipt_no__in=keys)
+                  .exclude(contributor_name="")
                   .exclude(batch_id=batch.id)
                   .exclude(batch__status__in=[EnvelopeBatch.Status.POSTED,
                                               EnvelopeBatch.Status.REJECTED])

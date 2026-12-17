@@ -1076,9 +1076,13 @@ class EnvelopeTemplateView(DataEntryRequiredMixin, View):
                   [100 if i == 0 else "" for i in range(len(chosen))])
         for n in range(2, 30):
             ws.append([n] + [""] * (len(headers) - 1))
+        from openpyxl.utils import get_column_letter
         ws.column_dimensions["B"].width = 26
-        for i in range(len(headers)):
-            ws.column_dimensions[chr(65 + i)].width = max(ws.column_dimensions[chr(65 + i)].width or 12, 14)
+        # get_column_letter, not chr(65 + i): past 26 columns chr() gives
+        # "[", "\\", … instead of AA, AB, … (many funds ticked).
+        for i in range(1, len(headers) + 1):
+            letter = get_column_letter(i)
+            ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 12, 14)
         ws.freeze_panes = "A2"
         buf = io.BytesIO()
         wb.save(buf)
@@ -1139,9 +1143,10 @@ class EnvelopeLedgerExportView(DataEntryRequiredMixin, View):
                 raw = amounts.get(c["key"], "")
                 line.append(raw if raw not in (None, "") else "")
             ws.append(line)
+        from openpyxl.utils import get_column_letter
         ws.column_dimensions["B"].width = 26
-        for i in range(min(len(headers), 26)):
-            letter = chr(65 + i)
+        for i in range(1, len(headers) + 1):
+            letter = get_column_letter(i)
             ws.column_dimensions[letter].width = max(
                 ws.column_dimensions[letter].width or 12, 14)
         ws.freeze_panes = "A2"
