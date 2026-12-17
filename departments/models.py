@@ -712,6 +712,10 @@ class BudgetProposalLine(models.Model):
     amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     quarter = models.CharField(max_length=2, blank=True)
     note = models.CharField(max_length=200, blank=True)
+    #: Carried from the budget line it started from (Local Church Budget or
+    #: another fund), so approving keeps the line's funding as it was.
+    source_fund = models.ForeignKey("Department", null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name="+")
 
     class Meta:
         ordering = ["id"]
