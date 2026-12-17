@@ -636,7 +636,18 @@ class DepartmentBalanceView(DataEntryRequiredMixin, View):
                 year = int(request.GET.get("year") or _dt.date.today().year)
             except ValueError:
                 year = _dt.date.today().year
-            pos = fund_budget_position(dept, year)
+            # On an edit the page passes the expense's id, so it and its linked
+            # charge are left out, exactly as the save-time check does.
+            exclude = []
+            try:
+                eid = int(request.GET.get("exclude") or 0)
+            except ValueError:
+                eid = 0
+            if eid:
+                from cashbook.models import Expense
+                exclude = [eid] + list(Expense.objects.filter(charge_for_id=eid)
+                                       .values_list("pk", flat=True))
+            pos = fund_budget_position(dept, year, exclude_expense_id=exclude or None)
             if pos:
                 budget = {"fund": pos["fund"].name, "year": pos["year"],
                           "budget": float(pos["budget"]), "spent": float(pos["spent"]),
@@ -876,8 +887,8 @@ class InboxView(ReadAccessMixin, View):
 
     def get(self, request):
         from core.services.inbox import build_inbox, sort_items
-        sources = build_inbox(request)
         how = "largest" if request.GET.get("sort") == "largest" else "oldest"
+        sources = build_inbox(request, order=how)
         only = request.GET.get("source") or ""
         shown = [s for s in sources if not only or s.key == only]
         return render(request, self.template_name, {

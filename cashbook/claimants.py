@@ -120,7 +120,7 @@ class ClaimantDetailView(ReadAccessMixin, TemplateView):
         resp = HttpResponse(content_type="text/csv")
         resp["Content-Disposition"] = f'attachment; filename="claimant-{c.pk}-statement.csv"'
         w = csv.writer(resp)
-        w.writerow(["Claimant", c.name])
+        w.writerow(["Claimant", _safe(c.name)])
         w.writerow(["Paid", st["paid"]])
         w.writerow(["Approved, not yet paid", st["approved"]])
         w.writerow(["Pending approval", st["pending"]])
@@ -128,22 +128,22 @@ class ClaimantDetailView(ReadAccessMixin, TemplateView):
         w.writerow([])
         w.writerow(["Date", "Voucher", "Fund", "Description", "As typed", "Status", "Amount"])
         for e in st["expenses"]:
-            w.writerow([e.date, e.voucher_no or "", e.department.name,
+            w.writerow([e.date, _safe(e.voucher_no), _safe(e.department.name),
                         _safe(e.description), _safe(e.claimant), e.get_status_display(),
                         e.amount])
         if st["advances"]:
             w.writerow([])
             w.writerow(["Advance issued", "Fund", "Status", "Amount", "Still to account for"])
             for a in st["advances"]:
-                w.writerow([a.date_issued, a.department.name, a.get_status_display(),
+                w.writerow([a.date_issued, _safe(a.department.name), a.get_status_display(),
                             a.amount, a.balance if a.status in svc.OPEN_ADVANCE else 0])
         return resp
 
 
 def _safe(text):
     """Stop a spreadsheet treating typed text as a formula."""
-    text = text or ""
-    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+    text = str(text or "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
 class ClaimantSaveView(TreasurerRequiredMixin, View):

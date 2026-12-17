@@ -26,7 +26,7 @@ from leaders.permissions import LeaderRequiredMixin, allowed_departments
 from .models import Budget, BudgetLine, BudgetProposal, BudgetProposalLine
 
 S = BudgetProposal.Status
-MAX_LINES = 60
+MAX_LINES = 200
 
 
 class ProposalError(ValueError):
@@ -41,9 +41,10 @@ def _start_lines(dept, year):
     for y in (year, year - 1):
         b = Budget.objects.filter(department=dept, year=y).prefetch_related("lines").first()
         if b and b.lines.exists():
-            return [(ln.name, ln.category, ln.amount, ln.quarter) for ln in b.lines.all()]
+            return [(ln.name, ln.category, ln.amount, ln.quarter, ln.source_fund_id)
+                    for ln in b.lines.all()]
         if b and b.amount and y == year:
-            return [("Total", "", b.amount, "")]
+            return [("Total", "", b.amount, "", None)]
     return []
 
 
@@ -58,8 +59,9 @@ def start(dept, year, user):
          .aggregate(v=Max("version"))["v"] or 0) + 1
     p = BudgetProposal.objects.create(department=dept, year=year, version=v, created_by=user)
     BudgetProposalLine.objects.bulk_create([
-        BudgetProposalLine(proposal=p, name=n, category=c or "", amount=a, quarter=q or "")
-        for n, c, a, q in _start_lines(dept, year)])
+        BudgetProposalLine(proposal=p, name=n, category=c or "", amount=a, quarter=q or "",
+                           source_fund_id=src)
+        for n, c, a, q, src in _start_lines(dept, year)])
     return p
 
 
@@ -67,8 +69,19 @@ def parse_lines(post):
     names, amounts = post.getlist("line_name"), post.getlist("line_amount")
     cats, quarters = post.getlist("line_category"), post.getlist("line_quarter")
     notes = post.getlist("line_note")
+    sources = post.getlist("line_source")
+    filled = sum(1 for i, n in enumerate(names)
+                 if (n or "").strip() or (amounts[i] if i < len(amounts) else "").strip())
+    if filled > MAX_LINES:
+        # Refuse rather than drop lines: save() replaces every line, so a
+        # silent cut would lose budget items.
+        raise ProposalError(f"A proposal can have at most {MAX_LINES} lines; this one "
+                            f"has {filled}. Combine some lines and save again.")
+    from .models import Department
+    valid_sources = set(Department.objects.filter(
+        pk__in=[x for x in sources if str(x).isdigit()]).values_list("pk", flat=True))
     rows = []
-    for i, name in enumerate(names[:MAX_LINES]):
+    for i, name in enumerate(names):
         name = (name or "").strip()[:120]
         raw = (amounts[i] if i < len(amounts) else "").replace(",", "").strip()
         if not name and not raw:
@@ -85,12 +98,24 @@ def parse_lines(post):
             name=name, amount=amt.quantize(Decimal("0.01")),
             category=(cats[i] if i < len(cats) else "")[:14],
             quarter=(quarters[i] if i < len(quarters) else "")[:2],
-            note=(notes[i] if i < len(notes) else "")[:200]))
+            note=(notes[i] if i < len(notes) else "")[:200],
+            source_fund_id=(int(sources[i]) if i < len(sources) and str(sources[i]).isdigit()
+                            and int(sources[i]) in valid_sources else None)))
     return rows
+
+
+def _locked(p):
+    """The proposal re-read under a row lock. Every change of state goes
+    through here, so a leader's recall or edit and a treasurer's approval
+    can't interleave: the second waits, then sees the first one's result."""
+    fresh = BudgetProposal.objects.select_for_update().get(pk=p.pk)
+    p.status = fresh.status
+    return fresh
 
 
 @transaction.atomic
 def save(p, rows, note=None):
+    p = _locked(p)
     if not p.editable:
         raise ProposalError("This proposal can't be changed now.")
     p.lines.all().delete()
@@ -102,7 +127,9 @@ def save(p, rows, note=None):
         p.save(update_fields=["note"])
 
 
+@transaction.atomic
 def submit(p):
+    p = _locked(p)
     if not p.editable:
         raise ProposalError("This proposal can't be submitted now.")
     if not p.lines.filter(amount__gt=0).exists():
@@ -117,8 +144,10 @@ def submit(p):
            link=reverse("budget_proposal_detail", args=[p.pk]))
 
 
+@transaction.atomic
 def recall(p):
     """The leader takes a submitted proposal back to change it."""
+    p = _locked(p)
     if p.status != S.SUBMITTED:
         raise ProposalError("Only a submitted proposal can be taken back.")
     p.status = S.DRAFT
@@ -131,7 +160,9 @@ def _tell(p, message):
               kind="BUDGET")
 
 
+@transaction.atomic
 def return_proposal(p, user, note):
+    p = _locked(p)
     note = (note or "").strip()
     if not note:
         raise ProposalError("Say what needs changing, so the leader can fix it.")
@@ -146,6 +177,7 @@ def return_proposal(p, user, note):
 @transaction.atomic
 def approve(p, user, note=""):
     from core.models import YearEndClose
+    p = _locked(p)
     if p.status != S.SUBMITTED:
         raise ProposalError("Only a submitted proposal can be approved.")
     if p.created_by_id == user.pk:
@@ -160,7 +192,8 @@ def approve(p, user, note=""):
     budget.lines.all().delete()
     BudgetLine.objects.bulk_create([
         BudgetLine(budget=budget, name=ln.name, category=ln.category, amount=ln.amount,
-                   quarter=ln.quarter) for ln in p.lines.all()])
+                   quarter=ln.quarter, source_fund_id=ln.source_fund_id)
+        for ln in p.lines.all()])
     budget.amount = p.total
     budget.note = f"From budget proposal v{p.version}"[:200]
     budget.save()
