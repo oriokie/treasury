@@ -11,7 +11,7 @@
   {% for e in f.errors %}<div class="text-danger">{{ e }}</div>{% endfor %}
 </div>{% endif %}{% endfor %}
 <div class="form-row"><label for="reqFiles">Receipts</label>
-  <input type="file" id="reqFiles" name="files" multiple accept="image/*,.pdf" capture="environment" class="field">
+  <input type="file" id="reqFiles" name="files" multiple accept="image/*,.pdf" class="field" data-camera>
   <div class="help u-mt-0">Up to 5 photos or PDFs, 1 MB each. Required for a claim.</div></div>
 <script>
 (function(){

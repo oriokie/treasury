@@ -25,7 +25,7 @@
 </form>
 <div class="card"><div class="bd bd-flush">
   <table class="ledger compact">
-    <thead><tr><th>Date</th><th>Description</th><th>Claimant</th><th class="num">Amount</th><th class="no-print"></th></tr></thead>
+    <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Claimant</th><th scope="col" class="num">Amount</th><th scope="col" class="no-print"></th></tr></thead>
     <tbody>
     {% for e in expenses %}<tr>
       <td class="mono">{{ e.date|date:"d M Y" }}</td>
@@ -38,7 +38,7 @@
       <form method="post" enctype="multipart/form-data" class="att-form">{% csrf_token %}
         <input type="hidden" name="action" value="add_attachment">
         <input type="hidden" name="expense_id" value="{{ e.id }}">
-        <span class="att-field"><label>Supporting file</label><input type="file" name="file" class="field field-sm" accept="image/*,.pdf"></span>
+        <span class="att-field"><label>Supporting file</label><input type="file" name="file" class="field field-sm" accept="image/*,.pdf" data-camera></span>
         <span class="att-or">or</span>
         <span class="att-field"><label>M-Pesa reference / note</label><input type="text" name="mpesa_ref" class="field field-sm" placeholder="e.g. QGH7X8… or a note"></span>
         <button class="btn btn-sm">Save</button>

@@ -11,6 +11,11 @@
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
+  {# Installing the app on a phone (G1) #}
+  <link rel="manifest" href="{% url 'pwa_manifest' %}">
+  <meta name="theme-color" content="#1f5f4f">
+  <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
+  <script src="{% static 'js/camera.js' %}" defer></script>
 </head>
 <body>
 <div id="htmx-progress" aria-hidden="true"></div>
@@ -585,6 +590,12 @@ document.addEventListener("click", function(e){
   {% block auth %}{% endblock %}
 {% endif %}
 {% block scripts %}{% endblock %}
+<script>
+// Installing the app on a phone (G1). The worker caches static files only.
+if("serviceWorker" in navigator && (location.protocol==="https:" || location.hostname==="localhost")){
+  window.addEventListener("load",function(){ navigator.serviceWorker.register("{% url 'pwa_sw' %}",{scope:"/"}).catch(function(){}); });
+}
+</script>
 <script>
 // The Inbox number is fetched after the page has loaded (core.views.InboxCountView),
 // so counting thirteen queues never slows down the page itself.
