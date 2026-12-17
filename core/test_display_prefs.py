@@ -62,7 +62,7 @@ class DisplayPrefContractTests(TestCase):
         every model field except the known non-form ones, automatically."""
         from core.forms import UserPreferenceForm
         from core.models import UserPreference
-        non_form = {"id", "user", "dashboard_widgets", "table_state",
+        non_form = {"id", "user", "dashboard_widgets", "favourite_pages", "table_state",
                     "updated_at"}
         model_fields = {f.name for f in UserPreference._meta.concrete_fields}
         form_fields = set(UserPreferenceForm().fields)

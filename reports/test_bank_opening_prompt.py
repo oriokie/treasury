@@ -48,6 +48,17 @@ class BankOpeningPromptTests(TestCase):
         self.assertTrue(bank_position()["opening_configured"])
         self.assertNotContains(self._page(self.treasurer), 'id="openingPrompt"')
 
+    def test_not_a_number_is_refused_not_a_server_error(self):
+        self.client.force_login(self.treasurer)
+        before = SiteConfig.get().opening_bank_balance
+        for raw in ("NaN", "sNaN", "Infinity", "-inf"):
+            r = self.client.post(reverse("report_bank_opening"),
+                                 {"opening_bank_balance": raw})
+            self.assertRedirects(r, reverse("report_bank_position"),
+                                 fetch_redirect_response=False)
+        cfg = SiteConfig.get()
+        self.assertEqual(cfg.opening_bank_balance, before)
+
     def test_a_confirmed_zero_counts_as_configured(self):
         self.client.force_login(self.treasurer)
         self.client.post(reverse("report_bank_opening"),

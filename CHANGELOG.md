@@ -6,6 +6,18 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.42
+
+Automated patch release covering: Preferences contract: favourite pages are edited on their own screen, like dashboard widgets; Favourites: keep the list on the user's preferences so the menu adds no query; Favourites: pin any page to the top of the sidebar, with rename, reorder and remove.
+
+## 3.56.41
+
+Automated patch release: Inbox: a setting to show it in the menu, off by default.
+
+## 3.56.40
+
+Automated patch release: Petty float lock takes SQLite's write lock up front; refuse NaN and Infinity as an opening bank balance.
+
 ## 3.56.39
 
 Automated patch release covering: Sidebar favourites: resolve starred designed reports from their saved definition; Stop wide report tables being cut off at phone width; Mark table column headers for screen readers; Let the app be installed on a phone, and open the camera from receipt uploads; Arrange the sidebar by role, pin favourite reports, and move setup pages into Settings.

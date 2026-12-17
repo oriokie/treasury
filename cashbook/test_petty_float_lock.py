@@ -132,3 +132,26 @@ class PettyFloatLockTests(TestCase):
     def test_the_lock_opens_its_own_transaction(self):
         with locks.petty_float_lock():
             self.assertTrue(connection.in_atomic_block)
+
+
+class SqliteWriteLockTests(TestCase):
+    """On SQLite a SELECT takes no write lock, so the lock must be a write:
+    the first statement inside the block is an UPDATE of the lock row."""
+
+    def test_first_statement_takes_the_write_lock(self):
+        from django.test.utils import CaptureQueriesContext
+        if connection.vendor != "sqlite":
+            self.skipTest("SQLite only")
+        BalanceLock.objects.get_or_create(name=locks.PETTY_FLOAT)
+        with CaptureQueriesContext(connection) as ctx:
+            with locks.petty_float_lock():
+                pass
+        sql = [q["sql"] for q in ctx.captured_queries
+               if not q["sql"].upper().startswith(("SAVEPOINT", "RELEASE", "BEGIN"))]
+        self.assertTrue(sql[0].upper().startswith("UPDATE"), sql[0])
+
+    def test_creates_the_row_the_first_time(self):
+        BalanceLock.objects.filter(name="fresh_lock").delete()
+        with locks.balance_lock("fresh_lock"):
+            pass
+        self.assertTrue(BalanceLock.objects.filter(name="fresh_lock").exists())
