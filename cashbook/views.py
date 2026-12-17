@@ -3536,6 +3536,9 @@ def _register_redirect(request):
     return redirect(f"{url}?{qd.urlencode()}" if qd else url)
 
 
+from .models import default_bank_account  # noqa: E402
+
+
 class ChequeRegisterView(PaymentViewMixin, View):
     """Payment register — cheques today, extensible to EFT/RTGS/M-Pesa. Lists
     payment instruments, filterable by method and status, and drives the full
@@ -3667,7 +3670,8 @@ class ChequeRegisterView(PaymentViewMixin, View):
             "methods": PaymentInstrument.Method.choices,
             "source_kinds": PaymentInstrument.SourceKind.choices,
             "funds": Department.objects.filter(active=True).order_by("name"),
-            "banks": BankAccount.objects.all(),
+            "banks": BankAccount.objects.filter(active=True),
+            "default_bank": default_bank_account(),
             "can_enter_data": roles.can_manage_payments(request.user),
             # carried on every action form so the page comes back as it was
             "return_qs": g.urlencode(),
@@ -3693,6 +3697,9 @@ class ChequeRegisterView(PaymentViewMixin, View):
         elif for_kind == "PETTY_CASH":
             ctx["prefill_kind"] = "PETTY_CASH"
             ctx["prefill_payee"] = "Petty cash"
+        if ctx["can_enter_data"] and g.get("import"):
+            ctx["import_rows"] = self.import_candidates()
+            ctx["show_import"] = True
         if ctx["can_enter_data"]:
             payable = list(payable_expenses_for_register())
             # a deep-linked expense older than the picker's window is still
@@ -3929,9 +3936,13 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 messages.success(request, "Draft payment deleted.")
 
         elif action == "sync":
-            created = self._sync_from_records(request.user)
-            messages.success(request, f"Imported {created} payment(s) from existing "
-                                      f"cheque expenses and remittances.")
+            if not request.POST.getlist("pick"):
+                messages.info(request, "Tick the older cheques to import first.")
+                from django.urls import reverse
+                return redirect(reverse("payment_register") + "?import=1#import")
+            created = self._sync_from_records(request)
+            messages.success(request, f"Imported {created} older cheque payment(s). "
+                                      f"Each one's history notes that it came from the import.")
         return back()
 
     @staticmethod
@@ -3962,8 +3973,10 @@ class ChequeRegisterView(PaymentViewMixin, View):
         if not num or inst.method == PaymentInstrument.Method.CASH:
             return None
         bare = num.lstrip("0") or "0"
+        # compare on the account the instrument WILL be saved with
+        bank = inst.bank_account or default_bank_account()
         cands = (PaymentInstrument.objects
-                 .filter(method=inst.method, bank_account=inst.bank_account,
+                 .filter(method=inst.method, bank_account=bank,
                          instrument_number__iendswith=bare)
                  .exclude(status__in=PaymentInstrument.TERMINAL_STATES))
         for c in cands:
@@ -4011,37 +4024,100 @@ class ChequeRegisterView(PaymentViewMixin, View):
                     "stays approved until the rest clears.")
         return out
 
-    def _sync_from_records(self, user):
-        """Create instrument entries for cheque-method expenses and cheque
-        remittance batches that aren't in the register yet."""
-        from .models import PaymentInstrument, Expense, RemittanceBatch
-        have = set(PaymentInstrument.objects.exclude(instrument_number="")
-                   .values_list("instrument_number", flat=True))
+    @staticmethod
+    def import_candidates():
+        """Older cheque records with no payment instrument yet: cheque-method
+        expenses carrying a voucher number, and cheque remittance batches.
+        Skipped: expenses already tied to a bank debit (already reconciled —
+        an instrument would only add a second "outstanding" for money the
+        bank has shown leaving), anything already covered by a live payment,
+        unapproved expenses, and numbers already live on the register.
+
+        Each row carries the status it would be imported with: a paid
+        expense defaults to cleared on its paid date (it was paid long ago,
+        and importing it as outstanding is what inflated the unpresented
+        figure on the reconciliation); an approved-but-unpaid one to
+        outstanding. The preview lets the treasurer change either."""
+        from .models import PaymentInstrument, RemittanceBatch
+        live_nums = {(n or "").strip().lstrip("0").upper() for n in
+                     PaymentInstrument.objects.exclude(
+                         status__in=PaymentInstrument.TERMINAL_STATES)
+                     .exclude(instrument_number="")
+                     .values_list("instrument_number", flat=True)}
+        rows = []
+        exps = (Expense.objects.filter(method=Expense.Method.CHEQUE,
+                                       bank_transaction__isnull=True,
+                                       status__in=[Expense.Status.APPROVED,
+                                                   Expense.Status.PAID])
+                .exclude(voucher_no="")
+                .exclude(category=Expense.Category.BANK_CHARGE)
+                .select_related("department").order_by("date", "id"))
+        for e in exps:
+            if (e.voucher_no.strip().lstrip("0").upper() in live_nums
+                    or PaymentInstrument.live_for_expense(e).exists()):
+                continue
+            paid = e.status == Expense.Status.PAID
+            rows.append({"key": f"e{e.pk}", "kind": "Expense", "obj": e,
+                         "number": e.voucher_no[:40], "amount": e.amount,
+                         "payee": (e.payee or e.claimant or e.description)[:160],
+                         "label": f"{e.description} · {e.department.name}",
+                         "issued": e.paid_date or e.date,
+                         "cleared": (e.paid_date or e.date) if paid else None})
+        for bt in (RemittanceBatch.objects.filter(payment__isnull=True)
+                   .exclude(cheque_no="").order_by("date", "id")):
+            if bt.cheque_no.strip().lstrip("0").upper() in live_nums:
+                continue
+            rows.append({"key": f"r{bt.pk}", "kind": "Remittance", "obj": bt,
+                         "number": bt.cheque_no[:40], "amount": bt.total_amount,
+                         "payee": "Conference remittance", "label": str(bt),
+                         "issued": bt.cheque_date or bt.date, "cleared": None})
+        return rows
+
+    def _sync_from_records(self, request):
+        """Import the rows the treasurer ticked on the preview, each as an
+        issued cheque — or cleared, where they said it has cleared — with a
+        history entry saying it came from the import."""
+        import datetime as dt
+        from .models import PaymentInstrument, PaymentEvent
+        from .services.payments import apply_event
+        P = request.POST
+        picked = set(P.getlist("pick"))
         created = 0
-        for e in Expense.objects.filter(method=Expense.Method.CHEQUE).exclude(voucher_no=""):
-            if e.voucher_no in have:
+        for row in self.import_candidates():
+            k = row["key"]
+            if k not in picked:
                 continue
-            PaymentInstrument.objects.create(
-                method="CHEQUE", instrument_number=e.voucher_no[:40],
-                payee=(e.payee or e.claimant or e.description)[:160], amount=e.amount,
-                date_issued=e.paid_date or e.date, status="OUTSTANDING",
-                source_kind="EXPENSE", expense=e, recorded_by=user)
-            have.add(e.voucher_no)
-            created += 1
-        for b in RemittanceBatch.objects.filter(payment__isnull=True).exclude(cheque_no=""):
-            if b.cheque_no in have:
+            number = (P.get(f"num_{k}") or row["number"]).strip()[:40]
+            inst = PaymentInstrument(
+                method="CHEQUE", instrument_number=number, payee=row["payee"],
+                amount=row["amount"], date_issued=row["issued"],
+                status=PaymentInstrument.Status.ISSUED, recorded_by=request.user)
+            if row["kind"] == "Expense":
+                inst.source_kind, inst.expense = "EXPENSE", row["obj"]
+            else:
+                inst.source_kind, inst.remittance_batch = "REMITTANCE", row["obj"]
+            if self._duplicate_number(inst):
                 continue
-            inst = PaymentInstrument.objects.create(
-                method="CHEQUE", instrument_number=b.cheque_no[:40],
-                payee="Conference remittance", amount=b.total_amount,
-                date_issued=b.cheque_date or b.date, status="OUTSTANDING",
-                source_kind="REMITTANCE", remittance_batch=b, recorded_by=user)
-            b.payment = inst
-            b.save(update_fields=["payment"])
-            have.add(b.cheque_no)
+            inst.save()
+            if row["kind"] == "Remittance":
+                row["obj"].payment = inst
+                row["obj"].save(update_fields=["payment"])
+            PaymentEvent.objects.create(
+                payment=inst, event=PaymentEvent.Event.CREATE, from_status="",
+                to_status=inst.status, on=inst.date_issued or dt.date.today(),
+                user=request.user,
+                comment="Imported from records (an older cheque entered before "
+                        "the payment register)")
+            if P.get(f"st_{k}") == "CLEARED":
+                try:
+                    on = dt.date.fromisoformat(P.get(f"on_{k}") or "")
+                except ValueError:
+                    on = row["cleared"] or inst.date_issued
+                on = max(on, inst.date_issued) if inst.date_issued else on
+                apply_event(inst, "CLEAR", request.user, on=on,
+                            comment="Marked cleared during import from records")
             created += 1
         return created
-
 
 
 class ReceiptArchiveView(LoginRequiredMixin, UserPassesTestMixin, TemplateView):

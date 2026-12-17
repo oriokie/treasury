@@ -286,3 +286,58 @@ class CodexFollowUpTests(TestCase):
         finally:
             views.payable_expenses_for_register = orig
         self.assertContains(r, "OLD-VOUCHER")
+
+
+class ImportAndBankAccountTests(TestCase):
+    def setUp(self):
+        self.tr = _user("ib_tr", TREASURER)
+        self.client.force_login(self.tr)
+        self.dept = Department.objects.create(name="Works", fund_type="LOCAL")
+        self.url = reverse("payment_register")
+
+    def _cheque_exp(self, voucher, status=Expense.Status.PAID, **kw):
+        e = _expense(self.dept, self.tr, status=status, voucher_no=voucher, **kw)
+        if status == Expense.Status.PAID:
+            e.paid_date = dt.date(2026, 7, 3)
+            e.save()
+        return e
+
+    def test_preview_skips_bank_matched_and_covered_and_defaults_status(self):
+        from giving.models import Transaction
+        paid = self._cheque_exp("000501")
+        approved = self._cheque_exp("000502", status=Expense.Status.APPROVED)
+        covered = self._cheque_exp("000503")
+        _inst(covered, status="ISSUED", instrument_number="X9",
+              date_issued=dt.date(2026, 7, 1))
+        matched = self._cheque_exp("000504")
+        matched.bank_transaction = Transaction.objects.create(
+            date=dt.date(2026, 7, 4), amount=matched.amount, direction="DEBIT",
+            channel="BANK")
+        matched.save()
+        rows = {r["number"]: r for r in
+                self.client.get(self.url, {"import": "1"}).context["import_rows"]}
+        self.assertEqual(set(rows), {"000501", "000502"})
+        self.assertEqual(rows["000501"]["cleared"], dt.date(2026, 7, 3))
+        self.assertIsNone(rows["000502"]["cleared"])
+
+    def test_import_only_ticked_rows_with_history_and_chosen_status(self):
+        a = self._cheque_exp("000601")
+        b = self._cheque_exp("000602")
+        self.client.post(self.url, {"action": "sync", "pick": f"e{a.pk}",
+                                    f"num_e{a.pk}": "601", f"st_e{a.pk}": "CLEARED",
+                                    f"on_e{a.pk}": "2026-07-03"})
+        inst = PaymentInstrument.objects.get(expense=a)
+        self.assertEqual(inst.instrument_number, "601")
+        self.assertEqual(inst.status, "CLEARED")
+        self.assertEqual(inst.date_cleared, dt.date(2026, 7, 3))
+        self.assertIn("Imported from records", inst.events.first().comment)
+        self.assertFalse(PaymentInstrument.objects.filter(expense=b).exists())
+
+    def test_payments_default_to_the_default_bank_account(self):
+        from statements.models import BankAccount
+        acct = BankAccount.objects.create(name="Main", is_default=True)
+        BankAccount.objects.create(name="Dev")
+        p = _inst(_expense(self.dept, self.tr))
+        self.assertEqual(p.bank_account, acct)
+        cash = _inst(_expense(self.dept, self.tr), method="CASH")
+        self.assertIsNone(cash.bank_account)

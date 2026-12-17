@@ -6,7 +6,7 @@
 <div class="btn-row">
   <a class="btn btn-ghost btn-sm" href="{% url 'payment_outstanding' %}">Outstanding report</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'payment_analysis' %}">Analysis</a>
-  {% if can_enter_data %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="sync"><button class="btn btn-ghost btn-sm">⟳ Import from records</button></form>{% endif %}
+  {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="?import=1#import" title="Bring older cheque expenses and remittances into the register — you review the list first">⟳ Import from records</a>{% endif %}
 </div></div>
 
 <div class="grid cols-4 u-mb">
@@ -47,6 +47,33 @@
   <a class="btn btn-ghost btn-sm" href="?{{ f.urlencode }}&export=xlsx">⬇ Excel</a>
   <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">🖶 Print</button>
 </form>
+
+{% if show_import %}
+<div class="card u-mb" id="import"><div class="hd">Import older cheques from records</div><div class="bd">
+  <p class="help u-mt-0">Cheque expenses and remittances recorded before the payment register, with no payment yet. Expenses already matched to a bank debit are left out: they are reconciled already. Check each cheque number; paid expenses default to <em>cleared on their paid date</em> so they don't inflate unpresented cheques on the reconciliation. Untick anything you don't want.</p>
+  {% if import_rows %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync"><input type="hidden" name="return_qs" value="">
+  <div class="table-wrap"><table class="ledger">
+    <thead><tr><th><input type="checkbox" checked onclick="document.querySelectorAll('.imp-pick').forEach(function(c){c.checked=this.checked}.bind(this))" aria-label="Tick all"></th><th>Record</th><th>Cheque no.</th><th>Payee</th><th class="num">Amount</th><th>Issued</th><th>Import as</th></tr></thead>
+    <tbody>{% for r in import_rows %}<tr>
+      <td><input type="checkbox" class="imp-pick" name="pick" value="{{ r.key }}" checked></td>
+      <td class="u-xs">{{ r.kind }} · {% if r.kind == 'Expense' %}<a class="link" href="{% url 'expense_detail' r.obj.id %}">{{ r.label|truncatechars:50 }}</a>{% else %}{{ r.label|truncatechars:50 }}{% endif %}</td>
+      <td><input type="text" name="num_{{ r.key }}" value="{{ r.number }}" class="field mono" style="max-width:9rem" maxlength="40"></td>
+      <td class="u-xs">{{ r.payee|truncatechars:30 }}</td>
+      <td class="num mono">{{ r.amount|money }}</td>
+      <td class="mono u-xs">{{ r.issued|date:"d/m/y" }}</td>
+      <td class="u-nowrap"><select name="st_{{ r.key }}" class="field--select">
+          <option value="OUTSTANDING" {% if not r.cleared %}selected{% endif %}>Outstanding</option>
+          <option value="CLEARED" {% if r.cleared %}selected{% endif %}>Cleared on</option></select>
+        <input type="date" name="on_{{ r.key }}" value="{{ r.cleared|default:r.issued|date:'Y-m-d' }}" class="field" style="max-width:10rem"></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="btn-row u-mt-sm"><button class="btn btn-sm">Import ticked cheques</button><a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}">Close</a></div>
+  </form>
+  {% else %}<p class="muted">Nothing to import — every older cheque is already on the register or matched to the bank.</p>
+  <a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}">Close</a>{% endif %}
+</div></div>
+{% endif %}
 
 {% if filtered_expense %}
 <div class="card u-mb"><div class="bd" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
@@ -205,7 +232,7 @@
     <div class="form-row"><label for="payNum">Instrument number</label><input type="text" name="instrument_number" id="payNum" class="field mono" placeholder="Cheque no. / EFT ref" maxlength="40"></div>
     {% if banks %}<div class="form-row"><label for="payBank">Paid from</label><select name="bank_account" id="payBank" class="field field--select">
       <option value="">— bank account —</option>
-      {% for b in banks %}<option value="{{ b.id }}" {% if banks|length == 1 %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>{% endif %}
+      {% for b in banks %}<option value="{{ b.id }}" {% if default_bank.id == b.id %}selected{% endif %}>{{ b }}{% if b.is_default %} (default){% endif %}</option>{% endfor %}</select></div>{% endif %}
     <div class="form-row"><label for="payKind">Source obligation</label><select name="source_kind" id="payKind" class="field field--select">
       {% for v,l in source_kinds %}<option value="{{ v }}" {% if prefill_kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
     <div class="form-row u-col-span" id="payExpRow">

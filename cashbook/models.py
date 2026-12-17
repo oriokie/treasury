@@ -1312,6 +1312,19 @@ class ChequeRegister(models.Model):
         return self.status == self.Status.ISSUED
 
 
+def default_bank_account():
+    """The account a payment is drawn on when none is named: the one marked
+    default, else the only active account, else None (several accounts and
+    none marked default — the treasurer must choose)."""
+    from statements.models import BankAccount
+    active = BankAccount.objects.filter(active=True)
+    acct = active.filter(is_default=True).first()
+    if acct is not None:
+        return acct
+    only = list(active[:2])
+    return only[0] if len(only) == 1 else None
+
+
 class PaymentInstrument(models.Model):
     """A payment instrument the church issues to settle an existing accounting
     obligation — a cheque today, but the same framework supports EFT, RTGS,
@@ -1435,6 +1448,21 @@ class PaymentInstrument(models.Model):
 
     def __str__(self):
         return f"{self.get_method_display()} {self.instrument_number} — {self.amount}"
+
+    def save(self, *args, **kwargs):
+        # A bank-clearing payment with no account named is drawn on the
+        # church's default account (or its only one), so every instrument
+        # carries an account and the outstanding list can be split per account
+        # when a church keeps more than one. Cash never touches a bank.
+        if (not self.bank_account_id
+                and self.method in self.BANK_CLEARING_METHODS):
+            acct = default_bank_account()
+            if acct is not None:
+                self.bank_account = acct
+                uf = kwargs.get("update_fields")
+                if uf is not None and "bank_account" not in uf:
+                    kwargs["update_fields"] = list(uf) + ["bank_account"]
+        super().save(*args, **kwargs)
 
     # ---- source resolution ----
     @property

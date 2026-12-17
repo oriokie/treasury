@@ -55,7 +55,14 @@ class ChequeRegisterTests(TestCase):
             description="Rent2", amount=Decimal("8000"), category="UTILITIES",
             method="CHEQUE", voucher_no="000456", status="PAID",
             paid_date=dt.date(2026, 6, 2), recorded_by=self.u)
+        # nothing is created until rows are ticked on the preview
         self.c.post("/payments/", {"action": "sync"})
+        self.assertFalse(PaymentInstrument.objects.filter(
+            instrument_number="000456").exists())
+        r = self.c.get("/payments/", {"import": "1"})
+        key = next(row["key"] for row in r.context["import_rows"]
+                   if row["number"] == "000456")
+        self.c.post("/payments/", {"action": "sync", "pick": key})
         self.assertTrue(PaymentInstrument.objects.filter(
             instrument_number="000456").exists())
 
