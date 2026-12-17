@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.39
+
+Automated patch release covering: Sidebar favourites: resolve starred designed reports from their saved definition; Stop wide report tables being cut off at phone width; Mark table column headers for screen readers; Let the app be installed on a phone, and open the camera from receipt uploads; Arrange the sidebar by role, pin favourite reports, and move setup pages into Settings.
+
 ## 3.56.38
 
 Automated patch release covering: Drill-down: match the monthly report's fund scope, handle all-time questions, leave pending-expense questions to their own answer; Click a report figure to see the entries behind it, and let the assistant list them.
