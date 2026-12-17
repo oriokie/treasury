@@ -344,6 +344,76 @@ def _txn_keys(txn):
 # Import
 # ---------------------------------------------------------------------------
 
+def _refs(core_ref, mpesa_ref):
+    """The bank references a line carries, as the bank wrote them."""
+    return {v.strip().upper() for v in (core_ref, mpesa_ref) if v and v.strip()}
+
+
+def _ref_index(lines):
+    """(date, signed amount, reference) -> ids of held lines with no M-Pesa
+    receipt. A line with a receipt is identified by it, whatever the format."""
+    index = {}
+    for ln in lines.values("id", "date", "credit", "debit", "core_ref",
+                           "mpesa_ref", "receipt"):
+        if _is_mpesa_receipt((ln["receipt"] or "").strip().upper()):
+            continue
+        amt = (ln["credit"] or Decimal(0)) - (ln["debit"] or Decimal(0))
+        for r in _refs(ln["core_ref"], ln["mpesa_ref"]):
+            index.setdefault((ln["date"], amt, r), []).append(ln["id"])
+    return index
+
+
+def duplicate_lines(account):
+    """Lines the register holds twice: the same bank reference, date and
+    amount, brought in by more than one upload.
+
+    One upload holds each bank line once (two identical charges in one file
+    are two real charges), so for each reference-date-amount the most any
+    single upload holds is the true count. Lines beyond that are duplicates;
+    the later-added ones are listed, since they also sit out of order at the
+    end of their day.
+    """
+    index = _ref_index(StatementLine.objects.filter(account=account))
+    # join lines that share any reference on the same date and amount
+    parent = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for ids in index.values():
+        for other in ids[1:]:
+            parent[find(other)] = find(ids[0])
+    groups = {}
+    for i in parent:
+        groups.setdefault(find(i), []).append(i)
+    groups = [g for g in groups.values() if len(g) > 1]
+    if not groups:
+        return []
+    from collections import Counter
+    upload = dict(StatementLine.objects.filter(
+        id__in=[i for g in groups for i in g]).values_list("id", "imported_in_id"))
+    extra = []
+    for g in groups:
+        keep = max(Counter(upload[i] for i in g).values())
+        extra += sorted(g, reverse=True)[:len(g) - keep]
+    return list(StatementLine.objects.filter(id__in=extra).order_by("date", "id"))
+
+
+@db_tx.atomic
+def remove_duplicate_lines(account):
+    """Remove the lines `duplicate_lines` finds, and any exceptions raised on
+    them. Touches nothing in the ledger: the register is the bank's record."""
+    ids = [ln.id for ln in duplicate_lines(account)]
+    if not ids:
+        return 0
+    RegisterException.objects.filter(account=account, line_id__in=ids).delete()
+    StatementLine.objects.filter(id__in=ids).delete()
+    return len(ids)
+
+
 @db_tx.atomic
 def import_file(account, *, path_or_bytes, filename, user, notes=""):
     """Read a bank file into the register. Additive and idempotent: a line the
@@ -363,6 +433,17 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
     existing = set(
         StatementLine.objects.filter(account=account)
         .values_list("dedup_key", flat=True))
+    # Lines with no M-Pesa receipt (cheques, charges) are keyed on reference +
+    # amount + a narration fingerprint, and that key is only as stable as the
+    # file. The same cheque exported in another format (another column layout,
+    # a narration worded differently, an amount written 100000 instead of
+    # 100,000.00) gets a different key and was added a second time — which is
+    # how cheques 442-444 came to be in a November register twice. So such a
+    # line is also a duplicate when one already held carries the same bank
+    # reference on the same date for the same amount, matched one for one so
+    # two genuinely separate identical charges still both count.
+    ref_index, used_ref = _ref_index(
+        StatementLine.objects.filter(account=account)), set()
 
     added, dupes, failed = 0, 0, 0
     synthetic = 0
@@ -382,6 +463,15 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
             if any(k in existing for k in keys) or key in seen_this_file:
                 dupes += 1
                 continue
+            if not _is_mpesa_receipt((row.get("receipt") or "").strip().upper()):
+                amt = (row.get("credit") or Decimal(0)) - (row.get("debit") or Decimal(0))
+                held = [i for r in _refs(row.get("core_ref"), row.get("mpesa_ref"))
+                        for i in ref_index.get((row["date"], amt, r), ())
+                        if i not in used_ref]
+                if held:
+                    used_ref.add(held[0])
+                    dupes += 1
+                    continue
             seen_this_file.add(key)
             to_create.append(StatementLine(
                 account=account, imported_in=imp,
@@ -909,6 +999,7 @@ def summary(account):
             kind=RegisterException.Kind.MISSING_IN_BANK).count(),
         "drift": balance_drift(account),
         "drift_breaks": drift_breaks(account),
+        "duplicates": duplicate_lines(account),
     }
 
 

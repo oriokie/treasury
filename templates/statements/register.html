@@ -51,6 +51,24 @@
 </div>
 {% endif %}
 
+{% if summary.duplicates %}
+<div class="alert alert-warn u-mb"><strong>{{ summary.duplicates|length }} line{{ summary.duplicates|length|pluralize }} {{ summary.duplicates|length|pluralize:"is,are" }} in the register twice.</strong>
+  Each has the same bank reference, date and amount as a line an earlier upload already brought in (usually the same
+  statement uploaded again in a different format). They count the money twice and throw the running balance out.
+  <ul class="u-mt">
+  {% for ln in summary.duplicates %}
+    <li><span class="mono">{{ ln.date|date:"d M Y" }} {{ ln.core_ref|default:ln.mpesa_ref }}</span>
+      {% if ln.debit %}debit {{ CURRENCY }} <span class="mono">{{ ln.debit|money }}</span>{% else %}credit {{ CURRENCY }} <span class="mono">{{ ln.credit|money }}</span>{% endif %}
+      — {{ ln.raw_narration|truncatechars:60 }}</li>
+  {% endfor %}
+  </ul>
+  <form method="post" class="u-mt no-print">{% csrf_token %}
+    <input type="hidden" name="account" value="{{ account.id }}">
+    <input type="hidden" name="action" value="remove_duplicates">
+    <button class="btn btn-sm" onclick="return confirm('Remove these duplicate lines from the register? The first copy of each stays.')">Remove the duplicate copies</button>
+  </form></div>
+{% endif %}
+
 {% if summary.drift %}{% with gb=summary.drift_breaks %}
 <div class="alert alert-warn u-mb"><strong>The register does not tally with the bank.</strong>
   Our running balance parts from the balance the bank printed at {{ gb.count }} point{{ gb.count|pluralize }}
