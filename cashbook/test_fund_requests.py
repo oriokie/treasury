@@ -13,7 +13,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from core.models import Notification, SiteConfig
-from core.roles import LEADER, TREASURER
+from core.roles import ASSISTANT, LEADER, TREASURER
 from departments.models import Department, DepartmentLeadership
 
 from .models import Expense, ExpenseAttachment, FundRequest, StaffAdvance
@@ -187,6 +187,63 @@ class FundRequestTests(TestCase):
         req.refresh_from_db()
         self.assertEqual(req.status, FundRequest.Status.PAID)
         self.assertEqual(req.advance, StaffAdvance.objects.get())
+
+    # --- review follow-ups ---------------------------------------------------
+
+    def _expense_post(self, req):
+        return self.client.post(reverse("expense_create"), {
+            "fund_request": req.pk, "date": TODAY.isoformat(), "department": self.fund.pk,
+            "description": "Snacks for youth day", "amount": "1500",
+            "category": "STATIONERY", "expenditure_type": "RECURRENT",
+            "claimant": "Ann Leader", "payee": "", "method": "MPESA", "voucher_no": "",
+            "charge": ""})
+
+    def test_turning_an_advance_into_a_claim_needs_a_receipt(self):
+        self._raise(kind="ADVANCE", files=False, needed_by=TODAY.isoformat())
+        req = FundRequest.objects.get()
+        self.client.post(reverse("leader_request_detail", args=[req.pk]), {
+            "action": "resubmit", "kind": "CLAIM", "department": self.fund.pk,
+            "amount": "1500", "description": "Snacks", "spent_on": TODAY.isoformat()})
+        req.refresh_from_db()
+        self.assertEqual(req.kind, FundRequest.Kind.ADVANCE)
+
+    def test_paying_a_waiting_request_needs_an_approver(self):
+        self._raise()
+        req = FundRequest.objects.get()
+        asst = User.objects.create_user("fr_as", password="x")
+        asst.groups.add(Group.objects.get_or_create(name=ASSISTANT)[0])
+        self.client.force_login(asst)
+        self._expense_post(req)
+        req.refresh_from_db()
+        self.assertIsNone(req.expense_id)
+        self.assertFalse(Expense.objects.exists())
+
+    def test_requester_cannot_pay_own_request(self):
+        self.tr.groups.add(Group.objects.get(name=LEADER))
+        DepartmentLeadership.objects.create(user=self.tr, department=self.other)
+        self._raise()
+        req = FundRequest.objects.get()
+        req.requested_by = self.tr
+        req.save()
+        self.client.force_login(self.tr)
+        self._expense_post(req)
+        self.assertFalse(Expense.objects.exists())
+        with self.assertRaises(svc.RequestError):
+            svc.link_advance(req, StaffAdvance(pk=1), self.tr)
+
+    def test_a_claim_paid_twice_leaves_one_expense(self):
+        self._raise()
+        req = FundRequest.objects.get()
+        self.client.force_login(self.tr)
+        stale = FundRequest.objects.get(pk=req.pk)
+        self._expense_post(req)
+        self.assertEqual(Expense.objects.count(), 1)
+        # A second treasurer working from the page loaded before the first save.
+        exp2 = Expense(date=TODAY, department=self.fund, description="dup",
+                       amount=Decimal("1500"), recorded_by=self.tr)
+        exp2.save()
+        with self.assertRaises(svc.RequestError):
+            svc.link_expense(stale, exp2, self.tr)
 
     def test_treasurer_cannot_approve_own_request(self):
         DepartmentLeadership.objects.create(user=self.tr, department=self.fund)

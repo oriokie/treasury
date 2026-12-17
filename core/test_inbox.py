@@ -113,6 +113,32 @@ class InboxTests(TestCase):
         self.assertEqual(len(src["queue"].items), 1)
         self.assertEqual(src["queue"].items[0].title, "OLD GIVER")
 
+    def test_largest_first_is_applied_before_the_cap(self):
+        src = {s.key: s for s in build_inbox(self._request(self.tr), per_source=1,
+                                               order="largest")}
+        self.assertEqual(src["queue"].items[0].title, "BIG GIVER")
+
+    def test_receipted_credits_are_not_review_work(self):
+        Transaction.objects.create(date=dt.date.today(), channel="BANK", direction="CREDIT",
+                                   amount=Decimal("50"), payer_name="ENVELOPE DONE",
+                                   allocation_status="REVIEW", processed_via_envelope=True)
+        Transaction.objects.create(date=dt.date.today(), channel="BANK", direction="CREDIT",
+                                   amount=Decimal("60"), payer_name="PAPER DONE",
+                                   allocation_status="REVIEW", manual_receipt=True)
+        src = self._by_key(self.tr)["queue"]
+        self.assertEqual(src.total, 2)
+        self.assertEqual(src.amount, Decimal("9100"))
+
+    def test_auditor_is_not_given_benevolent_tasks(self):
+        from benevolent.models import BenevolentScheme, BenevolentTask
+        fund = Department.objects.create(name="Welfare", slug="ib-welfare", fund_type="LOCAL")
+        scheme = BenevolentScheme.objects.create(name="Welfare", code="IBW", fund=fund,
+                                                 created_by=self.tr)
+        BenevolentTask.objects.create(scheme=scheme, title="Check claim",
+                                      status=BenevolentTask.Status.OPEN)
+        self.assertNotIn("tasks", self._by_key(self.aud))
+        self.assertIn("tasks", self._by_key(self.tr))
+
 
 class InboxOnDemoDataTests(TestCase):
     """Every source must run against a full demo database without falling
