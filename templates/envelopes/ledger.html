@@ -1211,6 +1211,7 @@ function collectPayload(){
       line_no: i + 1, receipt_no: d.rcpt, receipt_no_overridden: d.rcpt_overridden,
       contributor_name: d.name, member_id: d.mid || null, phone: d.phone,
       channel: d.chan, dev_group_id: d.dev_group_id || null,
+      dev_group_number: d.dev_group_number,
       manual_total: d.manual_total, amounts: d.amounts,
     });
   });
@@ -1642,6 +1643,9 @@ async function seedReceipt(){
         name: r.contributor_name, mid: r.member_id || "", phone: r.phone,
         rcpt: r.receipt_no, rcpt_overridden: r.receipt_no_overridden,
         chan: r.channel, manual_total: r.manual_total, dev_group_id: r.dev_group_id || "",
+        // what was typed, so a number that matched no group is still shown
+        // (and still flagged) after a reload instead of quietly vanishing
+        dev_group_number: r.dev_group_number || "",
         amounts: r.amounts,
       }));
     });

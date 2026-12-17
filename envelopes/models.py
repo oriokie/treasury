@@ -256,6 +256,12 @@ class EnvelopeBatchRow(models.Model):
                                default=Envelope.Channel.CASH)
     dev_group = models.ForeignKey("departments.DevelopmentGroup", null=True,
                                   blank=True, on_delete=models.SET_NULL)
+    #: The development/building group exactly as the cashier typed it (or as
+    #: the imported sheet had it). Kept so a number that matches no group is
+    #: not silently lost: before this, only the resolved dev_group was saved,
+    #: so an unknown "99" vanished on the next reload and the envelope went
+    #: through with no group at all. A hint with no dev_group blocks submit.
+    dev_group_hint = models.CharField(max_length=40, blank=True)
 
     #: {department_id_or_"split:<id>": "amount string"} — the same shape the
     #: ledger form has always posted, kept as entered (not yet expanded across

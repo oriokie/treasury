@@ -218,3 +218,101 @@ class FirstSaveRetryTests(TestCase):
             status=EnvelopeBatch.Status.REVIEW)
         b = self._save("page-a", "JANE")
         self.assertNotEqual(a["batch_id"], b["batch_id"])
+
+
+class DevelopmentGroupNumberTests(TestCase):
+    """Development (building) group numbers, typed on the grid and imported
+    from Excel."""
+
+    def setUp(self):
+        from departments.models import DevelopmentGroup
+        self.u = _assistant("lr_grp")
+        self.client.force_login(self.u)
+        self.dev = Department.objects.create(
+            name="Development", fund_type="LOCAL",
+            category=Department.Category.DEVELOPMENT)
+        self.g12 = DevelopmentGroup.objects.create(number=12, name="Bethel")
+
+    def _autosave(self, row, batch_id=None):
+        r = self.client.post(reverse("envelope_batch_autosave"), json.dumps({
+            "date": SAB.isoformat(), "batch_id": batch_id, "rows": [row]}),
+            content_type="application/json")
+        return r.json()
+
+    def _row(self, **kw):
+        row = {"receipt_no": "77", "contributor_name": "JANE",
+               "manual_total": "500", "amounts": {str(self.dev.id): "500"}}
+        row.update(kw)
+        return row
+
+    def test_unknown_typed_group_is_kept_and_blocks_submit(self):
+        d = self._autosave(self._row(dev_group_id=None, dev_group_number="99"))
+        self.assertEqual(d["errors"]["1"]["code"], bsvc.ERR_BAD_GROUP)
+        row = EnvelopeBatchRow.objects.get()
+        self.assertEqual(row.dev_group_hint, "99")
+        # and it comes back on reload instead of vanishing
+        html = self.client.get(reverse("envelope_ledger_edit",
+                                       args=[d["batch_id"]])).content.decode()
+        self.assertIn('"dev_group_number": "99"', html)
+        batch = EnvelopeBatch.objects.get(pk=d["batch_id"])
+        self.assertTrue(bsvc.submit_batch(batch, self.u))
+
+    def test_typed_text_is_resolved_on_the_server_too(self):
+        self._autosave(self._row(dev_group_id=None, dev_group_number="G12"))
+        self.assertEqual(EnvelopeBatchRow.objects.get().dev_group_id, self.g12.id)
+
+    def test_known_group_is_clean(self):
+        d = self._autosave(self._row(dev_group_id=str(self.g12.id),
+                                     dev_group_number="12"))
+        self.assertEqual(d["errors"], {})
+
+    def test_hint_without_development_money_is_not_an_error(self):
+        tithe = Department.objects.create(name="Tithe", fund_type="TRUST")
+        d = self._autosave(self._row(dev_group_number="99",
+                                     amounts={str(tithe.id): "500"}))
+        self.assertEqual(d["errors"], {})
+
+    def test_hint_text_normalises_spreadsheet_floats(self):
+        self.assertEqual(bsvc.dev_group_hint_text(12.0), "12")
+        self.assertEqual(bsvc.dev_group_hint_text("12.0"), "12")
+        self.assertEqual(bsvc.dev_group_hint_text(" G12 "), "G12")
+        self.assertEqual(bsvc.dev_group_hint_text(None), "")
+
+    def _import(self, headers, row):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        wb = openpyxl.Workbook(); ws = wb.active
+        ws.append(headers); ws.append(row)
+        buf = io.BytesIO(); wb.save(buf)
+        f = SimpleUploadedFile("g.xlsx", buf.getvalue())
+        self.client.post(reverse("envelope_import"),
+                         {"date": SAB.isoformat(), "file": f})
+        return EnvelopeBatch.objects.filter(
+            source=EnvelopeBatch.Source.IMPORT).order_by("-id").first()
+
+    def test_import_reads_float_group_cells(self):
+        batch = self._import(["Contributor Name", "Receipt No", "Development", "Group"],
+                             ["JANE", "I1", 500, 12.0])
+        self.assertEqual(batch.rows.get().dev_group_id, self.g12.id)
+
+    def test_import_recognises_other_group_headings(self):
+        for i, head in enumerate(["Group No.", "Building Group", "Dev Grp #",
+                                  "Development Group Number"]):
+            batch = self._import(["Contributor Name", "Receipt No", "Development", head],
+                                 ["JANE", f"H{i}", 500, 12])
+            self.assertIsNotNone(batch, head)
+            self.assertEqual(batch.rows.get().dev_group_id, self.g12.id, head)
+
+    def test_import_flags_an_unmatched_group_instead_of_dropping_it(self):
+        batch = self._import(["Contributor Name", "Receipt No", "Development", "Group"],
+                             ["JANE", "I2", 500, 99])
+        row = batch.rows.get()
+        self.assertIsNone(row.dev_group_id)
+        self.assertEqual(row.dev_group_hint, "99")
+        self.assertEqual(row.error, bsvc.ERR_BAD_GROUP)
+
+    def test_group_heading_is_not_offered_as_an_unknown_fund(self):
+        from envelopes import views
+        self.assertTrue(views._is_group_header("Group No."))
+        self.assertTrue(views._is_group_header("building group"))
+        self.assertFalse(views._is_group_header("Small Groups Offering"))
+        self.assertFalse(views._is_group_header("Tithe"))
