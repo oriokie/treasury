@@ -29,6 +29,40 @@ def _kes(v):
     return f"KES {float(_n(v)):,.0f}"
 
 
+def family_closings(rows):
+    """{department_id: closing of the fund plus every fund beneath it}, from
+    unconsolidated ``fund_summary`` rows.
+
+    A parent fund is routinely below zero on its own while its sub-accounts
+    hold the money: receipts land in the sub-accounts (Youth → Potluck, Choir,
+    Mission) and, with ``children_in_expenses`` off, every expense is charged
+    to the parent. Judged alone the parent looks overdrawn; judged with its
+    sub-accounts the family has money in hand. A fund is only genuinely short
+    when this family figure is below zero. For a fund with no sub-accounts the
+    figure is just its own closing balance.
+    """
+    own = {r["department"].id: _n(r["closing"]) for r in rows}
+    parent_of = {r["department"].id: r["department"].parent_id for r in rows}
+    totals = dict(own)
+    for did, closing in own.items():
+        seen = {did}
+        parent = parent_of.get(did)
+        # walk up the whole chain so grandchildren count toward their
+        # grandparent; `seen` guards against a mis-set circular parent
+        while parent is not None and parent in totals and parent not in seen:
+            totals[parent] += closing
+            seen.add(parent)
+            parent = parent_of.get(parent)
+    return totals
+
+
+def is_overdrawn(row, families):
+    """True when a fund is below zero on its own AND its family (the fund plus
+    its sub-accounts) is below zero too."""
+    did = row["department"].id
+    return _n(row["closing"]) < 0 and families.get(did, _n(row["closing"])) < 0
+
+
 def _prev_period(ctx):
     """The immediately-preceding period of equal length (for trends)."""
     if not (ctx.start and ctx.end):
@@ -313,24 +347,35 @@ class NegativeBalanceModule(IntelligenceModule):
 
     def evaluate(self, ctx, cfg):
         out = []
-        for r in ctx.fund_summary(consolidated=False):
-            if _n(r["closing"]) < 0:
+        rows = ctx.fund_summary(consolidated=False)
+        families = family_closings(rows)
+        for r in rows:
+            if is_overdrawn(r, families):
                 dept = r["department"]
+                own = _n(r["closing"])
+                family = families.get(dept.id, own)
+                description = (f"{dept.name} has a negative closing balance of "
+                               f"{_kes(own)}.")
+                if family != own:
+                    description += (f" Including its sub-accounts the fund is "
+                                    f"still short by {_kes(-family)}.")
                 out.append(self.insight(
                     ctx, code="negative_balance", severity=Severity.CRITICAL,
                     title=f"Overdrawn fund: {dept.name}",
-                    description=f"{dept.name} has a negative closing balance of "
-                                f"{_kes(r['closing'])}.",
-                    value=_n(r["closing"]), subject=dept.name,
+                    description=description,
+                    value=own, subject=dept.name,
                     affected_funds=[dept.name],
                     supporting_metrics=["fund_summary"],
                     suggested_actions=[f"Arrange a transfer into {dept.name} or "
                                        "curtail its spending"],
                     explanation=Explanation(
-                        reason="A fund's closing balance is below zero.",
+                        reason="A fund's closing balance is below zero, and "
+                               "its sub-accounts (if any) do not cover it.",
                         metrics=["fund_summary"],
                         thresholds={"balance_floor": {
-                            "limit": 0, "actual": float(_n(r["closing"]))}},
+                            "limit": 0, "actual": float(own)},
+                            "family_balance_floor": {
+                            "limit": 0, "actual": float(family)}},
                         services=["reports.services.balances"])))
         return out
 

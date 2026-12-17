@@ -126,9 +126,14 @@ def compute_health_score(ctx, config=None):
 
     # 5) Fund health — share of funds with a non-negative balance
     if rows:
-        healthy = sum(1 for r in rows if _n(r["closing"]) >= 0)
+        # a parent below zero on its own but covered by its sub-accounts is
+        # not an unhealthy fund (see family_closings)
+        from core.intelligence.modules import family_closings, is_overdrawn
+        families = family_closings(rows)
+        healthy = sum(1 for r in rows if not is_overdrawn(r, families))
         score = healthy / len(rows) * 100
-        detail = f"{healthy}/{len(rows)} funds non-negative."
+        detail = (f"{healthy}/{len(rows)} funds non-negative (a parent counts "
+                  "its sub-accounts).")
     else:
         score, detail = 100.0, "No funds."
     indicators.append(Indicator("fund_health", "Fund health", score, 1.5, detail,
