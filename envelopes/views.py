@@ -939,6 +939,9 @@ class EnvelopeBatchListView(ReadAccessMixin, View):
             "statuses": EnvelopeBatch.Status.choices,
             "can_review": roles.can_approve(request.user),
             "can_manage_batches": roles.can_enter_data(request.user),
+            "bulk_candidates": any(b.status in (EnvelopeBatch.Status.REVIEW,
+                                                EnvelopeBatch.Status.APPROVED)
+                                   for b in batches),
         })
 
 
@@ -983,6 +986,76 @@ class EnvelopeBatchDetailView(ReadAccessMixin, View):
                              bsvc.separate_poster_refusal(batch, request.user)),
             "history": batch.history.select_related("history_user").all()[:50],
         })
+
+
+class EnvelopeBatchBulkView(TreasurerRequiredMixin, View):
+    """Approve, return or post several batches from the review queue at once
+    (recommendation #50d).
+
+    Each ticked batch goes through exactly the same service call as its own
+    detail page — ``approve_batch``, ``return_batch`` or ``post_batch`` — one at
+    a time, so every rule those enforce (re-validation, the different-approver
+    setting, period locks, the post transaction and its row lock) still applies
+    to each batch on its own. One batch failing never stops or undoes the
+    others; the result names every batch that was skipped and why.
+    """
+    ACTIONS = {"approve": EnvelopeBatch.Status.REVIEW,
+               "return": EnvelopeBatch.Status.REVIEW,
+               "post": EnvelopeBatch.Status.APPROVED}
+
+    def post(self, request):
+        from .services import batches as bsvc
+        action = request.POST.get("action")
+        back = reverse("envelope_batch_list") + (
+            f"?status={request.POST.get('status')}" if request.POST.get("status") else "")
+        if action not in self.ACTIONS:
+            messages.error(request, "Choose approve, return or post.")
+            return redirect(back)
+        ids = [int(i) for i in request.POST.getlist("batch") if str(i).isdigit()]
+        if not ids:
+            messages.error(request, "Tick the batches you want to act on.")
+            return redirect(back)
+        reason = (request.POST.get("reason") or "").strip()
+        if action == "return" and not reason:
+            messages.error(request, "Give a reason for returning the batches, so "
+                                    "whoever made them knows what to fix.")
+            return redirect(back)
+
+        done, skipped, envelopes = [], [], 0
+        for batch in EnvelopeBatch.objects.filter(pk__in=ids).order_by("sabbath_date", "pk"):
+            if batch.status != self.ACTIONS[action]:
+                skipped.append(f"#{batch.pk}: it is {batch.get_status_display().lower()}, "
+                               f"not {self.ACTIONS[action].label.lower()}")
+                continue
+            if action == "approve":
+                problems = bsvc.approve_batch(batch, request.user)
+            elif action == "return":
+                problems = bsvc.return_batch(batch, request.user, reason)
+            else:
+                problems, count = bsvc.post_batch(batch, request.user)
+                if not problems:
+                    envelopes += count
+            if problems:
+                skipped.append(f"#{batch.pk}: {problems[0]}")
+            else:
+                done.append(batch.pk)
+        missing = set(ids) - set(done) - {
+            int(s[1:s.index(":")]) for s in skipped}
+        for pk in sorted(missing):
+            skipped.append(f"#{pk}: not found")
+
+        verb = {"approve": "Approved", "return": "Returned", "post": "Posted"}[action]
+        if done:
+            extra = f" ({envelopes} envelope{'s' if envelopes != 1 else ''})" \
+                if action == "post" else ""
+            messages.success(request, f"{verb} {len(done)} batch"
+                             f"{'es' if len(done) != 1 else ''}{extra}: "
+                             + ", ".join(f"#{pk}" for pk in done) + ".")
+        if skipped:
+            messages.warning(request, f"{len(skipped)} skipped — "
+                             + "; ".join(skipped[:10])
+                             + (" …" if len(skipped) > 10 else ""))
+        return redirect(back)
 
 
 class EnvelopeBatchApproveView(TreasurerRequiredMixin, View):
