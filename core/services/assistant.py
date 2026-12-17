@@ -857,8 +857,15 @@ def _drill_answer(t, start, end, label):
     name, rows, total = drilldown.rows(key, start, end, fund.id if fund else None,
                                        rollup=True)
     where = f" for {fund.name}" if fund else ""
-    url = reverse("report_drill", args=[key]) + \
-        f"?start={start:%Y-%m-%d}&end={end:%Y-%m-%d}" + (f"&fund={fund.id}&rollup=1" if fund else "")
+    if start and end:
+        span = f"?start={start:%Y-%m-%d}&end={end:%Y-%m-%d}"
+    elif start or end:                  # open-ended on one side
+        span = "?start=" + (f"{start:%Y-%m-%d}" if start else "2000-01-01") + \
+            "&end=" + (f"{end:%Y-%m-%d}" if end else f"{dt.date.today():%Y-%m-%d}")
+    else:                               # "all time"
+        span = "?period=all"
+    url = reverse("report_drill", args=[key]) + span + \
+        (f"&fund={fund.id}&rollup=1" if fund else "")
     shown = rows[:10]
     return {
         "text": (f"{name}{where} in {label}: {len(rows)} entr{'y' if len(rows) == 1 else 'ies'} "
@@ -903,8 +910,13 @@ def _answer_rules(question, user=None):
     # ---- the entries behind a figure (F3): "list the receipts for Camp
     # Meeting this month", "which expenses made up last month's spending".
     # Answered from the same rows the monthly report's drill-down shows.
-    if (any(p in t for p in ("list ", "show me the ", "show the ", "which ", "behind ",
-                             "what made up", "itemise", "itemize", "break down"))
+    # Questions about expenses still waiting (pending, unpaid, to approve) are
+    # not about money already spent; they stay with the outstanding handler.
+    _waiting = (re.search(r"\boutstanding\b|\bunpaid\b|\bpending\b|\bawaiting\b"
+                          r"|\bto approve\b|\bnot yet paid\b", t) is not None)
+    if (not _waiting
+            and any(p in t for p in ("list ", "show me the ", "show the ", "which ", "behind ",
+                                     "what made up", "itemise", "itemize", "break down"))
             and any(w in t for w in ("transaction", "receipt", "gift", "entries",
                                      "expense", "payment", "spending", "spent"))):
         return _drill_answer(t, start, end, label)

@@ -69,8 +69,10 @@ def _period(f, start, end, field="date"):
 def _receipts(start, end, funds):
     from reports.services.balances import _credit_filter, _txn
     qs = _txn().filter(_credit_filter(start, end))
-    if funds is not None:
-        qs = qs.filter(department_id__in=funds)
+    # The monthly report's rows are funds, so its totals leave out credits
+    # with no fund; the list behind a total must leave them out too.
+    qs = qs.filter(department_id__in=funds) if funds is not None \
+        else qs.filter(department__isnull=False)
     return _txn_rows(qs)
 
 
@@ -85,6 +87,9 @@ def _fund_expenses(start, end, funds, operating=False):
     if funds is not None:
         qs = qs.filter(department_id__in=funds)
         rf = rf.filter(expense__department_id__in=funds)
+    else:
+        qs = qs.filter(department__isnull=False)
+        rf = rf.filter(expense__department__isnull=False)
     return _exp_rows(qs, list(rf))
 
 
