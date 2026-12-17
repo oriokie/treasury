@@ -149,3 +149,59 @@ class PettyFloatEnforcedTests(TestCase):
         self.client.post(reverse("payable_settle", args=[bill.pk]), {
             "paid_on": TODAY.isoformat(), "method": "CASH", "paid_from_petty_cash": "on"})
         self.assertFalse(Expense.objects.filter(payable=bill).exists())
+
+
+class PettyGuardEdgeCaseTests(TestCase):
+    """Review follow-ups: an edit that leaves an existing deficit as it was,
+    a batch mixing back-dated and future-dated rows, and a shared charge dated
+    on a day none of the lines use."""
+
+    def setUp(self):
+        cfg = SiteConfig.get()
+        cfg.require_expense_approval = False
+        cfg.enforce_fund_balance = False
+        cfg.enforce_petty_float = True
+        cfg.save()
+        self.tr = User.objects.create_user("pg_tr", password="x")
+        self.tr.groups.add(Group.objects.get_or_create(name=TREASURER)[0])
+        self.fund = Department.objects.create(
+            name="Youth", slug="pg-youth", fund_type=Department.FundType.LOCAL,
+            category=Department.Category.MINISTRY, show_in_expenses=True)
+
+    def test_edit_that_does_not_worsen_an_existing_deficit_is_allowed(self):
+        PettyCashTopUp.objects.create(date=TODAY - dt.timedelta(days=5),
+                                      amount=Decimal("1000"), recorded_by=self.tr)
+        exp = Expense.objects.create(
+            date=TODAY - dt.timedelta(days=1), department=self.fund, description="old",
+            amount=Decimal("1500"), paid_from_petty_cash=True,
+            status=Expense.Status.PAID, recorded_by=self.tr)
+        same = [(exp.date, exp.amount)]
+        self.assertIsNone(petty_guard.shortfall(same, exclude_ids=[exp.pk]))
+        smaller = [(exp.date, Decimal("1200"))]
+        self.assertIsNone(petty_guard.shortfall(smaller, exclude_ids=[exp.pk]))
+        larger = [(exp.date, Decimal("1600"))]
+        self.assertIsNotNone(petty_guard.shortfall(larger, exclude_ids=[exp.pk]))
+
+    def test_today_is_checked_between_backdated_and_future_rows(self):
+        y, t = TODAY - dt.timedelta(days=1), TODAY + dt.timedelta(days=1)
+        PettyCashTopUp.objects.create(date=y - dt.timedelta(days=1),
+                                      amount=Decimal("1000"), recorded_by=self.tr)
+        Expense.objects.create(date=TODAY, department=self.fund, description="today",
+                               amount=Decimal("900"), paid_from_petty_cash=True,
+                               status=Expense.Status.PAID, recorded_by=self.tr)
+        PettyCashTopUp.objects.create(date=t, amount=Decimal("1000"), recorded_by=self.tr)
+        refusal = petty_guard.shortfall([(y, Decimal("200")), (t, Decimal("1"))])
+        self.assertIsNotNone(refusal)
+        self.assertIn(f"{TODAY:%d %b %Y}", refusal)
+        self.assertIn(TODAY, petty_guard.snapshot({y, t}))
+
+    def test_shared_charge_on_the_header_date_is_checked(self):
+        y = TODAY - dt.timedelta(days=1)
+        PettyCashTopUp.objects.create(date=TODAY, amount=Decimal("1000"), recorded_by=self.tr)
+        header = {"date": y, "department": self.fund, "paid_from_petty_cash": True,
+                  "method": "CASH", "claimant": "Ann"}
+        lines = [{"description": "Snacks", "amount": Decimal("100"), "date": TODAY}]
+        with self.assertRaises(expense_svc.PettyFloatShort):
+            expense_svc.record_batch(header=header, lines=lines, user=self.tr,
+                                     shared_charge=Decimal("50"))
+        self.assertFalse(Expense.objects.exists())
