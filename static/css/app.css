@@ -238,6 +238,9 @@ a.pill{cursor:pointer;text-decoration:none}
 .btn-ghost{background:var(--paper);color:var(--forest);border-color:var(--line-strong);
   box-shadow:var(--shadow-sm)}
 .btn-ghost:hover{background:var(--forest-soft);color:var(--forest-deep);border-color:#bcd6c8}
+/* The main "save / approve / post" action on a form. */
+.btn-save{font-weight:600}
+.btn-save:disabled{opacity:.5;cursor:not-allowed}
 .btn-brass{background:linear-gradient(180deg,var(--brass-2),var(--brass));color:#fff;
   box-shadow:0 1px 2px rgba(20,33,28,.12),0 6px 16px -10px rgba(176,125,44,.7)}
 .btn-brass:hover{background:linear-gradient(180deg,var(--brass),#946718)}
