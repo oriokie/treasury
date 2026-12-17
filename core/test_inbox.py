@@ -18,8 +18,16 @@ from departments.models import Department
 from giving.models import Transaction
 
 
+def _inbox_on(on=True):
+    from core.models import SiteConfig
+    cfg = SiteConfig.get()
+    cfg.inbox_enabled = on
+    cfg.save()
+
+
 class InboxTests(TestCase):
     def setUp(self):
+        _inbox_on()
         self.tr = User.objects.create_user("ib_tr", password="x")
         self.tr.groups.add(Group.objects.get_or_create(name=TREASURER)[0])
         self.asst = User.objects.create_user("ib_as", password="x")
@@ -146,6 +154,7 @@ class InboxOnDemoDataTests(TestCase):
     would otherwise hide a queue silently)."""
 
     def test_no_source_fails_on_seeded_data(self):
+        _inbox_on()
         from django.core.management import call_command
         import io
         call_command("seed_demo", stdout=io.StringIO())
@@ -161,3 +170,26 @@ class InboxOnDemoDataTests(TestCase):
             self.assertEqual(len(s.items), min(s.total, 50), s.key)
         self.client.force_login(u)
         self.assertEqual(self.client.get(reverse("inbox")).status_code, 200)
+
+
+class InboxSettingTests(TestCase):
+    def setUp(self):
+        self.tr = User.objects.create_user("ibs_tr", password="x")
+        self.tr.groups.add(Group.objects.get_or_create(name=TREASURER)[0])
+        self.client.force_login(self.tr)
+
+    def test_off_by_default_hides_menu_and_page(self):
+        from core.models import SiteConfig
+        self.assertFalse(SiteConfig.get().inbox_enabled)
+        self.assertNotContains(self.client.get(reverse("dashboard")), 'id="navInbox"')
+        self.assertEqual(self.client.get(reverse("inbox")).status_code, 404)
+        self.assertEqual(self.client.get(reverse("inbox_count")).json(), {"total": 0})
+
+    def test_turned_on_shows_menu_and_page(self):
+        _inbox_on()
+        self.assertContains(self.client.get(reverse("dashboard")), 'id="navInbox"')
+        self.assertEqual(self.client.get(reverse("inbox")).status_code, 200)
+
+    def test_setting_is_on_the_settings_page(self):
+        r = self.client.get(reverse("settings"))
+        self.assertContains(r, 'name="inbox_enabled"')

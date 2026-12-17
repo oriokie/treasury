@@ -104,6 +104,11 @@ class SiteConfig(models.Model):
     sms_partner_id = EncryptedCharField(max_length=500, blank=True)
     sms_shortcode = models.CharField(
         max_length=40, blank=True, help_text="Registered sender ID / shortcode.")
+    inbox_enabled = models.BooleanField(
+        default=False, verbose_name="Show the Inbox",
+        help_text="Add an Inbox to the menu: one list of everything waiting on "
+                  "the signed-in user (approvals, reviews, requests and more). "
+                  "Off: the menu item and the page are hidden.")
     background_jobs_enabled = models.BooleanField(
         default=False,
         help_text="Run statement imports and campaign SMS sends in the background "

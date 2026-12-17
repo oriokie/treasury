@@ -312,6 +312,10 @@ class FundRequestTests(TestCase):
         self.assertIn("approved", sms.call_args[0][1])
 
     def test_inbox_and_nav(self):
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.inbox_enabled = True
+        cfg.save()
         self._raise()
         self.client.force_login(self.tr)
         r = self.client.get(reverse("inbox"))

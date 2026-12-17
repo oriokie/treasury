@@ -71,7 +71,7 @@
       {% if can.view_reports %}<a href="{% url 'report_index' %}" class="{% if 'report' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">▤</span> Reports</a>{% endif %}
       {% else %}
       <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><span class="ic">▦</span> Home</a>
-      <a href="{% url 'inbox' %}" id="navInbox" data-count-url="{% url 'inbox_count' %}" class="{% if request.resolver_match.url_name == 'inbox' %}active{% endif %}"><span class="ic">📥</span> Inbox<span class="badge" id="navInboxBadge" hidden></span></a>
+      {% if cfg.inbox_enabled %}<a href="{% url 'inbox' %}" id="navInbox" data-count-url="{% url 'inbox_count' %}" class="{% if request.resolver_match.url_name == 'inbox' %}active{% endif %}"><span class="ic">📥</span> Inbox<span class="badge" id="navInboxBadge" hidden></span></a>{% endif %}
       <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><span class="ic">📊</span> Executive overview</a>
       {% if is_treasurer %}<a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>{% endif %}
       <a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><span class="ic">💬</span> Assistant</a>
