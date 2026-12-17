@@ -19,7 +19,9 @@ class ExpenseForm(StyledFormMixin, forms.ModelForm):
                   # `vendor` groups this payment under a supplier's account;
                   # `payee` stays as what the voucher said. Both, not either —
                   # see vendors.models for why the free text is kept.
-                  "vendor", "claimant", "payee", "method", "voucher_no",
+                  # Claimant before supplier/payee: who claimed it is what
+                  # the voucher is raised against, so it is asked first.
+                  "claimant", "vendor", "payee", "method", "voucher_no",
                   "paid_from_petty_cash", "budget_line"]
         widgets = {"date": forms.DateInput(attrs={"type": "date"})}
 
