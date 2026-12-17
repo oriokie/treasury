@@ -40,19 +40,32 @@ def family_closings(rows):
     sub-accounts the family has money in hand. A fund is only genuinely short
     when this family figure is below zero. For a fund with no sub-accounts the
     figure is just its own closing balance.
+
+    Only sub-accounts that collect on the parent's behalf roll up — the same
+    boundary as ``departments.models.collection_descendants``, which the
+    expense form's overdraw guard uses. A sub-account that can be charged
+    expenses itself is its own spending unit: its money is not the parent's
+    to spend, so it does not cover the parent (and its own collection
+    sub-accounts roll into it, not past it).
     """
-    own = {r["department"].id: _n(r["closing"]) for r in rows}
-    parent_of = {r["department"].id: r["department"].parent_id for r in rows}
+    from departments.models import is_directly_chargeable, split_component_dept_ids
+    comp = split_component_dept_ids()
+    depts = {r["department"].id: r["department"] for r in rows}
+    own = {did: _n(r["closing"]) for did, r in
+           ((r["department"].id, r) for r in rows)}
     totals = dict(own)
     for did, closing in own.items():
         seen = {did}
-        parent = parent_of.get(did)
-        # walk up the whole chain so grandchildren count toward their
-        # grandparent; `seen` guards against a mis-set circular parent
-        while parent is not None and parent in totals and parent not in seen:
-            totals[parent] += closing
-            seen.add(parent)
-            parent = parent_of.get(parent)
+        node = depts[did]
+        # climb while the current fund collects for its parent, so a
+        # grandchild counts toward its grandparent through a collection
+        # child; `seen` guards against a mis-set circular parent
+        while (node.parent_id is not None and node.parent_id in totals
+               and node.parent_id not in seen
+               and not is_directly_chargeable(node, comp)):
+            totals[node.parent_id] += closing
+            seen.add(node.parent_id)
+            node = depts[node.parent_id]
     return totals
 
 

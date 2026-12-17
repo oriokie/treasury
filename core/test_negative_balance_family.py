@@ -89,6 +89,24 @@ class FamilyBalanceTests(TestCase):
         self._spend(self.choir, "4000")
         self.assertEqual(self._flagged(), {"Choir"})
 
+    def test_chargeable_subaccount_does_not_cover_parent(self):
+        # with children_in_expenses on, a sub-account spends its own money,
+        # so it can't also cover the parent (same rule as the expense form)
+        self.youth.children_in_expenses = True
+        self.youth.save()
+        self._give(self.choir, "10000")
+        self._spend(self.youth, "5000")
+        self.assertIn("Youth", self._flagged())
+
+    def test_collection_only_subaccount_covers_parent(self):
+        self.youth.children_in_expenses = True
+        self.youth.save()
+        self.choir.collection_only = True
+        self.choir.save()
+        self._give(self.choir, "10000")
+        self._spend(self.youth, "5000")
+        self.assertNotIn("Youth", self._flagged())
+
     def test_grandchildren_count_toward_grandparent(self):
         potluck = Department.objects.create(
             name="Potluck", fund_type="LOCAL", parent=self.choir)
