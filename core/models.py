@@ -1225,6 +1225,9 @@ class UserPreference(models.Model):
     # --- Dashboard ---
     dashboard_widgets = models.JSONField(default=list, blank=True,
         help_text="Ordered list of {key, visible} for dashboard widgets.")
+    favourite_pages = models.JSONField(default=list, blank=True,
+        help_text="Ordered list of {path, title}: pages pinned to the top of the "
+                  "sidebar. Kept here so the menu needs no extra query.")
     landing_page = models.CharField(max_length=40, default="dashboard",
         help_text="URL name to open after login.")
 
@@ -1377,25 +1380,6 @@ class Organization(models.Model):
 
 
 # Financial Intelligence status persistence (insight dismissal audit trail).
-class FavouritePage(models.Model):
-    """A page a user pinned to the top of their sidebar (any page they can
-    open, not only reports). Links only: opening one still goes through that
-    page's own permission check."""
-    user = models.ForeignKey("auth.User", on_delete=models.CASCADE,
-                             related_name="favourite_pages")
-    path = models.CharField(max_length=300)
-    title = models.CharField(max_length=80)
-    position = models.PositiveSmallIntegerField(default=0)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        unique_together = [("user", "path")]
-        ordering = ["position", "id"]
-
-    def __str__(self):
-        return f"{self.user} ★ {self.title}"
-
-
 from core.models_intelligence import (  # noqa: E402,F401
     InsightStatus, InsightStatusHistory)
 

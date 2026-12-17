@@ -1,10 +1,12 @@
 """Favourite pages: each user pins the pages they use most to the top of the
-sidebar (B4 follow-up). Starred reports keep working beside them."""
+sidebar (B4 follow-up). Starred reports keep working beside them.
+
+Stored as an ordered list on the user's ``UserPreference`` row, which every
+page already reads once, so the menu costs no extra query."""
 from django.db import transaction
-from django.db.models import Max
 from django.urls import Resolver404, resolve
 
-from core.models import FavouritePage
+from core.models import UserPreference
 
 MAX_PAGES = 15
 # Pages that make no sense as a shortcut: actions, sign-out, the favourites
@@ -37,54 +39,83 @@ def clean_title(title, path):
     return title or path.split("?", 1)[0].strip("/").replace("/", " › ")[:80] or "Home"
 
 
-def pages_for(user):
-    if not (user and user.is_authenticated):
+def _valid(items):
+    out = []
+    for it in items or []:
+        if isinstance(it, dict) and isinstance(it.get("path"), str) and it.get("path"):
+            out.append({"path": it["path"], "title": str(it.get("title") or it["path"])[:80]})
+    return out
+
+
+def pages_for(user, pref=None):
+    """[{id, path, title}] in menu order; id is the position, from 1."""
+    if not (user and getattr(user, "is_authenticated", False)):
         return []
-    return list(FavouritePage.objects.filter(user=user).values("id", "path", "title"))
+    pref = pref or UserPreference.get_for(user)
+    if pref is None:
+        return []
+    return [dict(it, id=n) for n, it in enumerate(_valid(pref.favourite_pages), start=1)]
 
 
 @transaction.atomic
+def _edit(user, fn):
+    UserPreference.get_for(user)                     # make sure the row exists
+    pref = UserPreference.objects.select_for_update().get(user=user)
+    items = _valid(pref.favourite_pages)
+    result = fn(items)
+    pref.favourite_pages = items
+    pref.save(update_fields=["favourite_pages", "updated_at"])
+    # keep this request's cached copy in step
+    from core.numberstyle import _pref_slot
+    slot = _pref_slot.get()
+    if slot is not None and slot.get("user_id") == user.pk:
+        slot["pref"].favourite_pages = items
+    return result
+
+
 def toggle(user, path, title=""):
-    """Pin the page, or unpin it if it is already pinned. Returns True when it
-    is now pinned."""
+    """Pin the page, or unpin it if already pinned. True when now pinned."""
     clean = clean_path(path)
     if clean is None:
         raise FavouriteError("That page can't be added to favourites.")
-    existing = FavouritePage.objects.select_for_update().filter(user=user, path=clean).first()
-    if existing:
-        existing.delete()
-        return False
-    if FavouritePage.objects.filter(user=user).count() >= MAX_PAGES:
-        raise FavouriteError(f"You can pin up to {MAX_PAGES} pages. Remove one first.")
-    top = FavouritePage.objects.filter(user=user).aggregate(m=Max("position"))["m"]
-    FavouritePage.objects.create(user=user, path=clean, title=clean_title(title, clean),
-                                 position=(top or 0) + 1)
-    return True
+
+    def go(items):
+        for i, it in enumerate(items):
+            if it["path"] == clean:
+                del items[i]
+                return False
+        if len(items) >= MAX_PAGES:
+            raise FavouriteError(f"You can pin up to {MAX_PAGES} pages. Remove one first.")
+        items.append({"path": clean, "title": clean_title(title, clean)})
+        return True
+    return _edit(user, go)
+
+
+def _index(items, pk):
+    i = (pk or 0) - 1
+    if not 0 <= i < len(items):
+        raise FavouriteError("That favourite no longer exists.")
+    return i
 
 
 def rename(user, pk, title):
-    fav = FavouritePage.objects.filter(user=user, pk=pk).first()
-    if fav is None:
-        raise FavouriteError("That favourite no longer exists.")
-    fav.title = clean_title(title, fav.path)
-    fav.save(update_fields=["title"])
+    def go(items):
+        i = _index(items, pk)
+        items[i]["title"] = clean_title(title, items[i]["path"])
+    _edit(user, go)
 
 
 def remove(user, pk):
-    FavouritePage.objects.filter(user=user, pk=pk).delete()
+    def go(items):
+        del items[_index(items, pk)]
+    _edit(user, go)
 
 
-@transaction.atomic
 def move(user, pk, step):
     """Move a favourite one place up (step -1) or down (step +1)."""
-    favs = list(FavouritePage.objects.select_for_update().filter(user=user))
-    idx = next((i for i, f in enumerate(favs) if f.pk == pk), None)
-    if idx is None:
-        return
-    j = idx + step
-    if 0 <= j < len(favs):
-        favs[idx], favs[j] = favs[j], favs[idx]
-    for n, f in enumerate(favs, start=1):
-        if f.position != n:
-            f.position = n
-            f.save(update_fields=["position"])
+    def go(items):
+        i = _index(items, pk)
+        j = i + step
+        if 0 <= j < len(items):
+            items[i], items[j] = items[j], items[i]
+    _edit(user, go)

@@ -85,7 +85,7 @@ class UserPreferenceForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         from core.models import UserPreference
         model = UserPreference
-        exclude = ["user", "dashboard_widgets", "table_state", "updated_at"]
+        exclude = ["user", "dashboard_widgets", "favourite_pages", "table_state", "updated_at"]
 
     def __init__(self, *args, **kwargs):
         from core.models import UserPreference

@@ -5,7 +5,6 @@ from django.test import TestCase
 from django.urls import reverse
 
 from core import roles
-from core.models import FavouritePage
 from core.services import favourites as fav
 
 
@@ -13,6 +12,10 @@ def _user(name, group):
     u = User.objects.create_user(name, password="x")
     u.groups.add(Group.objects.get_or_create(name=group)[0])
     return u
+
+
+def _paths(user):
+    return [p["path"] for p in fav.pages_for(user)]
 
 
 class FavouritePageTests(TestCase):
@@ -39,7 +42,7 @@ class FavouritePageTests(TestCase):
         page = reverse("expense_list")
         self._star(page)
         self._star(page)
-        self.assertFalse(FavouritePage.objects.exists())
+        self.assertEqual(_paths(self.tr), [])
         self.assertContains(self.client.get(reverse("dashboard")), 'id="navFavouritesTip"')
 
     def test_json_toggle(self):
@@ -51,22 +54,21 @@ class FavouritePageTests(TestCase):
         for bad in ("https://evil.example/", "//evil.example/x", "/no-such-page/xyz/",
                     reverse("logout"), reverse("favourites"), "javascript:alert(1)"):
             self._star(bad)
-        self.assertFalse(FavouritePage.objects.exists())
+        self.assertEqual(_paths(self.tr), [])
 
     def test_query_string_is_kept(self):
         page = reverse("expense_list") + "?status=PENDING"
         self._star(page, "Pending expenses")
-        self.assertEqual(FavouritePage.objects.get().path, page)
+        self.assertEqual(_paths(self.tr), [page])
 
     def test_each_user_has_their_own(self):
         self._star(reverse("queue"), "Queue")
         other = _user("fp_other", roles.TREASURER)
         self.client.force_login(other)
         self.assertNotContains(self.client.get(reverse("dashboard")), "data-fav-page")
-        # and can't edit someone else's
-        mine = FavouritePage.objects.get()
-        self.client.post(reverse("favourites"), {"action": "remove", "id": mine.pk})
-        self.assertTrue(FavouritePage.objects.filter(pk=mine.pk).exists())
+        # and removing "their first" touches only their own list
+        self.client.post(reverse("favourites"), {"action": "remove", "id": 1})
+        self.assertEqual(len(_paths(self.tr)), 1)
 
     def test_limit(self):
         names = ["expense_list", "queue", "transaction_list", "envelope_list", "count_list",
@@ -75,20 +77,18 @@ class FavouritePageTests(TestCase):
                  "budget_proposal_list", "dashboard", "settings"]
         for n in names:
             self._star(reverse(n))
-        self.assertEqual(FavouritePage.objects.count(), fav.MAX_PAGES)
+        self.assertEqual(len(_paths(self.tr)), fav.MAX_PAGES)
 
     def test_rename_reorder_remove(self):
         a, b = reverse("queue"), reverse("expense_list")
         self._star(a, "A")
         self._star(b, "B")
-        fa, fb = FavouritePage.objects.get(path=a), FavouritePage.objects.get(path=b)
-        self.client.post(reverse("favourites"), {"action": "down", "id": fa.pk})
+        self.client.post(reverse("favourites"), {"action": "down", "id": 1})
         self.assertEqual([p["title"] for p in fav.pages_for(self.tr)], ["B", "A"])
-        self.client.post(reverse("favourites"), {"action": "rename", "id": fa.pk, "title": "  Queue  "})
-        fa.refresh_from_db()
-        self.assertEqual(fa.title, "Queue")
-        self.client.post(reverse("favourites"), {"action": "remove", "id": fb.pk})
-        self.assertEqual(FavouritePage.objects.count(), 1)
+        self.client.post(reverse("favourites"), {"action": "rename", "id": 2, "title": "  Queue  "})
+        self.assertEqual([p["title"] for p in fav.pages_for(self.tr)], ["B", "Queue"])
+        self.client.post(reverse("favourites"), {"action": "remove", "id": 1})
+        self.assertEqual(_paths(self.tr), [a])
         r = self.client.get(reverse("favourites"))
         self.assertContains(r, 'id="favList"')
 
@@ -109,12 +109,22 @@ class FavouritePageTests(TestCase):
         r = self.client.get(reverse("dashboard"))
         self.assertContains(r, reverse("engine_report", args=[key]))
 
-    def test_one_query_for_the_menu(self):
+    def test_menu_adds_no_query(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
-        self._star(reverse("queue"))
         self.client.get(reverse("dashboard"))
-        with CaptureQueriesContext(connection) as ctx:
+        with CaptureQueriesContext(connection) as before:
             self.client.get(reverse("dashboard"))
-        reads = [q for q in ctx.captured_queries if '"core_favouritepage"' in q["sql"]]
-        self.assertEqual(len(reads), 1)
+        self._star(reverse("queue"))
+        self._star(reverse("expense_list"))
+        self.client.get(reverse("dashboard"))
+        with CaptureQueriesContext(connection) as after:
+            self.client.get(reverse("dashboard"))
+        self.assertEqual(len(after.captured_queries), len(before.captured_queries))
+
+    def test_saving_appearance_keeps_favourites(self):
+        from core.models import UserPreference
+        self._star(reverse("queue"), "Q")
+        pref = UserPreference.get_for(self.tr)
+        from core.forms import UserPreferenceForm as F
+        self.assertNotIn("favourite_pages", F(instance=pref).fields)

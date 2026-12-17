@@ -56,14 +56,15 @@ def site_context(request):
     # and which "most used" set to show for their role.
     ctx["nav_favourites"] = []
     ctx["nav_role"] = ""
-    # The user's own pinned pages, any page they chose (one small query), and
-    # whether the page being shown is one of them, for the star's state.
+    # The user's own pinned pages (kept on their preferences row, already read
+    # for this page) and whether the page shown is one of them, for the star.
     ctx["nav_fav_pages"] = []
     ctx["fav_here"] = False
     if user and getattr(user, "is_authenticated", False) and not ctx["is_portal_member"]:
         try:
             from .services.favourites import pages_for
-            ctx["nav_fav_pages"] = pages_for(user)
+            from .models import UserPreference as _UP
+            ctx["nav_fav_pages"] = pages_for(user, _UP.get_for(user))
             here = request.get_full_path()
             ctx["fav_here"] = any(p["path"] == here for p in ctx["nav_fav_pages"])
         except Exception:  # noqa: BLE001 — the sidebar must always render
