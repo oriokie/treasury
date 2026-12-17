@@ -16,10 +16,32 @@
   {% endfor %}
 </div>
 
+{% comment %} Bulk actions (recommendation #50d). The checkboxes and buttons point
+   at this form with form="bulkForm" instead of sitting inside it, because the
+   table already holds per-row forms (delete draft) and forms can't nest. Each
+   ticked batch is still approved, returned or posted one at a time by the same
+   service its detail page uses; see EnvelopeBatchBulkView. {% endcomment %}
+{% if can_review and bulk_candidates %}
+<form method="post" action="{% url 'envelope_batch_bulk' %}" id="bulkForm" class="card u-mb no-print"
+      onsubmit="return bulkConfirm(event)">{% csrf_token %}
+  <input type="hidden" name="status" value="{{ status_filter }}">
+  <div class="bd" style="display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap">
+    <div><strong id="bulkCount">0</strong> selected</div>
+    <button class="btn btn-save btn-sm" name="action" value="approve">✓ Approve selected</button>
+    <button class="btn btn-sm" name="action" value="post">⬆ Post selected</button>
+    <div class="form-row u-m-0" style="flex:1 1 16rem"><label for="bulkReason" class="u-xs">Reason, to return the selected batches</label>
+      <input class="field" id="bulkReason" name="reason" placeholder="What needs fixing?"></div>
+    <button class="btn btn-ghost btn-sm" name="action" value="return">↩ Return selected</button>
+  </div>
+  <div class="help" style="padding:0 1rem .8rem">Approve and return apply to batches in review; post applies to approved batches. Anything else ticked is skipped and listed.</div>
+</form>
+{% endif %}
+
 <div class="card"><div class="bd">
 {% if batches %}
 <div class="table-wrap"><table class="ledger">
 <thead><tr>
+  {% if can_review and bulk_candidates %}<th scope="col" class="no-print"><input type="checkbox" id="bulkAll" aria-label="Select all batches that can be approved, returned or posted"></th>{% endif %}
   <th scope="col">Batch</th><th scope="col">Sabbath</th><th scope="col">Source</th>
   <th scope="col">Status</th><th scope="col" class="num">Rows</th><th scope="col" class="num">Total</th>
   <th scope="col">Created by</th><th scope="col">Last updated</th><th scope="col"></th>
@@ -27,6 +49,7 @@
 <tbody>
 {% for b in batches %}
 <tr class="{% if b.status == 'RETURNED' %}row-warn{% elif b.status == 'REJECTED' %}row-muted{% endif %}">
+  {% if can_review and bulk_candidates %}<td class="no-print">{% if b.status == 'REVIEW' or b.status == 'APPROVED' %}<input type="checkbox" class="bulk-pick" name="batch" value="{{ b.pk }}" form="bulkForm" data-status="{{ b.status }}" aria-label="Select batch #{{ b.pk }}">{% endif %}</td>{% endif %}
   <td><a class="link mono" href="{% url 'envelope_batch_detail' b.pk %}">#{{ b.pk }}</a></td>
   <td>{{ b.sabbath_date|date:"d M Y" }}</td>
   <td>{% if b.source == 'IMPORT' %}<span class="pill pill-blue u-xs">Import</span>{% else %}<span class="pill pill-grey u-xs">Manual</span>{% endif %}</td>
@@ -65,6 +88,23 @@
 {% endif %}
 </div></div>
 
+<script>
+(function(){
+  const all=document.getElementById("bulkAll"), picks=[...document.querySelectorAll(".bulk-pick")],
+        count=document.getElementById("bulkCount");
+  function update(){ if(count) count.textContent=picks.filter(p=>p.checked).length; }
+  if(all) all.addEventListener("change",()=>{ picks.forEach(p=>p.checked=all.checked); update(); });
+  picks.forEach(p=>p.addEventListener("change",update));
+  window.bulkConfirm=function(e){
+    const n=picks.filter(p=>p.checked).length, act=e.submitter && e.submitter.value;
+    if(!n){ alert("Tick the batches you want to act on."); return false; }
+    if(act==="return" && !document.getElementById("bulkReason").value.trim()){
+      alert("Give a reason for returning them."); return false; }
+    if(act==="post") return confirm("Post "+n+" batch(es)? This creates the ledger entries for each approved batch and cannot be undone from here.");
+    return true;
+  };
+})();
+</script>
 <style>
 .row-warn td{background:var(--danger-soft,#fbeceb)}
 .row-muted td{opacity:.55}

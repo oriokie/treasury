@@ -112,6 +112,17 @@ def get_item(d, key):
 
 
 @register.filter
+def in_names(name, names):
+    """Exact membership in a space-separated list of names.
+
+    ``{% if f.name in 'amount date' %}`` is Django's ``in`` against a STRING,
+    so it is a substring test: a field called ``at`` or ``e d`` would match by
+    accident (recommendation #127a-i). ``{% if f.name|in_names:'amount date' %}``
+    splits on whitespace and compares whole names."""
+    return str(name) in str(names or "").split()
+
+
+@register.filter
 def pct_width(value):
     """Clamp a percentage to 0..100 for progress bars."""
     try:

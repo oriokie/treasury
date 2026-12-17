@@ -615,10 +615,6 @@ read-only and registry-sourced.
   no per-device variant, so a very different screen size on a second device
   will reuse the same saved widths (usually fine, occasionally cramped).
   **Priority: Low.**
-* **Bulk actions on the Review Queue.** Approve/return/reject/post are
-  still strictly per-batch; a treasurer processing many small batches at once has
-  no bulk action. **Priority: Low-Medium**, revisit once real usage volume is
-  known.
 
 ---
 
@@ -807,16 +803,7 @@ directly — precisely the step a real user cannot take.
 
 ## 127. Expense and campaign screens — remaining items
 
-**127a-i. The field-group allowlists use substring matching.** `{% if f.name in
-'amount date charge' %}` is Django's `in` against a *string*, so a field named
-`at` or `e c` would match by accident. It has not bitten yet and the "Other details"
-fallback plus the union guard would catch the fallout, but it is a trap. Splitting on
-whitespace via a filter would make it exact. *Priority: Low.*
-
-**127a-ii. The recurring-expense form still uses plain Django rendering.** It
-carries the same fields as the expense form but not the same sectioning, so the
-two screens no longer look alike. Worth applying the same grouping.
-*Priority: Medium.*
+None open: the recurring form now shares the expense form's sections, and large SMS sends run as background jobs.
 
 ---
 
@@ -1022,7 +1009,6 @@ current source:
 | 124b | No REST API (DRF decision, jointly with the assets API) | Medium |
 | 124c | No cross-supplier dashboard / ageing summary | Medium |
 | 126a | "Every built screen is reachable" guard names two screens instead of deriving | Medium |
-| 127a-ii | Recurring-expense form lacks the expense form's sectioning | Medium |
 | 138 | `test_portal_render_contract` sweeps only argument-less portal URLs | Medium |
 | 11 | Data tables lack `scope="col"` on header cells (4 templates now do; 212 don't) | Low-Medium |
 | 19 | Per-session detail (device/IP/last-seen, individual termination) not built | Low-Medium |
@@ -1030,7 +1016,6 @@ current source:
 | 38 | Report distribution (email/notification sending) not wired — SMTP dependency now resolved | Low-Medium |
 | 45 | Deep drill-down from a figure to its supporting transactions in-chat | Low-Medium |
 | 50a | Maker-checker: live-browser click-through not yet done | Low-Medium |
-| 50d | Maker-checker: bulk actions on the Review Queue | Low-Medium |
 | 54 | Canvas-export duplication (loan-retirement segregation of duties item is closed) | Low-Medium |
 | 4 | No systematic N+1/index audit against real production traffic | Low |
 | 5 | Envelope-sheet imports still run inside the page | Low |
@@ -1056,7 +1041,6 @@ current source:
 | 120a | Portal notifications are near-real-time, not push | Low |
 | 120f | No member-login 2FA requirement setting | Low |
 | 125b | Detail-page smoke coverage is a hand-maintained list | Low |
-| 127a-i | Field-group allowlists use substring matching | Low |
 | 128a | `ExpenseUpdate` still composes its own charge description | Low |
 | 128b | Batch expense entry has no draft or resume | Low |
 | 129a | A shared batch charge cannot be edited as a batch | Low |
