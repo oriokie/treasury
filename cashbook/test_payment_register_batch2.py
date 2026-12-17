@@ -47,6 +47,16 @@ class Batch2Tests(TestCase):
         r = self.client.get(self.url, {"status": "_ready"})
         self.assertEqual(r.context["list_totals"]["t"], Decimal("200"))
 
+    def test_filter_form_keeps_tab_and_edit_keeps_inactive_bank(self):
+        from statements.models import BankAccount
+        r = self.client.get(self.url, {"status": "_ready"})
+        self.assertContains(r, '<option value="_ready" selected>')
+        old = BankAccount.objects.create(name="Old Bank", active=False)
+        BankAccount.objects.create(name="Main", is_default=True)
+        _inst(_expense(self.dept, self.tr), bank_account=old)
+        r = self.client.get(self.url)
+        self.assertContains(r, 'selected>Old Bank (inactive)</option>')
+
     # ---- 27: expire / reject ----
     def test_expire_outstanding_and_reject_draft(self):
         p = _inst(_expense(self.dept, self.tr), status="ISSUED",

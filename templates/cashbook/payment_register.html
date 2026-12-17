@@ -32,6 +32,10 @@
     {% for v,l in methods %}<option value="{{ v }}" {% if method == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <select name="status" class="field--select"><option value="">All statuses</option>
     <option value="_outstanding" {% if status == '_outstanding' %}selected{% endif %}>— Outstanding only —</option>
+    <option value="_awaiting" {% if status == '_awaiting' %}selected{% endif %}>— Awaiting approval —</option>
+    <option value="_ready" {% if status == '_ready' %}selected{% endif %}>— Ready to issue —</option>
+    <option value="_cleared_month" {% if status == '_cleared_month' %}selected{% endif %}>— Cleared this month —</option>
+    <option value="_stale" {% if status == '_stale' %}selected{% endif %}>— Stale cheques —</option>
     {% for v,l in statuses %}<option value="{{ v }}" {% if status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <select name="fund" class="field--select"><option value="">All funds</option>
     {% for d in funds %}<option value="{{ d.id }}" {% if f.fund == d.id|stringformat:'s' %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select>
@@ -167,7 +171,7 @@
       <div class="form-row"><label>Instrument number</label><input type="text" name="instrument_number" class="field mono" value="{{ c.instrument_number }}" maxlength="40"></div>
       <div class="form-row"><label>Payee</label><input type="text" name="payee" class="field" value="{{ c.payee }}" maxlength="160"></div>
       <div class="form-row"><label>Amount</label><input type="number" step="0.01" min="0.01" name="amount" class="field" value="{{ c.amount|stringformat:'s' }}" required{% if extras %} readonly title="Covers several expenses — the amount must equal their total"{% endif %}></div>
-      {% if banks %}<div class="form-row"><label>Paid from</label><select name="bank_account" class="field field--select">{% for b in banks %}<option value="{{ b.id }}" {% if c.bank_account_id == b.id %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>{% endif %}
+      {% if banks %}<div class="form-row"><label>Paid from</label><select name="bank_account" class="field field--select">{% if c.bank_account_id and not c.bank_account.active %}<option value="{{ c.bank_account_id }}" selected>{{ c.bank_account }} (inactive)</option>{% endif %}{% for b in banks %}<option value="{{ b.id }}" {% if c.bank_account_id == b.id %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>{% endif %}
       <div class="form-row"><label>Date issued</label><input type="date" name="date_issued" class="field" value="{{ c.date_issued|date:'Y-m-d' }}"></div>
       <div class="form-row"><label>Value date</label><input type="date" name="date_payment" class="field" value="{{ c.date_payment|date:'Y-m-d' }}"></div>
       <div class="form-row"><label>Signatory 1</label><input type="text" name="signatory_1" class="field" value="{{ c.signatory_1 }}"></div>
