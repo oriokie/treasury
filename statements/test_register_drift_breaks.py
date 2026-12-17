@@ -59,4 +59,15 @@ class DriftBreakTests(TestCase):
         self.client.force_login(self.user)
         r = self.client.get(f"/bank-register/?account={self.account.id}&start=&end=")
         self.assertContains(r, "does not tally with the bank")
+        self.assertContains(r, "now")
         self.assertContains(r, "short of the bank")
+
+    def test_a_gap_that_closes_is_reported_as_tallying_again(self):
+        # 3 Nov missing (500), then the bank's balance on 5 Nov already
+        # excludes it again (the 500 came back out) — the register tallies
+        self._import([g(1, "UKD0000001", 1000, 1000), g(2, "UKD0000002", 500, 1500),
+                      g(4, "UKD0000004", 200, 2200), g(5, "UKD0000005", 300, 2000)])
+        b = reg.drift_breaks(self.account)
+        self.assertEqual(b["count"], 2)
+        self.assertTrue(b["breaks"][1]["tallies"])
+        self.assertEqual(b["final_drift"], Decimal("0"))

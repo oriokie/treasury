@@ -546,6 +546,11 @@ def drift_breaks(account, limit=10):
                 "amount": abs(d - prev_drift),
                 "short": (d - prev_drift) < 0,
                 "drift": d,
+                # where the register stands after this point, which is not the
+                # change when a gap narrows or closes
+                "now_amount": abs(d),
+                "now_short": d < 0,
+                "tallies": d == 0,
             })
         prev_drift = d
         prev_line = row["line"]
