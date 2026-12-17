@@ -71,7 +71,9 @@
   <button type="button" class="btn btn-danger" id="rejectBtn">✕ Reject</button>
   {% endif %}
 
-  {% if can_post %}
+  {% if can_post and post_blocked %}
+  <span class="muted" id="postBlocked">{{ post_blocked }}</span>
+  {% elif can_post %}
   <form method="post" action="{% url 'envelope_batch_post' batch.pk %}" onsubmit="return confirm('Post this batch? This creates the ledger entries — member giving, fund balances and reports update immediately and this cannot be undone from here (only reversed per entry afterwards).');">{% csrf_token %}
     <button class="btn btn-save">⬆ Post to ledger</button></form>
   {% endif %}

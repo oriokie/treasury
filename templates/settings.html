@@ -63,7 +63,7 @@
       <div class="help u-mb-sm">These settings decide how tightly the
       system enforces approvals and balances. Tighten them as your church's controls require.</div>
       <div class="form-grid">
-        {% for f in form %}{% if f.name in 'require_expense_approval enforce_fund_balance enforce_petty_float require_dual_yearend require_import_confirmation require_different_approver auto_lock_on_reconciliation archive_replaced_ledger_entries' %}
+        {% for f in form %}{% if f.name in 'require_expense_approval enforce_fund_balance enforce_petty_float require_dual_yearend require_import_confirmation require_different_approver require_separate_batch_poster auto_lock_on_reconciliation archive_replaced_ledger_entries' %}
           <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
             {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
         {% endif %}{% endfor %}
@@ -466,11 +466,14 @@
       <p class="help">Track multiple bank accounts and tag statements to each for per-account reconciliation.</p>
       <a class="btn btn-ghost btn-sm" href="{% url 'bank_accounts' %}">Manage bank accounts</a>
     </div></div>
-    <div class="card u-mt"><div class="hd">Opening cash position (start of year)</div><div class="bd">
+    <div class="card u-mt" id="opening-cash"><div class="hd">Opening cash position (start of year)</div><div class="bd">
       <div class="help u-mb-sm">Bank balance, cash on hand, and unremitted trust at the start of the financial year. These appear on the Statement of Financial Position so opening funds reconcile correctly. The legacy importer fills these in automatically.</div>
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'opening_bank_balance opening_cash_on_hand opening_unremitted_trust' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+      {% endif %}{% endfor %}
+      {% for f in form %}{% if f.name == 'opening_bank_balance_confirmed' %}
+        <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
     </div></div>
@@ -601,6 +604,9 @@ document.querySelectorAll("#tabs .tab").forEach(b=>b.addEventListener("click",()
   var params=new URLSearchParams(location.search);
   var want=params.get("tab");
   if(want) activateSettingsTab(want);
+  // a link such as ?tab=channels#opening-cash lands on a card inside a pane
+  // that was hidden when the browser tried to scroll to it
+  if(location.hash){ var el=document.getElementById(location.hash.slice(1)); if(el) el.scrollIntoView(); }
 })();
 </script>
 <style>

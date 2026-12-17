@@ -1275,17 +1275,19 @@ class PettyCashBankDepositCreate(DataEntryRequiredMixin, View):
         cd = form.cleaned_data
         if _block_if_locked(request, cd["date"]):
             return redirect("petty_cash")
-        float_bal = _petty_balance_asof(cd["date"])
-        if cd["amount"] > float_bal:
-            messages.error(
-                request,
-                f"The petty-cash float on {cd['date']:%d %b %Y} is only "
-                f"{float_bal:,.2f} — cannot deposit {cd['amount']:,.2f} to the bank.")
-            return redirect("petty_cash")
-        PettyCashBankDeposit.objects.create(
-            date=cd["date"], amount=cd["amount"],
-            note=cd["note"] or "Excess petty cash deposited to bank",
-            recorded_by=request.user)
+        from cashbook.services.locks import petty_float_lock
+        with petty_float_lock():
+            float_bal = _petty_balance_asof(cd["date"])
+            if cd["amount"] > float_bal:
+                messages.error(
+                    request,
+                    f"The petty-cash float on {cd['date']:%d %b %Y} is only "
+                    f"{float_bal:,.2f} — cannot deposit {cd['amount']:,.2f} to the bank.")
+                return redirect("petty_cash")
+            PettyCashBankDeposit.objects.create(
+                date=cd["date"], amount=cd["amount"],
+                note=cd["note"] or "Excess petty cash deposited to bank",
+                recorded_by=request.user)
         messages.success(
             request,
             f"Recorded {cd['amount']:,.2f} moved from the petty-cash float to the bank. "
@@ -1896,17 +1898,23 @@ class AdvanceCreate(AdvanceAccessMixin, View):
             charge = Decimal(0)
         if from_petty:
             method = "CASH"   # petty cash is, by definition, cash
-            refusal = _petty_float_refusal(issued, amount, charge)
-            if refusal:
-                messages.error(request, refusal)
-                return redirect("advance_new")
-        adv = StaffAdvance.objects.create(
-            staff_name=name, department=dept, amount=amount, date_issued=issued,
-            purpose=(request.POST.get("purpose") or "")[:200],
-            method=method, from_petty_cash=from_petty, bank_charge=charge,
-            reference=(request.POST.get("reference") or "")[:40],
-            issued_by=request.user)
-        _sync_advance_charge(adv, request.user)
+        # The float check and the write are one locked step (recommendation #3):
+        # a second advance issued in the same second waits here, then checks a
+        # balance that already includes this one.
+        from cashbook.services.locks import petty_float_lock
+        with petty_float_lock():
+            if from_petty:
+                refusal = _petty_float_refusal(issued, amount, charge)
+                if refusal:
+                    messages.error(request, refusal)
+                    return redirect("advance_new")
+            adv = StaffAdvance.objects.create(
+                staff_name=name, department=dept, amount=amount, date_issued=issued,
+                purpose=(request.POST.get("purpose") or "")[:200],
+                method=method, from_petty_cash=from_petty, bank_charge=charge,
+                reference=(request.POST.get("reference") or "")[:40],
+                issued_by=request.user)
+            _sync_advance_charge(adv, request.user)
         messages.success(request, "Advance recorded." + (
             " Petty-cash float reduced accordingly." if from_petty else "")
             + (f" Bank/M-Pesa charge of KSh {charge:,.2f} recorded." if charge else ""))
@@ -2008,7 +2016,10 @@ class AdvanceEdit(AdvanceAccessMixin, View):
             return redirect("advance_detail", pk=pk)
         if _block_if_locked(request, adv.date_issued):
             return redirect("advance_detail", pk=pk)
-        ok, err = apply_advance_edit(adv, request.POST, request.user)
+        from cashbook.services.locks import petty_float_lock
+        with petty_float_lock():
+            adv.refresh_from_db()   # read inside the lock, not before it
+            ok, err = apply_advance_edit(adv, request.POST, request.user)
         if not ok:
             messages.error(request, err)
             return redirect("advance_edit", pk=pk)
@@ -2343,20 +2354,23 @@ class AdvanceTopUpView(AdvanceAccessMixin, View):
             d = dt.date.today()
         if _block_if_locked(request, d):
             return redirect("advance_detail", pk=pk)
-        if adv.from_petty_cash:
-            refusal = _petty_float_refusal(d, amount, charge)
-            if refusal:
-                messages.error(request, refusal)
-                return redirect("advance_detail", pk=pk)
-        tu = AdvanceTopUp.objects.create(advance=adv, date=d, amount=amount,
-            charge=charge, note=(request.POST.get("note") or "")[:200],
-            issued_by=request.user)
-        adv.amount = (adv.amount or Decimal(0)) + amount
-        if adv.status == StaffAdvance.Status.SETTLED:
-            adv.status = StaffAdvance.Status.PARTLY   # reopened by fresh cash
-        adv.save(update_fields=["amount", "status"])
-        if charge > 0:
-            _sync_topup_charge(tu, adv, request.user)
+        from cashbook.services.locks import petty_float_lock
+        with petty_float_lock():
+            adv.refresh_from_db()   # amount/status as they stand inside the lock
+            if adv.from_petty_cash:
+                refusal = _petty_float_refusal(d, amount, charge)
+                if refusal:
+                    messages.error(request, refusal)
+                    return redirect("advance_detail", pk=pk)
+            tu = AdvanceTopUp.objects.create(advance=adv, date=d, amount=amount,
+                charge=charge, note=(request.POST.get("note") or "")[:200],
+                issued_by=request.user)
+            adv.amount = (adv.amount or Decimal(0)) + amount
+            if adv.status == StaffAdvance.Status.SETTLED:
+                adv.status = StaffAdvance.Status.PARTLY   # reopened by fresh cash
+            adv.save(update_fields=["amount", "status"])
+            if charge > 0:
+                _sync_topup_charge(tu, adv, request.user)
         msg = f"Topped up by KSh {amount:,.2f}. New advance total KSh {adv.amount:,.2f}."
         if charge > 0:
             msg += f" A KSh {charge:,.2f} sending charge was booked against the fund."
