@@ -109,34 +109,35 @@
       {% endif %}{% endfor %}
       </div>
     </div>
-    {% if budget_warning %}<label class="check-row text-amber" id="budgetConfirm"><input type="checkbox" name="confirm_over_budget" value="1"> Record it anyway — this takes {{ budget_warning.fund.name }} {{ budget_warning.over_by|floatformat:2 }} over its {{ budget_warning.year }} budget</label>{% endif %}
-    {% if overspend_warning %}<label class="check-row text-amber"><input type="checkbox" name="override_balance" value="1"> Override — record this expense even though it exceeds the fund's available balance</label>{% endif %}
+    {% if budget_warning %}<label class="check-row text-amber" id="budgetConfirm"><input type="checkbox" name="confirm_over_budget" value="1"{% if request.POST.confirm_over_budget %} checked{% endif %}> Record it anyway — this takes {{ budget_warning.fund.name }} {{ budget_warning.over_by|floatformat:2 }} over its {{ budget_warning.year }} budget</label>{% endif %}
+    {% if request.POST.confirm_over_budget and not budget_warning %}<input type="hidden" name="confirm_over_budget" value="1">{% endif %}
+    {% if overspend_warning %}<label class="check-row text-amber"><input type="checkbox" name="override_balance" value="1"{% if request.POST.override_balance %} checked{% endif %}> Override — record this expense even though it exceeds the fund's available balance</label>{% endif %}
 
     {% if not object or can_raise_payable or can_issue_payment_now %}
     <div class="card u-mt" style="box-shadow:none;border:1px solid var(--line,rgba(0,0,0,.1))"><div class="bd">
       {% if not object or can_raise_payable %}
-      <label class="check-row"><input type="checkbox" name="raise_payable" value="1">
+      <label class="check-row"><input type="checkbox" name="raise_payable" value="1"{% if request.POST.raise_payable %} checked{% endif %}>
         <strong>Also open a payable</strong>
         <span class="muted u-xs">(leader paid personally / credit purchase — church still owes)</span></label>
       <div class="help u-mt-0 u-mb">Creates a payable to the claimant or supplier so you can track the refund. Settle it later from Payables.</div>
       {% endif %}
       {% if not object %}
       {% if can_issue_payment_now %}
-      <label class="check-row"><input type="checkbox" name="issue_payment" id="issuePayment" value="1" onchange="document.getElementById('paymentFields').style.display=this.checked?'grid':'none'">
+      <label class="check-row"><input type="checkbox" name="issue_payment" id="issuePayment" value="1"{% if request.POST.issue_payment %} checked{% endif %} onchange="document.getElementById('paymentFields').style.display=this.checked?'grid':'none'">
         <strong>Issue a payment now</strong> <span class="muted u-xs">(cheque, EFT, RTGS, M-Pesa…)</span></label>
       <div class="help u-mt-0">Record how this expense is being paid at the same time — the payment becomes the settlement record and the expense is approved.</div>
-      <div id="paymentFields" class="form-grid u-mt-sm" style="display:none">
+      <div id="paymentFields" class="form-grid u-mt-sm" style="display:{% if request.POST.issue_payment %}grid{% else %}none{% endif %}">
         <div class="form-row"><label for="id_payment_method">Method</label>
           <select name="payment_method" id="id_payment_method" class="field--select">
-            {% for val, lbl in payment_methods %}<option value="{{ val }}">{{ lbl }}</option>{% endfor %}
+            {% for val, lbl in payment_methods %}<option value="{{ val }}"{% if request.POST.payment_method == val %} selected{% endif %}>{{ lbl }}</option>{% endfor %}
           </select></div>
         <div class="form-row"><label for="id_payment_reference">Reference / cheque no.</label>
-          <input type="text" name="payment_reference" id="id_payment_reference" class="field" placeholder="e.g. 000123"></div>
+          <input type="text" name="payment_reference" id="id_payment_reference" class="field" placeholder="e.g. 000123" value="{{ request.POST.payment_reference|default:'' }}"></div>
         <div class="form-row"><label for="paymentDate">Date</label>
-          <input type="date" name="payment_date" id="paymentDate" class="field"></div>
+          <input type="date" name="payment_date" id="paymentDate" class="field" value="{{ request.POST.payment_date|default:'' }}"></div>
         {% if bank_accounts %}<div class="form-row"><label for="id_payment_bank_account">Bank account</label>
           <select name="payment_bank_account" id="id_payment_bank_account" class="field--select"><option value="">—</option>
-          {% for a in bank_accounts %}<option value="{{ a.id }}">{{ a }}</option>{% endfor %}</select></div>{% endif %}
+          {% for a in bank_accounts %}<option value="{{ a.id }}"{% if request.POST.payment_bank_account == a.id|stringformat:"s" %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>{% endif %}
       </div>
       {% else %}
       <div class="help u-mt-0">This system requires approval before payment, so a payment instrument can't be issued at entry. Once a treasurer approves this expense, issue its cheque/EFT/M-Pesa from the expense page or the <a class="link" href="{% url 'payment_register' %}">payment register</a>.</div>
@@ -217,14 +218,18 @@ let budgetLeft=null;
 function checkBudget(){
   const over=document.getElementById("budgetOver"), amt=document.getElementById("id_amount");
   if(!over||!budgetLeft||!amt) return;
-  over.style.display=(Number(amt.value||0)>budgetLeft.available)?"inline":"none";
+  // The charge is booked as its own expense on the same fund, so it counts too.
+  const chg=document.getElementById("id_charge");
+  const total=Number(amt.value||0)+Number((chg&&chg.value)||0);
+  over.style.display=(total>budgetLeft.available)?"inline":"none";
 }
-document.addEventListener("input",e=>{ if(e.target&&e.target.id==="id_amount") checkBudget(); });
+document.addEventListener("input",e=>{ if(e.target&&(e.target.id==="id_amount"||e.target.id==="id_charge")) checkBudget(); });
 async function showBal(){
   if(!deptHidden.value){ box.style.display="none"; return; }
   const dateEl=document.getElementById("id_date");
   const yr=dateEl&&dateEl.value?"&year="+dateEl.value.slice(0,4):"";
-  try{ const d=await (await fetch(balUrl+"?id="+deptHidden.value+yr)).json();
+  const ex="{{ object.pk|default:'' }}"?"&exclude={{ object.pk|default:'' }}":"";
+  try{ const d=await (await fetch(balUrl+"?id="+deptHidden.value+yr+ex)).json();
     if(!d.ok){ box.style.display="none"; return; }
     // Just the figure a treasurer needs before committing — the available
     // balance. The opening/receipts/spent breakdown and the sub-account note

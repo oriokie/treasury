@@ -65,8 +65,9 @@ def fund_budget_position(dept, year=None, exclude_expense_id=None):
     against its parent, exactly as ``budget_vs_actual`` rolls it up, so a
     sub-account is answered for its parent. ``spent`` is approved or paid
     expenses (what Budget vs Actual counts); ``pending`` is expenses awaiting
-    approval, which will count once approved. ``exclude_expense_id`` leaves
-    out the expense being edited so it isn't weighed against itself.
+    approval, which will count once approved. ``exclude_expense_id`` (one id or
+    several) leaves out the expense being edited, and its linked charge, so
+    it isn't weighed against itself.
     """
     year = year or dt.date.today().year
     top = dept.parent if dept.parent_id else dept
@@ -78,7 +79,9 @@ def fund_budget_position(dept, year=None, exclude_expense_id=None):
     base = Expense.objects.filter(department_id__in=fund_ids,
                                   date__year=year)
     if exclude_expense_id:
-        base = base.exclude(pk=exclude_expense_id)
+        ids = (list(exclude_expense_id) if isinstance(exclude_expense_id, (list, tuple, set))
+               else [exclude_expense_id])
+        base = base.exclude(pk__in=ids)
     spent = base.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID]
                         ).aggregate(t=Sum("amount"))["t"] or Decimal(0)
     pending = base.filter(status=Expense.Status.PENDING
