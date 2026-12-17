@@ -49,7 +49,7 @@
 
   <section class="tabpane" data-pane="features">
     <div class="card"><div class="bd"><div class="form-grid">
-      {% for f in form %}{% if f.name in 'show_mpesa_ref enable_dev_groups auto_create_members envelope_auto_receipt trust_remit_due_day petty_cash_float' %}
+      {% for f in form %}{% if f.name in 'inbox_enabled show_mpesa_ref enable_dev_groups auto_create_members envelope_auto_receipt trust_remit_due_day petty_cash_float' %}
         <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}

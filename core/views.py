@@ -335,7 +335,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 
 # ---- System configuration ----
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.urls import reverse
 from django.shortcuts import redirect, render
 from django.views import View
@@ -887,6 +887,8 @@ class InboxView(ReadAccessMixin, View):
 
     def get(self, request):
         from core.services.inbox import build_inbox, sort_items
+        if not SiteConfig.get().inbox_enabled:
+            raise Http404("The Inbox is turned off in Settings.")
         how = "largest" if request.GET.get("sort") == "largest" else "oldest"
         sources = build_inbox(request, order=how)
         only = request.GET.get("source") or ""
@@ -905,6 +907,8 @@ class InboxCountView(ReadAccessMixin, View):
 
     def get(self, request):
         from core.services.inbox import inbox_total
+        if not SiteConfig.get().inbox_enabled:
+            return JsonResponse({"total": 0})
         return JsonResponse({"total": inbox_total(request)})
 
 

@@ -145,6 +145,10 @@ class BudgetProposalTests(TestCase):
             svc.approve(p, self.tr)
 
     def test_inbox_nav_and_pages(self):
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.inbox_enabled = True
+        cfg.save()
         self._open()
         p = self._lines()
         self.client.force_login(self.tr)
