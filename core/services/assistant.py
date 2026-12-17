@@ -849,6 +849,28 @@ def answer(question, user=None, history=None):
     return _with_source(data, "rules")
 
 
+def _drill_answer(t, start, end, label):
+    from reports.services import drilldown
+    key = "expenses" if any(w in t for w in ("expense", "spending", "spent", "payment")) \
+        else "receipts"
+    fund = _find_fund(t)
+    name, rows, total = drilldown.rows(key, start, end, fund.id if fund else None,
+                                       rollup=True)
+    where = f" for {fund.name}" if fund else ""
+    url = reverse("report_drill", args=[key]) + \
+        f"?start={start:%Y-%m-%d}&end={end:%Y-%m-%d}" + (f"&fund={fund.id}&rollup=1" if fund else "")
+    shown = rows[:10]
+    return {
+        "text": (f"{name}{where} in {label}: {len(rows)} entr{'y' if len(rows) == 1 else 'ies'} "
+                 f"totalling {_money(total)}."
+                 + (" The most recent:" if shown else "")),
+        "rows": [(f"{r['date']:%d %b} · {(r['what'] or r['kind'])[:40]}", _money(r["amount"]))
+                 for r in shown],
+        "note": (f"Showing 10 of {len(rows)}." if len(rows) > 10 else ""),
+        "link": url, "link_label": "See every entry",
+    }
+
+
 def _answer_rules(question, user=None):
     from giving.models import Transaction
     from cashbook.models import Expense
@@ -877,6 +899,15 @@ def _answer_rules(question, user=None):
                 "rows": rows or [("—", "No release notes recorded.")]}
 
     start, end, label = parse_period(q)
+
+    # ---- the entries behind a figure (F3): "list the receipts for Camp
+    # Meeting this month", "which expenses made up last month's spending".
+    # Answered from the same rows the monthly report's drill-down shows.
+    if (any(p in t for p in ("list ", "show me the ", "show the ", "which ", "behind ",
+                             "what made up", "itemise", "itemize", "break down"))
+            and any(w in t for w in ("transaction", "receipt", "gift", "entries",
+                                     "expense", "payment", "spending", "spent"))):
+        return _drill_answer(t, start, end, label)
 
     # ---- intelligence: "what needs attention / any problems / how are we doing"
     # Routed to the IntelligenceEngine that already backs the Treasurer

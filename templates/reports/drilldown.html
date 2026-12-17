@@ -1,0 +1,23 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}{{ label }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Behind the figure</div>
+  <h1>{{ label }}{% if fund %} · {{ fund.name }}{% endif %}</h1>
+  <div class="sub">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }} · {{ row_count }} entr{{ row_count|pluralize:"y,ies" }}</div></div>
+  <div class="btn-row no-print">
+    {% if back %}<a class="btn btn-ghost" href="{{ back }}">← Back to the report</a>{% endif %}
+    <a class="btn btn-ghost" href="?{{ request.GET.urlencode }}&export=csv">⬇ CSV</a></div></div>
+<div class="stat u-mb" style="max-width:20rem"><div class="lbl">Total</div><div class="val mono" id="drillTotal">{{ total|money_acct }}</div>
+  <div class="foot">The same rows and rules the report used, so this equals the figure you clicked.</div></div>
+{% if row_count > 1000 %}<p class="help">Showing the most recent 1,000 of {{ row_count }}. The CSV has them all.</p>{% endif %}
+<div class="card"><div class="table-wrap"><table class="ledger">
+  <thead><tr><th scope="col">Date</th><th scope="col">Kind</th><th scope="col">Who / what</th><th scope="col">Fund</th><th scope="col">Reference</th><th scope="col" class="num">Amount</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td class="mono">{{ r.date|date:"d/m/y" }}</td><td>{{ r.kind }}</td>
+    <td><a class="link" href="{{ r.url }}">{{ r.what|default:"—"|truncatechars:60 }}</a></td>
+    <td>{{ r.fund }}</td><td class="mono muted">{{ r.reference|default:"—"|truncatechars:24 }}</td>
+    <td class="num mono{% if r.amount < 0 %} row-debit{% endif %}">{{ r.amount|money_acct }}</td></tr>
+  {% empty %}<tr><td colspan="6" class="empty">Nothing behind this figure for the period.</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th colspan="5">Total</th><th class="num mono">{{ total|money_acct }}</th></tr></tfoot>
+</table></div></div>
+{% endblock %}

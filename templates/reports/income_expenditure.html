@@ -5,16 +5,16 @@
 <div class="page-head"><div><h1>Income &amp; expenditure</h1><div class="sub">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</div></div></div>
 {% include 'partials/period_filter.html' %}
 <div class="grid-3 u-mt">
-  <div class="stat"><div class="lbl">Local income</div><div class="val mono" style="color:var(--green)">{{ income|money_acct }}</div></div>
-  <div class="stat"><div class="lbl">Operating expenditure</div><div class="val mono row-debit">{{ expense|money_acct }}</div></div>
+  <div class="stat"><div class="lbl">Local income</div><div class="val mono" style="color:var(--green)"><a class="drill" href="{% url 'report_drill' 'ie_income' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ income|money_acct }}</a></div></div>
+  <div class="stat"><div class="lbl">Operating expenditure</div><div class="val mono row-debit"><a class="drill" href="{% url 'report_drill' 'ie_expense' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ expense|money_acct }}</a></div></div>
   <div class="stat"><div class="lbl">Net surplus / (deficit)</div><div class="val mono" style="{% if net < 0 %}color:var(--red){% else %}color:var(--green){% endif %}">{{ net|money_acct }}</div></div>
 </div>
 <p class="help">Local income excludes trust funds (tithe and the remitted share of offerings), which are held on behalf of the field; operating expenditure excludes remittances, which settle that trust liability.{% if disposal_gain_loss %} The net result includes a gain/(loss) on asset disposal of {{ disposal_gain_loss|money_acct }} (disposal proceeds are a capital receipt, not income).{% endif %}</p>
 <div class="card u-mt-xs"><div class="hd">Trust funds (held on behalf of the field — memo)</div><div class="bd">
   <table class="ledger"><tbody>
-    <tr><td>Trust funds collected this period</td><td class="num mono">{{ trust_collected|money_acct }}</td></tr>
-    <tr><td>Remitted to the field this period</td><td class="num mono">{{ remittances|money_acct }}</td></tr>
-    {% if capital %}<tr><td>Capital additions this period (excluded from expenditure above)</td><td class="num mono">{{ capital|money_acct }}</td></tr>{% endif %}
+    <tr><td>Trust funds collected this period</td><td class="num mono"><a class="drill" href="{% url 'report_drill' 'ie_trust' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ trust_collected|money_acct }}</a></td></tr>
+    <tr><td>Remitted to the field this period</td><td class="num mono"><a class="drill" href="{% url 'report_drill' 'ie_remittances' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ remittances|money_acct }}</a></td></tr>
+    {% if capital %}<tr><td>Capital additions this period (excluded from expenditure above)</td><td class="num mono"><a class="drill" href="{% url 'report_drill' 'ie_capital' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ capital|money_acct }}</a></td></tr>{% endif %}
   </tbody></table></div></div>
 
 {% if has_noncash %}
@@ -50,4 +50,5 @@
     appear on the asset register and in the Statement of Financial Position.</p>
 </div></div>
 {% endif %}
+<style>a.drill{color:inherit;text-decoration:underline dotted;text-underline-offset:3px}@media print{a.drill{text-decoration:none}}</style>
 {% endblock %}
