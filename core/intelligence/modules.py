@@ -29,6 +29,53 @@ def _kes(v):
     return f"KES {float(_n(v)):,.0f}"
 
 
+def family_closings(rows):
+    """{department_id: closing of the fund plus every fund beneath it}, from
+    unconsolidated ``fund_summary`` rows.
+
+    A parent fund is routinely below zero on its own while its sub-accounts
+    hold the money: receipts land in the sub-accounts (Youth → Potluck, Choir,
+    Mission) and, with ``children_in_expenses`` off, every expense is charged
+    to the parent. Judged alone the parent looks overdrawn; judged with its
+    sub-accounts the family has money in hand. A fund is only genuinely short
+    when this family figure is below zero. For a fund with no sub-accounts the
+    figure is just its own closing balance.
+
+    Only sub-accounts that collect on the parent's behalf roll up — the same
+    boundary as ``departments.models.collection_descendants``, which the
+    expense form's overdraw guard uses. A sub-account that can be charged
+    expenses itself is its own spending unit: its money is not the parent's
+    to spend, so it does not cover the parent (and its own collection
+    sub-accounts roll into it, not past it).
+    """
+    from departments.models import is_directly_chargeable, split_component_dept_ids
+    comp = split_component_dept_ids()
+    depts = {r["department"].id: r["department"] for r in rows}
+    own = {did: _n(r["closing"]) for did, r in
+           ((r["department"].id, r) for r in rows)}
+    totals = dict(own)
+    for did, closing in own.items():
+        seen = {did}
+        node = depts[did]
+        # climb while the current fund collects for its parent, so a
+        # grandchild counts toward its grandparent through a collection
+        # child; `seen` guards against a mis-set circular parent
+        while (node.parent_id is not None and node.parent_id in totals
+               and node.parent_id not in seen
+               and not is_directly_chargeable(node, comp)):
+            totals[node.parent_id] += closing
+            seen.add(node.parent_id)
+            node = depts[node.parent_id]
+    return totals
+
+
+def is_overdrawn(row, families):
+    """True when a fund is below zero on its own AND its family (the fund plus
+    its sub-accounts) is below zero too."""
+    did = row["department"].id
+    return _n(row["closing"]) < 0 and families.get(did, _n(row["closing"])) < 0
+
+
 def _prev_period(ctx):
     """The immediately-preceding period of equal length (for trends)."""
     if not (ctx.start and ctx.end):
@@ -313,24 +360,35 @@ class NegativeBalanceModule(IntelligenceModule):
 
     def evaluate(self, ctx, cfg):
         out = []
-        for r in ctx.fund_summary(consolidated=False):
-            if _n(r["closing"]) < 0:
+        rows = ctx.fund_summary(consolidated=False)
+        families = family_closings(rows)
+        for r in rows:
+            if is_overdrawn(r, families):
                 dept = r["department"]
+                own = _n(r["closing"])
+                family = families.get(dept.id, own)
+                description = (f"{dept.name} has a negative closing balance of "
+                               f"{_kes(own)}.")
+                if family != own:
+                    description += (f" Including its sub-accounts the fund is "
+                                    f"still short by {_kes(-family)}.")
                 out.append(self.insight(
                     ctx, code="negative_balance", severity=Severity.CRITICAL,
                     title=f"Overdrawn fund: {dept.name}",
-                    description=f"{dept.name} has a negative closing balance of "
-                                f"{_kes(r['closing'])}.",
-                    value=_n(r["closing"]), subject=dept.name,
+                    description=description,
+                    value=own, subject=dept.name,
                     affected_funds=[dept.name],
                     supporting_metrics=["fund_summary"],
                     suggested_actions=[f"Arrange a transfer into {dept.name} or "
                                        "curtail its spending"],
                     explanation=Explanation(
-                        reason="A fund's closing balance is below zero.",
+                        reason="A fund's closing balance is below zero, and "
+                               "its sub-accounts (if any) do not cover it.",
                         metrics=["fund_summary"],
                         thresholds={"balance_floor": {
-                            "limit": 0, "actual": float(_n(r["closing"]))}},
+                            "limit": 0, "actual": float(own)},
+                            "family_balance_floor": {
+                            "limit": 0, "actual": float(family)}},
                         services=["reports.services.balances"])))
         return out
 
