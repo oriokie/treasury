@@ -251,6 +251,9 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            # Wait for a competing writer (see cashbook/services/locks.py)
+            # rather than failing after the 5-second default.
+            "OPTIONS": {"timeout": 20},
         }
     }
 

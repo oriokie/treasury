@@ -414,6 +414,10 @@ class BankOpeningBalanceView(TreasurerRequiredMixin, View):
             messages.error(request, "Enter the opening bank balance as a number, "
                                     "for example 125000 or 0.")
             return redirect("report_bank_position")
+        if not amount.is_finite():
+            messages.error(request, "Enter the opening bank balance as a number, "
+                                    "for example 125000 or 0.")
+            return redirect("report_bank_position")
         if amount.as_tuple().exponent < -2 or abs(amount) >= Decimal("1e12"):
             messages.error(request, "Enter the balance to at most two decimal places.")
             return redirect("report_bank_position")
