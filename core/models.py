@@ -1230,6 +1230,9 @@ class UserPreference(models.Model):
     # --- Dashboard ---
     dashboard_widgets = models.JSONField(default=list, blank=True,
         help_text="Ordered list of {key, visible} for dashboard widgets.")
+    favourite_pages = models.JSONField(default=list, blank=True,
+        help_text="Ordered list of {path, title}: pages pinned to the top of the "
+                  "sidebar. Kept here so the menu needs no extra query.")
     landing_page = models.CharField(max_length=40, default="dashboard",
         help_text="URL name to open after login.")
 

@@ -48,6 +48,7 @@
       <a href="{% url 'portal_notifications' %}" class="{% if portal_nav == 'notifications' %}active{% endif %}"><span class="ic">🔔</span> Messages</a>
       <a href="{% url 'portal_profile' %}" class="{% if portal_nav == 'profile' %}active{% endif %}"><span class="ic">⚙️</span> My details</a>
       {% elif is_leader %}
+      {% include 'partials/nav_favourites.html' %}
       <a href="{% url 'leader_dashboard' %}" class="{% if 'leader' in request.resolver_match.url_name and 'advance' not in request.resolver_match.url_name and 'collection' not in request.resolver_match.url_name and 'expense' not in request.resolver_match.url_name %}active{% endif %}"><span class="ic">▦</span> {% if leader_single_dept %}My department{% else %}My departments{% endif %}</a>
       {% if leader_primary_dept %}
       <a href="{% url 'leader_collections' leader_primary_dept.id %}" class="{% if 'collection' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📥</span> Collections</a>
@@ -65,6 +66,7 @@
       <a href="{% url 'missing_receipts' %}" class="{% if request.resolver_match.url_name == 'missing_receipts' %}active{% endif %}"><span class="ic">📌</span> Awaiting receipts</a>
       {% if can.allocate_dev_offering %}<a href="{% url 'dev_unassigned' %}" class="{% if request.resolver_match.url_name == 'dev_unassigned' %}active{% endif %}"><span class="ic">🎯</span> Allocate dev offering</a>{% endif %}
       {% elif is_elder %}
+      {% include 'partials/nav_favourites.html' %}
       <a href="{% url 'elder_dashboard' %}" class="{% if request.resolver_match.url_name == 'elder_dashboard' %}active{% endif %}"><span class="ic">▦</span> Home</a>
       <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><span class="ic">📊</span> Executive overview</a>
       <a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>
@@ -101,14 +103,7 @@
         <a href="{% url 'queue' %}" data-short>Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
         {% endif %}
       </div>
-      {% if nav_favourites %}
-      <div class="navsec" id="navFavourites">
-        <div class="navsec-h">★ Favourite reports</div>
-        {% for f in nav_favourites %}<a href="{% url 'engine_report' f.key %}" data-short>{{ f.title }}</a>{% endfor %}
-      </div>
-      {% elif can.view_reports %}
-      <div class="navsec-tip muted" id="navFavouritesTip">Star a report in the <a href="{% url 'report_library' %}">report library</a> to pin it here.</div>
-      {% endif %}
+      {% include 'partials/nav_favourites.html' %}
 
       <details class="navgrp" data-grp="giving">
         <summary><span class="ic">♥</span> Giving <span class="chev">▾</span></summary>
@@ -359,6 +354,14 @@
       </div>
     </header>
     <main class="content" id="main" tabindex="-1">
+      {% if user.is_authenticated and not is_portal_member and request.method == 'GET' %}
+      <form method="post" action="{% url 'favourite_toggle' %}" class="fav-star no-print" id="favStar">{% csrf_token %}
+        <input type="hidden" name="path" value="{{ request.get_full_path }}">
+        <input type="hidden" name="title" value="{{ crumb_page|default:'' }}">
+        <button type="submit" aria-pressed="{% if fav_here %}true{% else %}false{% endif %}"
+                title="{% if fav_here %}Remove from favourites{% else %}Add this page to your favourites{% endif %}">{% if fav_here %}★{% else %}☆{% endif %}<span class="fav-lbl">{% if fav_here %} In favourites{% else %} Add to favourites{% endif %}</span></button>
+      </form>
+      {% endif %}
       {% if crumb_section and crumb_page %}
       <nav class="breadcrumb no-print" aria-label="Breadcrumb">
         <a href="{% url 'dashboard' %}">Home</a>
@@ -589,6 +592,23 @@ document.addEventListener("click", function(e){
 {% else %}
   {% block auth %}{% endblock %}
 {% endif %}
+<script>
+// The favourites star: name the pin after the page's heading when there is no
+// breadcrumb label, and pin or unpin without reloading the page.
+(function(){
+  var f=document.getElementById("favStar"); if(!f) return;
+  f.addEventListener("submit",function(e){
+    var t=f.querySelector('[name="title"]');
+    if(!t.value){ var h=document.querySelector("main h1"); t.value=(h?h.textContent:document.title.split("·")[0]).trim(); }
+    if(!window.fetch) return;
+    e.preventDefault();
+    fetch(f.action,{method:"POST",body:new FormData(f),credentials:"same-origin",headers:{"Accept":"application/json"}})
+      .then(function(r){ return r.json(); })
+      .then(function(d){ if(!d.ok){ HTMLFormElement.prototype.submit.call(f); return; } location.reload(); })
+      .catch(function(){ f.submit(); });
+  });
+})();
+</script>
 {% block scripts %}{% endblock %}
 <script>
 // Installing the app on a phone (G1). The worker caches static files only.
