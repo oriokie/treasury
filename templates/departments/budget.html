@@ -9,7 +9,8 @@
   </select>
   <a class="btn btn-sm btn-ghost" href="{% url 'report_budget_board' %}?year={{ year }}">📋 Board summary</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'budget_template_download' %}?year={{ year }}">⤓ Download template</a>
-  <a class="btn btn-sm btn-ghost" href="{% url 'bulk_fund_import' %}">⬆ Bulk import</a></form></div>
+  <a class="btn btn-sm btn-ghost" href="{% url 'bulk_fund_import' %}">⬆ Bulk import</a>
+  <a class="btn btn-sm btn-ghost" id="budgetProposalsLink" href="{% url 'budget_proposal_list' %}">📝 Leader proposals</a></form></div>
 
 <div class="info-panel">
   <strong>Opening balance</strong> is the amount <em>brought forward</em> into a fund at the start of the year

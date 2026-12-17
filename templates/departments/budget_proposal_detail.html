@@ -1,0 +1,50 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}{{ p.department.name }} {{ p.year }} proposal · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Budget proposals</div>
+      <h1>{{ p.department.name }} · {{ p.year }} <span class="muted">v{{ p.version }}</span></h1>
+      <div class="desc">{{ p.get_status_display }} · from {{ p.created_by.get_full_name|default:p.created_by.username }}{% if p.submitted_at %} · submitted {{ p.submitted_at|date:"d M Y" }}{% endif %}{% if p.decided_by %} · decided by {{ p.decided_by.get_full_name|default:p.decided_by.username }} {{ p.decided_at|date:"d M Y" }}{% endif %}</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'budget_proposal_list' %}">All proposals</a></div>
+  </div><div class="rule"></div>
+</div>
+
+<div class="grid cols-3 u-mb" id="proposalCompare">
+  <div class="stat accent"><div class="lbl">Proposed</div><div class="val mono">{{ CURRENCY }} {{ p.total|money }}</div></div>
+  <div class="stat"><div class="lbl">{{ p.year }} budget now</div><div class="val mono">{% if current_total is not None %}{{ CURRENCY }} {{ current_total|money }}{% else %}—{% endif %}</div>
+    {% if p.replaced_total is not None %}<div class="foot">Was {{ p.replaced_total|money }} before this was approved</div>{% endif %}</div>
+  <div class="stat"><div class="lbl">{{ p.year|add:-1 }} budget</div><div class="val mono">{% if prior_total is not None %}{{ CURRENCY }} {{ prior_total|money }}{% else %}—{% endif %}</div></div>
+</div>
+
+{% if p.note %}<div class="info-panel u-mb">Leader's note: {{ p.note|linebreaksbr }}</div>{% endif %}
+{% if p.decision_note %}<div class="info-panel u-mb">Decision note: <em>{{ p.decision_note }}</em></div>{% endif %}
+
+<div class="panel u-mb"><table class="ledger compact" id="proposalLines">
+  <thead><tr><th>Line</th><th>Category</th><th>Quarter</th><th class="num">Last year</th><th class="num">Proposed</th><th>Note</th></tr></thead>
+  <tbody>{% for ln in lines %}<tr><td>{{ ln.name }}{% if ln.source_fund_id %}<div class="muted small">Funded by {{ ln.source_fund.name }}</div>{% endif %}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.quarter|default:"—" }}</td>
+    <td class="num mono muted">{% if ln.prior is not None %}{{ ln.prior|money }}{% else %}—{% endif %}</td>
+    <td class="num mono">{{ ln.amount|money }}</td><td class="muted">{{ ln.note }}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th colspan="4">Total</th><th class="num mono">{{ p.total|money }}</th><th></th></tr></tfoot>
+</table></div>
+
+{% if can_act and p.status == 'SUBMITTED' %}
+<div class="grid cols-2" id="proposalActions">
+  {% if not own %}
+  <form method="post" action="{% url 'budget_proposal_act' p.pk %}" class="card"><div class="bd">{% csrf_token %}
+    <input type="hidden" name="action" value="approve">
+    <p class="help u-mt-0">Approving replaces {{ p.department.name }}'s {{ p.year }} budget lines with these. The current figures stay in history.</p>
+    <input class="field" name="note" placeholder="Note to the leader (optional)" maxlength="300">
+    <button class="btn btn-sm u-mt" id="approveProposal">Approve</button></div></form>
+  {% else %}<p class="muted">You proposed this, so another treasurer must approve it.</p>{% endif %}
+  <form method="post" action="{% url 'budget_proposal_act' p.pk %}" class="card"><div class="bd">{% csrf_token %}
+    <input type="hidden" name="action" value="return">
+    <input class="field" name="note" placeholder="What needs changing (required)" maxlength="300" required>
+    <button class="btn btn-ghost btn-sm u-mt" id="returnProposal">Return to the leader</button></div></form>
+</div>
+{% endif %}
+
+{% if versions %}<div class="card u-mt"><div class="hd">Other versions for {{ p.year }}</div><div class="bd">
+  {% for v in versions %}<div><a class="link" href="{% url 'budget_proposal_detail' v.pk %}">v{{ v.version }}</a> · {{ v.get_status_display }} · {{ v.total|money }}</div>{% endfor %}
+</div></div>{% endif %}
+{% endblock %}

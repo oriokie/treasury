@@ -1,0 +1,9 @@
+<tr>
+  <td><input class="field" name="line_name" value="{{ ln.name|default:'' }}" maxlength="120" aria-label="Line name">
+    <input type="hidden" name="line_source" value="{{ ln.source_fund_id|default:'' }}">{% if ln.source_fund_id %}<div class="muted small">Funded by {{ ln.source_fund.name }}</div>{% endif %}</td>
+  <td><select class="field" name="line_category" aria-label="Category"><option value="">—</option>{% for v, l in categories %}<option value="{{ v }}" {% if ln.category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+  <td><select class="field" name="line_quarter" aria-label="Quarter"><option value="">Any</option>{% for v, l in quarters %}<option value="{{ v }}" {% if ln.quarter == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>
+  <td><input class="field mono u-right" name="line_amount" value="{% if ln %}{{ ln.amount }}{% endif %}" inputmode="decimal" aria-label="Amount"></td>
+  <td><input class="field" name="line_note" value="{{ ln.note|default:'' }}" maxlength="200" aria-label="Note"></td>
+  <td><button type="button" class="btn btn-ghost btn-sm rm-line" aria-label="Remove line">✕</button></td>
+</tr>

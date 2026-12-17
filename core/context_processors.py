@@ -195,6 +195,10 @@ def site_context(request):
 _BREADCRUMBS = {
     "claimant_list": ("Expenses", "Claimants"),
     "fund_request_list": ("Expenses", "Leader requests"),
+    "budget_proposal_list": ("Funds", "Budget proposals"),
+    "budget_proposal_detail": ("Funds", "Budget proposal"),
+    "leader_budget_proposals": ("My departments", "Budget proposals"),
+    "leader_budget_proposal": ("My departments", "Budget proposal"),
     "fund_request_detail": ("Expenses", "Leader request"),
     "leader_requests": ("My departments", "My requests"),
     "leader_request_detail": ("My departments", "Request"),
