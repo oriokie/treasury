@@ -3742,6 +3742,12 @@ class CampaignGroupSmsView(TreasurerRequiredMixin, View):
                 "sms_enabled": _sms_enabled(),
             })
 
+        from core.services import jobs
+        if jobs.enabled():
+            job = jobs.enqueue_campaign_sms(campaign, group, template, user=request.user)
+            messages.success(request, f"{job.total} message(s) queued. They go out in "
+                             "the background; this page shows how far it has got.")
+            return redirect("job_detail", pk=job.pk)
         result = campaign_sms.send(campaign, group, template, user=request.user)
         parts = [f"{result['sent']} message(s) sent to "
                  f"{campaign_sms.group_label(group)}"]

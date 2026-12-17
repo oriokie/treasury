@@ -1,0 +1,4 @@
+{% if not worker.ok %}<div class="flash warning" role="alert" id="workerDown">
+  <b>The background worker isn't running</b>{% if worker.seen_at %} (last seen {{ worker.seen_at|date:"d M Y H:i" }}){% endif %}.
+  Queued jobs will wait until it runs. Ask whoever looks after the server to add this cron job:
+  <code class="mono" style="display:block;margin-top:.35rem">{{ worker.cron_line }}</code></div>{% endif %}

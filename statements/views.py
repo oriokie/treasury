@@ -34,7 +34,15 @@ class StatementUploadView(DataEntryRequiredMixin, FormView):
         imp = StatementImport.objects.create(
             uploaded_by=self.request.user, filename=f.name, file=f,
             bank_account=bank_account)
-        # synchronous import (swap for a Celery task for very large files)
+        # In the background when Settings say so (B6): the file is already
+        # stored on the import row, so the job only needs to name it.
+        from core.services import jobs
+        if jobs.enabled():
+            job = jobs.enqueue_import(imp, user=self.request.user,
+                                      force_sabbath=force_sabbath)
+            messages.success(self.request, "The statement is queued and will be "
+                             "imported in the background. This page shows its progress.")
+            return redirect("job_detail", pk=job.pk)
         imp.file.seek(0)
         content = imp.file.read()
         run_import(imp, content, f.name, bank_account=bank_account,

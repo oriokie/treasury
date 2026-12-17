@@ -1,0 +1,17 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}Background jobs · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Background jobs</h1>
+  <div class="sub">Statement imports and campaign SMS sends that run in the background{% if not enabled %}. Background running is off in Settings → SMS, so new imports and sends run in the page{% endif %}.</div></div></div>
+{% if enabled %}{% include "core/_worker_banner.html" %}{% endif %}
+<div class="card"><div class="table-wrap"><table class="ledger">
+  <thead><tr><th scope="col">Started</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col" class="num">Progress</th><th scope="col">By</th></tr></thead>
+  <tbody>{% for j in jobs %}<tr>
+    <td class="mono">{{ j.created_at|date:"d/m/y H:i" }}</td>
+    <td><a class="link" href="{% url 'job_detail' j.pk %}">{{ j.title }}</a></td>
+    <td>{{ j.get_status_display }}</td>
+    <td class="num mono">{% if j.total %}{{ j.done|add:j.failed }} / {{ j.total }}{% else %}—{% endif %}</td>
+    <td>{{ j.created_by.username|default:"—" }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="empty">No background jobs yet.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}
