@@ -44,7 +44,6 @@ from .posting import (UnpostableAllocation, _amount, _expand_lines,
                       _save_envelope, column_catalog)
 from ..models import Envelope, EnvelopeBatch, EnvelopeBatchRow
 
-FIRST_SAVE_RETRY_WINDOW = dt.timedelta(seconds=15)
 TOLERANCE = Decimal("0.01")   # matches CountSession.has_discrepancy elsewhere
 
 
@@ -352,22 +351,6 @@ def get_or_create_draft(user, batch_id, sabbath_date):
                 batch.sabbath_date = sabbath_date
                 batch.save(update_fields=["sabbath_date"])
             return batch, False
-    else:
-        # A page closed during its very first save sends one last beacon
-        # carrying the newest rows, still without an id (the first save's
-        # answer never arrived). Treat a second "first save" from the same
-        # person for the same date within a few seconds as that same sheet,
-        # so the beacon lands in the batch the first save just made instead
-        # of forking a hidden duplicate whose receipts clash with it.
-        recent = (EnvelopeBatch.objects
-                  .filter(created_by=user, sabbath_date=sabbath_date,
-                          source=EnvelopeBatch.Source.MANUAL,
-                          status=EnvelopeBatch.Status.DRAFT,
-                          created_at__gte=dt.datetime.now(dt.timezone.utc)
-                          - FIRST_SAVE_RETRY_WINDOW)
-                  .order_by("-created_at").first())
-        if recent is not None:
-            return recent, False
     batch = EnvelopeBatch.objects.create(
         sabbath_date=sabbath_date, source=EnvelopeBatch.Source.MANUAL,
         status=EnvelopeBatch.Status.DRAFT, created_by=user)

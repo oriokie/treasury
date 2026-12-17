@@ -782,6 +782,9 @@ class EnvelopeLedgerCreate(DataEntryRequiredMixin, View):
         })
 
 
+DRAFT_TOKENS_KEY = "envelope_draft_tokens"
+
+
 class EnvelopeBatchAutosaveView(DataEntryRequiredMixin, View):
     """The endpoint behind "auto-saved Draft batches": called on a debounce
     timer, on blur, and via ``navigator.sendBeacon`` when the tab is closing,
@@ -821,8 +824,24 @@ class EnvelopeBatchAutosaveView(DataEntryRequiredMixin, View):
             rows_payload = []
 
         from .services import batches as bsvc
-        batch, created = bsvc.get_or_create_draft(
-            request.user, payload.get("batch_id"), sab)
+        # Each ledger page sends a random token with every save. The first
+        # save that creates a batch records token -> batch id in the
+        # session, so a later save that still has no id (the beacon a page
+        # sends as it closes while its first save is in flight) lands in
+        # that same batch instead of creating a hidden duplicate. Keyed per
+        # page, so two sheets for one date stay two sheets.
+        batch_id = payload.get("batch_id")
+        token = str(payload.get("client_token") or "")[:64]
+        token_map = request.session.get(DRAFT_TOKENS_KEY) or {}
+        if not batch_id and token:
+            batch_id = token_map.get(token)
+        batch, created = bsvc.get_or_create_draft(request.user, batch_id, sab)
+        if token and token_map.get(token) != batch.id:
+            token_map = {k: v for k, v in token_map.items() if k != token}
+            token_map[token] = batch.id
+            # keep the session small: only the most recent pages matter
+            request.session[DRAFT_TOKENS_KEY] = dict(list(token_map.items())[-20:])
+            request.session.save()
         try:
             bsvc.autosave_rows(batch, rows_payload)
         except DataError:

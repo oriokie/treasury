@@ -184,6 +184,9 @@ const DEFAULT_PINNED = ["__rownum", "__name"];
 let COLS = [];              // active fund columns (from the picker), in ALL_COLS order
 let layout = null;          // {order:[keys], hidden:[keys], widths:{key:px}, pinned:[keys]}
 let currentBatchId = INITIAL_BATCH_ID;
+// Identifies this page to the autosave endpoint; see beaconSave.
+const CLIENT_TOKEN = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+  : (Date.now().toString(36) + Math.random().toString(36).slice(2));
 let nextReceipt = null;
 let saveTimer = null, heartbeatTimer = null, saving = false, dirty = false;
 // Saves run one at a time. Submit waits on this chain so it never posts
@@ -1211,7 +1214,8 @@ function collectPayload(){
       manual_total: d.manual_total, amounts: d.amounts,
     });
   });
-  return {batch_id: currentBatchId, date: document.getElementById("sabDate").value, rows};
+  return {batch_id: currentBatchId, client_token: CLIENT_TOKEN,
+          date: document.getElementById("sabDate").value, rows};
 }
 
 function setSaveStatus(state, when){
@@ -1353,9 +1357,9 @@ function applyServerErrors(errors){
 
 // The last-chance save as the page goes away. It may run while the sheet's
 // very first save is still in flight (no batch id yet); the server treats a
-// second id-less save from the same person and date within a few seconds as
-// the same sheet (batches.get_or_create_draft), so this carries the newest
-// rows into that batch instead of forking a hidden duplicate. If the page is
+// save carrying this page's CLIENT_TOKEN as the batch that token already
+// created (EnvelopeBatchAutosaveView), so this carries the newest rows into
+// that batch instead of forking a hidden duplicate. If the page is
 // restored from the back/forward cache afterwards, reload so it picks up the
 // batch id it never heard about.
 let beaconMadeBatch = false;

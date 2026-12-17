@@ -177,31 +177,44 @@ class LedgerPageTemplateTests(TestCase):
 
 
 class FirstSaveRetryTests(TestCase):
-    """A beacon sent while the first save is in flight has no batch id; it
-    must land in the batch that first save created, not fork a duplicate."""
+    """A beacon sent while a page's first save is in flight has no batch id;
+    it must land in the batch that page's first save created, not fork a
+    duplicate. Two different pages (two sheets) must stay two batches."""
 
     def setUp(self):
         self.u = _assistant("lr_retry")
+        self.client.force_login(self.u)
+        self.tithe = Department.objects.create(name="Tithe", fund_type="TRUST")
 
-    def test_second_idless_save_reuses_the_just_created_draft(self):
-        first, created = bsvc.get_or_create_draft(self.u, None, SAB)
-        again, created2 = bsvc.get_or_create_draft(self.u, None, SAB)
-        self.assertTrue(created)
-        self.assertFalse(created2)
-        self.assertEqual(first.pk, again.pk)
+    def _save(self, token, name, batch_id=None, beacon=False):
+        payload = {"date": SAB.isoformat(), "batch_id": batch_id,
+                   "client_token": token,
+                   "rows": [{"receipt_no": "1", "contributor_name": name,
+                             "manual_total": "100",
+                             "amounts": {str(self.tithe.id): "100"}}]}
+        url = reverse("envelope_batch_autosave")
+        if beacon:
+            return self.client.post(url, {"payload": json.dumps(payload)}).json()
+        return self.client.post(url, json.dumps(payload),
+                                content_type="application/json").json()
 
-    def test_an_older_draft_is_not_reused(self):
-        old, _ = bsvc.get_or_create_draft(self.u, None, SAB)
-        EnvelopeBatch.objects.filter(pk=old.pk).update(
-            created_at=old.created_at - bsvc.FIRST_SAVE_RETRY_WINDOW * 2)
-        fresh, created = bsvc.get_or_create_draft(self.u, None, SAB)
-        self.assertTrue(created)
-        self.assertNotEqual(old.pk, fresh.pk)
+    def test_idless_beacon_from_the_same_page_reuses_its_batch(self):
+        first = self._save("page-a", "JANE")
+        again = self._save("page-a", "JANE DOE", beacon=True)
+        self.assertEqual(first["batch_id"], again["batch_id"])
+        self.assertFalse(again["batch_created"])
+        self.assertEqual(EnvelopeBatch.objects.count(), 1)
+        self.assertEqual(EnvelopeBatchRow.objects.get().contributor_name, "JANE DOE")
 
-    def test_other_dates_and_people_get_their_own_batch(self):
-        mine, _ = bsvc.get_or_create_draft(self.u, None, SAB)
-        other_day, c1 = bsvc.get_or_create_draft(
-            self.u, None, SAB + dt.timedelta(days=7))
-        theirs, c2 = bsvc.get_or_create_draft(_assistant("lr_retry2"), None, SAB)
-        self.assertTrue(c1 and c2)
-        self.assertEqual(len({mine.pk, other_day.pk, theirs.pk}), 3)
+    def test_another_page_gets_its_own_batch(self):
+        a = self._save("page-a", "JANE")
+        b = self._save("page-b", "PETER")
+        self.assertNotEqual(a["batch_id"], b["batch_id"])
+        self.assertEqual(EnvelopeBatch.objects.count(), 2)
+
+    def test_token_of_a_submitted_batch_starts_a_new_draft(self):
+        a = self._save("page-a", "JANE")
+        EnvelopeBatch.objects.filter(pk=a["batch_id"]).update(
+            status=EnvelopeBatch.Status.REVIEW)
+        b = self._save("page-a", "JANE")
+        self.assertNotEqual(a["batch_id"], b["batch_id"])
