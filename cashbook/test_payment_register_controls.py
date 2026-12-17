@@ -255,3 +255,34 @@ class OutstandingReportTests(TestCase):
         # before the cheque was written there is nothing outstanding
         r = self.client.get(self.url, {"as_of": "2026-02-01", "export": "csv"})
         self.assertNotIn(b"C1", r.content)
+
+
+class CodexFollowUpTests(TestCase):
+    def setUp(self):
+        self.tr = _user("cx_tr", TREASURER)
+        self.client.force_login(self.tr)
+        self.dept = Department.objects.create(name="Works", fund_type="LOCAL")
+        self.url = reverse("payment_register")
+
+    def test_part_payment_does_not_mark_expense_paid(self):
+        e = _expense(self.dept, self.tr, amount="500")
+        p = _inst(e, status="ISSUED", amount=Decimal("100"),
+                  date_issued=dt.date(2026, 7, 1))
+        self.client.post(self.url, {"action": "clear", "pk": p.pk, "on": "2026-07-05"})
+        e.refresh_from_db()
+        self.assertEqual(e.status, Expense.Status.APPROVED)
+
+    def test_deep_linked_expense_outside_picker_window_is_offered(self):
+        from cashbook import views
+        old = _expense(self.dept, self.tr, description="OLD-VOUCHER",
+                       date=dt.date(2020, 1, 1))
+        orig = views.payable_expenses_for_register
+        try:
+            # simulate a full window that excludes the old voucher
+            views.payable_expenses_for_register = (
+                lambda limit=300, only_id=None:
+                orig(limit=None, only_id=only_id) if only_id else Expense.objects.none())
+            r = self.client.get(self.url, {"for_kind": "EXPENSE", "for_id": old.id})
+        finally:
+            views.payable_expenses_for_register = orig
+        self.assertContains(r, "OLD-VOUCHER")

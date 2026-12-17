@@ -223,7 +223,7 @@
       </div>
       <p class="help u-mt-sm" id="payExpSum">Tick one expense, or several for one EFT that covers them all. The amount and payee fill in for you.</p>
     </div>
-    <div class="form-row" id="paySrcRow"><label for="paySrc">Source ID</label><input type="text" inputmode="numeric" name="source_id" id="paySrc" class="field" placeholder="id of the remittance, refund or transfer" value="{{ prefill_id|default:'' }}"></div>
+    <div class="form-row" id="paySrcRow"><label for="paySrc" id="paySrcLbl">Source ID</label><input type="text" inputmode="numeric" name="source_id" id="paySrc" class="field" placeholder="id of the remittance, refund or transfer" value="{{ prefill_id|default:'' }}"></div>
     <div class="form-row"><label for="payPayee">Payee</label><input type="text" name="payee" id="payPayee" class="field" value="{{ prefill_payee|default:'' }}"></div>
     <div class="form-row"><label for="payAmt">Amount</label><input type="number" step="0.01" min="0.01" name="amount" id="payAmt" class="field" required value="{{ prefill_amount|default:'' }}"></div>
     <div class="form-row"><label for="payDate">Date issued</label><input type="date" name="date_issued" id="payDate" class="field"></div>
@@ -246,11 +246,16 @@
   var payee = document.getElementById("payPayee"), sum = document.getElementById("payExpSum");
   var boxes = Array.prototype.slice.call(document.querySelectorAll("#payExpList input[type=checkbox]"));
   var order = boxes.filter(function(b){ return b.checked; }).map(function(b){ return b.value; });
-  function sync(){
+  var lbl = document.getElementById("paySrcLbl");
+  function sync(fromPicker){
     var isExp = kind.value === "EXPENSE", noSrc = ["MANUAL","SUPPLIER","PETTY_CASH"].indexOf(kind.value) >= 0;
-    expRow.hidden = !isExp; srcRow.hidden = isExp || noSrc;
+    // for expenses the id box stays as a fallback for vouchers older than
+    // the picker shows; the picker only writes it when a box is ticked
+    expRow.hidden = !isExp; srcRow.hidden = noSrc;
+    lbl.textContent = isExp ? "…or expense id(s), e.g. 12,13" : "Source ID";
+    src.placeholder = isExp ? "only if the expense isn't in the list" : "id of the remittance, refund or transfer";
     if (!isExp) return;
-    src.value = order.join(",");
+    if (fromPicker || order.length) src.value = order.join(",");
     var total = 0, picked = boxes.filter(function(b){ return b.checked; });
     picked.forEach(function(b){ total += parseFloat(b.dataset.amount) || 0; });
     if (picked.length){
@@ -265,7 +270,7 @@
     b.addEventListener("change", function(){
       order = order.filter(function(v){ return v !== b.value; });
       if (b.checked) order.push(b.value);
-      sync();
+      sync(true);
     });
   });
   payee.addEventListener("input", function(){ delete payee.dataset.auto; });

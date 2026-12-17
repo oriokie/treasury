@@ -3496,7 +3496,7 @@ class SettleAgainstExpenseView(DataEntryRequiredMixin, View):
 # top of this file.)
 
 
-def payable_expenses_for_register(limit=300):
+def payable_expenses_for_register(limit=300, only_id=None):
     """Approved (or already-paid) expenses a payment instrument can still be
     raised for: not yet tied to a bank debit, not a bank charge, and not
     already covered by a live payment. Feeds the register's expense picker,
@@ -3508,14 +3508,18 @@ def payable_expenses_for_register(limit=300):
     covering = PaymentInstrument.extra_expenses.through.objects.filter(
         expense_id=OuterRef("pk"),
         paymentinstrument__in=live)
-    return (Expense.objects
+    qs = Expense.objects.all()
+    if only_id is not None:
+        qs = qs.filter(pk=only_id)
+    qs = (qs
             .filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
                     bank_transaction__isnull=True)
             .exclude(category=Expense.Category.BANK_CHARGE)
             .exclude(Exists(live.filter(expense_id=OuterRef("pk"))))
             .exclude(Exists(covering))
             .select_related("department")
-            .order_by("-date", "-id")[:limit])
+            .order_by("-date", "-id"))
+    return qs[:limit] if limit else qs
 
 
 def _register_redirect(request):
@@ -3690,7 +3694,14 @@ class ChequeRegisterView(PaymentViewMixin, View):
             ctx["prefill_kind"] = "PETTY_CASH"
             ctx["prefill_payee"] = "Petty cash"
         if ctx["can_enter_data"]:
-            ctx["payable_expenses"] = payable_expenses_for_register()
+            payable = list(payable_expenses_for_register())
+            # a deep-linked expense older than the picker's window is still
+            # offered, ticked, rather than silently dropped
+            pid = ctx.get("prefill_id")
+            if pid and not any(e.id == pid for e in payable):
+                extra = payable_expenses_for_register(limit=None, only_id=pid)
+                payable = list(extra) + payable
+            ctx["payable_expenses"] = payable
         return render(request, self.template_name, ctx)
 
     def _export_register(self, request, qs):
@@ -3966,17 +3977,39 @@ class ChequeRegisterView(PaymentViewMixin, View):
         paid, as the debit queue already does, so the expense page stops
         saying "Approved" for money that left weeks ago. The bank debit itself
         is still matched in the debit queue (the expense stays listed there
-        until it is tied to a debit)."""
-        n = 0
+        until it is tied to a debit).
+
+        Only when the voucher is paid IN FULL: a multi-voucher payment was
+        checked to equal its vouchers' total when it was recorded, but a
+        single-voucher payment may be a part payment, and a 100 cheque
+        against a 500 voucher must not mark the whole voucher paid."""
+        from decimal import Decimal
+        from django.db.models import Sum
+        from .models import PaymentInstrument
+        multi = inst.extra_expenses.exists()
+        n, part = 0, 0
         for exp in inst.all_expenses:
-            if exp.status != Expense.Status.PAID:
-                exp.status = Expense.Status.PAID
-                exp.paid_date = on
-                exp.save()
-                n += 1
-        if not n:
-            return ""
-        return f" {n} expense{'s' if n != 1 else ''} marked paid."
+            if exp.status == Expense.Status.PAID:
+                continue
+            if not multi:
+                cleared = (PaymentInstrument.objects
+                           .filter(expense=exp, status=PaymentInstrument.Status.CLEARED,
+                                   extra_expenses__isnull=True)
+                           .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+                if cleared < exp.amount:
+                    part += 1
+                    continue
+            exp.status = Expense.Status.PAID
+            exp.paid_date = on
+            exp.save()
+            n += 1
+        out = ""
+        if n:
+            out += f" {n} expense{'s' if n != 1 else ''} marked paid."
+        if part:
+            out += (" The expense is only partly paid by this payment, so it "
+                    "stays approved until the rest clears.")
+        return out
 
     def _sync_from_records(self, user):
         """Create instrument entries for cheque-method expenses and cheque
