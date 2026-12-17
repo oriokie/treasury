@@ -23,6 +23,10 @@ urlpatterns = [
     path("contributions/<int:pk>/receipt/", v.PortalReceiptView.as_view(),
          name="portal_receipt"),
     path("statement/", v.PortalStatementView.as_view(), name="portal_statement"),
+    path("giving/", v.PortalGivingView.as_view(), name="portal_giving"),
+    path("giving/<int:pk>/receipt/", v.PortalGiftReceiptView.as_view(),
+         name="portal_gift_receipt"),
+    path("pledges/", v.PortalPledgesView.as_view(), name="portal_pledges"),
 
     # standing, household, cases
     path("standing/", v.PortalStandingView.as_view(), name="portal_standing"),

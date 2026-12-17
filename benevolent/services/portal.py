@@ -119,6 +119,43 @@ class Scope:
             raise PermissionDenied("Not your contribution.")
         return obj
 
+    # -- church giving and pledges (D1) -----------------------------------
+    def giving(self, start=None, end=None):
+        """Every gift to the church credited to this member, on the registry's
+        income definition, so the member's total and the office's total for
+        them are the same number."""
+        from reports.services.member_giving import gifts
+        return gifts(self.member, start, end)
+
+    def gift(self, pk):
+        obj = self.giving().filter(pk=pk).first()
+        if obj is None:
+            raise PermissionDenied("Not your gift.")
+        return obj
+
+    def pledges(self):
+        """This member's pledges that the church recognises. Drafts nobody has
+        reviewed and cancelled promises are not shown as debts."""
+        from pledges.models import Pledge
+        return (Pledge.objects.filter(member=self.member,
+                                      status__in=Pledge.RECOGNISED_STATUSES)
+                .select_related("campaign", "campaign__target_department", "item")
+                .order_by("-start_date", "-id"))
+
+    def pledge(self, pk):
+        obj = self.pledges().filter(pk=pk).first()
+        if obj is None:
+            raise PermissionDenied("Not your pledge.")
+        return obj
+
+    def pledge_payments(self):
+        """Prompts this member started from the portal toward their pledges,
+        newest first: the member's "did my payment go through" list."""
+        from giving.models import ContributionAttempt
+        codes = [c for c in self.pledges().values_list("match_code", flat=True) if c]
+        return (ContributionAttempt.objects.filter(member=self.member, code__in=codes)
+                .order_by("-created_at", "-id"))
+
     # -- cases --------------------------------------------------------------
     def cases(self):
         """Cases this member is party to.

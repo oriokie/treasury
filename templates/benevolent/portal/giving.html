@@ -1,0 +1,55 @@
+{% extends 'benevolent/portal/_base.html' %}{% load humanize treasury_extras %}
+{% block portal_heading %}My giving{% endblock %}
+{% block portal_desc %}Every gift to the church recorded in your name, with your statement for the year. If something is missing or wrong, tell us — do not simply pay again.{% endblock %}
+{% block portal_actions %}
+<a class="btn btn-sm" href="javascript:window.print()">Print statement</a>
+<a class="btn btn-ghost btn-sm" id="givingXlsx" href="?year={{ year }}&export=xlsx">Excel</a>
+<a class="btn btn-ghost btn-sm" id="givingCsv" href="?year={{ year }}&export=csv">CSV</a>
+{% endblock %}
+{% block portal_content %}
+<form method="get" class="filter-bar no-print u-mb">
+  <div class="fb-field"><label for="g-year">Year</label>
+    <select class="field" name="year" id="g-year">
+      {% for y in years %}<option value="{{ y }}" {% if year == y|stringformat:"s" %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      {% if not years %}<option value="{{ year }}" selected>{{ year }}</option>{% endif %}
+      <option value="all" {% if year == "all" %}selected{% endif %}>All years</option>
+    </select></div>
+  <button class="btn btn-sm">Show</button>
+</form>
+
+{% include "reports/_giving_statement.html" %}
+
+<h2 class="u-mt no-print" style="font-size:1rem">Gifts{% if year != "all" %} in {{ year }}{% endif %}</h2>
+<div class="panel no-print">
+<table class="table pt-stack">
+  <thead><tr><th scope="col">Date</th><th scope="col">Fund</th><th scope="col">How</th>
+    <th scope="col" class="num">Amount</th><th scope="col"><span class="sr-only">Receipt</span></th></tr></thead>
+  <tbody>
+  {% for g in page %}
+  <tr>
+    <td data-label="Date">{{ g.date|date:"d M Y" }}</td>
+    <td data-label="Fund">{{ g.department.name|default:"Unallocated" }}</td>
+    <td data-label="How">{{ g.get_channel_display }}</td>
+    <td data-label="Amount" class="num mono">{{ CURRENCY }} {{ g.amount|money }}</td>
+    <td data-label="" class="u-right"><a class="btn btn-xs btn-ghost" href="{% url 'portal_gift_receipt' g.pk %}">Receipt</a></td>
+  </tr>
+  {% empty %}
+  <tr><td colspan="5"><div class="pt-empty">
+    <div class="big">No gifts recorded for this selection.</div>
+    <div class="sm">If you have given and it is not here, tell the office — do not pay again.</div>
+  </div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if page.has_other_pages %}
+<div class="u-mt no-print">
+  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page.previous_page_number }}&year={{ year }}">← Newer</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page.next_page_number }}&year={{ year }}">Older →</a>{% endif %}
+</div>
+{% endif %}
+<p class="muted u-mt">Issued by {{ CHURCH_NAME }} from its own records · {{ generated_at|date:"d M Y H:i" }}.
+  If it does not agree with your own, please
+  <a class="link no-print" href="{% url 'portal_request_new' 'CORRECTION' %}">tell the office</a>.</p>
+{% endblock %}

@@ -78,14 +78,20 @@ def quick_amounts(cfg=None):
     return out[:6] or [50, 100, 500, 1000]
 
 
-def payment_ready(cfg=None):
+def payment_ready(cfg=None, for_pledge=False):
     """The public page can take a prompt only when the link, the fund and
-    Daraja are all in place, and Safaricom has an https address to call back."""
+    Daraja are all in place, and Safaricom has an https address to call back.
+
+    ``for_pledge``: a member paying their own pledge from the portal. That
+    payment goes to the campaign's fund, not the contribution-link fund, so
+    only Daraja and the callback address need to be ready.
+    """
     cfg = cfg or SiteConfig.get()
-    if not cfg.contrib_links_enabled:
-        return False, "Contribution links are switched off."
-    if not cfg.contrib_fund_id:
-        return False, "No fund is set for contribution links."
+    if not for_pledge:
+        if not cfg.contrib_links_enabled:
+            return False, "Contribution links are switched off."
+        if not cfg.contrib_fund_id:
+            return False, "No fund is set for contribution links."
     ok, reason = stk_ready(cfg)
     if not ok:
         return False, reason
@@ -133,10 +139,17 @@ def parse_giver_name(raw):
     return name, ""
 
 
-def start_prompt(member, phone_raw, amount, request=None, cfg=None, giver_name=""):
-    """Send an STK prompt. Returns (attempt or None, error message)."""
+def start_prompt(member, phone_raw, amount, request=None, cfg=None, giver_name="",
+                 fund_id=None, account_ref=None):
+    """Send an STK prompt. Returns (attempt or None, error message).
+
+    ``fund_id`` and ``account_ref`` are for a pledge payment from the portal:
+    the gift is booked to the campaign's fund with the pledge's own code as
+    its reference, so pledge matching credits that pledge and no other.
+    """
     cfg = cfg or SiteConfig.get()
-    ready, reason = payment_ready(cfg)
+    for_pledge = bool(account_ref)
+    ready, reason = payment_ready(cfg, for_pledge=for_pledge)
     if not ready:
         return None, reason
     name, name_err = parse_giver_name(giver_name)
@@ -159,15 +172,19 @@ def start_prompt(member, phone_raw, amount, request=None, cfg=None, giver_name="
             member=member, created_at__gte=hour_ago).count() >= 8:
         return None, "Too many attempts on this link. Please try again in a little while."
 
+    code = (account_ref or member.match_code or "")[:16]
+    fund = fund_id or cfg.contrib_fund_id
+    if not fund:
+        return None, "No fund is set for this payment."
     attempt = ContributionAttempt.objects.create(
-        member=member, code=member.match_code, giver_name=name, phone=phone,
-        amount=amount, fund_id=cfg.contrib_fund_id,
+        member=member, code=code, giver_name=name, phone=phone,
+        amount=amount, fund_id=fund,
         status=ContributionAttempt.Status.ERROR,
         token=secrets.token_urlsafe(18)[:32],
         result_desc="Sending the prompt…",
     )
     data, err = stk_push(
-        phone, amount, member.match_code, callback_url(request, cfg), cfg)
+        phone, amount, code, callback_url(request, cfg), cfg)
     if err or not data:
         attempt.result_desc = (err or "Could not send the prompt.")[:255]
         attempt.save(update_fields=["result_desc", "updated_at"])
@@ -294,8 +311,10 @@ def _book(attempt, receipt):
         core_ref=f"STK{attempt.pk}",
         allocation_status=Transaction.Status.MANUAL,
         raw_narration=(
-            f"Personal contribution link {attempt.code} "
-            f"from {attempt.giver_name or 'giver'} ({attempt.phone})"),
+            (f"Pledge payment {attempt.code} from the member portal"
+             if attempt.code != (member.match_code or "") else
+             f"Personal contribution link {attempt.code}")
+            + f" from {attempt.giver_name or 'giver'} ({attempt.phone})"),
     )
     try:
         from pledges.services.matching import handle_new_contribution

@@ -753,11 +753,14 @@ manual step, but identity-proofing a stranger against the roll deserves its own
 design — it is the one place this feature could hand someone else's record over.
 *Priority: Medium.*
 
-**120c. Portal figures are not yet Report Engine sections.** The statement and
-receipt are bespoke templates in the portal's own design language. They read
-registry-sourced services, so they are correct, but a `ComponentSection` would let
-a member's statement and the office's member statement share one layout.
-*Priority: Medium.*
+**120c. The scheme statement is still the portal's own layout.** The church
+giving statement is now one service and one partial
+(`reports/services/member_giving.statement`, `reports/_giving_statement.html`)
+shared by the office's member statement and the portal's "My giving", so the two
+copies cannot disagree. The benevolent-scheme contribution statement and receipt
+are still bespoke portal templates. They read registry-sourced services, so they
+are correct, but moving them onto the same pattern would finish the job.
+*Priority: Low.*
 
 **120d. Bulk invitation.** Inviting a congregation one dropdown at a time is fine
 for a pilot and tedious for a rollout. An "invite everyone enrolled and active"
@@ -1046,7 +1049,7 @@ current source:
 | 56b | No benevolent sections wired into the Board Pack itself (components exist; wiring does not) | Low |
 | 119 | EAM Phases 3–7 unbuilt; asset improvements not separately datable (componentisation); design doc (`ASSET_EAM_DESIGN.md`) missing from the repo entirely | Medium |
 | 120b | No portal self-registration ("claim my record") | Medium |
-| 120c | Portal figures are not Report Engine sections | Medium |
+| 120c | Scheme statement still uses the portal's own layout | Low |
 | 120d | No bulk portal invitation | Medium |
 | 124a | No contracts module (belongs with the EAM work) | Medium |
 | 124b | No REST API (DRF decision, jointly with the assets API) | Medium |

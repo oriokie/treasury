@@ -1,0 +1,51 @@
+{% extends 'benevolent/portal/_base.html' %}{% load humanize treasury_extras %}
+{% block portal_heading %}My pledges{% endblock %}
+{% block portal_desc %}The promises you have made to church campaigns, what you have paid and what is left.{% endblock %}
+{% block portal_content %}
+<div class="pt-cards">
+  <div class="stat accent"><div class="lbl">Pledged</div><div class="val mono">{{ CURRENCY }} {{ total_pledged|money }}</div></div>
+  <div class="stat"><div class="lbl">Paid</div><div class="val mono">{{ CURRENCY }} {{ total_paid|money }}</div></div>
+  <div class="stat brass"><div class="lbl">Balance</div><div class="val mono">{{ CURRENCY }} {{ total_outstanding|money }}</div></div>
+</div>
+
+{% for r in rows %}
+<div class="panel u-mb pledge-card" id="pledge-{{ r.p.pk }}">
+  <div class="pt-row"><span class="k">Campaign</span><b>{{ r.p.campaign.name }}</b></div>
+  {% if r.p.item %}<div class="pt-row"><span class="k">Item</span><b>{{ r.p.item_quantity|floatformat:"-2" }} × {{ r.p.item.name }}</b></div>{% endif %}
+  <div class="pt-row"><span class="k">Pledged</span><b class="mono">{{ CURRENCY }} {{ r.p.amount|money }}</b></div>
+  <div class="pt-row"><span class="k">Paid</span><b class="mono">{{ CURRENCY }} {{ r.paid|money }}</b></div>
+  <div class="pt-row"><span class="k">Balance</span><b class="mono">{{ CURRENCY }} {{ r.outstanding|money }}</b></div>
+  <div class="pt-row"><span class="k">Status</span><b>{{ r.p.get_status_display }}{% if r.p.end_date %} · due {{ r.p.end_date|date:"d M Y" }}{% endif %}</b></div>
+  {% if r.payable %}
+  <form method="post" class="filter-bar u-mt-sm no-print pledge-pay">{% csrf_token %}
+    <input type="hidden" name="pledge" value="{{ r.p.pk }}">
+    <div class="fb-field"><label for="amt-{{ r.p.pk }}">Amount</label>
+      <input class="field mono" id="amt-{{ r.p.pk }}" name="amount" inputmode="numeric" value="{{ r.outstanding|floatformat:0 }}" required></div>
+    <div class="fb-field"><label for="ph-{{ r.p.pk }}">M-Pesa number</label>
+      <input class="field mono" id="ph-{{ r.p.pk }}" name="phone" inputmode="tel" value="{{ default_phone }}" placeholder="07XXXXXXXX" required></div>
+    <button class="btn btn-sm">Pay by M-Pesa</button>
+  </form>
+  {% elif r.outstanding > 0 and r.p.accepts_payment %}
+  <div class="muted u-mt-sm">To pay, use M-Pesa with account <b class="mono">{{ r.p.match_code }}</b> so the payment is credited to this pledge.</div>
+  {% endif %}
+</div>
+{% empty %}
+<div class="panel"><div class="pt-empty"><div class="big">You have no pledges on record.</div>
+  <div class="sm">If you made a pledge and it is not here, tell the office.</div></div></div>
+{% endfor %}
+
+{% if attempts %}
+<h2 class="u-mt" style="font-size:1rem">Recent payments from this page</h2>
+<div class="panel">
+<table class="table pt-stack">
+  <thead><tr><th scope="col">When</th><th scope="col">Pledge code</th><th scope="col" class="num">Amount</th><th scope="col">Result</th></tr></thead>
+  <tbody>{% for a in attempts %}<tr>
+    <td data-label="When">{{ a.created_at|date:"d M Y H:i" }}</td>
+    <td data-label="Pledge code" class="mono">{{ a.code }}</td>
+    <td data-label="Amount" class="num mono">{{ CURRENCY }} {{ a.amount|money }}</td>
+    <td data-label="Result">{{ a.get_status_display }}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}
