@@ -81,6 +81,9 @@
 .mtr .signoff .sig{border-top:1px solid var(--ink,#333);padding-top:.25rem;margin-top:2.2rem}
 @media(max-width:820px){.mtr .grid2{grid-template-columns:1fr}.mtr .kpis{grid-template-columns:1fr}
   .mtr .kpis8{grid-template-columns:repeat(2,1fr)}.mtr .signoff{grid-template-columns:1fr}}
+/* Phone width (G2): wide tables scroll inside their section instead of being cut off. */
+@media(max-width:760px){.mtr .sec>.bd,.mtr details.appendix{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .mtr .grid2>*{min-width:0}}
 @media print{.no-print{display:none}.mtr .sec{break-inside:avoid}.mtr{max-width:none}
   .mtr .page-break{page-break-before:always}}
 </style>
