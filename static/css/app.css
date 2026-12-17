@@ -540,6 +540,10 @@ details.dd > summary::-webkit-details-marker{display:none}
   border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-md);
   padding:.45rem;z-index:80;animation:rise .14s ease both}
 .dd-menu.dd-right{left:auto;right:0}
+/* A row menu inside a scrolling table floats above it (see base.html), so the
+   table's overflow box can no longer clip it on the last rows of a page. */
+.dd-menu.dd-float{position:fixed;z-index:120;overflow-y:auto}
+.dd-menu.dd-float.dd-up{animation:none}
 .dd-menu a,.dd-menu .dd-signout,.dd-menu .dd-item-btn{display:block;width:100%;text-align:left;padding:.5rem .7rem;
   border-radius:8px;color:var(--ink);font-size:.88rem;background:none;border:none;font:inherit;
   cursor:pointer;transition:background var(--t)}
