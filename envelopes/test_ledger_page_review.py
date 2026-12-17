@@ -174,3 +174,34 @@ class LedgerPageTemplateTests(TestCase):
         html = self._html(reverse("envelope_ledger_edit", args=[batch.pk]))
         self.assertIn(f"Draft #{batch.pk}", html)
         self.assertIn("function rememberBatchInUrl", html)
+
+
+class FirstSaveRetryTests(TestCase):
+    """A beacon sent while the first save is in flight has no batch id; it
+    must land in the batch that first save created, not fork a duplicate."""
+
+    def setUp(self):
+        self.u = _assistant("lr_retry")
+
+    def test_second_idless_save_reuses_the_just_created_draft(self):
+        first, created = bsvc.get_or_create_draft(self.u, None, SAB)
+        again, created2 = bsvc.get_or_create_draft(self.u, None, SAB)
+        self.assertTrue(created)
+        self.assertFalse(created2)
+        self.assertEqual(first.pk, again.pk)
+
+    def test_an_older_draft_is_not_reused(self):
+        old, _ = bsvc.get_or_create_draft(self.u, None, SAB)
+        EnvelopeBatch.objects.filter(pk=old.pk).update(
+            created_at=old.created_at - bsvc.FIRST_SAVE_RETRY_WINDOW * 2)
+        fresh, created = bsvc.get_or_create_draft(self.u, None, SAB)
+        self.assertTrue(created)
+        self.assertNotEqual(old.pk, fresh.pk)
+
+    def test_other_dates_and_people_get_their_own_batch(self):
+        mine, _ = bsvc.get_or_create_draft(self.u, None, SAB)
+        other_day, c1 = bsvc.get_or_create_draft(
+            self.u, None, SAB + dt.timedelta(days=7))
+        theirs, c2 = bsvc.get_or_create_draft(_assistant("lr_retry2"), None, SAB)
+        self.assertTrue(c1 and c2)
+        self.assertEqual(len({mine.pk, other_day.pk, theirs.pk}), 3)

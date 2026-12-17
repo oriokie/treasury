@@ -1279,6 +1279,10 @@ async function performSave(force){
     const r = await fetch(autosaveUrl, {
       method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF},
       body: JSON.stringify(payload),
+      // Lets a save started just before the tab closes still reach the
+      // server (browsers cap keepalive bodies at 64 KB; a bigger sheet
+      // simply saves as a normal request).
+      keepalive: JSON.stringify(payload).length < 60000,
     });
     let d = null;
     try{ d = await r.json(); }catch(e){ d = null; }
@@ -1347,17 +1351,16 @@ function applyServerErrors(errors){
   updateBlockingState();
 }
 
-// The autosave endpoint makes a NEW batch whenever it gets no batch id. A
-// beacon sent before the first save had come back (switch tabs within a
-// second or two of starting a fresh sheet) therefore created a second,
-// invisible copy of the sheet — and its receipt numbers then showed up as
-// "Already claimed by another open batch" on the real one. So: never beacon
-// while a save is in flight without an id, and if a beacon did create the
-// batch, reload when the page is restored so it picks that batch up.
+// The last-chance save as the page goes away. It may run while the sheet's
+// very first save is still in flight (no batch id yet); the server treats a
+// second id-less save from the same person and date within a few seconds as
+// the same sheet (batches.get_or_create_draft), so this carries the newest
+// rows into that batch instead of forking a hidden duplicate. If the page is
+// restored from the back/forward cache afterwards, reload so it picks up the
+// batch id it never heard about.
 let beaconMadeBatch = false;
 function beaconSave(){
   if(!dirty) return;
-  if(!currentBatchId && saving) return;
   clearTimeout(saveTimer);
   const payload = collectPayload();
   const form = new URLSearchParams();
