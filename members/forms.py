@@ -6,7 +6,7 @@ from .models import Member
 class MemberForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = Member
-        fields = ["name", "phone", "group", "member_type", "dev_group", "active"]
+        fields = ["name", "phone", "email", "group", "member_type", "dev_group", "active"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -1,0 +1,13 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}Households · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Households</h1>
+  <div class="sub">Families whose giving can be shown together. Add a member to a household from their own page.</div></div>
+  <div class="btn-row"><a class="btn btn-ghost" href="{% url 'member_list' %}">Members</a></div></div>
+<div class="card"><div class="table-wrap"><table class="ledger">
+  <thead><tr><th scope="col">Household</th><th scope="col" class="num">People</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead>
+  <tbody>{% for h in households %}<tr><td>{{ h.name }}</td><td class="num mono">{{ h.n }}</td>
+    <td><a class="link" href="{% url 'household_detail' h.pk %}">Family statement</a></td></tr>
+  {% empty %}<tr><td colspan="3" class="empty">No households yet. Open a member and use “Start a household”.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}

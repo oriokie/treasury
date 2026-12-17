@@ -28,7 +28,7 @@
 {% endif %}
 {% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>{{ member.name }}</h1><div class="sub">{{ member.get_group_display|default:"No group" }}{% if member.phone %} · <span class="mono">{{ member.phone|phone_for:user }}</span>{% endif %}{% if member.dev_group %} · Dev group {{ member.dev_group.label }}{% endif %}</div></div>
+<div class="page-head"><div><h1>{{ member.name }}</h1><div class="sub">{{ member.get_group_display|default:"No group" }}{% if member.phone %} · <span class="mono">{{ member.phone|phone_for:user }}</span>{% endif %}{% if member.email %} · <span>{{ member.email }}</span>{% endif %}{% if member.dev_group %} · Dev group {{ member.dev_group.label }}{% endif %}</div></div>
 <div class="btn-row">
   <a class="btn btn-ghost" href="{% url 'report_member' member.id %}">Statement</a>
   {% if can_enter_data %}<a class="btn" href="{% url 'member_edit' member.id %}">Edit</a>{% endif %}
@@ -91,6 +91,30 @@
    work handset. Every number listed here is matched when a payment arrives, so
    giving from a second line is recognised as theirs instead of going to the
    review queue. The number above stays the one receipts are addressed to. {% endcomment %}
+<div class="card u-mb" id="householdCard"><div class="bd">
+  <strong>Household</strong>
+  <span class="muted u-xs">— a family shown together on one giving statement; each person's giving stays their own</span>
+  {% if member.household %}
+  <div class="u-mt-xs"><a class="link" href="{% url 'household_detail' member.household.pk %}">{{ member.household.name }}</a>
+    <span class="muted u-xs">· {% for m in member.household.members.all %}{% if m.pk != member.pk %}<a class="link" href="{% url 'member_detail' m.pk %}">{{ m.name }}</a>{% if not forloop.last %}, {% endif %}{% endif %}{% endfor %}</span></div>
+  {% if can_enter_data %}
+  <form method="post" action="{% url 'member_household' member.pk %}" class="u-mt-xs" style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">{% csrf_token %}
+    <input class="field field-xs" name="name" value="{{ member.household.name }}" maxlength="120" aria-label="Household name">
+    <button class="btn btn-xs btn-ghost" name="action" value="rename">Rename</button>
+    <button class="btn btn-xs btn-ghost" name="action" value="leave">Remove from household</button>
+  </form>{% endif %}
+  {% else %}
+  <div class="muted u-xs u-mt-xs">Not in a household.</div>
+  {% if can_enter_data %}
+  <form method="post" action="{% url 'member_household' member.pk %}" class="u-mt-xs" style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">{% csrf_token %}
+    <input type="hidden" name="with_member" id="hhMemberId">
+    <span style="position:relative"><input class="field field-xs" id="hhMember" placeholder="Type a relative's name" autocomplete="off" aria-label="A relative already on the roll" list="hhMemberList">
+    <datalist id="hhMemberList"></datalist></span>
+    <button class="btn btn-xs btn-ghost" name="action" value="join">Join their household</button>
+    <button class="btn btn-xs btn-ghost" name="action" value="new">Start a household</button>
+  </form>{% endif %}
+  {% endif %}
+</div></div>
 <div class="card u-mb"><div class="bd">
   <strong>Other phone numbers</strong>
   <span class="muted u-xs">— also recognised when money arrives; the number above is used for receipting</span>
@@ -176,4 +200,28 @@
 {% endif %}
 </div></div>
 {% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+(function(){
+  const inp=document.getElementById("hhMember"); if(!inp) return;
+  const list=document.getElementById("hhMemberList"), hid=document.getElementById("hhMemberId");
+  let found={}, t=null;
+  inp.addEventListener("input",()=>{
+    hid.value=found[inp.value]||"";
+    clearTimeout(t); const q=inp.value.trim(); if(q.length<2) return;
+    t=setTimeout(async()=>{
+      const d=await (await fetch("{% url 'member_search' %}?q="+encodeURIComponent(q))).json();
+      list.textContent=""; found={};
+      (d.results||[]).forEach(r=>{ if(r.id==={{ member.pk }}) return;
+        // Two relatives can share a name, so each option carries something
+        // that tells them apart, and maps to its own member id.
+        const extra=[r.phone, r.dev_group_label].filter(Boolean).join(", ")||("member #"+r.id);
+        const label=r.name+" ("+extra+")";
+        const o=document.createElement("option"); o.value=label; list.appendChild(o); found[label]=r.id; });
+      hid.value=found[inp.value]||"";
+    },200);
+  });
+})();
+</script>
 {% endblock %}
