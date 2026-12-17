@@ -202,6 +202,20 @@ def record_batch(*, header, lines, user, auto_approve=False,
     rather than exclusive — a treasurer may pay most of a stack in one transfer
     and one item separately.
     """
+    # #139: lines paid from petty cash must fit in the float. The float lock is
+    # taken first (this function's transaction is the outermost one), the
+    # balances are read, and if the stack would overdraw the tin the whole
+    # batch is rolled back by raising.
+    from . import petty_guard
+    petty_dates = {(_line_or_header(ln, header, "date") or header["date"])
+                   for ln in lines if (ln.get("description") or "").strip()
+                   and ln.get("amount") and _line_petty(ln, header)}
+    before = {}
+    if petty_dates and petty_guard.enabled():
+        from cashbook.models import BalanceLock
+        from .locks import PETTY_FLOAT
+        BalanceLock.objects.select_for_update().get_or_create(name=PETTY_FLOAT)
+        before = petty_guard.snapshot(petty_dates)
     created = []
     principals = []
     for line in lines:
@@ -242,4 +256,11 @@ def record_batch(*, header, lines, user, auto_approve=False,
         user=user, auto_approve=auto_approve)
     if batch_charge is not None:
         created.append(batch_charge)
+    refusal = petty_guard.overdrawn(before)
+    if refusal:
+        raise PettyFloatShort(refusal)
     return created
+
+
+class PettyFloatShort(ValueError):
+    """Raised inside a write to roll it back: the petty float can't cover it."""
