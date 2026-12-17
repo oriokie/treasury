@@ -22,7 +22,7 @@
 
 <div class="panel u-mb"><table class="ledger compact" id="proposalLines">
   <thead><tr><th>Line</th><th>Category</th><th>Quarter</th><th class="num">Last year</th><th class="num">Proposed</th><th>Note</th></tr></thead>
-  <tbody>{% for ln in lines %}<tr><td>{{ ln.name }}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.quarter|default:"—" }}</td>
+  <tbody>{% for ln in lines %}<tr><td>{{ ln.name }}{% if ln.source_fund_id %}<div class="muted small">Funded by {{ ln.source_fund.name }}</div>{% endif %}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.quarter|default:"—" }}</td>
     <td class="num mono muted">{% if ln.prior is not None %}{{ ln.prior|money }}{% else %}—{% endif %}</td>
     <td class="num mono">{{ ln.amount|money }}</td><td class="muted">{{ ln.note }}</td></tr>{% endfor %}</tbody>
   <tfoot><tr><th colspan="4">Total</th><th class="num mono">{{ p.total|money }}</th><th></th></tr></tfoot>

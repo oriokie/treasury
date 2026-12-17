@@ -67,6 +67,10 @@ def resubmit(req, *, user, **fields):
     for k, v in fields.items():
         setattr(req, k, v)
     was_returned = req.status == S.RETURNED
+    # Same rule as a new claim: a claim is for money already spent, so it
+    # must carry its receipt, also when an advance request is turned into one.
+    if req.kind == FundRequest.Kind.CLAIM and not files and not req.attachments.exists():
+        raise RequestError("Attach the receipt: a claim can't be sent without one.")
     req.status = S.SUBMITTED
     req.save()
     add_files(req, files, user)
@@ -112,11 +116,28 @@ def return_request(req, user, reason):
     tell_requester(req, f"Your {_what(req)} was returned: {reason}")
 
 
+def _lock_for_payment(req, user, kind):
+    """Re-read the request under a row lock and check it may be paid by this
+    user. Recording the payment approves a waiting request, so the same rules
+    as ``approve`` apply: never your own, and only an approver may approve.
+    Two people recording the same request at once: the second waits here,
+    then finds it already linked and is refused."""
+    from core import roles
+    locked = FundRequest.objects.select_for_update().get(pk=req.pk)
+    if locked.kind != kind or locked.expense_id or locked.advance_id or not locked.is_open:
+        raise RequestError("This request has already been paid or closed.")
+    if locked.requested_by_id == user.pk:
+        raise RequestError("You can't pay your own request. Ask another treasurer.")
+    if locked.status == S.SUBMITTED and not roles.can_approve(user):
+        raise RequestError("A treasurer must approve this request before it is paid.")
+    return locked
+
+
 @transaction.atomic
 def link_expense(req, exp, user):
-    """The treasurer recorded the claim as an expense."""
-    if req.kind != FundRequest.Kind.CLAIM or req.expense_id or not req.is_open:
-        raise RequestError("This request can't be linked to an expense.")
+    """The treasurer recorded the claim as an expense. Call it in the same
+    transaction that saves the expense, so a refusal leaves no expense."""
+    req = _lock_for_payment(req, user, FundRequest.Kind.CLAIM)
     req.expense = exp
     if req.status == S.SUBMITTED:
         req.status = S.APPROVED
@@ -133,8 +154,7 @@ def link_expense(req, exp, user):
 @transaction.atomic
 def link_advance(req, adv, user):
     """The treasurer issued the advance: the money is out, so it is paid."""
-    if req.kind != FundRequest.Kind.ADVANCE or req.advance_id or not req.is_open:
-        raise RequestError("This request can't be linked to an advance.")
+    req = _lock_for_payment(req, user, FundRequest.Kind.ADVANCE)
     req.advance = adv
     req.status = S.PAID
     req.paid_at = timezone.now()

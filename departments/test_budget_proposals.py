@@ -159,3 +159,51 @@ class BudgetProposalTests(TestCase):
         self.assertContains(r, 'id="navLeaderBudget"')
         self.assertContains(self.client.get(reverse("leader_budget_proposal", args=[p.pk])),
                             'id="recallProposal"')
+
+
+class BudgetProposalFollowUpTests(BudgetProposalTests):
+    """Review follow-ups: funding sources survive approval, an over-long
+    proposal is refused rather than cut, and a stale recall can't reopen an
+    approved version."""
+
+    def test_funding_source_is_kept_through_approval(self):
+        lcb = Department.objects.create(name="Local Church Budget", slug="bp-lcb",
+                                        fund_type=Department.FundType.LOCAL)
+        BudgetLine.objects.filter(name="Camp").update(source_fund=lcb)
+        self._open()
+        p = BudgetProposal.objects.get()
+        camp = p.lines.get(name="Camp")
+        self.assertEqual(camp.source_fund, lcb)
+        # the leader's form carries it through a save
+        page = self.client.get(reverse("leader_budget_proposal", args=[p.pk]))
+        self.assertContains(page, f'name="line_source" value="{lcb.pk}"')
+        self.client.post(reverse("leader_budget_proposal", args=[p.pk]), {
+            "action": "submit", "line_name": ["Camp", "Snacks"],
+            "line_amount": ["600", "300"], "line_category": ["", ""],
+            "line_quarter": ["", ""], "line_note": ["", ""],
+            "line_source": [str(lcb.pk), ""], "note": ""})
+        p.refresh_from_db()
+        self.client.force_login(self.tr)
+        svc.approve(p, self.tr)
+        line = BudgetLine.objects.get(budget__year=NEXT, name="Camp")
+        self.assertEqual(line.source_fund, lcb)
+        self.assertIsNone(BudgetLine.objects.get(budget__year=NEXT, name="Snacks").source_fund)
+
+    def test_too_many_lines_are_refused_not_dropped(self):
+        self._open()
+        p = BudgetProposal.objects.get()
+        n = svc.MAX_LINES + 1
+        self.client.post(reverse("leader_budget_proposal", args=[p.pk]), {
+            "action": "save", "line_name": [f"L{i}" for i in range(n)],
+            "line_amount": ["1"] * n, "line_category": [""] * n,
+            "line_quarter": [""] * n, "line_note": [""] * n, "note": ""})
+        self.assertEqual(sorted(p.lines.values_list("name", flat=True)), ["Camp", "Snacks"])
+
+    def test_stale_recall_cannot_reopen_an_approved_version(self):
+        self._open()
+        p = self._lines()
+        stale = BudgetProposal.objects.get(pk=p.pk)      # loaded before approval
+        svc.approve(BudgetProposal.objects.get(pk=p.pk), self.tr)
+        with self.assertRaises(svc.ProposalError):
+            svc.recall(stale)
+        self.assertEqual(BudgetProposal.objects.get(pk=p.pk).status, S.APPROVED)

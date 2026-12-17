@@ -103,8 +103,11 @@ def _review_queue(request):
     from giving.models import Transaction
     if not (_view_allows(ReviewQueueView, request) and roles.can_allocate(request.user)):
         return None
+    # Same rows as ReviewQueueView.get_queryset: credits already receipted by
+    # envelope or marked as a paper receipt are done and not on that page.
     qs = Transaction.objects.filter(allocation_status=Transaction.Status.REVIEW,
-                                    direction=Transaction.Direction.CREDIT)
+                                    direction=Transaction.Direction.CREDIT,
+                                    processed_via_envelope=False, manual_receipt=False)
     url = reverse("queue")
     return ("queue", "Review queue", url, "Allocate", qs, "date",
             lambda t: (_txn_label(t), _txn_detail(t), t.date, url, t.amount))
@@ -299,7 +302,9 @@ def _portal_requests(request):
 def _benevolent_tasks(request):
     from benevolent.models import BenevolentTask
     from benevolent.views_exceptions import TaskListView
-    if not _view_allows(TaskListView, request):
+    # Auditors may read the task list but cannot resolve a task, so the tasks
+    # are only work waiting on someone who can.
+    if not (_view_allows(TaskListView, request) and roles.can_manage_benevolent(request.user)):
         return None
     qs = BenevolentTask.objects.filter(status=BenevolentTask.Status.OPEN)
     url = reverse("benevolent_task_list")
@@ -330,7 +335,7 @@ SOURCES = (_review_queue, _sabbath, _held, _nameless, _debits, _contrib_attempts
            _portal_requests, _benevolent_tasks, _intake)
 
 
-def build_inbox(request, per_source=50, count_only=False):
+def build_inbox(request, per_source=50, count_only=False, order="oldest"):
     """Every source the user may act on, each with its true total and up to
     ``per_source`` items (oldest first). Sources with nothing waiting are
     left out. ``count_only`` skips the amounts and rows: one COUNT a source."""
@@ -357,10 +362,18 @@ def build_inbox(request, per_source=50, count_only=False):
             out.append(src)
             continue
         model = getattr(qs, "model", None)
-        if model is not None and any(f.name == "amount" for f in model._meta.fields):
+        has_amount = model is not None and any(f.name == "amount" for f in model._meta.fields)
+        if has_amount:
             src.amount = qs.aggregate(s=Sum("amount"))["s"] or Decimal(0)
-        rows = qs.order_by(order_field, "pk")[:per_source] if hasattr(qs, "order_by") \
-            else list(qs)[:per_source]
+        # The cap applies after the requested ordering, so "largest first"
+        # lists a source's largest items, not the largest of its oldest 50.
+        if hasattr(qs, "order_by"):
+            keys = (order_field, "pk")
+            if order == "largest" and has_amount:
+                keys = ("-amount",) + keys
+            rows = qs.order_by(*keys)[:per_source]
+        else:
+            rows = list(qs)[:per_source]
         for obj in rows:
             title, detail, when, item_url, amount = to_item(obj)
             src.items.append(InboxItem(source=key, title=title, detail=detail,
