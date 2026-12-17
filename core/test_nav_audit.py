@@ -38,8 +38,10 @@ class NavAuditTests(TestCase):
 
     def test_report_index_dedup(self):
         idx = self.c.get("/reports/").content.decode()
-        # exactly one report card links to the board report (plus the nav link)
-        self.assertEqual(idx.count('href="/reports/board/"'), 2)  # 1 nav + 1 card
+        # exactly one report card links to the board report, plus the Reports
+        # menu link and the treasurer's "Most used" shortcut (B4)
+        self.assertEqual(idx.count('href="/reports/board/"'), 3)
+        self.assertEqual(idx.count('href="/reports/board/" data-short'), 1)
         self.assertIn("Fund movement summary", idx)
         self.assertIn("Reconciliation summary", idx)
 
