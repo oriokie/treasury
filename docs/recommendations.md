@@ -746,13 +746,6 @@ existing `notify` service (SMS/email) plus an in-portal inbox refreshed on page
 load. Genuine push (websocket / web push / HTMX SSE) is a new transport, not a
 portal feature, and was left out rather than half-built. *Priority: Low.*
 
-**120b. Self-registration for the portal.** Access is granted by an officer from
-`portal_admin_accounts`. A member-initiated "claim my record" flow (verify by the
-phone number already on the roll, then set a password) would remove the last
-manual step, but identity-proofing a stranger against the roll deserves its own
-design — it is the one place this feature could hand someone else's record over.
-*Priority: Medium.*
-
 **120c. The scheme statement is still the portal's own layout.** The church
 giving statement is now one service and one partial
 (`reports/services/member_giving.statement`, `reports/_giving_statement.html`)
@@ -761,10 +754,6 @@ copies cannot disagree. The benevolent-scheme contribution statement and receipt
 are still bespoke portal templates. They read registry-sourced services, so they
 are correct, but moving them onto the same pattern would finish the job.
 *Priority: Low.*
-
-**120d. Bulk invitation.** Inviting a congregation one dropdown at a time is fine
-for a pilot and tedious for a rollout. An "invite everyone enrolled and active"
-action with a dry run is the obvious next step. *Priority: Medium.*
 
 **120f. Two-factor for member logins.** `TwoFactorMiddleware` supports members
 already (it is role-agnostic), but `require_2fa_for_treasurers` has no member
@@ -1048,9 +1037,7 @@ current source:
 | 31 | Executive/leader dashboards still compute figures inline (consolidation) | Medium |
 | 56b | No benevolent sections wired into the Board Pack itself (components exist; wiring does not) | Low |
 | 119 | EAM Phases 3–7 unbuilt; asset improvements not separately datable (componentisation); design doc (`ASSET_EAM_DESIGN.md`) missing from the repo entirely | Medium |
-| 120b | No portal self-registration ("claim my record") | Medium |
 | 120c | Scheme statement still uses the portal's own layout | Low |
-| 120d | No bulk portal invitation | Medium |
 | 124a | No contracts module (belongs with the EAM work) | Medium |
 | 124b | No REST API (DRF decision, jointly with the assets API) | Medium |
 | 124c | No cross-supplier dashboard / ageing summary | Medium |

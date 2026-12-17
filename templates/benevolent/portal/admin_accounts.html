@@ -40,6 +40,38 @@
   </form>
 </div>
 
+<div class="panel u-mb" id="bulkInvite">
+  <h3>Invite everyone enrolled</h3>
+  {% if bulk %}
+  <form method="get" class="filter-bar no-print u-mb-sm">
+    <input type="hidden" name="bulk" value="1">
+    <select class="field" name="scheme"><option value="">All schemes</option>
+      {% for s in schemes %}<option value="{{ s.pk }}" {% if bulk_scheme and bulk_scheme.pk == s.pk %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
+    <button class="btn btn-ghost btn-sm">Preview</button>
+  </form>
+  <p class="muted">Dry run: nothing has been sent. <b>{{ bulk.invite|length }}</b> member{{ bulk.invite|length|pluralize }} would be invited{% if bulk.invite %}, and each gets an invitation message{% endif %}. {{ bulk.skipped|length }} would be skipped.</p>
+  {% if bulk.invite %}
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="scheme" value="{{ bulk_scheme.pk|default:'' }}">
+    <table class="table u-mb-sm"><thead><tr><th scope="col">Invite</th><th scope="col">Member</th><th scope="col">Phone</th></tr></thead><tbody>
+    {% for m in bulk.invite %}<tr><td><input type="checkbox" name="member" value="{{ m.pk }}" checked aria-label="Invite {{ m.name }}"></td><td>{{ m.name }}</td><td class="mono">{{ m.phone|default:m.receipt_phone }}</td></tr>{% endfor %}
+    </tbody></table>
+    <button class="btn btn-sm" name="action" value="bulk_invite">Invite the ticked members</button>
+  </form>
+  {% endif %}
+  {% if bulk.skipped %}
+  <details class="u-mt-sm"><summary>Skipped ({{ bulk.skipped|length }})</summary>
+    <table class="table"><thead><tr><th scope="col">Member</th><th scope="col">Why</th></tr></thead><tbody>
+    {% for m, why in bulk.skipped %}<tr><td>{{ m.name }}</td><td>{{ why }}</td></tr>{% endfor %}
+    </tbody></table></details>
+  {% endif %}
+  {% else %}
+  <p class="muted">Give every member enrolled in a scheme a login in one step. You see who
+    would be invited, and who would be skipped and why, before anything is sent.</p>
+  <a class="btn btn-ghost btn-sm" href="?bulk=1#bulkInvite">Preview the invitations</a>
+  {% endif %}
+</div>
+
 <div class="panel">
 <table class="table">
   <thead><tr><th>Member</th><th>Username</th><th>Status</th><th>Invited</th><th>Last seen</th><th class="no-print">Action</th></tr></thead>

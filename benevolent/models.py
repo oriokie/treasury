@@ -1949,5 +1949,5 @@ from benevolent.models_public import (  # noqa: E402,F401
 # The member self-service portal. See models_portal for why it is four models
 # and not a parallel copy of the scheme's workflow.
 from benevolent.models_portal import (  # noqa: E402,F401
-    MemberAccount, PortalAccessLog, PortalDocument, PortalRequest,
-    PortalRequestMessage)
+    MemberAccount, PortalAccessLog, PortalClaimCode, PortalDocument,
+    PortalRequest, PortalRequestMessage)

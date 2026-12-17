@@ -69,6 +69,15 @@ class PortalAccountListView(PortalAdminMixin, TemplateView):
             (label, MemberAccount.objects.filter(status=value).count())
             for value, label in MemberAccount.Status.choices]
         # members enrolled in a scheme who have no portal account yet
+        # Bulk invitation (D2): ?bulk=1 shows the dry run, scheme optional.
+        if self.request.GET.get("bulk"):
+            from .models import BenevolentScheme
+            from .services import portal_claim
+            scheme = BenevolentScheme.objects.filter(
+                pk=self.request.GET.get("scheme") or 0).first()
+            ctx["bulk"] = portal_claim.bulk_plan(scheme)
+            ctx["bulk_scheme"] = scheme
+            ctx["schemes"] = BenevolentScheme.objects.order_by("name")
         ctx["uninvited"] = (Member.objects
                             .filter(scheme_memberships__isnull=False,
                                     portal_account__isnull=True)
@@ -78,6 +87,8 @@ class PortalAccountListView(PortalAdminMixin, TemplateView):
     def post(self, request, *args, **kwargs):
         from members.models import Member
         action = request.POST.get("action")
+        if action == "bulk_invite":
+            return self._bulk_invite(request)
         try:
             if action == "invite":
                 member = get_object_or_404(Member, pk=request.POST.get("member"))
@@ -110,6 +121,26 @@ class PortalAccountListView(PortalAdminMixin, TemplateView):
                     messages.error(request, "Unknown action.")
         except ValidationError as exc:
             messages.error(request, "; ".join(exc.messages))
+        return redirect("portal_admin_accounts")
+
+
+    def _bulk_invite(self, request):
+        from .models import BenevolentScheme
+        from .services import portal_claim
+        scheme = BenevolentScheme.objects.filter(pk=request.POST.get("scheme") or 0).first()
+        ids = [int(x) for x in request.POST.getlist("member") if str(x).isdigit()]
+        if not ids:
+            messages.error(request, "Nobody was selected to invite.")
+            return redirect("portal_admin_accounts")
+        invited, refused = portal_claim.bulk_invite(ids, actor=request.user, scheme=scheme)
+        if invited:
+            messages.success(request, f"Invited {len(invited)} member"
+                             f"{'' if len(invited) == 1 else 's'}. Each can set a "
+                             "password with “forgot password”.")
+        if refused:
+            messages.warning(request, f"{len(refused)} not invited: " + "; ".join(
+                f"{m.name} ({why})" for m, why in refused[:10])
+                + (" …" if len(refused) > 10 else ""))
         return redirect("portal_admin_accounts")
 
 

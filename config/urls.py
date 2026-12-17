@@ -6,6 +6,7 @@ from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_not_required
 from accounts import views as accounts_views
 from accounts import password_reset as self_reset_views
+from benevolent import views_claim as benevolent_claim_views
 
 from core.views import DashboardView
 from accounts.auth import TwoFactorLoginView
@@ -22,6 +23,13 @@ urlpatterns = [
     path("accounts/forgot-password/",
          login_not_required(self_reset_views.SelfPasswordResetRequestView.as_view()),
          name="self_reset_request"),
+    # A member opening their own portal login from the roll's phone number (D2).
+    path("accounts/portal-claim/",
+         login_not_required(benevolent_claim_views.PortalClaimStartView.as_view()),
+         name="portal_claim_start"),
+    path("accounts/portal-claim/verify/",
+         login_not_required(benevolent_claim_views.PortalClaimVerifyView.as_view()),
+         name="portal_claim_verify"),
     path("accounts/forgot-password/verify/",
          login_not_required(self_reset_views.SelfPasswordResetVerifyView.as_view()),
          name="self_reset_verify"),
