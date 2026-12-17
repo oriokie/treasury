@@ -51,6 +51,43 @@ class SummaryTests(Fixture):
         self.assertEqual(gs.sms_parts("a" * 160), 1)
         self.assertEqual(gs.sms_parts("a" * 161), 2)
         self.assertEqual(gs.sms_parts("ş" * 71), 2)
+        # GSM extension characters take two places each
+        self.assertEqual(gs.sms_parts("a" * 158 + "{}"), 2)
+        self.assertEqual(gs.sms_parts("a" * 156 + "{}"), 1)
+        # an emoji outside the basic plane is two UTF-16 units
+        self.assertEqual(gs.sms_parts("😀" * 35), 1)
+        self.assertEqual(gs.sms_parts("😀" * 36), 2)
+
+    def test_a_reserved_summary_is_not_sent_twice(self):
+        cfg = SiteConfig.get()
+        cfg.sms_enabled = True
+        cfg.sms_api_key, cfg.sms_partner_id, cfg.sms_shortcode = "k", "p", "C"
+        cfg.save()
+        start, end, label = gs.period_for("quarter", 2026, 1)
+        # Another Send has already claimed Ruth and is talking to the provider.
+        GivingSummaryLog.objects.create(member=self.ruth, start=start, end=end,
+                                        channel="SMS", total=Decimal("1500"),
+                                        ok=False, detail=gs.SENDING)
+        sent = SmsLog(to="x", message="m", status=SmsLog.Status.SENT)
+        with mock.patch("core.services.sms.send_sms", return_value=sent) as send:
+            gs.send(start, end, label, gs.CHANNEL_SMS, [self.ruth.pk], cfg=cfg)
+        send.assert_not_called()
+
+    def test_a_failed_send_can_be_retried(self):
+        cfg = SiteConfig.get()
+        cfg.sms_enabled = True
+        cfg.sms_api_key, cfg.sms_partner_id, cfg.sms_shortcode = "k", "p", "C"
+        cfg.save()
+        start, end, label = gs.period_for("quarter", 2026, 1)
+        failed = SmsLog(to="x", message="m", status=SmsLog.Status.FAILED)
+        ok = SmsLog(to="x", message="m", status=SmsLog.Status.SENT)
+        with mock.patch("core.services.sms.send_sms", return_value=failed):
+            self.assertEqual(gs.send(start, end, label, gs.CHANNEL_SMS, [self.ruth.pk],
+                                     cfg=cfg), (0, 1))
+        with mock.patch("core.services.sms.send_sms", return_value=ok) as send:
+            self.assertEqual(gs.send(start, end, label, gs.CHANNEL_SMS, [self.ruth.pk],
+                                     cfg=cfg), (1, 0))
+        self.assertEqual(send.call_count, 1)
 
     def test_plan_routes_counts_and_costs_without_sending(self):
         cfg = SiteConfig.get()

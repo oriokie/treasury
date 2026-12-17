@@ -210,6 +210,10 @@ def record_batch(*, header, lines, user, auto_approve=False,
     petty_dates = {(_line_or_header(ln, header, "date") or header["date"])
                    for ln in lines if (ln.get("description") or "").strip()
                    and ln.get("amount") and _line_petty(ln, header)}
+    # The shared transaction charge is recorded on the header's date and draws
+    # on the float when the header says petty cash, whatever the lines' dates.
+    if shared_charge and Decimal(str(shared_charge)) > 0 and header.get("paid_from_petty_cash"):
+        petty_dates.add(header["date"])
     before = {}
     if petty_dates and petty_guard.enabled():
         from cashbook.models import BalanceLock
