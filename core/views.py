@@ -627,7 +627,34 @@ class DepartmentBalanceView(DataEntryRequiredMixin, View):
         # enforcing another is how a treasurer gets refused by a balance the
         # page told them they had.
         p = spendable_balance_parts(dept)
+        budget = None
+        from core.models import SiteConfig
+        if SiteConfig.get().warn_budget_overspend:
+            import datetime as _dt
+            from reports.services.budget import fund_budget_position
+            try:
+                year = int(request.GET.get("year") or _dt.date.today().year)
+            except ValueError:
+                year = _dt.date.today().year
+            # On an edit the page passes the expense's id, so it and its linked
+            # charge are left out, exactly as the save-time check does.
+            exclude = []
+            try:
+                eid = int(request.GET.get("exclude") or 0)
+            except ValueError:
+                eid = 0
+            if eid:
+                from cashbook.models import Expense
+                exclude = [eid] + list(Expense.objects.filter(charge_for_id=eid)
+                                       .values_list("pk", flat=True))
+            pos = fund_budget_position(dept, year, exclude_expense_id=exclude or None)
+            if pos:
+                budget = {"fund": pos["fund"].name, "year": pos["year"],
+                          "budget": float(pos["budget"]), "spent": float(pos["spent"]),
+                          "pending": float(pos["pending"]),
+                          "available": float(pos["available"])}
         return JsonResponse({
+            "budget": budget,
             "ok": True, "name": dept.name,
             "fund_type": "Trust" if dept.is_trust else "Local",
             "opening": float(p["opening"] or 0),

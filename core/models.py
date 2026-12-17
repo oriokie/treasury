@@ -284,6 +284,11 @@ class SiteConfig(models.Model):
         default=True,
         help_text="Block expenses that would take a fund's available balance negative. "
                   "Treasurers may override with a logged note; assistants are always blocked.")
+    warn_budget_overspend = models.BooleanField(
+        default=False,
+        help_text="Show the budget left for the year on the expense screen, and ask "
+                  "for confirmation before recording an expense that would take the "
+                  "fund over its annual budget. A warning only: nothing is blocked.")
     enforce_petty_float = models.BooleanField(
         default=True,
         help_text="Block petty cash disbursements that exceed the float on hand.")

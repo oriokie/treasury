@@ -12,7 +12,8 @@ from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from core.utils import block_if_locked as _block_if_locked, PrefPaginationMixin
 from core.permissions import DataEntryRequiredMixin, ReadAccessMixin, TreasurerRequiredMixin, AdvanceAccessMixin, PaymentViewMixin, PaymentReportMixin
 from core.utils import sabbath_week_of
-from decimal import InvalidOperation
+from decimal import Decimal, InvalidOperation
+from django.db.models import Sum
 from django.core.exceptions import ValidationError
 
 
@@ -367,6 +368,51 @@ class ExpenseListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         return ctx
 
 
+def _own_and_charge_ids(exp):
+    """An expense and the charges linked to it: what an edit replaces."""
+    if not exp.pk:
+        return []
+    return [exp.pk] + list(Expense.objects.filter(charge_for_id=exp.pk)
+                           .values_list("pk", flat=True))
+
+
+def _budget_overspend(exp, exclude_expense_id=None, charge=None):
+    """The budget position when this expense would take its fund past the
+    year's budget, else None. Only when Settings → Approvals → "warn before
+    going over budget" is on (off by default). Counts what is already pending
+    as committed, so two pending claims can't each look affordable."""
+    from core.models import SiteConfig
+    if not SiteConfig.get().warn_budget_overspend or not exp.department_id:
+        return None
+    from reports.services.budget import fund_budget_position
+    pos = fund_budget_position(exp.department, exp.date.year,
+                               exclude_expense_id=exclude_expense_id)
+    # The charge is recorded as its own expense on the same fund and year, so
+    # it is part of what this save commits against the budget.
+    proposed = Decimal(str(exp.amount or 0)) + Decimal(str(charge or 0))
+    if pos is None or proposed <= pos["available"]:
+        return None
+    pos["over_by"] = proposed - pos["available"]
+    pos["proposed"] = proposed
+    return pos
+
+
+def _budget_warning_response(view, form, pos):
+    messages.warning(
+        view.request,
+        f"Not saved yet: this takes {pos['fund'].name} "
+        f"{pos['over_by']:,.2f} over its {pos['year']} budget "
+        f"(budget {pos['budget']:,.2f}, spent {pos['spent']:,.2f}, "
+        f"pending {pos['pending']:,.2f}). Tick “record it anyway” and save again "
+        f"to go ahead.")
+    ctx = view.get_context_data(form=form)
+    ctx["budget_warning"] = pos
+    # A balance override already ticked on the previous screen is carried
+    # forward, so the two questions never send the user round in a loop.
+    ctx["overspend_warning"] = bool(view.request.POST.get("override_balance"))
+    return view.render_to_response(ctx)
+
+
 class ExpenseCreate(DataEntryRequiredMixin, CreateView):
     model = Expense
     form_class = ExpenseForm
@@ -487,6 +533,11 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
                 messages.warning(self.request,
                     f"Override: {exp.department.name} taken below zero by "
                     f"{exp.recorded_by if False else self.request.user.username}.")
+        # Budget warning (setting, off by default): asks, never blocks.
+        if not self.request.POST.get("confirm_over_budget"):
+            pos = _budget_overspend(exp, charge=form.cleaned_data.get("charge"))
+            if pos:
+                return _budget_warning_response(self, form, pos)
         exp.recorded_by = self.request.user
         exp.sabbath_week = sabbath_week_of(exp.date)
         issue_now = bool(self.request.POST.get("issue_payment"))
@@ -672,6 +723,20 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
                 messages.warning(self.request,
                     "Amount or fund changed — the expense was returned to pending "
                     "approval and must be re-approved.")
+        own_ids = _own_and_charge_ids(exp)
+        new_charge = Decimal(str(form.cleaned_data.get("charge") or 0))
+        old_charge = (Expense.objects.filter(charge_for_id=exp.pk)
+                      .aggregate(t=Sum("amount"))["t"] or Decimal(0)) if exp.pk else Decimal(0)
+        if not self.request.POST.get("confirm_over_budget") and original and (
+                original.amount != exp.amount
+                or original.department_id != exp.department_id
+                or original.date.year != exp.date.year
+                or old_charge != new_charge):
+            # The edit replaces the expense and its linked charge, so both are
+            # left out of the position and the new pair weighed together.
+            pos = _budget_overspend(exp, exclude_expense_id=own_ids, charge=new_charge)
+            if pos:
+                return _budget_warning_response(self, form, pos)
         exp.sabbath_week = sabbath_week_of(exp.date)
         # #139: an approved/paid expense that now draws on the petty float (newly
         # ticked, re-dated, or a bigger charge) must fit in it. Its own current
