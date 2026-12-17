@@ -255,3 +255,89 @@ class OutstandingReportTests(TestCase):
         # before the cheque was written there is nothing outstanding
         r = self.client.get(self.url, {"as_of": "2026-02-01", "export": "csv"})
         self.assertNotIn(b"C1", r.content)
+
+
+class CodexFollowUpTests(TestCase):
+    def setUp(self):
+        self.tr = _user("cx_tr", TREASURER)
+        self.client.force_login(self.tr)
+        self.dept = Department.objects.create(name="Works", fund_type="LOCAL")
+        self.url = reverse("payment_register")
+
+    def test_part_payment_does_not_mark_expense_paid(self):
+        e = _expense(self.dept, self.tr, amount="500")
+        p = _inst(e, status="ISSUED", amount=Decimal("100"),
+                  date_issued=dt.date(2026, 7, 1))
+        self.client.post(self.url, {"action": "clear", "pk": p.pk, "on": "2026-07-05"})
+        e.refresh_from_db()
+        self.assertEqual(e.status, Expense.Status.APPROVED)
+
+    def test_deep_linked_expense_outside_picker_window_is_offered(self):
+        from cashbook import views
+        old = _expense(self.dept, self.tr, description="OLD-VOUCHER",
+                       date=dt.date(2020, 1, 1))
+        orig = views.payable_expenses_for_register
+        try:
+            # simulate a full window that excludes the old voucher
+            views.payable_expenses_for_register = (
+                lambda limit=300, only_id=None:
+                orig(limit=None, only_id=only_id) if only_id else Expense.objects.none())
+            r = self.client.get(self.url, {"for_kind": "EXPENSE", "for_id": old.id})
+        finally:
+            views.payable_expenses_for_register = orig
+        self.assertContains(r, "OLD-VOUCHER")
+
+
+class ImportAndBankAccountTests(TestCase):
+    def setUp(self):
+        self.tr = _user("ib_tr", TREASURER)
+        self.client.force_login(self.tr)
+        self.dept = Department.objects.create(name="Works", fund_type="LOCAL")
+        self.url = reverse("payment_register")
+
+    def _cheque_exp(self, voucher, status=Expense.Status.PAID, **kw):
+        e = _expense(self.dept, self.tr, status=status, voucher_no=voucher, **kw)
+        if status == Expense.Status.PAID:
+            e.paid_date = dt.date(2026, 7, 3)
+            e.save()
+        return e
+
+    def test_preview_skips_bank_matched_and_covered_and_defaults_status(self):
+        from giving.models import Transaction
+        paid = self._cheque_exp("000501")
+        approved = self._cheque_exp("000502", status=Expense.Status.APPROVED)
+        covered = self._cheque_exp("000503")
+        _inst(covered, status="ISSUED", instrument_number="X9",
+              date_issued=dt.date(2026, 7, 1))
+        matched = self._cheque_exp("000504")
+        matched.bank_transaction = Transaction.objects.create(
+            date=dt.date(2026, 7, 4), amount=matched.amount, direction="DEBIT",
+            channel="BANK")
+        matched.save()
+        rows = {r["number"]: r for r in
+                self.client.get(self.url, {"import": "1"}).context["import_rows"]}
+        self.assertEqual(set(rows), {"000501", "000502"})
+        self.assertEqual(rows["000501"]["cleared"], dt.date(2026, 7, 3))
+        self.assertIsNone(rows["000502"]["cleared"])
+
+    def test_import_only_ticked_rows_with_history_and_chosen_status(self):
+        a = self._cheque_exp("000601")
+        b = self._cheque_exp("000602")
+        self.client.post(self.url, {"action": "sync", "pick": f"e{a.pk}",
+                                    f"num_e{a.pk}": "601", f"st_e{a.pk}": "CLEARED",
+                                    f"on_e{a.pk}": "2026-07-03"})
+        inst = PaymentInstrument.objects.get(expense=a)
+        self.assertEqual(inst.instrument_number, "601")
+        self.assertEqual(inst.status, "CLEARED")
+        self.assertEqual(inst.date_cleared, dt.date(2026, 7, 3))
+        self.assertIn("Imported from records", inst.events.first().comment)
+        self.assertFalse(PaymentInstrument.objects.filter(expense=b).exists())
+
+    def test_payments_default_to_the_default_bank_account(self):
+        from statements.models import BankAccount
+        acct = BankAccount.objects.create(name="Main", is_default=True)
+        BankAccount.objects.create(name="Dev")
+        p = _inst(_expense(self.dept, self.tr))
+        self.assertEqual(p.bank_account, acct)
+        cash = _inst(_expense(self.dept, self.tr), method="CASH")
+        self.assertIsNone(cash.bank_account)
