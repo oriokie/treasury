@@ -512,6 +512,47 @@ def balance_drift(account):
             if row["drift"] is not None and row["drift"] != 0]
 
 
+def drift_breaks(account, limit=10):
+    """Where the register's running balance first parts from the bank's, and
+    by how much — one entry per gap rather than one per line.
+
+    `balance_drift` lists every line whose running balance disagrees with the
+    bank's. A single missing line makes every line after it disagree, so a
+    register missing one KES 500 gift at the start of the month reports
+    "1,536 lines" — which says nothing about where to look. A break is a line
+    whose drift differs from the drift on the last line the bank printed a
+    balance for: the gap sits between those two lines, and the change is its
+    size.
+
+    ``change`` is ours minus the bank's. Negative: the bank shows more money
+    than the register adds up to (a credit the register lacks, or a debit it
+    holds twice). Positive: the register adds up to more (a credit held twice,
+    or a debit it lacks). A break followed by an equal and opposite one on the
+    same day is usually lines of one day held in a different order.
+    """
+    r = running(account)
+    breaks = []
+    prev_drift = Decimal(0)
+    prev_line = None
+    for row in r["rows"]:
+        d = row["drift"]
+        if d is None:
+            continue
+        if d != prev_drift:
+            breaks.append({
+                "line": row["line"],
+                "after": prev_line,
+                "change": d - prev_drift,
+                "amount": abs(d - prev_drift),
+                "short": (d - prev_drift) < 0,
+                "drift": d,
+            })
+        prev_drift = d
+        prev_line = row["line"]
+    return {"count": len(breaks), "breaks": breaks[:limit],
+            "final_drift": prev_drift}
+
+
 # ---------------------------------------------------------------------------
 # Exceptions — where the bank's record and ours disagree
 # ---------------------------------------------------------------------------
@@ -862,6 +903,7 @@ def summary(account):
         "missing_in_bank": exc.filter(
             kind=RegisterException.Kind.MISSING_IN_BANK).count(),
         "drift": balance_drift(account),
+        "drift_breaks": drift_breaks(account),
     }
 
 
