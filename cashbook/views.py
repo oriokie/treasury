@@ -4326,6 +4326,36 @@ def _resolve_batch_fund(post):
     return None
 
 
+def _petty_flag(raw):
+    """A line's petty-cash value: True / False, or None to keep the header's."""
+    raw = (raw or "").strip().lower()
+    if raw in ("1", "true", "on", "yes"):
+        return True
+    if raw in ("0", "false", "off", "no"):
+        return False
+    return None
+
+
+def _clean_amount(raw):
+    """An amount as typed on the batch screen, thousands separators removed."""
+    if raw is None:
+        return None
+    return str(raw).replace(",", "").replace(" ", "").strip()
+
+
+def _batch_petty_balance():
+    """The petty cash float on hand today, for the batch screen's warning.
+
+    Best-effort: the screen must still open if the float cannot be computed."""
+    try:
+        from .services.treasury_position import petty_balance_asof
+        return petty_balance_asof(dt.date.today())
+    except Exception:
+        from core.utils import log_exception as _lx
+        _lx("cashbook/views.py")
+        return None
+
+
 def _batch_draft_from_post(post, fund=None):
     """Rebuild the client draft shape from a failed POST so lines are not lost."""
     def _list(name):
@@ -4343,6 +4373,7 @@ def _batch_draft_from_post(post, fund=None):
     line_vendors = _list("line_vendor")
     line_methods = _list("line_method")
     line_vouchers = _list("line_voucher")
+    line_petty = _list("line_petty_cash")
 
     def _at(seq, i):
         return seq[i] if i < len(seq) else ""
@@ -4362,6 +4393,7 @@ def _batch_draft_from_post(post, fund=None):
             "vendor": _at(line_vendors, i) or "",
             "method": _at(line_methods, i) or "",
             "voucher": _at(line_vouchers, i) or "",
+            "petty_cash": _at(line_petty, i) or "",
         })
 
     return {
@@ -4420,6 +4452,7 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
             # core.services.idempotency.
             "submit_token": ctx.get("submit_token") or idempotency.issue(),
             "batch_draft": kwargs.get("batch_draft"),
+            "petty_balance": _batch_petty_balance(),
         })
         return ctx
 
@@ -4491,6 +4524,9 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
         line_vendors = post.getlist("line_vendor")
         line_methods = post.getlist("line_method")
         line_vouchers = post.getlist("line_voucher")
+        # Each line says whether it came out of the petty cash float: "1" or
+        # "0". A missing value (an older client) keeps the header's choice.
+        line_petty = post.getlist("line_petty_cash")
 
         # Resolve override FKs once for the posted ids that appear, so each
         # blank line keeps the header without an extra query.
@@ -4512,7 +4548,7 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
             vendor_raw = (_at(line_vendors, i) or "").strip()
             lines.append({
                 "description": description,
-                "amount": _at(amounts, i),
+                "amount": _clean_amount(_at(amounts, i)),
                 "category": _at(categories, i),
                 "charge": _at(charges, i),
                 "date": _parse_date(_at(line_dates, i)),
@@ -4522,6 +4558,7 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
                 "vendor": override_vendors.get(vendor_raw) if vendor_raw else None,
                 "method": (_at(line_methods, i) or "").strip() or None,
                 "voucher_no": (_at(line_vouchers, i) or "").strip() or None,
+                "paid_from_petty_cash": _petty_flag(_at(line_petty, i)),
             })
 
         has_line = any(

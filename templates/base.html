@@ -523,7 +523,7 @@
     var f=e.target;
     if(!(f instanceof HTMLFormElement)) return;
     if(e.defaultPrevented) return;               // a confirm() said no, etc.
-    if((f.method||"post").toLowerCase()==="get") return;
+    if((f.getAttribute("method")||"post").toLowerCase()==="get") return;  // not f.method: a field named "method" shadows it
     if(f.hasAttribute("data-hx-post")||f.hasAttribute("hx-post")||f.hasAttribute("data-no-busy")) return;
     if(f.dataset.submitting==="1"){ e.preventDefault(); return; }
     f.dataset.submitting="1";

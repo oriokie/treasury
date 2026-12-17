@@ -167,6 +167,18 @@ def _line_or_header(line, header, key, *, blank_as_default=True):
     return value
 
 
+def _line_petty(line, header):
+    """A line's own petty-cash choice, or the header's when it made none.
+
+    Unlike the text overrides, False is a real answer here ("this receipt was
+    not paid from the float"), so only None/missing falls back.
+    """
+    value = line.get("paid_from_petty_cash")
+    if value is None:
+        return bool(header.get("paid_from_petty_cash", False))
+    return bool(value)
+
+
 @db_tx.atomic
 def record_batch(*, header, lines, user, auto_approve=False,
                  shared_charge=None):
@@ -179,8 +191,9 @@ def record_batch(*, header, lines, user, auto_approve=False,
 
     `header` supplies the defaults; each line supplies description, amount, an
     optional category override, an optional transaction charge, and optional
-    overrides for department, claimant, payee, vendor, method, date and
-    voucher. Blank line fields keep the header default. Atomic: either the
+    overrides for department, claimant, payee, vendor, method, date,
+    voucher and whether it was paid from petty cash. Blank line fields keep
+    the header default. Atomic: either the
     whole stack is recorded or none of it, because a half-entered batch is
     worse than none.
 
@@ -211,13 +224,19 @@ def record_batch(*, header, lines, user, auto_approve=False,
             voucher_no=_line_or_header(line, header, "voucher_no") or "",
             expenditure_type=header.get("expenditure_type"),
             budget_line=header.get("budget_line"),
-            paid_from_petty_cash=header.get("paid_from_petty_cash", False),
+            paid_from_petty_cash=_line_petty(line, header),
             auto_approve=auto_approve, charge=line.get("charge"))
         created.append(expense)
         principals.append(expense)
         if charge_expense is not None:
             created.append(charge_expense)
 
+    # The one fee for the whole stack came out of petty cash only if every
+    # receipt it settled did; a mixed stack was not paid from the tin alone.
+    # With no per-line choices this is simply the header's value.
+    if principals:
+        header = {**header, "paid_from_petty_cash": all(
+            e.paid_from_petty_cash for e in principals)}
     batch_charge = record_batch_charge(
         header=header, expenses=principals, amount=shared_charge,
         user=user, auto_approve=auto_approve)

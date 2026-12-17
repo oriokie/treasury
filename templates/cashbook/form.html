@@ -53,21 +53,9 @@
       </div>
     </div>
 
-    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">2</span> What it was for</div>
-      <div class="form-grid">
-      {% for f in form %}{% if f.name in 'description category expenditure_type capitalized_asset' %}
-        <div class="form-row">
-          <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
-          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
-        </div>
-      {% endif %}{% endfor %}
-      </div>
-    </div>
-
-    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">3</span> Who was paid</div>
+    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">2</span> Who claimed it · Who was paid</div>
       <div class="form-grid xf-grid-2">
-      {% for f in form %}{% if f.name in 'vendor payee claimant' %}
+      {% for f in form %}{% if f.name in 'claimant vendor payee' %}
         <div class="form-row">
           <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
@@ -77,6 +65,18 @@
       </div>
       <div class="help">Choosing a supplier puts this payment on their account.
         Leave it blank for a one-off — the payee name is still recorded.</div>
+    </div>
+
+    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">3</span> What it was for</div>
+      <div class="form-grid">
+      {% for f in form %}{% if f.name in 'description category expenditure_type capitalized_asset' %}
+        <div class="form-row">
+          <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
+      </div>
     </div>
 
     <div class="xf-group"><div class="xf-group-h"><span class="xf-n">4</span> How it was paid</div>

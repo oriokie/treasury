@@ -1,527 +1,788 @@
 {% extends 'base.html' %}
 {% block title %}Batch expenses · {{ SITE_NAME }}{% endblock %}
 {% block content %}
+{% comment %}
+  Batch expense entry — laid out for keying a stack of receipts quickly.
+
+  Who claimed each receipt is the question a treasurer answers first (it is what
+  is written on the voucher and what the claimant is reimbursed against), so the
+  claimant sits on every line, ahead of the narration. The category is a
+  classification decision that usually follows the default and is tucked into
+  the line's details.
+
+  Every line carries its own petty-cash indicator. A stack of receipts is often
+  mixed — some paid out of the tin, some by M-Pesa — and a petty-cash expense is
+  recorded as already paid and reduces the float, so the line has to say which
+  it is at a glance, not only in a header checkbox far above it.
+
+  Keyboard: Enter moves to the next field (and to the next line from the
+  amount); it never submits. Ctrl/⌘+Enter saves. Alt+P toggles petty cash on the
+  current line, Alt+D duplicates it, Alt+M opens its details. Pasting rows
+  copied from a spreadsheet (claimant, description, amount) fills several lines.
+{% endcomment %}
 <div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
-    <div>
-      <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
-      <h1>Batch entry</h1>
-      <div class="desc">Set shared defaults once, then one line per receipt. Overrides stay on the line that needs them — a draft of what you type is kept if the page reloads.</div>
-    </div>
-    <aside class="xb-hero-aside no-print" aria-label="Batch status">
-      <div class="xb-aside-stat">
-        <span class="lbl">Lines</span>
-        <span class="val mono" id="xbLineCount">0</span>
-      </div>
-      <div class="xb-aside-stat">
-        <span class="lbl">Total</span>
-        <span class="val mono" id="xbHeroTotal">0.00</span>
-      </div>
-      <div class="xb-aside-stat xb-aside-stat--soft">
-        <span class="lbl">Charges</span>
-        <span class="val mono" id="xbHeroCharges">0.00</span>
-      </div>
-    </aside>
+  <div>
+    <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
+    <h1>Batch expenses</h1>
+    <div class="desc">Fill in what the receipts share once, then one line per receipt: who claimed it, what it was for, how much, and whether it came out of petty cash.</div>
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="xb">
-  <div class="xb-draft" id="xbDraftBanner" hidden>
-    <div>
-      <strong>Draft restored</strong>
-      <span class="muted"> — your lines were kept after a reload. Review them, then save.</span>
-    </div>
-    <button type="button" class="btn btn-ghost btn-sm" id="xbDiscardDraft">Discard draft</button>
+<div class="xb-draft no-print" id="xbDraftBanner" hidden>
+  <div>
+    <strong>Draft restored</strong>
+    <span class="muted"> — your lines were kept after a reload. Review them, then save.</span>
   </div>
+  <button type="button" class="btn btn-ghost btn-sm" id="xbDiscardDraft">Discard draft</button>
+</div>
 
-  <form method="post" class="xb-shell" id="xbForm">{% csrf_token %}
-    <input type="hidden" name="submit_token" value="{{ submit_token }}">
+<form method="post" class="xb-shell" id="xbForm" autocomplete="off">{% csrf_token %}
+  <input type="hidden" name="submit_token" value="{{ submit_token }}">
 
-    <section class="xb-panel">
+  <div class="xb-main">
+    {# ---------------------------------------------------------------- 1 #}
+    <section class="xb-panel" aria-labelledby="xbShareH">
       <div class="xb-panel-h">
         <span class="xb-step">1</span>
         <div>
-          <h2>Defaults</h2>
-          <p>Applied whenever a line leaves a field blank. Open <b>More</b> on a line to override.</p>
+          <h2 id="xbShareH">What the receipts share</h2>
+          <p>Used on every line that leaves the field blank.</p>
         </div>
       </div>
-      <div class="form-grid xf-grid-2">
+
+      <div class="xb-share-grid">
         <div class="form-row"><label for="bDate">Date</label>
           <input type="date" name="date" id="bDate" class="field" value="{{ today|date:'Y-m-d' }}" required></div>
-        <div class="form-row"><label for="bFundSearch">Fund / department</label>
+        <div class="form-row xb-share-fund"><label for="bFundSearch">Fund / department</label>
           <div class="pos-rel">
             <input id="bFundSearch" name="department_label" class="field" autocomplete="off"
                    placeholder="Start typing a fund…" aria-autocomplete="list">
             <div class="ac-box" id="bFundAc"></div>
           </div>
           <input type="hidden" name="department" id="bFund" value="">
-          <div class="help">Type a name, then click the matching fund in the list.</div>
-          <div class="help" id="bBal" style="display:none"></div></div>
-        <div class="form-row"><label for="bClaimant">Claimant</label>
-          <input type="text" name="claimant" id="bClaimant" class="field" maxlength="120"
-                 placeholder="Who incurred or requested these"></div>
-        <div class="form-row"><label for="bVendor">Supplier <span class="muted u-xs">(optional)</span></label>
-          <select name="vendor" id="bVendor" class="field field--select">
-            <option value="">—</option>
-            {% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
-          </select></div>
-        <div class="form-row"><label for="bPayee">Payee <span class="muted u-xs">(if not the claimant)</span></label>
-          <input type="text" name="payee" id="bPayee" class="field" maxlength="160"></div>
+          <div class="help" id="bBal" hidden></div></div>
+        <div class="form-row"><label for="bClaimant">Claimant <span class="muted u-xs">(usual)</span></label>
+          <div class="pos-rel">
+            <input type="text" name="claimant" id="bClaimant" class="field" maxlength="120"
+                   placeholder="Start typing a name…" autocomplete="off">
+            <div class="ac-box"></div>
+          </div></div>
         <div class="form-row"><label for="bMethod">Method</label>
           <select name="method" id="bMethod" class="field field--select">
             {% for value, label in methods %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
           </select></div>
-        <div class="form-row"><label for="bCategory">Default category</label>
-          <select name="category" id="bCategory" class="field field--select">
-            {% for value, label in categories %}<option value="{{ value }}" {% if value == 'OTHER' %}selected{% endif %}>{{ label }}</option>{% endfor %}
-          </select>
-          <div class="help">Any line can override this.</div></div>
-        <div class="form-row"><label for="bType">Expenditure type</label>
-          <select name="expenditure_type" id="bType" class="field field--select">
-            {% for value, label in expenditure_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-          </select></div>
-        <div class="form-row"><label for="bVoucher">Voucher no <span class="muted u-xs">(optional)</span></label>
-          <input type="text" name="voucher_no" id="bVoucher" class="field" maxlength="30"></div>
-        <div class="form-row xb-check"><label class="check-row" for="bPetty">
-          <input type="checkbox" name="paid_from_petty_cash" id="bPetty"> Paid from the petty cash float</label></div>
       </div>
+
+      <div class="xb-petty-default">
+        <label class="xb-switch" for="bPetty">
+          <input type="checkbox" name="paid_from_petty_cash" id="bPetty" role="switch">
+          <span class="xb-switch-track" aria-hidden="true"></span>
+          <span><b>Paid from the petty cash float</b>
+            <span class="muted u-xs">— the usual case for this stack. Each line can still be switched on its own.</span></span>
+        </label>
+        {% if petty_balance is not None %}<span class="xb-float muted u-xs">Float on hand <b class="mono">{{ CURRENCY|default:"KES" }} {{ petty_balance|floatformat:2 }}</b></span>{% endif %}
+      </div>
+
+      <details class="xb-more-defaults" id="xbMoreDefaults">
+        <summary>More shared details <span class="muted u-xs" id="xbMoreDefaultsSet"></span></summary>
+        <div class="xb-share-grid xb-share-grid--more">
+          <div class="form-row"><label for="bCategory">Usual category</label>
+            <select name="category" id="bCategory" class="field field--select">
+              {% for value, label in categories %}<option value="{{ value }}" {% if value == 'OTHER' %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select></div>
+          <div class="form-row"><label for="bType">Expenditure type</label>
+            <select name="expenditure_type" id="bType" class="field field--select">
+              {% for value, label in expenditure_types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+            </select></div>
+          <div class="form-row"><label for="bVendor">Supplier</label>
+            <select name="vendor" id="bVendor" class="field field--select">
+              <option value="">—</option>
+              {% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}
+            </select></div>
+          <div class="form-row"><label for="bPayee">Payee <span class="muted u-xs">(if not the claimant)</span></label>
+            <input type="text" name="payee" id="bPayee" class="field" maxlength="160"></div>
+          <div class="form-row"><label for="bVoucher">Voucher no</label>
+            <input type="text" name="voucher_no" id="bVoucher" class="field" maxlength="30"></div>
+        </div>
+      </details>
     </section>
 
-    <section class="xb-panel">
+    {# ---------------------------------------------------------------- 2 #}
+    <section class="xb-panel" aria-labelledby="xbLinesH">
       <div class="xb-panel-h">
         <span class="xb-step">2</span>
         <div>
-          <h2>Lines</h2>
-          <p>One row per receipt. Blank lines are ignored.</p>
+          <h2 id="xbLinesH">One line per receipt</h2>
+          <p>A blank claimant uses the usual one above. Blank lines are ignored.</p>
         </div>
       </div>
-      <div class="table-scroll xb-table-wrap">
-        <table class="ledger compact xb-table" id="xbTable">
-          <thead><tr>
-            <th class="xb-col-what">What it was for</th>
-            <th>Category</th>
-            <th class="num xb-col-amt">Amount</th>
-            <th class="num xb-col-amt">Charge</th>
-            <th class="xb-col-acts"></th>
-          </tr></thead>
-          <tbody id="xbBody"></tbody>
-          <tfoot><tr>
-            <th colspan="2">Total</th>
-            <th class="num mono" id="xbTotal">0.00</th>
-            <th class="num mono" id="xbCharges">0.00</th>
-            <th></th>
-          </tr></tfoot>
-        </table>
+
+      <div class="xb-cols" aria-hidden="true">
+        <span></span><span>Claimant</span><span>What it was for</span>
+        <span class="num">Amount</span><span>Petty cash?</span><span></span>
       </div>
+      <ol class="xb-lines" id="xbBody"></ol>
+
       <div class="xb-line-tools">
-        <button type="button" class="btn btn-ghost btn-sm" id="xbAdd">+ Add another line</button>
-        <span class="muted u-xs">A charge on a line is for a payment made on its own. Use <b>More</b> when fund, claimant, payee, supplier, method, date or voucher differs from the defaults.</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="xbAdd">+ Add a line</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="xbAdd5">+ 5 lines</button>
+        <span class="xb-keys muted u-xs">
+          <kbd>Enter</kbd> next field · <kbd>Alt</kbd>+<kbd>P</kbd> petty cash ·
+          <kbd>Alt</kbd>+<kbd>D</kbd> duplicate · <kbd>Alt</kbd>+<kbd>M</kbd> details ·
+          paste rows from a spreadsheet (claimant, description, amount)
+        </span>
       </div>
 
-      <div class="form-row xb-shared" style="max-width:34rem">
-        <label for="bSharedCharge">One charge for the whole batch
-          <span class="muted u-xs">(optional)</span></label>
-        <input type="number" step="0.01" min="0" name="shared_charge" id="bSharedCharge" class="field">
-        <div class="help">If you settled all of these with a <b>single</b> transfer, put the one fee the bank took here rather than on each line.</div>
-      </div>
+      <details class="xb-shared" id="xbSharedWrap">
+        <summary>Paid all of these with one transfer? Add the single bank / M-Pesa fee</summary>
+        <div class="form-row" style="max-width:20rem">
+          <label for="bSharedCharge">One charge for the whole batch</label>
+          <input type="number" step="0.01" min="0" name="shared_charge" id="bSharedCharge" class="field num" inputmode="decimal">
+          <div class="help">Recorded once as its own bank-charge expense. A fee for a receipt paid on its own goes in that line's details instead.</div>
+        </div>
+      </details>
     </section>
+  </div>
 
-    <footer class="xb-foot">
-      <div class="xb-foot-note muted">
-        {% if auto_approve %}These save as <b>approved</b> and reduce the fund's balance immediately.
-        {% else %}These save as <b>pending</b> — a treasurer approves them before they touch the fund's balance.{% endif %}
-        <br>Either every line is saved or none is. Your draft is kept until you save or discard it.
+  {# ------------------------------------------------------------------ rail #}
+  <aside class="xb-rail" aria-label="Batch summary">
+    <div class="xb-panel xb-rail-card">
+      <div class="xb-rail-h">This batch</div>
+      <div class="xb-sum"><span>Lines</span><b class="mono" id="xbLineCount">0</b></div>
+      <div class="xb-sum xb-sum--big"><span>Total</span><b class="mono" id="xbTotal">0.00</b></div>
+      <div class="xb-sum xb-sum--soft"><span>Charges</span><b class="mono" id="xbCharges">0.00</b></div>
+      <div class="xb-split">
+        <div class="xb-split-row xb-split-row--petty"><span><i class="xb-dot xb-dot--petty"></i>From petty cash</span>
+          <b class="mono" id="xbPettyTotal">0.00</b></div>
+        <div class="xb-split-row"><span><i class="xb-dot"></i>Other payments</span>
+          <b class="mono" id="xbOtherTotal">0.00</b></div>
       </div>
-      <div class="btn-row">
+      <div class="xb-warn" id="xbFloatWarn" hidden></div>
+      <div class="xb-warn" id="xbFundWarn" hidden></div>
+      <div class="xb-outcome">
+        Petty-cash lines save as <b>paid</b> and reduce the float.
+        {% if auto_approve %}Other lines save as <b>approved</b> and reduce the fund's balance immediately.
+        {% else %}Other lines save as <b>pending</b> until a treasurer approves them.{% endif %}
+        Every line is saved, or none is.
+      </div>
+      <div class="xb-actions">
         <button class="btn" id="xbSave" type="submit">Save all lines</button>
         <a class="btn btn-ghost" href="{% url 'expense_list' %}">Cancel</a>
       </div>
-    </footer>
-  </form>
-</div>
+      <div class="muted u-xs xb-save-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> to save</div>
+    </div>
+  </aside>
+</form>
+
+<template id="xbLineTpl">
+  <li class="xb-line" data-petty="0">
+    <input type="hidden" name="line_petty_cash" class="xb-petty-val" value="0">
+    <div class="xb-line-main">
+      <span class="xb-num" aria-hidden="true"></span>
+      <div class="pos-rel xb-c-claimant">
+        <label class="xb-sr">Claimant</label>
+        <input type="text" name="line_claimant" class="field xb-claimant xb-nav" maxlength="120" autocomplete="off">
+        <div class="ac-box"></div>
+      </div>
+      <div class="xb-c-desc">
+        <label class="xb-sr">What it was for</label>
+        <input type="text" name="line_description" class="field xb-nav" maxlength="200" placeholder="e.g. Fuel for the youth rally">
+      </div>
+      <div class="xb-c-amt">
+        <label class="xb-sr">Amount</label>
+        <input type="text" name="line_amount" class="field num mono xb-amt xb-nav" inputmode="decimal" placeholder="0.00">
+      </div>
+      <button type="button" class="xb-petty" aria-pressed="false" title="Paid from petty cash? (Alt+P)">
+        <span class="xb-petty-box" aria-hidden="true"></span><span class="xb-petty-lbl">Not petty cash</span>
+      </button>
+      <div class="xb-acts">
+        <button type="button" class="btn btn-xs btn-ghost xb-more" tabindex="-1" aria-expanded="false" title="Category, charge and other details (Alt+M)">Details</button>
+        <button type="button" class="btn btn-xs btn-ghost xb-dup" tabindex="-1" title="Duplicate this line (Alt+D)" aria-label="Duplicate line">⧉</button>
+        <button type="button" class="btn btn-xs btn-ghost xb-del" tabindex="-1" title="Remove this line" aria-label="Remove line">×</button>
+      </div>
+    </div>
+    <div class="xb-chips" hidden></div>
+    <div class="xb-ovr" hidden>
+      <div class="form-row"><label>Category</label>
+        <select name="line_category" class="field field--select"><option value="">— usual —</option>{% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label>Charge <span class="muted u-xs">(M-Pesa / bank fee)</span></label>
+        <input type="number" name="line_charge" step="0.01" min="0" class="field num xb-chg" inputmode="decimal"></div>
+      <div class="form-row"><label>Date</label>
+        <input type="date" name="line_date" class="field"></div>
+      <div class="form-row"><label>Fund / department</label>
+        <div class="pos-rel">
+          <input type="text" name="line_department_label" class="field xb-fund-search" autocomplete="off" placeholder="— usual —">
+          <div class="ac-box xb-fund-ac"></div>
+        </div>
+        <input type="hidden" name="line_department" class="xb-fund-id" value=""></div>
+      <div class="form-row"><label>Method</label>
+        <select name="line_method" class="field field--select"><option value="">— usual —</option>{% for value, label in methods %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label>Payee</label>
+        <input type="text" name="line_payee" class="field" maxlength="160" placeholder="— usual —"></div>
+      <div class="form-row"><label>Supplier</label>
+        <select name="line_vendor" class="field field--select"><option value="">— usual —</option>{% for v in vendors %}<option value="{{ v.id }}">{{ v.name }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label>Voucher no</label>
+        <input type="text" name="line_voucher" class="field" maxlength="30" placeholder="— usual —"></div>
+    </div>
+  </li>
+</template>
 
 {% if batch_draft %}{{ batch_draft|json_script:"xb-server-draft" }}{% endif %}
 <script>
-const fundUrl="{% url 'fund_search' %}", balUrl="{% url 'department_balance' %}";
+(function(){
+const fundUrl="{% url 'fund_search' %}", balUrl="{% url 'department_balance' %}", memberUrl="{% url 'member_search' %}";
 const DRAFT_KEY="treasury.expense_batch.draft.v1";
+const PETTY_FLOAT={% if petty_balance is not None %}{{ petty_balance|stringformat:"s" }}{% else %}null{% endif %};
+const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
-const catOptions=`{% for value, label in categories %}<option value="{{ value }}">{{ label }}</option>{% endfor %}`;
-const methodOptions=`{% for value, label in methods %}<option value="{{ value }}">{{ label }}</option>{% endfor %}`;
-const vendorOptions=`{% for v in vendors %}<option value="{{ v.id }}">{{ v.name|escapejs }}</option>{% endfor %}`;
+const AMOUNT_RE=/^(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$/;
+const num=v=>{ const n=Number(String(v||"").replace(/[,\s]/g,"")); return isFinite(n)?n:0; };
+const body=$("xbBody"), tpl=$("xbLineTpl");
+let fundBalance=null;
 
-function wireFundSearch(searchEl, hiddenEl, acEl, balEl){
-  let ft=null;
-  let lastResults=[];
-  async function showBal(){
-    if(!balEl) return;
-    if(!hiddenEl.value){ balEl.style.display="none"; return; }
-    try{ const d=await (await fetch(balUrl+"?id="+hiddenEl.value)).json();
-      if(!d.ok){ balEl.style.display="none"; return; }
-      balEl.innerHTML=`Available balance <strong>KES ${fmt(d.balance)}</strong>`;
-      balEl.style.display="block";
-    }catch(e){ balEl.style.display="none"; }
-  }
-  function pick(r){
-    searchEl.value=r.label; hiddenEl.value=r.id; acEl.style.display="none";
-    showBal(); markOverride(searchEl.closest("tr")); scheduleDraft();
-  }
+// ---------------------------------------------------------------- typeahead
+// One keyboard model for every suggestion box: ↑/↓ moves, Enter picks (and
+// stops the Enter from also moving to the next field), Esc closes.
+function acKeys(input, box){
+  input.addEventListener("keydown",e=>{
+    const open=box.style.display==="block";
+    const items=[...box.querySelectorAll(".ac-item")];
+    if(!open || !items.length) return;
+    let idx=items.findIndex(i=>i.classList.contains("ac-active"));
+    if(e.key==="Enter"){ e.preventDefault(); e.stopImmediatePropagation();
+      (items[idx]||items[0])._pick(); return; }
+    if(e.key==="ArrowDown"){ e.preventDefault(); idx=(idx+1)%items.length; }
+    else if(e.key==="ArrowUp"){ e.preventDefault(); idx=(idx-1+items.length)%items.length; }
+    else if(e.key==="Escape"){ box.style.display="none"; return; }
+    else return;
+    items.forEach(i=>i.classList.remove("ac-active"));
+    items[idx].classList.add("ac-active");
+  });
+  input.addEventListener("blur",()=>setTimeout(()=>{ box.style.display="none"; },150));
+}
+function fillBox(box, rows, render, pick){
+  box.innerHTML="";
+  if(!rows.length){ box.style.display="none"; return; }
+  rows.forEach(r=>{ const it=document.createElement("div"); it.className="ac-item";
+    it.innerHTML=render(r); it._pick=()=>pick(r);
+    it.addEventListener("mousedown",e=>{ e.preventDefault(); pick(r); });
+    box.appendChild(it); });
+  box.style.display="block";
+}
+const esc=s=>String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function wireClaimant(input){
+  const box=input.parentNode.querySelector(".ac-box");
+  let t=null;
+  input.addEventListener("input",()=>{ clearTimeout(t); const q=input.value.trim();
+    if(q.length<2){ box.style.display="none"; return; }
+    t=setTimeout(async()=>{ try{
+      const d=await (await fetch(memberUrl+"?q="+encodeURIComponent(q))).json();
+      fillBox(box, d.results||[],
+        m=>`${esc(m.name)}${m.type?' <span class="muted">· '+esc(m.type)+'</span>':''}`,
+        m=>{ input.value=m.name; box.style.display="none";
+             input.dispatchEvent(new Event("change",{bubbles:true})); });
+    }catch(e){ box.style.display="none"; } },170);
+  });
+  acKeys(input, box);
+}
+
+function wireFund(searchEl, hiddenEl, acEl, onPick){
+  let ft=null, last=[];
+  function pick(r){ searchEl.value=r.label; hiddenEl.value=r.id; acEl.style.display="none";
+    if(onPick) onPick(); searchEl.dispatchEvent(new Event("change",{bubbles:true})); }
   function resolveTyped(){
     if(hiddenEl.value) return true;
     const q=(searchEl.value||"").trim().toLowerCase();
-    if(!q || !lastResults.length) return false;
-    const exact=lastResults.filter(r=>(r.label||"").toLowerCase()===q);
-    const hit=exact.length===1?exact[0]
-      :(lastResults.length===1?lastResults[0]:null);
-    if(!hit) return false;
-    pick(hit); return true;
+    if(!q || !last.length) return false;
+    const exact=last.filter(r=>(r.label||"").toLowerCase()===q);
+    const hit=exact.length===1?exact[0]:(last.length===1?last[0]:null);
+    if(hit) pick(hit);
+    return !!hit;
   }
   searchEl.addEventListener("input",()=>{ clearTimeout(ft); hiddenEl.value="";
-    if(balEl) balEl.style.display="none";
-    scheduleDraft();
+    if(onPick) onPick();
     ft=setTimeout(async()=>{ try{
       const d=await (await fetch(fundUrl+"?scope=expense&q="+encodeURIComponent(searchEl.value.trim()))).json();
-      lastResults=d.results||[];
-      acEl.innerHTML=""; if(!lastResults.length){ acEl.style.display="none"; return; }
-      lastResults.forEach(r=>{ const it=document.createElement("div"); it.className="ac-item";
-        it.innerHTML=`${r.label} <span class="muted">· ${r.tag}</span>`;
-        it.addEventListener("mousedown",e=>{ e.preventDefault(); pick(r); });
-        acEl.appendChild(it); });
-      acEl.style.display="block";
+      last=d.results||[];
+      fillBox(acEl, last, r=>`${esc(r.label)} <span class="muted">· ${esc(r.tag)}</span>`, pick);
     }catch(e){ acEl.style.display="none"; } },160);
   });
-  searchEl.addEventListener("blur",()=>setTimeout(()=>{
-    resolveTyped();
-    acEl.style.display="none";
-  },150));
-  return {showBal, resolveTyped};
+  acKeys(searchEl, acEl);
+  searchEl.addEventListener("blur",()=>setTimeout(resolveTyped,140));
+  return {resolveTyped};
 }
 
-function markOverride(ovrTr){
-  if(!ovrTr || !ovrTr.classList.contains("xb-ovr")) return;
-  const main=ovrTr.previousElementSibling;
-  if(!main) return;
-  const btn=main.querySelector(".xb-more");
-  const filled=[...ovrTr.querySelectorAll("input,select")].some(el=>{
-    if(el.type==="hidden") return !!el.value;
-    return !!(el.value||"").trim();
-  });
-  btn.classList.toggle("xb-more--set", filled);
-  btn.title=filled?"Overrides set — click to edit":"Override defaults for this line";
+// ---------------------------------------------------------------- the header
+async function showFundBal(){
+  const el=$("bBal"); fundBalance=null;
+  if(!$("bFund").value){ el.hidden=true; total(); return; }
+  try{ const d=await (await fetch(balUrl+"?id="+$("bFund").value)).json();
+    if(!d.ok){ el.hidden=true; return; }
+    fundBalance=Number(d.balance);
+    el.innerHTML=`Available balance <strong>KES ${fmt(d.balance)}</strong>`;
+    el.hidden=false;
+  }catch(e){ el.hidden=true; }
+  total();
+}
+const fundWire=wireFund($("bFundSearch"), $("bFund"), $("bFundAc"), showFundBal);
+wireClaimant($("bClaimant"));
+
+function syncClaimantPlaceholders(){
+  const d=$("bClaimant").value.trim();
+  body.querySelectorAll(".xb-claimant").forEach(i=>{ i.placeholder=d?d:"Who claimed it"; });
+}
+$("bClaimant").addEventListener("input",syncClaimantPlaceholders);
+$("bClaimant").addEventListener("change",syncClaimantPlaceholders);
+
+// A line follows the header's petty-cash switch until someone flips that line.
+$("bPetty").addEventListener("change",()=>{
+  const on=$("bPetty").checked;
+  body.querySelectorAll(".xb-line").forEach(li=>{ if(li.dataset.pettyTouched!=="1") setPetty(li,on,false); });
+  total(); scheduleDraft();
+});
+
+function markMoreDefaults(){
+  const set=[];
+  if($("bCategory").value && $("bCategory").value!=="OTHER") set.push($("bCategory").selectedOptions[0].text);
+  if($("bVendor").value) set.push($("bVendor").selectedOptions[0].text);
+  if($("bPayee").value.trim()) set.push("payee "+$("bPayee").value.trim());
+  if($("bVoucher").value.trim()) set.push("voucher "+$("bVoucher").value.trim());
+  $("xbMoreDefaultsSet").textContent=set.length?"· "+set.join(" · "):"";
+}
+$("xbMoreDefaults").addEventListener("change",markMoreDefaults);
+$("xbMoreDefaults").addEventListener("input",markMoreDefaults);
+
+// ---------------------------------------------------------------- lines
+function setPetty(li, on, touched){
+  li.dataset.petty=on?"1":"0";
+  li.querySelector(".xb-petty-val").value=on?"1":"0";
+  const b=li.querySelector(".xb-petty");
+  b.setAttribute("aria-pressed", on?"true":"false");
+  b.querySelector(".xb-petty-lbl").textContent=on?"Petty cash":"Not petty cash";
+  if(touched) li.dataset.pettyTouched="1";
 }
 
-function addRow(seed){
-  const body=document.getElementById("xbBody");
-  const main=document.createElement("tr");
-  main.className="xb-main";
-  main.innerHTML=`<td><input type="text" name="line_description" class="field" maxlength="200" placeholder="e.g. Fuel for the youth rally"></td>
-    <td><select name="line_category" class="field field--select"><option value="">— use default —</option>${catOptions}</select></td>
-    <td><input type="number" name="line_amount" step="0.01" min="0" class="field num xb-amt"></td>
-    <td><input type="number" name="line_charge" step="0.01" min="0" class="field num xb-chg"></td>
-    <td class="xb-acts"><button type="button" class="btn btn-xs btn-ghost xb-more" title="Override defaults for this line">More</button>
-      <button type="button" class="btn btn-xs btn-ghost xb-del" title="Remove this line">×</button></td>`;
-  const ovr=document.createElement("tr");
-  ovr.className="xb-ovr";
-  ovr.hidden=true;
-  ovr.innerHTML=`<td colspan="5"><div class="xb-ovr-panel">
-      <div class="xb-ovr-grid">
-        <div class="form-row"><label>Date <span class="muted u-xs">(blank = default)</span></label>
-          <input type="date" name="line_date" class="field"></div>
-        <div class="form-row"><label>Fund / department</label>
-          <div class="pos-rel">
-            <input type="text" name="line_department_label" class="field xb-fund-search" autocomplete="off" placeholder="— use default —">
-            <div class="ac-box xb-fund-ac"></div>
-          </div>
-          <input type="hidden" name="line_department" class="xb-fund-id" value=""></div>
-        <div class="form-row"><label>Claimant</label>
-          <input type="text" name="line_claimant" class="field" maxlength="120" placeholder="— use default —"></div>
-        <div class="form-row"><label>Payee</label>
-          <input type="text" name="line_payee" class="field" maxlength="160" placeholder="— use default —"></div>
-        <div class="form-row"><label>Supplier</label>
-          <select name="line_vendor" class="field field--select">
-            <option value="">— use default —</option>${vendorOptions}</select></div>
-        <div class="form-row"><label>Method</label>
-          <select name="line_method" class="field field--select">
-            <option value="">— use default —</option>${methodOptions}</select></div>
-        <div class="form-row"><label>Voucher no</label>
-          <input type="text" name="line_voucher" class="field" maxlength="30" placeholder="— use default —"></div>
-      </div>
-    </div></td>`;
-  body.appendChild(main);
-  body.appendChild(ovr);
-  main.querySelector(".xb-del").addEventListener("click",()=>{
-    ovr.remove(); main.remove(); total(); scheduleDraft();
+function renumber(){
+  [...body.children].forEach((li,i)=>{ li.querySelector(".xb-num").textContent=i+1; });
+}
+
+const OVR_LABEL={line_category:"", line_charge:"charge", line_date:"dated", line_department_label:"fund",
+  line_method:"", line_payee:"payee", line_vendor:"supplier", line_voucher:"voucher"};
+function refreshChips(li){
+  const ovr=li.querySelector(".xb-ovr"), chips=li.querySelector(".xb-chips");
+  const parts=[];
+  ovr.querySelectorAll("input:not([type=hidden]),select").forEach(el=>{
+    const v=(el.value||"").trim(); if(!v) return;
+    const shown=el.tagName==="SELECT"?el.selectedOptions[0].text:v;
+    const lbl=OVR_LABEL[el.name]; parts.push(lbl?`${lbl} ${shown}`:shown);
   });
-  main.querySelector(".xb-more").addEventListener("click",()=>{
-    ovr.hidden=!ovr.hidden;
-    main.querySelector(".xb-more").textContent=ovr.hidden?"More":"Less";
-  });
-  wireFundSearch(
-    ovr.querySelector(".xb-fund-search"),
-    ovr.querySelector(".xb-fund-id"),
-    ovr.querySelector(".xb-fund-ac"),
-    null);
-  ovr.addEventListener("input",()=>markOverride(ovr));
-  ovr.addEventListener("change",()=>{ markOverride(ovr); scheduleDraft(); });
+  chips.innerHTML=parts.map(p=>`<span class="xb-chip">${esc(p)}</span>`).join("");
+  chips.hidden=!parts.length || !ovr.hidden;
+  li.querySelector(".xb-more").classList.toggle("xb-more--set", parts.length>0);
+}
+function toggleDetails(li, open){
+  const ovr=li.querySelector(".xb-ovr"), btn=li.querySelector(".xb-more");
+  ovr.hidden=open===undefined?!ovr.hidden:!open;
+  btn.setAttribute("aria-expanded", ovr.hidden?"false":"true");
+  btn.textContent=ovr.hidden?"Details":"Hide";
+  refreshChips(li);
+  if(!ovr.hidden) ovr.querySelector("select,input").focus();
+}
+
+function addRow(seed, after){
+  const li=tpl.content.firstElementChild.cloneNode(true);
+  if(after && after.parentNode===body) after.after(li); else body.appendChild(li);
+  const q=n=>li.querySelector(`[name="${n}"]`);
+  setPetty(li, $("bPetty").checked, false);
+  li.querySelector(".xb-petty").addEventListener("click",()=>{
+    setPetty(li, li.dataset.petty!=="1", true); total(); scheduleDraft(); });
+  li.querySelector(".xb-more").addEventListener("click",()=>toggleDetails(li));
+  li.querySelector(".xb-dup").addEventListener("click",()=>duplicate(li));
+  li.querySelector(".xb-del").addEventListener("click",()=>removeRow(li));
+  wireClaimant(li.querySelector(".xb-claimant"));
+  wireFund(li.querySelector(".xb-fund-search"), li.querySelector(".xb-fund-id"), li.querySelector(".xb-fund-ac"));
+  li.querySelector(".xb-ovr").addEventListener("change",()=>refreshChips(li));
   if(seed){
-    main.querySelector('[name="line_description"]').value=seed.description||"";
-    main.querySelector('[name="line_category"]').value=seed.category||"";
-    main.querySelector('[name="line_amount"]').value=seed.amount||"";
-    main.querySelector('[name="line_charge"]').value=seed.charge||"";
-    ovr.querySelector('[name="line_date"]').value=seed.date||"";
-    ovr.querySelector('[name="line_department"]').value=seed.department||"";
-    ovr.querySelector(".xb-fund-search").value=seed.department_label||"";
-    ovr.querySelector('[name="line_claimant"]').value=seed.claimant||"";
-    ovr.querySelector('[name="line_payee"]').value=seed.payee||"";
-    ovr.querySelector('[name="line_vendor"]').value=seed.vendor||"";
-    ovr.querySelector('[name="line_method"]').value=seed.method||"";
-    ovr.querySelector('[name="line_voucher"]').value=seed.voucher||"";
-    markOverride(ovr);
-    if([...ovr.querySelectorAll("input,select")].some(el=>{
-      if(el.type==="hidden") return !!el.value;
-      return !!(el.value||"").trim();
-    })){
-      ovr.hidden=false;
-      main.querySelector(".xb-more").textContent="Less";
+    const set=(n,v)=>{ if(v!=null && v!=="") q(n).value=v; };
+    set("line_claimant", seed.claimant); set("line_description", seed.description);
+    set("line_amount", seed.amount); set("line_category", seed.category);
+    set("line_charge", seed.charge); set("line_date", seed.date);
+    set("line_department", seed.department); set("line_department_label", seed.department_label);
+    set("line_method", seed.method); set("line_payee", seed.payee);
+    set("line_vendor", seed.vendor); set("line_voucher", seed.voucher);
+    if(seed.petty_cash==="1"||seed.petty_cash===true||seed.petty_cash==="0"||seed.petty_cash===false){
+      const on=seed.petty_cash==="1"||seed.petty_cash===true;
+      setPetty(li, on, on!==$("bPetty").checked);
     }
   }
-  return main;
+  refreshChips(li);
+  renumber(); syncClaimantPlaceholders();
+  return li;
+}
+function removeRow(li){
+  const next=li.nextElementSibling||li.previousElementSibling;
+  li.remove();
+  if(!body.children.length) addRow();
+  renumber(); total(); scheduleDraft();
+  const f=(next&&next.isConnected?next:body.firstElementChild).querySelector(".xb-claimant");
+  if(f) f.focus();
+}
+function readLine(li){
+  const q=n=>{ const el=li.querySelector(`[name="${n}"]`); return el?el.value||"":""; };
+  return {claimant:q("line_claimant"), description:q("line_description"), amount:q("line_amount"),
+    category:q("line_category"), charge:q("line_charge"), date:q("line_date"),
+    department:q("line_department"), department_label:q("line_department_label"),
+    method:q("line_method"), payee:q("line_payee"), vendor:q("line_vendor"),
+    voucher:q("line_voucher"), petty_cash:li.dataset.petty};
+}
+// A duplicate keeps who/what-kind/how (claimant, category, petty cash, other
+// details) and clears what is unique to the receipt: its narration and amount.
+function duplicate(li){
+  const seed=readLine(li); seed.description=""; seed.amount=""; seed.charge="";
+  const n=addRow(seed, li);
+  if(li.dataset.pettyTouched==="1") n.dataset.pettyTouched="1";
+  total(); scheduleDraft();
+  n.querySelector('[name="line_description"]').focus();
+}
+function lineFilled(li){
+  return !!(li.querySelector('[name="line_description"]').value.trim() || li.querySelector(".xb-amt").value.trim());
+}
+function ensureTrailingBlank(){
+  const last=body.lastElementChild;
+  if(!last || lineFilled(last)) addRow();
 }
 
+// ---------------------------------------------------------------- totals
 function total(){
-  let a=0,c=0,n=0;
-  document.querySelectorAll(".xb-amt").forEach(i=>{
-    const v=Number(i.value||0); a+=v;
-    const row=i.closest("tr.xb-main");
-    const desc=row && row.querySelector('[name="line_description"]');
-    if((desc && desc.value.trim()) || v) n+=1;
+  let a=0,c=0,n=0,petty=0,other=0,onFund=0,allPetty=true;
+  body.querySelectorAll(".xb-line").forEach(li=>{
+    const v=num(li.querySelector(".xb-amt").value), ch=num(li.querySelector(".xb-chg").value);
+    const filled=lineFilled(li);
+    li.classList.toggle("xb-line--filled", filled);
+    if(!filled) return;
+    n++; a+=v; c+=ch;
+    if(li.dataset.petty==="1") petty+=v+ch; else { other+=v+ch; allPetty=false; }
+    if(!li.querySelector(".xb-fund-id").value) onFund+=v+ch;
   });
-  document.querySelectorAll(".xb-chg").forEach(i=>c+=Number(i.value||0));
-  const shared=Number(document.getElementById("bSharedCharge").value||0);
-  document.getElementById("xbTotal").textContent=fmt(a);
-  document.getElementById("xbCharges").textContent=fmt(c+shared);
-  document.getElementById("xbHeroTotal").textContent=fmt(a);
-  document.getElementById("xbHeroCharges").textContent=fmt(c+shared);
-  document.getElementById("xbLineCount").textContent=String(n);
+  const shared=num($("bSharedCharge").value);
+  $("xbLineCount").textContent=n;
+  $("xbTotal").textContent=fmt(a);
+  $("xbCharges").textContent=fmt(c+shared);
+  // Same rule as record_batch: the one fee for the stack comes out of petty
+  // cash only when every receipt it settled did.
+  if(n && allPetty) petty+=shared; else other+=shared;
+  $("xbPettyTotal").textContent=fmt(petty);
+  $("xbOtherTotal").textContent=fmt(other);
+  const fw=$("xbFloatWarn");
+  if(PETTY_FLOAT!==null && petty>PETTY_FLOAT+0.005){
+    fw.innerHTML=`Petty-cash lines come to <b>${fmt(petty)}</b>, more than the <b>${fmt(PETTY_FLOAT)}</b> in the float. Top it up first, or switch some lines off petty cash.`;
+    fw.hidden=false;
+  }else fw.hidden=true;
+  const uw=$("xbFundWarn");
+  if(fundBalance!==null && onFund+shared>fundBalance+0.005){
+    uw.innerHTML=`Lines on <b>${esc($("bFundSearch").value)}</b> come to <b>${fmt(onFund+shared)}</b>, more than its available <b>${fmt(fundBalance)}</b>.`;
+    uw.hidden=false;
+  }else uw.hidden=true;
 }
 
-function collectDraft(){
-  const lines=[];
-  document.querySelectorAll("#xbBody tr.xb-main").forEach(main=>{
-    const ovr=main.nextElementSibling;
-    lines.push({
-      description: main.querySelector('[name="line_description"]').value||"",
-      category: main.querySelector('[name="line_category"]').value||"",
-      amount: main.querySelector('[name="line_amount"]').value||"",
-      charge: main.querySelector('[name="line_charge"]').value||"",
-      date: ovr.querySelector('[name="line_date"]').value||"",
-      department: ovr.querySelector('[name="line_department"]').value||"",
-      department_label: ovr.querySelector(".xb-fund-search").value||"",
-      claimant: ovr.querySelector('[name="line_claimant"]').value||"",
-      payee: ovr.querySelector('[name="line_payee"]').value||"",
-      vendor: ovr.querySelector('[name="line_vendor"]').value||"",
-      method: ovr.querySelector('[name="line_method"]').value||"",
-      voucher: ovr.querySelector('[name="line_voucher"]').value||"",
+// ---------------------------------------------------------------- keyboard
+// Enter walks forward through the fields instead of submitting a half-typed
+// batch — the most common way a stack used to be saved too early.
+function navFields(){ return [...document.querySelectorAll("#xbForm .xb-nav")]; }
+function focusNext(el){
+  const li=el.closest(".xb-line");
+  if(li && el.classList.contains("xb-amt")){
+    if(!li.nextElementSibling) addRow();
+    li.nextElementSibling.querySelector(".xb-claimant").focus();
+    return;
+  }
+  if(li && !el.classList.contains("xb-nav")){       // inside a line's details
+    const f=[...li.querySelector(".xb-ovr").querySelectorAll("input:not([type=hidden]),select")];
+    const i=f.indexOf(el);
+    if(i>-1 && i<f.length-1){ f[i+1].focus(); return; }
+    toggleDetails(li,false);
+    if(!li.nextElementSibling) addRow();
+    li.nextElementSibling.querySelector(".xb-claimant").focus();
+    return;
+  }
+  const order=[$("bDate"),$("bFundSearch"),$("bClaimant"),$("bMethod")];
+  const i=order.indexOf(el);
+  if(i>-1){ (order[i+1]||body.querySelector(".xb-claimant")).focus(); return; }
+  const f=navFields(); const j=f.indexOf(el);
+  if(j>-1 && f[j+1]) f[j+1].focus();
+}
+$("xbForm").addEventListener("keydown",e=>{
+  const el=e.target;
+  if(e.key==="Enter" && (e.ctrlKey||e.metaKey)){ e.preventDefault(); $("xbSave").click(); return; }
+  const li=el.closest&&el.closest(".xb-line");
+  if(e.altKey && li && !e.ctrlKey && !e.metaKey){
+    const k=e.key.toLowerCase(), c=e.code;
+    if(k==="p"||c==="KeyP"){ e.preventDefault(); li.querySelector(".xb-petty").click(); return; }
+    if(k==="d"||c==="KeyD"){ e.preventDefault(); duplicate(li); return; }
+    if(k==="m"||c==="KeyM"){ e.preventDefault(); toggleDetails(li); return; }
+  }
+  if(e.key!=="Enter" || e.shiftKey) return;
+  if(el.tagName==="TEXTAREA" || el.tagName==="BUTTON" || el.type==="submit") return;
+  if(el.matches("input,select")){ e.preventDefault(); focusNext(el); }
+});
+
+// Paste rows straight from a spreadsheet: each line of the clipboard becomes a
+// receipt, tab-separated cells fill claimant → description → amount from the
+// column the paste landed in.
+body.addEventListener("paste",e=>{
+  const el=e.target;
+  if(!el.classList || !el.classList.contains("xb-nav")) return;
+  const text=(e.clipboardData||window.clipboardData).getData("text");
+  if(!text || !/[\t\n]/.test(text.trim())) return;
+  e.preventDefault();
+  const cols=["line_claimant","line_description","line_amount"];
+  let start=cols.indexOf(el.name); if(start<0) start=0;
+  let li=el.closest(".xb-line");
+  text.replace(/\r/g,"").split("\n").filter(r=>r.trim()).forEach((row,ri)=>{
+    if(ri>0){ li=li.nextElementSibling||addRow(); }
+    row.split("\t").forEach((cell,ci)=>{
+      const name=cols[start+ci]; if(!name) return;
+      let v=cell.trim();
+      if(name==="line_amount") v=v.replace(/^(KES|KSh|Ksh|Sh)\.?\s*/i,"").replace(/\s/g,"");
+      li.querySelector(`[name="${name}"]`).value=v;
     });
   });
+  ensureTrailingBlank(); total(); scheduleDraft();
+});
+
+// ---------------------------------------------------------------- draft
+function collectDraft(){
   return {
     savedAt: Date.now(),
     defaults: {
-      date: document.getElementById("bDate").value||"",
-      department: document.getElementById("bFund").value||"",
-      department_label: document.getElementById("bFundSearch").value||"",
-      claimant: document.getElementById("bClaimant").value||"",
-      vendor: document.getElementById("bVendor").value||"",
-      payee: document.getElementById("bPayee").value||"",
-      method: document.getElementById("bMethod").value||"",
-      category: document.getElementById("bCategory").value||"",
-      expenditure_type: document.getElementById("bType").value||"",
-      voucher_no: document.getElementById("bVoucher").value||"",
-      paid_from_petty_cash: document.getElementById("bPetty").checked,
-      shared_charge: document.getElementById("bSharedCharge").value||"",
+      date:$("bDate").value||"", department:$("bFund").value||"",
+      department_label:$("bFundSearch").value||"", claimant:$("bClaimant").value||"",
+      vendor:$("bVendor").value||"", payee:$("bPayee").value||"",
+      method:$("bMethod").value||"", category:$("bCategory").value||"",
+      expenditure_type:$("bType").value||"", voucher_no:$("bVoucher").value||"",
+      paid_from_petty_cash:$("bPetty").checked, shared_charge:$("bSharedCharge").value||"",
     },
-    lines,
+    lines:[...body.children].map(readLine),
   };
 }
-
 function draftHasContent(draft){
   if(!draft) return false;
   const d=draft.defaults||{};
   if((d.claimant||"").trim() || (d.payee||"").trim() || (d.voucher_no||"").trim()
-     || (d.shared_charge||"") || d.paid_from_petty_cash || (d.department||"")) return true;
-  return (draft.lines||[]).some(l =>
-    (l.description||"").trim() || l.amount || l.charge || l.department
-    || (l.claimant||"").trim() || (l.payee||"").trim() || l.date || l.voucher);
+     || d.shared_charge || d.paid_from_petty_cash || d.department) return true;
+  return (draft.lines||[]).some(l=>(l.description||"").trim() || l.amount || l.charge
+    || l.department || (l.claimant||"").trim() || (l.payee||"").trim() || l.date || l.voucher);
 }
-
 let draftTimer=null;
-function scheduleDraft(){
-  clearTimeout(draftTimer);
-  draftTimer=setTimeout(saveDraft, 250);
-}
+function scheduleDraft(){ clearTimeout(draftTimer); draftTimer=setTimeout(saveDraft,250); }
 function saveDraft(){
-  try{
-    const draft=collectDraft();
-    if(!draftHasContent(draft)){ localStorage.removeItem(DRAFT_KEY); return; }
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  try{ const d=collectDraft();
+    if(!draftHasContent(d)){ localStorage.removeItem(DRAFT_KEY); return; }
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
   }catch(e){ /* private mode / quota — typing must still work */ }
 }
-function clearDraft(){
-  try{ localStorage.removeItem(DRAFT_KEY); }catch(e){}
-  const banner=document.getElementById("xbDraftBanner");
-  if(banner) banner.hidden=true;
-}
-function readDraft(){
-  try{
-    const raw=localStorage.getItem(DRAFT_KEY);
-    if(!raw) return null;
-    return JSON.parse(raw);
-  }catch(e){ return null; }
+function readDraft(){ try{ const r=localStorage.getItem(DRAFT_KEY); return r?JSON.parse(r):null; }catch(e){ return null; } }
+function readServerDraft(){
+  const el=$("xb-server-draft"); if(!el) return null;
+  try{ return JSON.parse(el.textContent); }catch(e){ return null; }
 }
 function applyDraft(draft){
   if(!draft || !draftHasContent(draft)) return false;
   const d=draft.defaults||{};
-  if(d.date) document.getElementById("bDate").value=d.date;
-  if(d.department){
-    document.getElementById("bFund").value=d.department;
-    document.getElementById("bFundSearch").value=d.department_label||"";
-  }
-  if(d.claimant!=null) document.getElementById("bClaimant").value=d.claimant;
-  if(d.vendor) document.getElementById("bVendor").value=d.vendor;
-  if(d.payee!=null) document.getElementById("bPayee").value=d.payee;
-  if(d.method) document.getElementById("bMethod").value=d.method;
-  if(d.category) document.getElementById("bCategory").value=d.category;
-  if(d.expenditure_type) document.getElementById("bType").value=d.expenditure_type;
-  if(d.voucher_no!=null) document.getElementById("bVoucher").value=d.voucher_no;
-  document.getElementById("bPetty").checked=!!d.paid_from_petty_cash;
-  if(d.shared_charge!=null) document.getElementById("bSharedCharge").value=d.shared_charge;
-
-  document.getElementById("xbBody").innerHTML="";
+  if(d.date) $("bDate").value=d.date;
+  if(d.department){ $("bFund").value=d.department; $("bFundSearch").value=d.department_label||""; }
+  ["claimant:bClaimant","payee:bPayee","voucher_no:bVoucher","shared_charge:bSharedCharge"].forEach(p=>{
+    const [k,id]=p.split(":"); if(d[k]!=null) $(id).value=d[k]; });
+  ["vendor:bVendor","method:bMethod","category:bCategory","expenditure_type:bType"].forEach(p=>{
+    const [k,id]=p.split(":"); if(d[k]) $(id).value=d[k]; });
+  $("bPetty").checked=!!d.paid_from_petty_cash;
+  body.innerHTML="";
   const lines=(draft.lines&&draft.lines.length)?draft.lines:[{}];
-  lines.forEach(seed=>addRow(seed));
-  // Keep a trailing blank row ready for the next receipt.
-  const last=document.querySelector("#xbBody tr.xb-main:last-of-type");
-  if(last){
-    const desc=last.querySelector('[name="line_description"]');
-    const amt=last.querySelector('[name="line_amount"]');
-    if((desc&&desc.value.trim()) || (amt&&amt.value)) addRow();
-  }
-  total();
-  document.getElementById("xbDraftBanner").hidden=false;
-  const fundWire=window.__xbFundWire;
-  if(fundWire && fundWire.showBal) fundWire.showBal();
+  lines.forEach(s=>addRow(s));
+  ensureTrailingBlank();
+  if(d.shared_charge) $("xbSharedWrap").open=true;
+  markMoreDefaults();
+  $("xbDraftBanner").hidden=false;
+  showFundBal();
   return true;
 }
 
-document.getElementById("xbForm").addEventListener("submit",function(e){
-  const btn=document.getElementById("xbSave");
+// ---------------------------------------------------------------- events
+document.addEventListener("input",e=>{
+  if(!e.target.closest("#xbForm")) return;
+  if(e.target.classList.contains("xb-amt")) e.target.classList.remove("xb-invalid");
+  const li=e.target.closest(".xb-line");
+  if(li && li===body.lastElementChild && lineFilled(li)) addRow();
+  total(); scheduleDraft();
+});
+document.addEventListener("change",e=>{ if(e.target.closest("#xbForm")){ total(); scheduleDraft(); } });
+
+$("xbAdd").addEventListener("click",()=>{ const li=addRow(); li.querySelector(".xb-claimant").focus(); scheduleDraft(); });
+$("xbAdd5").addEventListener("click",()=>{ for(let i=0;i<5;i++) addRow(); scheduleDraft(); });
+$("xbDiscardDraft").addEventListener("click",()=>{
+  try{ localStorage.removeItem(DRAFT_KEY); }catch(e){}
+  $("xbDraftBanner").hidden=true;
+  body.innerHTML=""; for(let i=0;i<4;i++) addRow(); total();
+});
+
+$("xbForm").addEventListener("submit",function(e){
   if(this.dataset.sent==="1"){ e.preventDefault(); return; }
-  const fundWire=window.__xbFundWire;
-  if(fundWire && fundWire.resolveTyped) fundWire.resolveTyped();
-  if(!document.getElementById("bFund").value){
+  fundWire.resolveTyped();
+  if(!$("bFund").value){
     e.preventDefault();
-    const typed=(document.getElementById("bFundSearch").value||"").trim();
+    const typed=($("bFundSearch").value||"").trim();
     alert(typed
       ? 'Pick the fund from the suggestions — “'+typed+'” is not linked yet. Click the matching fund in the list.'
       : "Choose the fund first — type a name and pick it from the suggestions.");
-    document.getElementById("bFundSearch").focus();
-    return;
+    $("bFundSearch").focus(); return;
   }
-  if(!document.getElementById("bDate").value){
+  if(!$("bDate").value){ e.preventDefault(); alert("Choose the date first."); $("bDate").focus(); return; }
+  // Amounts may be typed with thousands separators; the server wants plain
+  // numbers. A typo ("12oo", "1.200.00") must stop the save, not become zero
+  // and quietly drop that receipt from the batch.
+  let bad=null;
+  body.querySelectorAll(".xb-amt").forEach(i=>{
+    const raw=i.value.trim(); i.classList.remove("xb-invalid");
+    if(!raw) return;
+    if(!AMOUNT_RE.test(raw) || num(raw)<=0){ i.classList.add("xb-invalid"); bad=bad||i; return; }
+    i.value=String(num(raw));
+  });
+  if(bad){
     e.preventDefault();
-    alert("Choose the date first.");
-    document.getElementById("bDate").focus();
-    return;
+    alert("Line "+bad.closest(".xb-line").querySelector(".xb-num").textContent+
+          ": “"+bad.value+"” is not an amount. Use digits, e.g. 1200 or 1,200.50.");
+    bad.focus(); bad.select(); return;
   }
   // Keep the draft until a successful save clears it on the expenses list.
-  // Clearing here used to wipe every line when the server rejected the post.
   saveDraft();
   this.dataset.sent="1";
-  btn.disabled=true; btn.textContent="Saving…";
-});
-document.getElementById("xbAdd").addEventListener("click",()=>{ addRow(); scheduleDraft(); });
-document.getElementById("xbDiscardDraft").addEventListener("click",()=>{
-  clearDraft();
-  document.getElementById("xbBody").innerHTML="";
-  for(let i=0;i<4;i++) addRow();
-  total();
-});
-document.addEventListener("input",e=>{
-  if(e.target.matches(".xb-amt,.xb-chg,#bSharedCharge")) total();
-  if(e.target.closest("#xbForm")) scheduleDraft();
-});
-document.addEventListener("change",e=>{
-  if(e.target.closest("#xbForm")) scheduleDraft();
-});
-document.addEventListener("input",e=>{
-  if(!e.target.matches('input[name="line_description"]')) return;
-  const rows=[...document.querySelectorAll("#xbBody tr.xb-main")];
-  const last=rows[rows.length-1];
-  if(last && last.contains(e.target) && e.target.value.trim()) addRow();
+  $("xbSave").disabled=true; $("xbSave").textContent="Saving…";
 });
 
-const fs=document.getElementById("bFundSearch"), fh=document.getElementById("bFund"),
-      fa=document.getElementById("bFundAc"), fb=document.getElementById("bBal");
-window.__xbFundWire=wireFundSearch(fs, fh, fa, fb);
-
-function readServerDraft(){
-  const el=document.getElementById("xb-server-draft");
-  if(!el) return null;
-  try{ return JSON.parse(el.textContent); }catch(e){ return null; }
-}
-const restored=applyDraft(readServerDraft()) || applyDraft(readDraft());
-if(!restored){
-  for(let i=0;i<4;i++) addRow();
-  total();
-}else if(readServerDraft()){
-  // Failed save — keep localStorage in sync with what the server echoed back.
-  saveDraft();
-}
+// ---------------------------------------------------------------- start
+const serverDraft=readServerDraft();
+const restored=applyDraft(serverDraft) || applyDraft(readDraft());
+if(!restored){ for(let i=0;i<4;i++) addRow(); }
+else if(serverDraft){ saveDraft(); }
+total();
+})();
 </script>
 <style>
-.xb{max-width:68rem;margin:0 auto 2.5rem}
-.rpt-mast .xb-hero-aside{display:grid;gap:.4rem;min-width:12.5rem;padding:.7rem .85rem;border-radius:var(--radius);
-  background:var(--paper);border:1px solid var(--line);box-shadow:var(--shadow-sm)}
-.xb-aside-stat{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem}
-.xb-aside-stat .lbl{font-size:.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:650}
-.xb-aside-stat .val{font-size:1.05rem;color:var(--forest-deep);font-weight:650}
-.xb-aside-stat--soft .val{font-size:.95rem;color:var(--ink-soft)}
+.xb-shell{display:grid;grid-template-columns:minmax(0,1fr) 18.5rem;gap:1.1rem;align-items:start;
+  max-width:84rem;margin:0 auto 2.5rem}
 .xb-draft{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;
-  margin:0 0 1rem;padding:.75rem 1rem;border-radius:var(--radius);
-  background:var(--amber-soft);border:1px solid color-mix(in srgb, var(--amber) 28%, var(--line));
-  color:var(--ink-soft)}
+  max-width:84rem;margin:0 auto 1rem;padding:.75rem 1rem;border-radius:var(--radius);
+  background:var(--amber-soft);border:1px solid color-mix(in srgb, var(--amber) 28%, var(--line));color:var(--ink-soft)}
 .xb-draft[hidden]{display:none}
 .xb-panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-sm);padding:1.1rem 1.2rem 1.25rem;margin-bottom:1rem}
-.xb-panel-h{display:flex;gap:.85rem;align-items:flex-start;margin-bottom:1rem;
-  padding-bottom:.75rem;border-bottom:1px solid var(--line)}
-.xb-panel-h h2{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);
-  font-size:1.15rem;color:var(--forest-deep)}
-.xb-panel-h p{margin:.2rem 0 0;color:var(--muted);font-size:.86rem;max-width:54ch}
-.xb-step{flex:0 0 auto;width:1.7rem;height:1.7rem;border-radius:50%;
-  display:inline-flex;align-items:center;justify-content:center;
-  background:var(--forest);color:#fff;font-size:.78rem;font-weight:700;
-  font-family:"IBM Plex Mono",ui-monospace,monospace}
-.xf-grid-2{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
-.xb-check{display:flex;align-items:flex-end}
-.xb-table-wrap{border:1px solid var(--line);border-radius:var(--radius);overflow:auto;background:var(--paper-2)}
-.xb-table{margin:0}
-.xb-shell .ledger td{padding:.4rem .45rem}
-.xb-shell .ledger .field{margin:0}
-.xb-col-what{width:40%}.xb-col-amt{width:12%}.xb-col-acts{width:5.5rem}
-.xb-line-tools{display:flex;align-items:center;gap:.85rem;flex-wrap:wrap;margin-top:.75rem}
-.xb-shared{margin-top:1rem}
-.xb-acts{white-space:nowrap;vertical-align:middle}
-.xb-acts .btn{margin-left:.15rem}
-.xb-more--set{color:var(--forest);font-weight:600}
-.xb-ovr td{background:var(--card-head,#f6f3eb);padding:.55rem .5rem .65rem!important;border-top:none}
-.xb-ovr-panel{max-width:56rem}
-.xb-ovr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.55rem .7rem}
-.xb-ovr-grid .form-row{margin:0}
-.xb-ovr-grid label{font-size:.72rem;color:var(--muted);display:block;margin-bottom:.15rem}
-.xb-foot{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;
-  padding:1rem 1.15rem;border-radius:var(--radius-lg);border:1px solid var(--line);
-  background:var(--paper);box-shadow:var(--shadow-sm)}
-.xb-foot-note{font-size:.86rem;line-height:1.4;max-width:42rem}
+  box-shadow:var(--shadow-sm);padding:1rem 1.15rem 1.15rem;margin-bottom:1rem}
+.xb-panel-h{display:flex;gap:.8rem;align-items:flex-start;margin-bottom:.9rem;
+  padding-bottom:.65rem;border-bottom:1px solid var(--line)}
+.xb-panel-h h2{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);font-size:1.12rem;color:var(--forest-deep)}
+.xb-panel-h p{margin:.15rem 0 0;color:var(--muted);font-size:.85rem}
+.xb-step{flex:0 0 auto;width:1.65rem;height:1.65rem;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--forest);color:#fff;font-size:.78rem;font-weight:700;font-family:"IBM Plex Mono",ui-monospace,monospace}
+.xb-share-grid{display:grid;grid-template-columns:9.5rem minmax(14rem,1.6fr) minmax(12rem,1.2fr) minmax(9rem,.8fr);gap:.6rem .8rem}
+.xb-share-grid .form-row{margin:0}
+.xb-share-grid--more{grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));margin-top:.7rem}
+.xb-petty-default{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;
+  margin-top:.85rem;padding:.6rem .75rem;border-radius:var(--radius);
+  background:var(--amber-soft);border:1px solid color-mix(in srgb, var(--amber) 22%, var(--line))}
+.xb-float b{color:var(--ink)}
+.xb-switch{display:flex;align-items:center;gap:.6rem;cursor:pointer;margin:0}
+.xb-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.xb-switch-track{flex:0 0 auto;width:2.3rem;height:1.3rem;border-radius:999px;background:var(--line-strong,#c9c3b3);position:relative;transition:background .15s}
+.xb-switch-track::after{content:"";position:absolute;top:.15rem;left:.15rem;width:1rem;height:1rem;border-radius:50%;background:#fff;box-shadow:var(--shadow-sm);transition:left .15s}
+.xb-switch input:checked + .xb-switch-track{background:var(--amber)}
+.xb-switch input:checked + .xb-switch-track::after{left:1.15rem}
+.xb-switch input:focus-visible + .xb-switch-track{outline:2px solid var(--ring,var(--forest));outline-offset:2px}
+.xb-more-defaults,.xb-shared{margin-top:.75rem}
+.xb-more-defaults summary,.xb-shared summary{cursor:pointer;font-size:.86rem;color:var(--forest);font-weight:600}
+.xb-shared .form-row{margin-top:.6rem}
+
+/* lines -------------------------------------------------------------- */
+.xb-cols,.xb-line-main{display:grid;align-items:center;gap:.45rem;
+  grid-template-columns:1.9rem minmax(9rem,1fr) minmax(12rem,1.7fr) 7.5rem 8.6rem 8.4rem}
+.xb-cols{padding:0 .55rem .3rem .7rem;font-size:.7rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:650}
+.xb-lines{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.xb-line{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:var(--radius);
+  background:var(--paper-2,var(--paper));padding:.4rem .55rem .4rem .55rem;transition:border-color .12s,background .12s}
+.xb-line:focus-within{border-color:color-mix(in srgb, var(--forest) 45%, var(--line));box-shadow:var(--shadow-sm)}
+.xb-line[data-petty="1"]{border-left-color:var(--amber);background:color-mix(in srgb, var(--amber-soft) 45%, var(--paper))}
+.xb-line .field{margin:0}
+.xb-num{font:600 .75rem "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);text-align:center}
+.xb-line--filled .xb-num{color:var(--forest-deep)}
+.xb-amt{text-align:right;font-weight:600}
+.xb-amt.xb-invalid{border-color:var(--danger);background:var(--danger-soft)}
+.xb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.xb-petty{display:inline-flex;align-items:center;gap:.4rem;justify-content:flex-start;width:100%;
+  padding:.38rem .55rem;border-radius:var(--radius-pill,999px);border:1px dashed var(--line-strong,#c9c3b3);
+  background:transparent;color:var(--muted);font-size:.76rem;font-weight:650;cursor:pointer;white-space:nowrap}
+.xb-petty:hover{border-color:var(--amber);color:var(--ink-soft)}
+.xb-petty:focus-visible{outline:2px solid var(--ring,var(--forest));outline-offset:1px}
+.xb-petty-box{width:.9rem;height:.9rem;border-radius:3px;border:1.5px solid currentColor;flex:0 0 auto;position:relative}
+.xb-petty[aria-pressed="true"]{border-style:solid;border-color:var(--amber);background:var(--amber-soft);color:var(--amber)}
+.xb-petty[aria-pressed="true"] .xb-petty-box{background:var(--amber);border-color:var(--amber)}
+.xb-petty[aria-pressed="true"] .xb-petty-box::after{content:"";position:absolute;left:.22rem;top:.04rem;width:.25rem;height:.5rem;
+  border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.xb-acts{display:flex;gap:.1rem;white-space:nowrap;justify-content:flex-end}
+.xb-more--set{color:var(--forest);font-weight:700}
+.xb-more--set::after{content:" •"}
+.xb-chips{display:flex;flex-wrap:wrap;gap:.3rem;margin:.35rem 0 .05rem 2.35rem}
+.xb-chips[hidden]{display:none}
+.xb-chip{font-size:.72rem;padding:.08rem .5rem;border-radius:999px;background:var(--forest-tint);color:var(--ink-soft)}
+.xb-ovr{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr));gap:.5rem .65rem;
+  margin:.5rem 0 .2rem 2.35rem;padding:.6rem .7rem;border-radius:var(--radius);background:var(--card-head,#f6f3eb);border:1px solid var(--line)}
+.xb-ovr[hidden]{display:none}
+.xb-ovr .form-row{margin:0}
+.xb-ovr label{font-size:.72rem;color:var(--muted);display:block;margin-bottom:.15rem}
+.xb-line-tools{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:.7rem}
+.xb-keys{margin-left:auto}
+kbd{font:600 .68rem "IBM Plex Mono",ui-monospace,monospace;padding:.05rem .3rem;border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:4px;background:var(--paper)}
+
+/* rail --------------------------------------------------------------- */
+.xb-rail{position:sticky;top:4.5rem}
+.xb-rail-h{font-family:var(--font-display,"Fraunces",serif);font-size:1rem;font-weight:600;color:var(--forest-deep);
+  padding-bottom:.4rem;margin-bottom:.4rem;border-bottom:1px solid var(--brass)}
+.xb-sum{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;padding:.3rem 0;font-size:.88rem}
+.xb-sum span{color:var(--muted)}
+.xb-sum--big b{font-size:1.35rem;color:var(--forest-deep)}
+.xb-sum--soft b{color:var(--ink-soft);font-weight:600}
+.xb-split{margin:.45rem 0 .2rem;padding:.5rem .6rem;border-radius:var(--radius);background:var(--card-head,#f6f3eb);border:1px solid var(--line)}
+.xb-split-row{display:flex;justify-content:space-between;gap:.5rem;font-size:.84rem;padding:.15rem 0}
+.xb-split-row span{color:var(--ink-soft);display:inline-flex;align-items:center;gap:.4rem}
+.xb-split-row--petty b{color:var(--amber)}
+.xb-dot{display:inline-block;width:.6rem;height:.6rem;border-radius:2px;border:1.5px dashed var(--line-strong,#c9c3b3)}
+.xb-dot--petty{background:var(--amber);border:none}
+.xb-warn{margin-top:.5rem;padding:.5rem .6rem;border-radius:var(--radius);font-size:.8rem;line-height:1.35;
+  background:var(--danger-soft);color:var(--danger);border:1px solid color-mix(in srgb, var(--danger) 25%, var(--line))}
+.xb-warn[hidden]{display:none}
+.xb-outcome{margin-top:.65rem;font-size:.8rem;color:var(--ink-soft);line-height:1.4}
+.xb-actions{display:flex;gap:.5rem;margin-top:.8rem}
+.xb-actions .btn{flex:1 1 auto;justify-content:center}
+.xb-save-hint{margin-top:.45rem;text-align:center}
+
+@media (max-width:1100px){
+  .xb-share-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:980px){
+  .xb-shell{grid-template-columns:1fr}
+  .xb-rail{position:static;order:2}
+  .xb-rail .xb-save-hint{display:none}
+}
+@media (max-width:720px){
+  .xb-share-grid{grid-template-columns:1fr}
+  .xb-cols{display:none}
+  .xb-line-main{grid-template-columns:1.5rem 1fr 1fr;grid-template-areas:
+    "n claim claim" "n desc desc" "n amt petty" "n acts acts"}
+  .xb-num{grid-area:n;align-self:start;padding-top:.5rem}
+  .xb-c-claimant{grid-area:claim}.xb-c-desc{grid-area:desc}.xb-c-amt{grid-area:amt}
+  .xb-petty{grid-area:petty}.xb-acts{grid-area:acts;justify-content:flex-end}
+  .xb-chips,.xb-ovr{margin-left:0}
+  .xb-keys{display:none}
+}
 </style>
 {% endblock %}
