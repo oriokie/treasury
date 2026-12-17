@@ -202,3 +202,41 @@ class PortalPledgeTests(PortalPageTestBase):
         from giving.services import contrib_link
         self.assertFalse(contrib_link.payment_ready(SiteConfig.get())[0])
         self.assertTrue(contrib_link.payment_ready(SiteConfig.get(), for_pledge=True)[0])
+
+    # --- review follow-ups -------------------------------------------------
+
+    def _start_attempt(self, mode):
+        patches = self._daraja_ready()
+        cfg = SiteConfig.get()
+        cfg.pledge_match_mode = mode
+        cfg.save()
+        for p in patches:
+            p.start()
+        self.addCleanup(lambda: [p.stop() for p in patches])
+        self.client.post(reverse("portal_pledges"), {
+            "pledge": self.pledge.pk, "amount": "2500", "phone": "0790301470"})
+        return ContributionAttempt.objects.get()
+
+    def test_a_directed_payment_credits_the_pledge_in_suggest_mode(self):
+        from giving.services.contrib_link import _book
+        attempt = self._start_attempt(SiteConfig.PledgeMatchMode.SUGGEST)
+        _book(attempt, "RCPLEDGE2")
+        self.assertEqual(self.pledge.paid, Decimal("6500"))
+        # booking the same receipt again credits nothing more
+        _book(attempt, "RCPLEDGE2")
+        self.assertEqual(self.pledge.paid, Decimal("6500"))
+
+    def test_balances_reflect_a_payment_confirmed_on_this_page(self):
+        attempt = self._start_attempt(SiteConfig.PledgeMatchMode.SUGGEST)
+        from giving.services import contrib_link
+
+        def confirm(a):
+            contrib_link._book(a, "RCPLEDGE3")
+            a.status = ContributionAttempt.Status.SUCCESS
+            a.save()
+            return a
+        with mock.patch("giving.services.contrib_link.refresh_from_daraja", side_effect=confirm):
+            r = self.client.get(reverse("portal_pledges"))
+        self.assertEqual(r.context["total_paid"], Decimal("6500"))
+        self.assertEqual(r.context["total_outstanding"], Decimal("3500"))
+        self.assertEqual(attempt.pk, r.context["attempts"][0].pk)

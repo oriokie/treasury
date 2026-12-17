@@ -211,16 +211,18 @@ def merge(source, target):
             alias.merged_from = source
         alias.save()
     Claimant.objects.filter(merged_into=source).update(merged_into=target)
+    copied = {}
+    if not target.member_id and source.member_id:
+        target.member_id = copied["member_id"] = source.member_id
+    if not target.vendor_id and source.vendor_id:
+        target.vendor_id = copied["vendor_id"] = source.vendor_id
+    if not target.phone and source.phone:
+        target.phone = copied["phone"] = source.phone
+    target.save()
     source.active = False
     source.merged_into = target
+    source.merge_copied = copied
     source.save()
-    if not target.member_id and source.member_id:
-        target.member_id = source.member_id
-    if not target.vendor_id and source.vendor_id:
-        target.vendor_id = source.vendor_id
-    if not target.phone and source.phone:
-        target.phone = source.phone
-    target.save()
     return sum(relink_names(keys))
 
 
@@ -236,7 +238,17 @@ def unmerge(source):
         alias.claimant = source
         alias.merged_from = None
         alias.save()
+    # Take back what the merge copied onto the other record, unless someone
+    # has since changed that field there by hand.
+    changed = False
+    for field, value in (source.merge_copied or {}).items():
+        if field in ("member_id", "vendor_id", "phone") and getattr(target, field) == value:
+            setattr(target, field, "" if field == "phone" else None)
+            changed = True
+    if changed:
+        target.save()
     source.merged_into = None
+    source.merge_copied = {}
     source.active = True
     source.save()
     return sum(relink_names({a.name_key for a in moved}))

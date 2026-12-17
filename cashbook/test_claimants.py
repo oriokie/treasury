@@ -105,7 +105,7 @@ class StatementTests(ClaimantBase):
     def test_page_and_csv(self):
         c, _ = svc.create("Peter Kim")
         self.exp("=cmd Peter Kim", "100")  # not this claimant: different key
-        self.exp("peter kim", "100", description="=HYPERLINK(x)")
+        self.exp("peter kim", "100", description="=HYPERLINK(x)", voucher_no="=SUM(A1)")
         self.client.force_login(self.aud)
         r = self.client.get(reverse("claimant_detail", args=[c.pk]))
         self.assertContains(r, 'id="claimantStatement"')
@@ -113,6 +113,8 @@ class StatementTests(ClaimantBase):
         r = self.client.get(reverse("claimant_detail", args=[c.pk]) + "?export=csv")
         body = r.content.decode()
         self.assertIn("'=HYPERLINK(x)", body)
+        self.assertIn("'=SUM(A1)", body)
+        self.assertNotIn(",=SUM(A1)", body)
         self.assertEqual(r["Content-Type"], "text/csv")
 
     def test_list_totals_are_not_multiplied_by_spellings(self):
@@ -200,6 +202,29 @@ class MergeTests(ClaimantBase):
         self.assertTrue(b.active)
         self.assertEqual(set(b.aliases.values_list("name", flat=True)), {"Jon Motari"})
         self.assertEqual(eb.claimant, "Jon Motari")
+
+    def test_undo_takes_back_copied_identity_fields(self):
+        a, _ = svc.create("Grace Wanjiru")
+        b, _ = svc.create("Grace W")
+        b.phone = "0711000000"
+        b.save()
+        svc.merge(b, a)
+        a.refresh_from_db()
+        self.assertEqual(a.phone, "0711000000")
+        svc.unmerge(Claimant.objects.get(pk=b.pk))
+        a.refresh_from_db()
+        self.assertEqual(a.phone, "")
+        # a field edited by hand after the merge is left alone
+        c, _ = svc.create("Grace Wa")
+        c.phone = "0722000000"
+        c.save()
+        svc.merge(c, a)
+        a.refresh_from_db()
+        a.phone = "0733000000"
+        a.save()
+        svc.unmerge(Claimant.objects.get(pk=c.pk))
+        a.refresh_from_db()
+        self.assertEqual(a.phone, "0733000000")
 
     def test_chained_merges_undo_in_turn(self):
         a, _ = svc.create("Aa Bb")
