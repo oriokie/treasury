@@ -341,21 +341,22 @@ class PortalPledgesView(PortalBase):
         ctx = super().get_context_data(**kwargs)
         cfg = SiteConfig.get()
         ready, _reason = contrib_link.payment_ready(cfg, for_pledge=True)
+        # Prompts first: one still waiting for a PIN is checked with Safaricom
+        # once, and a confirmed one is booked and credited, before the
+        # balances below are worked out, so both tell the same story.
+        attempts = list(self.scope().pledge_payments()[:10])
+        for i, a in enumerate(attempts):
+            if a.status == ContributionAttempt.Status.SENT:
+                try:
+                    attempts[i] = contrib_link.refresh_from_daraja(a)
+                except Exception:  # noqa: BLE001 — the page must still render
+                    pass
         rows = []
         for p in self.scope().pledges():
             payable = (ready and p.accepts_payment and p.outstanding > 0
                        and bool(_pledge_fund_id(p, cfg)))
             rows.append({"p": p, "paid": p.paid, "outstanding": p.outstanding,
                          "payable": payable})
-        attempts = list(self.scope().pledge_payments()[:10])
-        for i, a in enumerate(attempts):
-            # A prompt still waiting for a PIN: ask Safaricom once how it
-            # ended, so "did my payment go through" is answered here.
-            if a.status == ContributionAttempt.Status.SENT:
-                try:
-                    attempts[i] = contrib_link.refresh_from_daraja(a)
-                except Exception:  # noqa: BLE001 — the page must still render
-                    pass
         ctx.update({
             "rows": rows, "attempts": attempts,
             "total_pledged": sum((r["p"].amount for r in rows), Decimal(0)),

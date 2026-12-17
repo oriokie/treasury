@@ -16,7 +16,7 @@
   {% if is_treasurer and job.is_open %}
   <form method="post" action="{% url 'job_action' job.pk %}" class="btn-row u-mt-sm">{% csrf_token %}
     {% if job.kind == 'STATEMENT_IMPORT' and job.status == 'QUEUED' and not worker.ok %}<button class="btn btn-sm" name="action" value="run_here">Import it here now</button>{% endif %}
-    <button class="btn btn-ghost btn-sm" name="action" value="cancel" onclick="return confirm('Cancel this job?')">Cancel</button>
+    {% if job.can_cancel %}<button class="btn btn-ghost btn-sm" name="action" value="cancel" onclick="return confirm('Cancel this job?')">Cancel</button>{% endif %}
   </form>{% endif %}
 </div></div>
 {% endblock %}

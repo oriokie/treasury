@@ -45,9 +45,11 @@ def worker_status():
 
 def enqueue_import(imp, *, user=None, force_sabbath=False):
     from django.urls import reverse
+    # Keep the chosen Sabbath itself (as an ISO date), not just "one was chosen".
+    sabbath = force_sabbath.isoformat() if hasattr(force_sabbath, "isoformat") else None
     return Job.objects.create(
         kind=Job.Kind.STATEMENT_IMPORT, title=f"Import {imp.filename}",
-        params={"import_id": imp.pk, "force_sabbath": bool(force_sabbath)},
+        params={"import_id": imp.pk, "force_sabbath": sabbath},
         total=1, created_by=user,
         return_url=reverse("statement_detail", args=[imp.pk]))
 
@@ -68,10 +70,15 @@ def enqueue_campaign_sms(campaign, group, template, *, user=None):
 
 
 def cancel(job):
-    """Stop a job. A send already under way stops before its next message."""
-    Job.objects.filter(pk=job.pk, status__in=Job.OPEN).update(
+    """Stop a job. A send already under way stops before its next message.
+    An import can only be cancelled while queued: once running it cannot be
+    stopped part-way, so it is left to finish and report what it did.
+    Returns True if the job was cancelled."""
+    statuses = ([Job.Status.QUEUED] if job.kind == Job.Kind.STATEMENT_IMPORT
+                else list(Job.OPEN))
+    return Job.objects.filter(pk=job.pk, status__in=statuses).update(
         status=Job.Status.CANCELLED, finished_at=timezone.now(),
-        result=(job.result + "\nCancelled.").strip())
+        result=(job.result + "\nCancelled.").strip()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +149,17 @@ def _finish(job, result, status=Job.Status.DONE, **extra):
         result=result, **extra)
 
 
+def _sabbath_param(value):
+    """The stored Sabbath back as a date. Jobs queued before the date was
+    kept stored only ``true``/``false``; those carry no date to restore."""
+    if isinstance(value, str) and value:
+        try:
+            return dt.date.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
 def _run_import(job):
     from statements.models import StatementImport
     from statements.services.importer import run_import
@@ -152,7 +170,7 @@ def _run_import(job):
     finally:
         imp.file.close()
     run_import(imp, content, imp.filename, bank_account=imp.bank_account,
-               force_sabbath=job.params.get("force_sabbath") or False)
+               force_sabbath=_sabbath_param(job.params.get("force_sabbath")))
     imp.refresh_from_db()
     if imp.status == StatementImport.Status.FAILED:
         _finish(job, f"Import failed: {imp.error_detail}", Job.Status.FAILED, failed=1)
@@ -179,11 +197,21 @@ def _run_sms(job, deadline, sleep):
     i = p.get("next", 0)
     sent, failed = job.done, job.failed
     while i < len(recipients):
-        if deadline is not None and time.monotonic() + gap >= deadline:
+        # The pace carries across worker passes: ``not_before`` is when the
+        # next message may go. A pass waits for it only if that fits in its
+        # time budget; otherwise the job goes back to the queue, so even one
+        # message a minute (longer than a pass) still makes progress.
+        wait = 0.0
+        if p.get("not_before"):
+            due = dt.datetime.fromisoformat(p["not_before"])
+            wait = max(0.0, (due - timezone.now()).total_seconds())
+        if deadline is not None and time.monotonic() + wait >= deadline:
             p["next"] = i
             Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(
                 status=Job.Status.QUEUED, params=p, touched_at=timezone.now())
             return
+        if wait:
+            sleep(wait)
         if Job.objects.filter(pk=job.pk, status=Job.Status.CANCELLED).exists():
             break
         phone, message = recipients[i]
@@ -194,12 +222,11 @@ def _run_sms(job, deadline, sleep):
             failed += 1
         i += 1
         p["next"] = i
+        p["not_before"] = (timezone.now() + dt.timedelta(seconds=gap)).isoformat()
         Job.objects.filter(pk=job.pk).update(done=sent, failed=failed, params=p,
                                              touched_at=timezone.now())
         CampaignMessage.objects.filter(pk=p["record_id"]).update(
             sent_count=sent, failed_count=failed)
-        if i < len(recipients):
-            sleep(gap)
     complete = i >= len(recipients)
     CampaignMessage.objects.filter(pk=p["record_id"]).update(
         state=CampaignMessage.State.DONE if complete else CampaignMessage.State.INTERRUPTED)

@@ -52,8 +52,11 @@ class JobActionView(TreasurerRequiredMixin, View):
         job = get_object_or_404(BackgroundJob, pk=pk)
         action = request.POST.get("action")
         if action == "cancel" and job.is_open:
-            jobs.cancel(job)
-            messages.success(request, "Cancelled. Nothing more will be sent or imported.")
+            if jobs.cancel(job):
+                messages.success(request, "Cancelled. Nothing more will be sent or imported.")
+            else:
+                messages.error(request, "This import is already running and cannot be "
+                                        "stopped part-way. It will finish and report what it did.")
         elif (action == "run_here" and job.kind == BackgroundJob.Kind.STATEMENT_IMPORT
               and job.status == BackgroundJob.Status.QUEUED):
             if jobs._claim(job.pk):
