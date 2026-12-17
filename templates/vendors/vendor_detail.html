@@ -87,6 +87,20 @@
   </table>
 </div>
 
+<div class="panel u-mb"><h3 style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap">Payments made
+  {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}?for_kind=SUPPLIER&amp;payee={{ vendor.name|urlencode }}#record">＋ Record a payment</a>{% endif %}</h3>
+  <table class="ledger compact">
+    <thead><tr><th>Method / No.</th><th>Issued</th><th class="num">Amount</th><th>Status</th><th>Cleared</th></tr></thead>
+    <tbody>{% for p in payments %}
+      <tr><td><a class="link" href="{% url 'payment_register' %}?q={{ p.instrument_number|default:p.payee|urlencode }}">{{ p.get_method_display }} {{ p.instrument_number|default:"—" }}</a></td>
+        <td class="mono">{{ p.date_issued|date:"d M y"|default:"—" }}</td>
+        <td class="num mono">{{ p.amount|money }}</td>
+        <td>{{ p.get_status_display }}</td>
+        <td class="mono">{{ p.date_cleared|date:"d M y"|default:"—" }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="empty">No cheques or transfers recorded for this supplier yet.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+
 <div class="grid cols-2 u-mb">
   <div class="panel"><h3>Payment details</h3>
     <p class="muted u-xs">Confirm any change by phoning a number you already had.

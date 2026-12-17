@@ -86,11 +86,25 @@ class VendorDetailView(ReadAccessMixin, TemplateView):
             "bank_kinds": VendorBankAccount.Kind.choices,
             "document_kinds": VendorDocument.Kind.choices,
             "can_edit_bank": "manage_vendor_bank_details" in _rights(self.request.user),
+            "payments": _vendor_payments(vendor),
             "expiring": [d for d in vendor.documents.all()
                          if d.expires_on and d.expires_on <= dt.date.today()
                          + dt.timedelta(days=60)],
         })
         return ctx
+
+
+def _vendor_payments(vendor, limit=50):
+    """Cheques and transfers paid to this supplier: those settling its
+    expenses (directly or within a multi-voucher EFT) and standalone supplier
+    payments made out to its name. Newest first."""
+    from django.db.models import Q
+    from cashbook.models import PaymentInstrument
+    return list(PaymentInstrument.objects.filter(
+        Q(expense__vendor=vendor) | Q(extra_expenses__vendor=vendor)
+        | Q(source_kind=PaymentInstrument.SourceKind.SUPPLIER,
+            payee__iexact=vendor.name))
+        .distinct().order_by("-date_issued", "-id")[:limit])
 
 
 def ensure_default_vendor_categories():

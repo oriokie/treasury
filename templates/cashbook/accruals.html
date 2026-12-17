@@ -96,6 +96,7 @@
           <div class="muted u-xs ob-pays">
             {% for pay in p.payments.all %}
               {{ pay.date|date:"d M y" }} · {{ pay.amount|money }}{% if pay.voucher_no %} · {{ pay.voucher_no }}{% endif %}
+              {% if can_enter_data and pay.needs_payment_instrument %}· <a class="link" href="{% url 'payment_register' %}?for_kind=EXPENSE&amp;for_id={{ pay.id }}#record" title="Record the cheque or transfer that pays this in the payment register">issue payment →</a>{% endif %}
               {% if is_treasurer %}
               <form method="post" action="{% url 'payable_unlink_payment' pay.id %}" class="u-inline"
                     onsubmit="return confirm('Detach this payment from the payable? The expense itself is kept.');">

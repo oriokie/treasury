@@ -133,6 +133,15 @@
   </tbody>
 </table></div></div>
 
+{% if member_payments %}
+<div class="card u-mt"><div class="hd"><strong>Payments to this member</strong><span class="muted u-xs">reimbursements and claims paid by cheque or transfer</span></div>
+<table class="ledger compact"><thead><tr><th>Method / No.</th><th>For</th><th>Issued</th><th class="num">Amount</th><th>Status</th></tr></thead><tbody>
+  {% for p in member_payments %}<tr><td><a class="link" href="{% url 'payment_register' %}?q={{ p.instrument_number|default:p.payee|urlencode }}">{{ p.get_method_display }} {{ p.instrument_number|default:"—" }}</a></td>
+    <td class="u-xs">{% if p.expense_id %}<a class="link" href="{% url 'expense_detail' p.expense_id %}">{{ p.expense.description|truncatechars:40 }}</a>{% else %}{{ p.source_label|truncatechars:40 }}{% endif %}</td>
+    <td class="mono">{{ p.date_issued|date:"d M y"|default:"—" }}</td><td class="num mono">{{ p.amount|money }}</td><td>{{ p.get_status_display }}</td></tr>{% endfor %}
+  </tbody></table></div>
+{% endif %}
+
 {% with member_pledges=member.pledges.all %}
 {% if member_pledges %}
 <div class="card u-mt"><div class="hd"><strong>Pledges</strong><span class="muted"><a href="{% url 'pledge_member_statement' member.id %}">year-end statement →</a></span></div>

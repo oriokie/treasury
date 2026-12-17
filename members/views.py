@@ -212,6 +212,17 @@ class MemberDetailView(ReadAccessMixin, DetailView):
         except Exception:  # noqa: BLE001 — the module may not be installed
             ctx["scheme_memberships"] = []
             ctx["covered_by"] = []
+        # Reimbursements and other payments made out to this member — matched
+        # on the name (a claimant is free text on the expense, not a link), so
+        # only exact, case-insensitive matches are shown.
+        from django.db.models import Q as _Q
+        from cashbook.models import PaymentInstrument
+        name = (self.object.name or "").strip()
+        ctx["member_payments"] = (list(PaymentInstrument.objects.filter(
+            _Q(payee__iexact=name) | _Q(expense__claimant__iexact=name))
+            .exclude(status__in=PaymentInstrument.TERMINAL_STATES)
+            .select_related("expense").distinct()
+            .order_by("-date_issued", "-id")[:20]) if name else [])
         return ctx
 
 

@@ -32,6 +32,10 @@
     {% for v,l in methods %}<option value="{{ v }}" {% if method == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <select name="status" class="field--select"><option value="">All statuses</option>
     <option value="_outstanding" {% if status == '_outstanding' %}selected{% endif %}>— Outstanding only —</option>
+    <option value="_awaiting" {% if status == '_awaiting' %}selected{% endif %}>— Awaiting approval —</option>
+    <option value="_ready" {% if status == '_ready' %}selected{% endif %}>— Ready to issue —</option>
+    <option value="_cleared_month" {% if status == '_cleared_month' %}selected{% endif %}>— Cleared this month —</option>
+    <option value="_stale" {% if status == '_stale' %}selected{% endif %}>— Stale cheques —</option>
     {% for v,l in statuses %}<option value="{{ v }}" {% if status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <select name="fund" class="field--select"><option value="">All funds</option>
     {% for d in funds %}<option value="{{ d.id }}" {% if f.fund == d.id|stringformat:'s' %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select>
@@ -82,13 +86,32 @@
 </div></div>
 {% endif %}
 
-<div class="card"><div class="hd">Payments</div><div class="bd">
+<div class="tabs-row no-print u-mb" style="display:flex;gap:.4rem;flex-wrap:wrap">
+  <a class="btn btn-sm {% if not status %}{% else %}btn-ghost{% endif %}" href="{% url 'payment_register' %}">All</a>
+  {% for t in tabs %}<a class="btn btn-sm {% if status == t.key %}{% else %}btn-ghost{% endif %}" href="?status={{ t.key }}">{{ t.label }} <span class="pill u-xs {% if t.n and t.key == '_awaiting' %}pill-amber{% else %}pill-grey{% endif %}">{{ t.n }}</span></a>{% endfor %}
+  <a class="btn btn-sm {% if status == '_stale' %}{% else %}btn-ghost{% endif %}" href="?status=_stale" title="Outstanding for more than six months — the bank will refuse them">Stale cheques</a>
+</div>
+
+<div class="card"><div class="hd" style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap"><span>Payments</span>
+  <span class="muted u-xs">{{ list_totals.n }} payment{{ list_totals.n|pluralize }} · {{ CURRENCY }} {{ list_totals.t|default:0|money }}</span></div><div class="bd">
+{% if can_approve or can_clear %}
+<form method="post" id="bulkForm" class="no-print u-mb-sm" style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap" hidden>{% csrf_token %}
+  <input type="hidden" name="return_qs" value="{{ return_qs }}">
+  <span class="u-xs"><strong id="bulkN">0</strong> ticked</span>
+  {% if can_approve %}<button class="btn btn-sm" name="action" value="bulk_approve" type="submit">Approve ticked</button>{% endif %}
+  {% if can_clear %}<span class="u-xs muted">or clear them on</span>
+    <input type="date" name="on" class="field" style="width:auto;max-width:11rem" max="{% now 'Y-m-d' %}" value="{% now 'Y-m-d' %}" aria-label="Date they cleared at the bank">
+    <button class="btn btn-sm" name="action" value="bulk_clear" type="submit">Clear ticked</button>{% endif %}
+  <span class="help u-mt-0">Only payments at the right step are changed; the rest are listed as skipped.</span>
+</form>
+{% endif %}
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Method / No.</th><th>Payee</th><th>Source</th><th>Fund</th><th class="num">Amount</th><th>Issued</th><th>Cleared</th><th>Status</th>{% if can_enter_data %}<th></th>{% endif %}</tr></thead>
+  <thead><tr>{% if can_approve or can_clear %}<th class="no-print"><input type="checkbox" id="bulkAll" aria-label="Tick all on this page"></th>{% endif %}<th>Method / No.</th><th>Payee</th><th>Source</th><th>Fund</th><th class="num">Amount</th><th>Issued</th><th>Cleared</th><th>Status</th>{% if can_enter_data %}<th></th>{% endif %}</tr></thead>
   <tbody>
   {% for c in cheques %}
   {% with evs=c.events.all extras=c.extra_expenses.all %}
   <tr>
+    {% if can_approve or can_clear %}<td class="no-print">{% if c.status == 'DRAFT' or c.is_outstanding %}<input type="checkbox" class="bulk-pick" name="pks" value="{{ c.id }}" form="bulkForm" aria-label="Tick {{ c.instrument_number|default:c.id }}">{% endif %}</td>{% endif %}
     <td><span class="pill pill-grey u-xs">{{ c.get_method_display }}</span> <span class="mono">{{ c.instrument_number|default:"—" }}</span>
       {% if evs %}<details class="u-inline"><summary class="link u-xs" style="cursor:pointer">history</summary>
         <div class="help" style="min-width:230px">{% for ev in evs %}
@@ -97,12 +120,17 @@
     <td>{{ c.payee|default:"—" }}{% if c.signatory_1 %}<div class="help u-mt-0">✍ {{ c.signatory_1 }}{% if c.signatory_2 %}, {{ c.signatory_2 }}{% endif %}</div>{% endif %}</td>
     <td class="u-xs">{% if c.expense_id %}<a class="link" href="{% url 'expense_detail' c.expense_id %}">{{ c.source_label|truncatechars:40 }}</a>{% if extras %} <span class="pill pill-blue u-xs" title="Also covers: {% for e in extras %}{{ e.voucher_no|default:e.id }}{% if not forloop.last %}, {% endif %}{% endfor %}">+{{ extras|length }}</span>{% endif %}
         {% elif c.remittance_batch_id %}<a class="link" href="{% url 'remittance_batch_detail' c.remittance_batch_id %}">{{ c.source_label|truncatechars:40 }}</a>
+        {% elif c.transfer_id %}<a class="link" href="{% url 'transfer_list' %}">{{ c.source_label|truncatechars:40 }}</a>
         {% else %}{{ c.source_label|truncatechars:40 }}{% endif %}</td>
     <td class="muted u-xs">{{ c.fund_names|default:"—" }}</td>
     <td class="num mono">{{ c.amount|money }}</td>
-    <td class="mono u-xs">{{ c.date_issued|date:"d/m/y"|default:"—" }}</td>
-    <td class="mono u-xs">{% if c.date_cleared %}{{ c.date_cleared|date:"d/m/y" }}{% if c.bank_transaction_id %} <span title="Matched to imported bank debit {{ c.bank_transaction.core_ref }}">🏦</span>{% endif %}
-        {% elif c.is_outstanding %}<span class="pill pill-amber u-xs" title="Issued, not yet cleared at the bank">Outstanding</span>{% else %}—{% endif %}</td>
+    <td class="mono u-xs">{{ c.date_issued|date:"d/m/y"|default:"—" }}{% if c.date_payment and c.date_payment != c.date_issued %}<div class="help u-mt-0" title="Value date">value {{ c.date_payment|date:"d/m/y" }}</div>{% endif %}</td>
+    <td class="mono u-xs">{% if c.date_cleared %}{{ c.date_cleared|date:"d/m/y" }}{% if c.bank_transaction_id %} <a href="{% url 'transaction_history' c.bank_transaction_id %}" title="Matched to imported bank debit {{ c.bank_transaction.core_ref }} — open it">🏦</a>{% endif %}
+        {% elif c.is_outstanding %}{% if c.days_out != None and c.days_out > stale_days %}<span class="pill pill-red u-xs" title="Over six months old: the bank will refuse it. Expire or re-issue it.">Stale · {{ c.days_out }}d</span>
+          {% elif c.days_out != None and c.days_out > 90 %}<span class="pill pill-red u-xs" title="Issued, not yet cleared at the bank">Outstanding · {{ c.days_out }}d</span>
+          {% elif c.days_out != None and c.days_out > 30 %}<span class="pill pill-amber u-xs" title="Issued, not yet cleared at the bank">Outstanding · {{ c.days_out }}d</span>
+          {% else %}<span class="pill pill-amber u-xs" title="Issued, not yet cleared at the bank">Outstanding{% if c.days_out != None %} · {{ c.days_out }}d{% endif %}</span>{% endif %}
+        {% else %}—{% endif %}</td>
     <td>{% if c.status == 'CLEARED' %}<span class="pill pill-green u-xs">Cleared</span>
         {% elif c.status == 'VOIDED' or c.status == 'STOPPED' or c.status == 'CANCELLED' or c.status == 'REJECTED' or c.status == 'EXPIRED' %}<span class="pill pill-grey u-xs">{{ c.get_status_display }}</span>
         {% elif c.status == 'REVERSED' %}<span class="pill pill-red u-xs">Reversed</span>
@@ -114,8 +142,10 @@
         <a class="link" href="{% url 'payment_print' c.id %}" target="_blank">Advice</a>
         {% if can_void %} · <form method="post" class="u-inline pay-act" data-verb="Reverse" data-need-date="1" data-need-comment="1" data-danger="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reverse"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Reverse</button></form>{% endif %}
       {% elif c.status == 'DRAFT' %}
-        {% if can_approve %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="approve"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Approve</button></form>{% else %}<span class="muted u-xs">awaiting approval</span>{% endif %}
-        {% if can_void %} · <form method="post" class="u-inline pay-act" data-verb="Delete this draft" data-danger="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Delete</button></form>{% endif %}
+        {% if can_approve %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="approve"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Approve</button></form> · {% else %}<span class="muted u-xs">awaiting approval</span> · {% endif %}
+        <button type="button" class="link" data-edit-toggle="edit{{ c.id }}">Edit</button>
+        {% if can_void %} · <form method="post" class="u-inline pay-act" data-verb="Reject" data-need-comment="1" data-danger="1" data-help="The payment should not be made. It stays on the register, marked rejected.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reject"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Reject</button></form>
+          · <form method="post" class="u-inline pay-act" data-verb="Delete this draft" data-danger="1" data-help="Removes the draft entirely. Use Reject instead to keep a record of it.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Delete</button></form>{% endif %}
       {% elif c.status == 'APPROVED' or c.status == 'PREPARED' or c.is_outstanding %}
         {% if c.status == 'APPROVED' %}<form method="post" class="u-inline pay-act" data-verb="Prepare" data-need-date="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="prepare"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Prepare</button></form> · {% endif %}
         {% if c.status == 'APPROVED' or c.status == 'PREPARED' %}<form method="post" class="u-inline pay-act" data-verb="Issue" data-need-date="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="issue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link">Issue</button></form> · {% endif %}
@@ -124,19 +154,57 @@
         {% if c.method == 'CHEQUE' %}<a class="link" href="{% url 'payment_print' c.id %}?mode=leaf" target="_blank" title="Print onto the real cheque leaf">Print cheque</a> · {% endif %}
         <a class="link" href="{% url 'payment_print' c.id %}" target="_blank">Advice</a>
         {% if can_void %}
-          {% if c.is_outstanding %} · <form method="post" class="u-inline pay-act" data-verb="Re-issue" data-need-number="1" data-need-comment="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reissue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link" title="Cancel this instrument (lost / stale / spoilt) and open a replacement draft">Re-issue</button></form>{% endif %}
+          {% if c.is_outstanding %} · <form method="post" class="u-inline pay-act" data-verb="Re-issue" data-need-number="1" data-need-comment="1">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reissue"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link" title="Cancel this instrument (lost / stale / spoilt) and open a replacement draft">Re-issue</button></form>
+            · <form method="post" class="u-inline pay-act" data-verb="Expire" data-need-date="1" data-need-comment="1" data-danger="1" data-help="The cheque went stale (over six months) and the bank will not honour it. It stops counting as unpresented on the reconciliation.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="expire"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link {% if c.days_out != None and c.days_out > stale_days %}{% else %}link-danger{% endif %}" {% if c.days_out != None and c.days_out > stale_days %}style="font-weight:600"{% endif %}>Expire</button></form>{% endif %}
+          {% if c.status == 'APPROVED' or c.status == 'PREPARED' %} · <form method="post" class="u-inline pay-act" data-verb="Reject" data-need-comment="1" data-danger="1" data-help="The payment should not be made after all. It stays on the register, marked rejected.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="reject"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Reject</button></form>{% endif %}
           · <form method="post" class="u-inline pay-act" data-verb="Cancel" data-need-comment="1" data-danger="1" data-help="The payment will not be made (stopped, lost, spoilt). It stays on the register with its history.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="cancel"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Cancel</button></form>
           · <form method="post" class="u-inline pay-act" data-verb="Void" data-need-comment="1" data-danger="1" data-help="The instrument was written in error (wrong amount, wrong payee). It stays on the register with its history.">{% csrf_token %}<input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="void"><input type="hidden" name="pk" value="{{ c.id }}"><button class="link link-danger">Void</button></form>
         {% endif %}
       {% else %}<span class="muted u-xs">final</span>{% endif %}
     </td>{% endif %}
   </tr>
+  {% if can_enter_data and c.status == 'DRAFT' %}
+  <tr id="edit{{ c.id }}" class="no-print" hidden><td colspan="{% if can_approve or can_clear %}10{% else %}9{% endif %}">
+    <form method="post" class="form-grid" style="padding:.4rem 0;max-width:min(860px,80vw);white-space:normal">{% csrf_token %}
+      <input type="hidden" name="return_qs" value="{{ return_qs }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="pk" value="{{ c.id }}">
+      <div class="form-row"><label>Method</label><select name="method" class="field field--select">{% for v,l in methods %}<option value="{{ v }}" {% if c.method == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label>Instrument number</label><input type="text" name="instrument_number" class="field mono" value="{{ c.instrument_number }}" maxlength="40"></div>
+      <div class="form-row"><label>Payee</label><input type="text" name="payee" class="field" value="{{ c.payee }}" maxlength="160"></div>
+      <div class="form-row"><label>Amount</label><input type="number" step="0.01" min="0.01" name="amount" class="field" value="{{ c.amount|stringformat:'s' }}" required{% if extras %} readonly title="Covers several expenses — the amount must equal their total"{% endif %}></div>
+      {% if banks %}<div class="form-row"><label>Paid from</label><select name="bank_account" class="field field--select">{% if c.bank_account_id and not c.bank_account.active %}<option value="{{ c.bank_account_id }}" selected>{{ c.bank_account }} (inactive)</option>{% endif %}{% for b in banks %}<option value="{{ b.id }}" {% if c.bank_account_id == b.id %}selected{% endif %}>{{ b }}</option>{% endfor %}</select></div>{% endif %}
+      <div class="form-row"><label>Date issued</label><input type="date" name="date_issued" class="field" value="{{ c.date_issued|date:'Y-m-d' }}"></div>
+      <div class="form-row"><label>Value date</label><input type="date" name="date_payment" class="field" value="{{ c.date_payment|date:'Y-m-d' }}"></div>
+      <div class="form-row"><label>Signatory 1</label><input type="text" name="signatory_1" class="field" value="{{ c.signatory_1 }}"></div>
+      <div class="form-row"><label>Signatory 2</label><input type="text" name="signatory_2" class="field" value="{{ c.signatory_2 }}"></div>
+      <div class="form-row u-col-span"><label>Note</label><input type="text" name="note" class="field" value="{{ c.note }}" maxlength="200"></div>
+      <div class="form-row"><button class="btn btn-sm">Save draft</button> <button type="button" class="btn btn-ghost btn-sm" data-edit-toggle="edit{{ c.id }}">Close</button></div>
+    </form>
+  </td></tr>
+  {% endif %}
   {% endwith %}
-  {% empty %}<tr><td colspan="{% if can_enter_data %}9{% else %}8{% endif %}" class="empty">{% if f.q or f.status or f.method or f.fund or f.bank or f.start or f.end or f.expense %}No payments match these filters.{% else %}No payments recorded yet.{% endif %}</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="10" class="empty">{% if f.q or f.status or f.method or f.fund or f.bank or f.start or f.end or f.expense %}No payments match these filters.{% else %}No payments recorded yet.{% endif %}</td></tr>{% endfor %}
   </tbody>
+  {% if cheques %}<tfoot><tr class="total-row"><td colspan="{% if can_approve or can_clear %}5{% else %}4{% endif %}"><strong>Total ({{ list_totals.n }})</strong>{% if page_obj.has_other_pages %} <span class="help">all pages</span>{% endif %}</td><td class="num mono"><strong>{{ list_totals.t|default:0|money }}</strong></td><td colspan="4"></td></tr></tfoot>{% endif %}
 </table></div>
 {% include 'partials/pagination.html' %}
 </div></div>
+<script>
+(function(){
+  document.querySelectorAll("[data-edit-toggle]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var r = document.getElementById(b.dataset.editToggle); if (r) r.hidden = !r.hidden;
+    });
+  });
+  var bf = document.getElementById("bulkForm"); if (!bf) return;
+  var picks = Array.prototype.slice.call(document.querySelectorAll(".bulk-pick"));
+  function upd(){ var n = picks.filter(function(p){return p.checked;}).length;
+    document.getElementById("bulkN").textContent = n; bf.hidden = n === 0; }
+  picks.forEach(function(p){ p.addEventListener("change", upd); });
+  var all = document.getElementById("bulkAll");
+  if (all) all.addEventListener("change", function(){ picks.forEach(function(p){ p.checked = all.checked; }); upd(); });
+})();
+</script>
+
 
 <dialog id="payActDlg" class="pay-dlg">
   <form method="dialog" id="payActDlgForm">
@@ -254,6 +322,7 @@
     <div class="form-row"><label for="payPayee">Payee</label><input type="text" name="payee" id="payPayee" class="field" value="{{ prefill_payee|default:'' }}"></div>
     <div class="form-row"><label for="payAmt">Amount</label><input type="number" step="0.01" min="0.01" name="amount" id="payAmt" class="field" required value="{{ prefill_amount|default:'' }}"></div>
     <div class="form-row"><label for="payDate">Date issued</label><input type="date" name="date_issued" id="payDate" class="field"></div>
+    <div class="form-row"><label for="payValue">Value date <span class="muted">(if different)</span></label><input type="date" name="date_payment" id="payValue" class="field"></div>
     <div class="form-row"><label for="paySig1">Signatory 1</label><input type="text" name="signatory_1" id="paySig1" class="field"></div>
     <div class="form-row"><label for="paySig2">Signatory 2</label><input type="text" name="signatory_2" id="paySig2" class="field"></div>
     <div class="form-row u-col-span"><label for="payNote">Note</label><input type="text" name="note" id="payNote" class="field"></div>

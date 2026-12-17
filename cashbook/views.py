@@ -10,7 +10,7 @@ from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 
 from core.utils import block_if_locked as _block_if_locked, PrefPaginationMixin
-from core.permissions import DataEntryRequiredMixin, ReadAccessMixin, TreasurerRequiredMixin, AdvanceAccessMixin, PaymentViewMixin
+from core.permissions import DataEntryRequiredMixin, ReadAccessMixin, TreasurerRequiredMixin, AdvanceAccessMixin, PaymentViewMixin, PaymentReportMixin
 from core.utils import sabbath_week_of
 from decimal import InvalidOperation
 from django.core.exceptions import ValidationError
@@ -835,8 +835,9 @@ class TransferListView(ReadAccessMixin, ListView):
         from core.utils import default_to_current_month
         from .models import FundTransfer
 
-        qs = FundTransfer.objects.select_related(
-            "source", "destination", "recorded_by").order_by("-date", "-id")
+        qs = (FundTransfer.objects.select_related(
+            "source", "destination", "recorded_by")
+            .prefetch_related("payments").order_by("-date", "-id"))
 
         # This page had no filters at all, and no date bound — it loaded every
         # transfer the church had ever made, on every visit, with no way to
@@ -3545,6 +3546,37 @@ class ChequeRegisterView(PaymentViewMixin, View):
     lifecycle (draft -> approved -> issued -> cleared, plus void/stop)."""
     template_name = "cashbook/payment_register.html"
 
+    # Cheques in Kenya go stale six months after their date; an older
+    # outstanding cheque will be refused by the bank and should be expired
+    # (or re-issued) rather than left inflating unpresented cheques.
+    STALE_DAYS = 180
+
+    TABS = (("_awaiting", "Awaiting approval"), ("_ready", "Ready to issue"),
+            ("_outstanding", "Outstanding"), ("_cleared_month", "Cleared this month"))
+
+    @staticmethod
+    def _status_filter(qs, status, today):
+        from .models import PaymentInstrument
+        if status == "_outstanding":
+            return qs.filter(status__in=PaymentInstrument.OUTSTANDING_STATES)
+        if status == "_awaiting":
+            return qs.filter(status=PaymentInstrument.Status.DRAFT)
+        if status == "_ready":
+            return qs.filter(status__in=[PaymentInstrument.Status.APPROVED,
+                                         PaymentInstrument.Status.PREPARED])
+        if status == "_cleared_month":
+            return qs.filter(status=PaymentInstrument.Status.CLEARED,
+                             date_cleared__gte=today.replace(day=1),
+                             date_cleared__lte=today)
+        if status == "_stale":
+            import datetime as _d
+            return qs.filter(status__in=PaymentInstrument.OUTSTANDING_STATES,
+                             date_issued__lt=today - _d.timedelta(
+                                 days=ChequeRegisterView.STALE_DAYS))
+        if status:
+            return qs.filter(status=status)
+        return qs
+
     def _scoped(self, request, qs):
         """Department leaders only see instruments on funds they lead."""
         from core import roles
@@ -3575,10 +3607,8 @@ class ChequeRegisterView(PaymentViewMixin, View):
             # funds — fetched once for the page, not once per row
             .prefetch_related("events__user", "extra_expenses__department"))
         qs = self._scoped(request, qs)
-        if status == "_outstanding":
-            qs = qs.filter(status__in=PaymentInstrument.OUTSTANDING_STATES)
-        elif status:
-            qs = qs.filter(status=status)
+        today = dtt.date.today()
+        qs = self._status_filter(qs, status, today)
         if method:
             qs = qs.filter(method=method)
         if g.get("source_kind"):
@@ -3652,11 +3682,26 @@ class ChequeRegisterView(PaymentViewMixin, View):
             "oldest": oldest,
         }
 
+        # what the filters on screen add up to — the stats cards above are
+        # register-wide, this is the answer to "how much is in this list?"
+        flt = qs.order_by().values("pk").distinct()
+        list_totals = PaymentInstrument.objects.filter(pk__in=flt).aggregate(
+            n=Count("id"), t=Sum("amount"))
+        # the work waiting at each step, as tabs over the list
+        tabs = []
+        for key, label in self.TABS:
+            tabs.append({"key": key, "label": label,
+                         "n": self._status_filter(base, key, today).count()})
         page = Paginator(qs, 40).get_page(g.get("page"))
+        for c in page.object_list:
+            c.days_out = ((today - c.date_issued).days
+                          if c.is_outstanding and c.date_issued else None)
         from departments.models import Department
         from statements.models import BankAccount
         ctx = {
             "cheques": page.object_list, "page_obj": page,
+            "list_totals": list_totals, "tabs": tabs,
+            "stale_days": self.STALE_DAYS,
             "is_paginated": page.has_other_pages(),
             "status": status, "method": method, "q": q, "f": g,
             "sort": sort, "stats": stats,
@@ -3697,6 +3742,21 @@ class ChequeRegisterView(PaymentViewMixin, View):
         elif for_kind == "PETTY_CASH":
             ctx["prefill_kind"] = "PETTY_CASH"
             ctx["prefill_payee"] = "Petty cash"
+        elif for_kind in ("TRANSFER", "REFUND", "REMITTANCE") and for_id.isdigit():
+            from .models import FundTransfer, ExpenseRefund, RemittanceBatch
+            model = {"TRANSFER": FundTransfer, "REFUND": ExpenseRefund,
+                     "REMITTANCE": RemittanceBatch}[for_kind]
+            src = model.objects.filter(pk=for_id).first()
+            if src:
+                ctx["prefill_kind"] = for_kind
+                ctx["prefill_id"] = src.pk
+                ctx["prefill_amount"] = getattr(src, "amount", None) or getattr(
+                    src, "total_amount", None)
+                ctx["prefill_payee"] = ("Conference remittance" if for_kind == "REMITTANCE"
+                                        else str(src)[:160])
+        elif for_kind == "SUPPLIER":
+            ctx["prefill_kind"] = "SUPPLIER"
+            ctx["prefill_payee"] = (request.GET.get("payee") or "")[:160]
         if ctx["can_enter_data"] and g.get("import"):
             ctx["import_rows"] = self.import_candidates()
             ctx["show_import"] = True
@@ -3772,6 +3832,9 @@ class ChequeRegisterView(PaymentViewMixin, View):
                  "stop": roles.can_void_payments,
                  "reissue": roles.can_void_payments,
                  "delete": roles.can_void_payments,
+                 "edit": roles.can_manage_payments,
+                 "bulk_approve": roles.can_approve_payments,
+                 "bulk_clear": roles.can_clear_payments,
                  "sync": roles.can_manage_payments}
         gate = _need.get(action, roles.can_manage_payments)
         if not gate(request.user):
@@ -3793,7 +3856,12 @@ class ChequeRegisterView(PaymentViewMixin, View):
             if (request.POST.get("bank_account") or "").isdigit():
                 from statements.models import BankAccount
                 bank = BankAccount.objects.filter(pk=request.POST["bank_account"]).first()
+            try:
+                value_date = dt.date.fromisoformat(request.POST.get("date_payment") or "")
+            except ValueError:
+                value_date = None
             inst = PaymentInstrument(
+                date_payment=value_date,
                 method=request.POST.get("method") or "CHEQUE",
                 instrument_number=(request.POST.get("instrument_number") or "").strip()[:40],
                 payee=(request.POST.get("payee") or "")[:160],
@@ -3935,6 +4003,60 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 inst.delete()
                 messages.success(request, "Draft payment deleted.")
 
+        elif action == "edit":
+            inst = get_object_or_404(PaymentInstrument, pk=request.POST.get("pk"))
+            refusal = self._edit_draft(request, inst)
+            if refusal:
+                messages.error(request, refusal)
+            else:
+                messages.success(request, f"Draft payment {inst.instrument_number or '#' + str(inst.pk)} updated.")
+
+        elif action in ("bulk_approve", "bulk_clear"):
+            verb = "APPROVE" if action == "bulk_approve" else "CLEAR"
+            on = None
+            if verb == "CLEAR":
+                try:
+                    on = dt.date.fromisoformat(request.POST.get("on") or "")
+                except ValueError:
+                    messages.error(request, "Pick the date these payments cleared at the bank.")
+                    return back()
+                if on > dt.date.today():
+                    messages.error(request, "That date is in the future. Nothing was changed.")
+                    return back()
+            pks = [p for p in request.POST.getlist("pks") if p.isdigit()]
+            insts = PaymentInstrument.objects.filter(pk__in=pks)
+            insts = self._scoped(request, insts)
+            done, skipped, paid = 0, [], 0
+            require_other = SiteConfig.get().require_different_approver
+            for inst in insts:
+                label = inst.instrument_number or f"#{inst.pk}"
+                refusal = register_move_refusal(inst, verb)
+                if not refusal and verb == "APPROVE" and require_other \
+                        and inst.recorded_by_id == request.user.id:
+                    refusal = "you recorded it"
+                if not refusal and verb == "CLEAR" and inst.date_issued \
+                        and on < inst.date_issued:
+                    refusal = "cleared date is before its issue date"
+                if refusal:
+                    skipped.append(label)
+                    continue
+                try:
+                    apply_event(inst, verb, request.user, on=on,
+                                comment="Bulk action from the register")
+                except ValidationError:
+                    skipped.append(label)
+                    continue
+                if verb == "CLEAR":
+                    if self._settle_cleared_expenses(inst, on).strip():
+                        paid += 1
+                done += 1
+            word = "approved" if verb == "APPROVE" else f"cleared on {on:%d %b %Y}"
+            msg = f"{done} payment{'s' if done != 1 else ''} {word}."
+            if skipped:
+                msg += f" Skipped {len(skipped)}: {', '.join(skipped[:8])}" + (
+                    "…" if len(skipped) > 8 else "") + "."
+            (messages.success if done else messages.error)(request, msg)
+
         elif action == "sync":
             if not request.POST.getlist("pick"):
                 messages.info(request, "Tick the older cheques to import first.")
@@ -3944,6 +4066,61 @@ class ChequeRegisterView(PaymentViewMixin, View):
             messages.success(request, f"Imported {created} older cheque payment(s). "
                                       f"Each one's history notes that it came from the import.")
         return back()
+
+    def _edit_draft(self, request, inst):
+        """Correct a draft's details in place — a wrong amount, payee or
+        number no longer means voiding and re-entering. Only drafts: once a
+        payment is approved, what was approved is what gets paid. Returns a
+        refusal message, or "" when saved."""
+        from decimal import Decimal, InvalidOperation
+        import datetime as dt
+        from django.core.exceptions import ValidationError
+        from .models import PaymentInstrument
+        if inst.status != PaymentInstrument.Status.DRAFT:
+            return "Only a draft can be edited. Cancel or re-issue this payment instead."
+        P = request.POST
+        try:
+            amount = Decimal((P.get("amount") or "").replace(",", ""))
+        except InvalidOperation:
+            return "That amount is not a number."
+        inst.amount = amount
+        inst.payee = (P.get("payee") or "")[:160]
+        inst.instrument_number = (P.get("instrument_number") or "").strip()[:40]
+        if P.get("method") in dict(PaymentInstrument.Method.choices):
+            inst.method = P["method"]
+        for field in ("date_issued", "date_payment"):
+            raw = P.get(field) or ""
+            try:
+                setattr(inst, field, dt.date.fromisoformat(raw) if raw else None)
+            except ValueError:
+                return f"“{raw[:20]}” is not a date."
+        if (P.get("bank_account") or "").isdigit():
+            from statements.models import BankAccount
+            inst.bank_account = BankAccount.objects.filter(pk=P["bank_account"]).first()
+        inst.note = (P.get("note") or "")[:200]
+        inst.signatory_1 = (P.get("signatory_1") or "")[:120]
+        inst.signatory_2 = (P.get("signatory_2") or "")[:120]
+        if inst.extra_expenses.exists():
+            total = sum((e.amount for e in inst.all_expenses), Decimal(0))
+            if abs(total - amount) > Decimal("0.01"):
+                return (f"This payment covers {len(inst.all_expenses)} expenses totalling "
+                        f"{total:,.2f}; the amount must stay {total:,.2f}.")
+        dup = self._duplicate_number(inst)
+        if dup:
+            return (f"{inst.get_method_display()} number {inst.instrument_number} is "
+                    f"already on the register.")
+        try:
+            inst.full_clean()
+        except ValidationError as exc:
+            return "; ".join(m for v in getattr(exc, "message_dict", {}).values()
+                             for m in v) or "; ".join(exc.messages)
+        inst.save()
+        from .models import PaymentEvent
+        PaymentEvent.objects.create(
+            payment=inst, event=PaymentEvent.Event.EDIT, from_status="DRAFT",
+            to_status="DRAFT", on=dt.date.today(), user=request.user,
+            comment=f"Draft edited: {inst.payee or 'no payee'}, {inst.amount:,.2f}"[:200])
+        return ""
 
     @staticmethod
     def _expense_refusal(exps):
@@ -3979,6 +4156,8 @@ class ChequeRegisterView(PaymentViewMixin, View):
                  .filter(method=inst.method, bank_account=bank,
                          instrument_number__iendswith=bare)
                  .exclude(status__in=PaymentInstrument.TERMINAL_STATES))
+        if inst.pk:
+            cands = cands.exclude(pk=inst.pk)
         for c in cands:
             if (c.instrument_number.strip().lstrip("0") or "0").upper() == bare.upper():
                 return c
@@ -4417,7 +4596,7 @@ class MissingReceiptsView(LoginRequiredMixin, UserPassesTestMixin, TemplateView)
 from cashbook.services.cheque_words import amount_in_words as _amount_in_words  # noqa: E402
 
 
-class ChequePrintView(ReadAccessMixin, View):
+class ChequePrintView(PaymentReportMixin, View):
     """Two quite different things, and it matters which you want.
 
     **The advice/voucher** (default): a facsimile on plain paper. A record of the
@@ -4461,7 +4640,7 @@ class ChequePrintView(ReadAccessMixin, View):
             "c": inst, "amount_words": _amount_in_words(inst.amount)})
 
 
-class ChequeOutstandingView(ReadAccessMixin, View):
+class ChequeOutstandingView(PaymentReportMixin, View):
     """Outstanding (unpresented) payments AS AT a date, per method, with
     exports — judged on issue/cleared DATES via outstanding_asof, so the
     report is correct for any historical date (the reconciliation view of
@@ -4530,7 +4709,7 @@ class ChequeOutstandingView(ReadAccessMixin, View):
                         if m[0] in PaymentInstrument.BANK_CLEARING_METHODS]})
 
 
-class PaymentAnalysisView(ReadAccessMixin, View):
+class PaymentAnalysisView(PaymentReportMixin, View):
     """Payments grouped by fund / bank account / method / source type over a
     period, plus the clearance-performance figures (cleared count, average
     and slowest days-to-clear) and cancelled/voided listing — the reporting
