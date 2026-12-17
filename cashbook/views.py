@@ -436,6 +436,13 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
         if self.request.GET.get("petty"):
             initial["paid_from_petty_cash"] = True
             initial["method"] = Expense.Method.CASH
+        # `?fund_request=7` — paying a leader's claim (C1): open pre-filled
+        # from the request; the treasurer completes method, voucher and so on.
+        from .fund_requests import request_from_query
+        from .services.fund_requests import prefill
+        req = request_from_query(self.request, "CLAIM")
+        if req:
+            initial.update({k: v for k, v in prefill(req).items() if v is not None})
         kind, obj = self._settle_target()
         if obj:
             initial.update({
@@ -454,6 +461,8 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
+        from .fund_requests import request_from_query
+        ctx["fund_request"] = request_from_query(self.request, "CLAIM")
         kind, obj = self._settle_target()
         if obj:
             ctx["settle"] = f"{kind}:{obj.pk}"
@@ -560,6 +569,14 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
             form.add_error("paid_from_petty_cash", petty_refusal)
             return self.render_to_response(self.get_context_data(form=form))
         exp.save()
+        from .fund_requests import request_from_query
+        fund_req = request_from_query(self.request, "CLAIM")
+        if fund_req:
+            from .services.fund_requests import link_expense
+            link_expense(fund_req, exp, self.request.user)
+            messages.info(self.request, f"Linked to {fund_req.claimant}'s claim; its "
+                                        f"receipts were attached. They will be told "
+                                        f"when it is paid.")
         if self.request.POST.get("raise_payable"):
             bill = _raise_payable_from_expense(exp, self.request.user)
             if bill:
@@ -1974,10 +1991,17 @@ class AdvanceCreate(AdvanceAccessMixin, View):
     template_name = "cashbook/advance_form.html"
 
     def get(self, request):
-        return render(request, self.template_name, {
-            "departments": Department.objects.filter(active=True).order_by("name"),
-            "petty_balance": _petty_balance_asof(dt.date.today()),
-            "today": dt.date.today().isoformat()})
+        from .fund_requests import request_from_query
+        req = request_from_query(request, "ADVANCE")
+        ctx = {"departments": Department.objects.filter(active=True).order_by("name"),
+               "petty_balance": _petty_balance_asof(dt.date.today()),
+               "today": dt.date.today().isoformat()}
+        if req:
+            # paying a leader's advance request (C1): open pre-filled
+            ctx["fund_request"] = req
+            ctx["adv"] = {"staff_name": req.claimant, "department_id": req.department_id,
+                          "amount": req.amount, "purpose": req.description[:200]}
+        return render(request, self.template_name, ctx)
 
     def post(self, request):
         from decimal import Decimal, InvalidOperation
@@ -2024,6 +2048,13 @@ class AdvanceCreate(AdvanceAccessMixin, View):
                 reference=(request.POST.get("reference") or "")[:40],
                 issued_by=request.user)
             _sync_advance_charge(adv, request.user)
+            from .fund_requests import request_from_query
+            fund_req = request_from_query(request, "ADVANCE")
+            if fund_req:
+                from .services.fund_requests import link_advance
+                link_advance(fund_req, adv, request.user)
+                messages.info(request, f"{fund_req.claimant}'s request is marked paid and "
+                                       f"they have been told.")
         messages.success(request, "Advance recorded." + (
             " Petty-cash float reduced accordingly." if from_petty else "")
             + (f" Bank/M-Pesa charge of KSh {charge:,.2f} recorded." if charge else ""))

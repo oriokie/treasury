@@ -3,6 +3,7 @@ from django.db import models
 from django.db.models import Sum
 from django.core.validators import MinValueValidator
 from simple_history.models import HistoricalRecords
+from django.utils import timezone
 
 
 class Expense(models.Model):
@@ -1849,3 +1850,99 @@ def relink_names(keys):
             else:
                 n_adv += n
     return n_exp, n_adv
+
+
+def fund_request_path(instance, filename):
+    return f"receipts/requests/{timezone.now():%Y/%m}/{filename}"
+
+
+class FundRequest(models.Model):
+    """A leader's request for money: an expense claim (they have spent it and
+    want it back) or an advance (they need it before they spend). Recommendation
+    C1, with the notifications of C3.
+
+    Nothing here touches the books. The treasurer approves or returns it, and
+    paying it opens the normal expense or advance screen pre-filled, so the
+    money goes through every existing check (period locks, fund balance, the
+    approval settings, petty float). The request then follows what it became:
+    an expense claim is paid when its expense is marked paid; an advance is
+    paid when the advance is issued.
+    """
+
+    class Kind(models.TextChoices):
+        CLAIM = "CLAIM", "Expense claim"
+        ADVANCE = "ADVANCE", "Advance request"
+
+    class Status(models.TextChoices):
+        SUBMITTED = "SUBMITTED", "Waiting for the treasurer"
+        APPROVED = "APPROVED", "Approved, awaiting payment"
+        RETURNED = "RETURNED", "Returned to you"
+        PAID = "PAID", "Paid"
+        CANCELLED = "CANCELLED", "Withdrawn"
+
+    OPEN = (Status.SUBMITTED, Status.APPROVED)
+
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    department = models.ForeignKey("departments.Department", on_delete=models.PROTECT,
+                                   related_name="fund_requests")
+    amount = models.DecimalField(max_digits=12, decimal_places=2,
+                                 validators=[MinValueValidator(Decimal("0.01"))])
+    description = models.CharField(max_length=200)
+    category = models.CharField(max_length=14, choices=Expense.Category.choices,
+                                blank=True)
+    spent_on = models.DateField(null=True, blank=True,
+                                help_text="Claims: when the money was spent.")
+    needed_by = models.DateField(null=True, blank=True,
+                                 help_text="Advances: when the money is needed.")
+    claimant = models.CharField(max_length=120,
+                                help_text="Who is to be paid (defaults to the leader).")
+    pay_to = models.CharField(max_length=120, blank=True,
+                              help_text="How to pay: an M-Pesa number, or bank details.")
+    phone = models.CharField(max_length=20, blank=True,
+                             help_text="For SMS updates on this request.")
+    requested_by = models.ForeignKey("auth.User", on_delete=models.PROTECT,
+                                     related_name="fund_requests")
+    status = models.CharField(max_length=10, choices=Status.choices,
+                              default=Status.SUBMITTED, db_index=True)
+    decision_note = models.CharField(max_length=300, blank=True)
+    decided_by = models.ForeignKey("auth.User", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    expense = models.OneToOneField(Expense, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="fund_request")
+    advance = models.OneToOneField("cashbook.StaffAdvance", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="fund_request")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} #{self.pk}: {self.amount} ({self.department})"
+
+    @property
+    def is_open(self):
+        return self.status in self.OPEN
+
+    @property
+    def editable_by_leader(self):
+        return self.status in (self.Status.SUBMITTED, self.Status.RETURNED)
+
+
+class FundRequestAttachment(models.Model):
+    request = models.ForeignKey(FundRequest, on_delete=models.CASCADE,
+                                related_name="attachments")
+    file = models.FileField(upload_to=fund_request_path)
+    uploaded_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["uploaded_at"]
+
+    @property
+    def filename(self):
+        import os
+        return os.path.basename(self.file.name or "")

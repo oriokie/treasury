@@ -1,0 +1,26 @@
+{# Shared by the new-request form and the edit-and-resend form. #}
+{% if form.non_field_errors %}<div class="alert alert-danger u-mb">{% for e in form.non_field_errors %}{{ e }} {% endfor %}</div>{% endif %}
+<div class="form-row" id="reqKind"><label>What are you asking for?</label>
+  {% for radio in form.kind %}<label class="check-row" style="display:inline-flex;gap:.35rem;margin-right:1rem">{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}
+  <div class="help u-mt-0">A <b>claim</b> is money you have already spent and want back. An <b>advance</b> is money you need before you spend it.</div></div>
+{% for f in form %}{% if f.name != 'kind' %}
+<div class="form-row req-{{ f.name }}">
+  <label for="{{ f.id_for_label }}">{{ f.label }}</label>
+  {{ f }}
+  {% if f.help_text %}<div class="help u-mt-0">{{ f.help_text }}</div>{% endif %}
+  {% for e in f.errors %}<div class="text-danger">{{ e }}</div>{% endfor %}
+</div>{% endif %}{% endfor %}
+<div class="form-row"><label for="reqFiles">Receipts</label>
+  <input type="file" id="reqFiles" name="files" multiple accept="image/*,.pdf" capture="environment" class="field">
+  <div class="help u-mt-0">Up to 5 photos or PDFs, 1 MB each. Required for a claim.</div></div>
+<script>
+(function(){
+  const radios=document.querySelectorAll('#reqKind input[type=radio]');
+  function sync(){ const v=[...radios].find(r=>r.checked)?.value;
+    const spent=document.querySelector('.req-spent_on'), need=document.querySelector('.req-needed_by'), cat=document.querySelector('.req-category');
+    if(spent) spent.style.display = v==='CLAIM' ? '' : 'none';
+    if(need) need.style.display = v==='ADVANCE' ? '' : 'none';
+    if(cat) cat.style.display = v==='CLAIM' ? '' : 'none'; }
+  radios.forEach(r=>r.addEventListener('change',sync)); sync();
+})();
+</script>

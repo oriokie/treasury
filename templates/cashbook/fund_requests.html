@@ -1,0 +1,30 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Leader requests · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Cash book · Expenses</div>
+      <h1>Leader requests</h1>
+      <div class="desc">Expense claims and advance requests raised by department leaders. Approve or return each one, then record the payment on the normal expense or advance screen; the leader is told at each step.</div></div>
+  </div><div class="rule"></div>
+</div>
+<form method="get" class="filter-bar no-print u-mb">
+  <select class="field" name="status" onchange="this.form.submit()">
+    <option value="open" {% if status == 'open' %}selected{% endif %}>Open (waiting or approved)</option>
+    {% for v, l in statuses %}<option value="{{ v }}" {% if status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    <option value="all" {% if status == 'all' %}selected{% endif %}>All</option></select>
+</form>
+<div class="panel">
+<table class="ledger compact" id="fundRequestTable">
+  <thead><tr><th>Sent</th><th>From</th><th>Type</th><th>Fund</th><th>For</th><th class="num">Amount</th><th>Status</th></tr></thead>
+  <tbody>{% for r in page %}
+  <tr><td>{{ r.created_at|date:"d M y" }}</td><td>{{ r.claimant }}</td><td>{{ r.get_kind_display }}</td><td>{{ r.department.name }}</td>
+    <td><a class="link" href="{% url 'fund_request_detail' r.pk %}">{{ r.description|truncatechars:50 }}</a></td>
+    <td class="num mono">{{ r.amount|money }}</td><td>{{ r.get_status_display }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="empty">No requests here.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if page.has_other_pages %}<div class="u-mt no-print">
+  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page.previous_page_number }}&status={{ status }}">← Previous</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page.next_page_number }}&status={{ status }}">Next →</a>{% endif %}</div>{% endif %}
+{% endblock %}

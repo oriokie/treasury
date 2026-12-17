@@ -1,0 +1,33 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}My requests · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Claims and advances · {{ SITE_NAME }}</div>
+      <h1>My requests</h1>
+      <div class="period">Ask the treasurer to refund money you spent, or to advance money you need. You'll be told when each one is approved, returned or paid.</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-sm" href="#newRequest">New request</a></div>
+  </div><div class="rule"></div>
+</div>
+
+<div class="card u-mb"><div class="hd">Your requests</div><div class="bd">
+<table class="ledger compact" id="leaderRequests">
+  <thead><tr><th>Sent</th><th>Type</th><th>Fund</th><th>For</th><th class="num">Amount</th><th>Status</th></tr></thead>
+  <tbody>{% for r in requests %}
+  <tr><td>{{ r.created_at|date:"d M y" }}</td><td>{{ r.get_kind_display }}</td><td>{{ r.department.name }}</td>
+    <td><a class="link" href="{% url 'leader_request_detail' r.pk %}">{{ r.description|truncatechars:50 }}</a></td>
+    <td class="num mono">{{ r.amount|money }}</td>
+    <td><span class="pill {% if r.status == 'PAID' %}pill-green{% elif r.status == 'RETURNED' %}pill-amber{% elif r.status == 'CANCELLED' %}pill-grey{% endif %}">{{ r.get_status_display }}</span></td></tr>
+  {% empty %}<tr><td colspan="6" class="empty">You haven't sent any requests yet.</td></tr>{% endfor %}</tbody>
+</table>
+</div></div>
+
+<div class="card" id="newRequest"><div class="hd">New request</div><div class="bd">
+{% if can_request %}
+<form method="post" enctype="multipart/form-data" id="newRequestForm">{% csrf_token %}
+  {% include 'leaders/_request_form.html' %}
+  <div class="btn-row"><button class="btn">Send to the treasurer</button></div>
+</form>
+{% else %}<p class="muted">You aren't assigned to a fund yet, so there is nothing to request against. Ask the treasurer to assign you.</p>{% endif %}
+</div></div>
+{% endblock %}
