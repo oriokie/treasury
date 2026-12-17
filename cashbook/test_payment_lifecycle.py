@@ -433,7 +433,7 @@ class RegisterSearchExportTests(TestCase):
         # a non-matching search empties the table (the global stats header may
         # still name the oldest outstanding instrument, so check the body)
         r = self.client.get(url, {"q": "NO SUCH THING"})
-        self.assertContains(r, "No payments recorded yet")
+        self.assertContains(r, "No payments match these filters")
 
     def test_outstanding_filter_and_exports(self):
         url = reverse("payment_register")

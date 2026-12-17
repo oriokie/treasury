@@ -95,10 +95,15 @@ class PaymentInstrumentTests(TestCase):
         self.assertTrue(PaymentInstrument.objects.filter(instrument_number="EFT1").exists())
 
     def test_other_methods_supported(self):
+        # one expense per method: a second live payment for the same expense
+        # is refused as a double payment
         for m in ["EFT", "RTGS", "MPESA"]:
+            e = Expense.objects.create(date=dt.date(2026, 6, 1), department=self.d,
+                description=f"Chairs {m}", amount=Decimal("100"), category="MATERIALS",
+                status="PAID", recorded_by=self.tr, approved_by=self.tr)
             self.c.post("/payments/", {"action": "add", "method": m,
                 "instrument_number": f"{m}9", "source_kind": "EXPENSE",
-                "source_id": str(self.e.id), "amount": "100"})
+                "source_id": str(e.id), "amount": "100"})
         self.assertEqual(PaymentInstrument.objects.exclude(method="CHEQUE").count(), 3)
 
     def test_print_and_outstanding_pages(self):

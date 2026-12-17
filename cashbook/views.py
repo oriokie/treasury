@@ -1379,6 +1379,20 @@ class ExpenseDetailView(ReadAccessMixin, DetailView):
         ctx["can_raise_payable"] = (
             not self.object.payable_id and not self.object.accrual_id
             and self.object.doc_class == Expense.DocClass.EXPENSE)
+        # every payment instrument behind this expense — its own, and any
+        # EFT that covers it alongside other vouchers — newest first, so a
+        # re-issued cheque shows beside the one it replaced
+        from django.db.models import Q
+        from .models import PaymentInstrument
+        pays = list(PaymentInstrument.objects
+                    .filter(Q(expense=self.object)
+                            | Q(extra_expenses=self.object))
+                    .distinct().order_by("-created_at", "-id"))
+        ctx["expense_payments"] = pays
+        ctx["live_payment"] = next(
+            (p for p in pays if p.status not in PaymentInstrument.TERMINAL_STATES),
+            None)
+        ctx["can_manage_payments"] = roles.can_manage_payments(self.request.user)
         return ctx
 
 
@@ -3482,6 +3496,42 @@ class SettleAgainstExpenseView(DataEntryRequiredMixin, View):
 # top of this file.)
 
 
+def payable_expenses_for_register(limit=300):
+    """Approved (or already-paid) expenses a payment instrument can still be
+    raised for: not yet tied to a bank debit, not a bank charge, and not
+    already covered by a live payment. Feeds the register's expense picker,
+    which replaced typing raw database ids."""
+    from django.db.models import Exists, OuterRef
+    from .models import PaymentInstrument
+    live = PaymentInstrument.objects.exclude(
+        status__in=PaymentInstrument.TERMINAL_STATES)
+    covering = PaymentInstrument.extra_expenses.through.objects.filter(
+        expense_id=OuterRef("pk"),
+        paymentinstrument__in=live)
+    return (Expense.objects
+            .filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
+                    bank_transaction__isnull=True)
+            .exclude(category=Expense.Category.BANK_CHARGE)
+            .exclude(Exists(live.filter(expense_id=OuterRef("pk"))))
+            .exclude(Exists(covering))
+            .select_related("department")
+            .order_by("-date", "-id")[:limit])
+
+
+def _register_redirect(request):
+    """Back to the register as the person left it — same filters, same page.
+    Only a query string is ever taken from the form, re-encoded through a
+    QueryDict, so it cannot carry a host or path elsewhere."""
+    from django.http import QueryDict
+    from django.urls import reverse
+    raw = (request.POST.get("return_qs") or "")[:1000]
+    qd = QueryDict(raw, mutable=True)
+    for key in ("export", "for_kind", "for_id"):
+        qd.pop(key, None)
+    url = reverse("payment_register")
+    return redirect(f"{url}?{qd.urlencode()}" if qd else url)
+
+
 class ChequeRegisterView(PaymentViewMixin, View):
     """Payment register — cheques today, extensible to EFT/RTGS/M-Pesa. Lists
     payment instruments, filterable by method and status, and drives the full
@@ -3511,9 +3561,12 @@ class ChequeRegisterView(PaymentViewMixin, View):
         status = g.get("status", "")
         method = g.get("method", "")
         q = (g.get("q") or "").strip()
-        qs = PaymentInstrument.objects.select_related(
+        qs = (PaymentInstrument.objects.select_related(
             "expense__department", "remittance_batch", "refund", "transfer",
             "bank_account", "recorded_by", "approved_by", "bank_transaction")
+            # each row shows its history, the vouchers it covers and their
+            # funds — fetched once for the page, not once per row
+            .prefetch_related("events__user", "extra_expenses__department"))
         qs = self._scoped(request, qs)
         if status == "_outstanding":
             qs = qs.filter(status__in=PaymentInstrument.OUTSTANDING_STATES)
@@ -3523,9 +3576,16 @@ class ChequeRegisterView(PaymentViewMixin, View):
             qs = qs.filter(method=method)
         if g.get("source_kind"):
             qs = qs.filter(source_kind=g["source_kind"])
-        if g.get("bank"):
+        if (g.get("bank") or "").isdigit():
             qs = qs.filter(bank_account_id=g["bank"])
-        if g.get("fund"):
+        # deep links from the expense and remittance pages land on just the
+        # payments behind that record, not the whole register
+        if (g.get("expense") or "").isdigit():
+            qs = qs.filter(Q(expense_id=g["expense"])
+                           | Q(extra_expenses__id=g["expense"])).distinct()
+        if (g.get("remittance") or "").isdigit():
+            qs = qs.filter(remittance_batch_id=g["remittance"])
+        if (g.get("fund") or "").isdigit():
             qs = qs.filter(Q(expense__department_id=g["fund"])
                            | Q(extra_expenses__department_id=g["fund"])).distinct()
         for key, lookup in (("start", "date_issued__gte"),
@@ -3604,8 +3664,11 @@ class ChequeRegisterView(PaymentViewMixin, View):
             "source_kinds": PaymentInstrument.SourceKind.choices,
             "funds": Department.objects.filter(active=True).order_by("name"),
             "banks": BankAccount.objects.all(),
-            "unpresented_total": unpresented_cheques_total(),
             "can_enter_data": roles.can_manage_payments(request.user),
+            # carried on every action form so the page comes back as it was
+            "return_qs": g.urlencode(),
+            "filtered_expense": (Expense.objects.filter(pk=g["expense"]).first()
+                                 if (g.get("expense") or "").isdigit() else None),
             "can_approve": roles.can_approve_payments(request.user),
             "can_clear": roles.can_clear_payments(request.user),
             "can_void": roles.can_void_payments(request.user),
@@ -3621,7 +3684,13 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 ctx["prefill_kind"] = "EXPENSE"
                 ctx["prefill_id"] = exp.id
                 ctx["prefill_amount"] = exp.amount
-                ctx["prefill_payee"] = exp.claimant or exp.department.name
+                ctx["prefill_payee"] = (exp.payee or exp.claimant
+                                        or exp.department.name)
+        elif for_kind == "PETTY_CASH":
+            ctx["prefill_kind"] = "PETTY_CASH"
+            ctx["prefill_payee"] = "Petty cash"
+        if ctx["can_enter_data"]:
+            ctx["payable_expenses"] = payable_expenses_for_register()
         return render(request, self.template_name, ctx)
 
     def _export_register(self, request, qs):
@@ -3662,10 +3731,13 @@ class ChequeRegisterView(PaymentViewMixin, View):
         import datetime as dt
         from django.core.exceptions import ValidationError
         from core import roles
+        from core.models import SiteConfig
         from .models import (PaymentInstrument, Expense, RemittanceBatch,
                              ExpenseRefund, FundTransfer)
-        from .services.payments import apply_event, reissue
+        from .services.payments import (apply_event, reissue,
+                                        register_move_refusal)
         action = request.POST.get("action")
+        back = lambda: _register_redirect(request)  # noqa: E731
         treas = roles.is_treasurer(request.user) or getattr(request.user, "is_superuser", False)
         # granular gates per action (Part 13); everything else needs manage
         _need = {"add": roles.can_manage_payments,
@@ -3686,7 +3758,7 @@ class ChequeRegisterView(PaymentViewMixin, View):
         gate = _need.get(action, roles.can_manage_payments)
         if not gate(request.user):
             messages.error(request, "You do not have the right for that payment action.")
-            return redirect("payment_register")
+            return back()
 
         if action == "add":
             try:
@@ -3699,11 +3771,16 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 issued = None
             kind = request.POST.get("source_kind") or "EXPENSE"
             src_id = (request.POST.get("source_id") or "").strip()
+            bank = None
+            if (request.POST.get("bank_account") or "").isdigit():
+                from statements.models import BankAccount
+                bank = BankAccount.objects.filter(pk=request.POST["bank_account"]).first()
             inst = PaymentInstrument(
                 method=request.POST.get("method") or "CHEQUE",
-                instrument_number=(request.POST.get("instrument_number") or "")[:40],
+                instrument_number=(request.POST.get("instrument_number") or "").strip()[:40],
                 payee=(request.POST.get("payee") or "")[:160],
                 amount=amount, date_issued=issued, source_kind=kind,
+                bank_account=bank,
                 signatory_1=(request.POST.get("signatory_1") or "")[:120],
                 signatory_2=(request.POST.get("signatory_2") or "")[:120],
                 note=(request.POST.get("note") or "")[:200],
@@ -3717,7 +3794,11 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 # preserve the order the ids were given in — the first is the
                 # primary expense, the rest become extra_expenses
                 by_id = Expense.objects.in_bulk([int(i) for i in ids])
-                exps = [by_id[int(i)] for i in ids if int(i) in by_id]
+                exps = [by_id[int(i)] for i in dict.fromkeys(ids) if int(i) in by_id]
+                refusal = self._expense_refusal(exps)
+                if refusal:
+                    messages.error(request, refusal)
+                    return back()
                 if exps:
                     inst.expense = exps[0]
                     extra_expenses = exps[1:]
@@ -3727,7 +3808,7 @@ class ChequeRegisterView(PaymentViewMixin, View):
                         messages.error(request,
                             f"The {len(exps)} expenses total {total:,.2f} but the "
                             f"payment is {amount:,.2f} — they must match.")
-                        return redirect("payment_register")
+                        return back()
                     # tell clean() this payment legitimately covers several
                     # vouchers, so the single-expense ceiling guard is skipped
                     inst._covers_multiple = True
@@ -3740,14 +3821,22 @@ class ChequeRegisterView(PaymentViewMixin, View):
             # manual / supplier payments need the standalone permission
             if kind in ("MANUAL", "SUPPLIER") and not treas:
                 messages.error(request, "Standalone payments require treasurer rights.")
-                return redirect("payment_register")
+                return back()
+            dup = self._duplicate_number(inst)
+            if dup:
+                messages.error(request,
+                    f"{inst.get_method_display()} number {inst.instrument_number} is "
+                    f"already on the register ({dup.payee or 'no payee'}, "
+                    f"{dup.amount:,.2f}, {dup.get_status_display().lower()}). "
+                    f"Cancel that one first if this replaces it.")
+                return back()
             try:
                 inst.full_clean(exclude=["amount"] if amount <= 0 else None)
             except ValidationError as exc:
                 msg = "; ".join(m for v in getattr(exc, "message_dict", {}).values()
                                 for m in v) or "; ".join(exc.messages)
                 messages.error(request, msg)
-                return redirect("payment_register")
+                return back()
             inst.save()
             if extra_expenses:
                 inst.extra_expenses.set(extra_expenses)
@@ -3758,26 +3847,49 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 on=inst.date_issued or dt.date.today(), user=request.user,
                 comment=(inst.note or "")[:200])
             messages.success(request, f"Payment {inst.instrument_number or '(draft)'} recorded"
-                + (f" covering {1 + len(extra_expenses)} expenses." if extra_expenses else "."))
+                + (f" covering {1 + len(extra_expenses)} expenses." if extra_expenses else ".")
+                + " It needs approval before it is issued.")
 
         elif action in ("approve", "prepare", "issue", "present", "clear",
                         "void", "cancel", "reject", "reverse", "expire", "stop"):
             inst = get_object_or_404(PaymentInstrument, pk=request.POST.get("pk"))
             verb = {"stop": "CANCEL"}.get(action, action.upper())
+            refusal = register_move_refusal(inst, verb)
+            if refusal:
+                messages.error(request, refusal)
+                return back()
+            if (verb == "APPROVE" and SiteConfig.get().require_different_approver
+                    and inst.recorded_by_id == request.user.id):
+                messages.error(request,
+                    "You recorded this payment yourself — a different treasurer "
+                    "must approve it (Settings → require a different approver).")
+                return back()
             on = None
             if request.POST.get("on"):
                 try:
                     on = dt.date.fromisoformat(request.POST["on"])
                 except ValueError:
-                    on = None
+                    # a mistyped date used to fall back to today silently —
+                    # and a wrong cleared date moves the payment between
+                    # reconciliations. Refuse it instead.
+                    messages.error(request,
+                        f"“{request.POST['on'][:20]}” is not a date. Nothing was changed.")
+                    return back()
+                if on > dt.date.today():
+                    messages.error(request, "That date is in the future. Nothing was changed.")
+                    return back()
             try:
                 apply_event(inst, verb, request.user, on=on,
                             comment=(request.POST.get("comment") or "")[:200])
             except ValidationError as exc:
                 messages.error(request, "; ".join(exc.messages))
-                return redirect("payment_register")
+                return back()
             when = f" ({on:%d %b %Y})" if on else ""
-            messages.success(request, f"Payment marked {inst.get_status_display()}{when}.")
+            extra = ""
+            if verb == "CLEAR":
+                extra = self._settle_cleared_expenses(inst, on or dt.date.today())
+            messages.success(request,
+                f"Payment marked {inst.get_status_display()}{when}.{extra}")
 
         elif action == "reissue":
             inst = get_object_or_404(PaymentInstrument, pk=request.POST.get("pk"))
@@ -3787,7 +3899,7 @@ class ChequeRegisterView(PaymentViewMixin, View):
                                comment=(request.POST.get("comment") or "")[:200])
             except ValidationError as exc:
                 messages.error(request, "; ".join(exc.messages))
-                return redirect("payment_register")
+                return back()
             messages.success(request,
                 f"{inst.get_method_display()} {inst.instrument_number or inst.pk} "
                 f"cancelled; replacement draft #{copy.pk} created — set its "
@@ -3795,17 +3907,76 @@ class ChequeRegisterView(PaymentViewMixin, View):
 
         elif action == "delete":
             inst = get_object_or_404(PaymentInstrument, pk=request.POST.get("pk"))
-            if inst.is_locked:
-                messages.error(request, "A cleared payment cannot be deleted — void it instead.")
+            if inst.status != PaymentInstrument.Status.DRAFT:
+                # anything past draft may already be a signed cheque in
+                # someone's hand: it is cancelled or voided (and keeps its
+                # history), never deleted
+                messages.error(request, "Only a draft can be deleted — cancel or void "
+                                        "this payment instead, so its history is kept.")
             else:
                 inst.delete()
-                messages.success(request, "Payment removed.")
+                messages.success(request, "Draft payment deleted.")
 
         elif action == "sync":
             created = self._sync_from_records(request.user)
             messages.success(request, f"Imported {created} payment(s) from existing "
                                       f"cheque expenses and remittances.")
-        return redirect("payment_register")
+        return back()
+
+    @staticmethod
+    def _expense_refusal(exps):
+        """Why these expenses can't be paid by a new instrument, or ""."""
+        from .models import PaymentInstrument
+        for e in exps:
+            label = e.voucher_no or f"#{e.pk}"
+            if e.status not in (Expense.Status.APPROVED, Expense.Status.PAID):
+                return (f"Expense {label} ({e.description[:40]}) is "
+                        f"{e.get_status_display().lower()} — approve it before "
+                        f"issuing a payment.")
+            live = PaymentInstrument.live_for_expense(e).first()
+            if live:
+                return (f"Expense {label} ({e.description[:40]}) is already being "
+                        f"paid by {live.get_method_display()} "
+                        f"{live.instrument_number or '#' + str(live.pk)} "
+                        f"({live.get_status_display().lower()}). Cancel or re-issue "
+                        f"that payment instead of adding a second one.")
+        return ""
+
+    @staticmethod
+    def _duplicate_number(inst):
+        """A live instrument of the same method, on the same bank account,
+        already carrying this number (leading zeros ignored) — or None."""
+        from .models import PaymentInstrument
+        num = (inst.instrument_number or "").strip()
+        if not num or inst.method == PaymentInstrument.Method.CASH:
+            return None
+        bare = num.lstrip("0") or "0"
+        cands = (PaymentInstrument.objects
+                 .filter(method=inst.method, bank_account=inst.bank_account,
+                         instrument_number__iendswith=bare)
+                 .exclude(status__in=PaymentInstrument.TERMINAL_STATES))
+        for c in cands:
+            if (c.instrument_number.strip().lstrip("0") or "0").upper() == bare.upper():
+                return c
+        return None
+
+    @staticmethod
+    def _settle_cleared_expenses(inst, on):
+        """A payment that has cleared the bank has paid its vouchers. Mark them
+        paid, as the debit queue already does, so the expense page stops
+        saying "Approved" for money that left weeks ago. The bank debit itself
+        is still matched in the debit queue (the expense stays listed there
+        until it is tied to a debit)."""
+        n = 0
+        for exp in inst.all_expenses:
+            if exp.status != Expense.Status.PAID:
+                exp.status = Expense.Status.PAID
+                exp.paid_date = on
+                exp.save()
+                n += 1
+        if not n:
+            return ""
+        return f" {n} expense{'s' if n != 1 else ''} marked paid."
 
     def _sync_from_records(self, user):
         """Create instrument entries for cheque-method expenses and cheque
@@ -4185,39 +4356,69 @@ class ChequeOutstandingView(ReadAccessMixin, View):
     """Outstanding (unpresented) payments AS AT a date, per method, with
     exports — judged on issue/cleared DATES via outstanding_asof, so the
     report is correct for any historical date (the reconciliation view of
-    the world), not just today."""
+    the world), not just today.
+
+    Uses exactly the rule the bank reconciliation subtracts
+    (`unpresented_payments_qs`: bank-clearing methods only — cash never
+    clears through the bank), so the two totals always agree."""
     def get(self, request):
         import datetime as dtt
+        from decimal import Decimal
         from .models import PaymentInstrument
         from reports.exports import csv_response, xlsx_response
+        from statements.models import BankAccount
         as_of = dtt.date.today()
         if request.GET.get("as_of"):
             try:
                 as_of = dtt.date.fromisoformat(request.GET["as_of"])
             except ValueError:
                 pass
-        qs = (PaymentInstrument.outstanding_asof(as_of)
-              .select_related("expense__department", "remittance_batch")
-              .order_by("date_issued"))
+        qs = (unpresented_payments_qs(as_of)
+              .select_related("expense__department", "remittance_batch",
+                              "refund", "transfer", "bank_account")
+              .prefetch_related("extra_expenses__department")
+              .order_by("date_issued", "id"))
         method = request.GET.get("method", "")
         if method:
             qs = qs.filter(method=method)
-        header = ["Method", "Number", "Payee", "Source", "Fund(s)", "Amount",
-                  "Date issued", "Days outstanding"]
-        rows = [[c.get_method_display(), c.instrument_number, c.payee,
-                 c.source_label, c.fund_names, float(c.amount), c.date_issued,
-                 (as_of - c.date_issued).days if c.date_issued else ""]
-                for c in qs]
+        bank = request.GET.get("bank", "")
+        if bank.isdigit():
+            qs = qs.filter(bank_account_id=bank)
+        rows = list(qs)
+        for c in rows:
+            c.days_out = (as_of - c.date_issued).days if c.date_issued else None
+        header = ["Method", "Number", "Payee", "Source", "Fund(s)",
+                  "Bank account", "Amount", "Date issued", "Days outstanding"]
+        data = [[c.get_method_display(), c.instrument_number, c.payee,
+                 c.source_label, c.fund_names,
+                 str(c.bank_account) if c.bank_account_id else "",
+                 float(c.amount), c.date_issued,
+                 c.days_out if c.days_out is not None else ""]
+                for c in rows]
         export = request.GET.get("export")
         if export == "csv":
-            return csv_response(f"outstanding_payments_{as_of}", header, rows)
+            return csv_response(f"outstanding_payments_{as_of}", header, data)
         if export == "xlsx":
-            return xlsx_response(f"outstanding_payments_{as_of}", header, rows,
+            return xlsx_response(f"outstanding_payments_{as_of}", header, data,
                                  title=f"Outstanding payments as at {as_of:%d %b %Y}")
-        total = sum((c.amount for c in qs), __import__("decimal").Decimal(0))
+        total = sum((c.amount for c in rows), Decimal(0))
+        buckets = [("0–30 days", 0, 30), ("31–90 days", 31, 90),
+                   ("91–180 days", 91, 180), ("Over 6 months (stale)", 181, None)]
+        ageing = []
+        for label, lo, hi in buckets:
+            hit = [c for c in rows if c.days_out is not None and c.days_out >= lo
+                   and (hi is None or c.days_out <= hi)]
+            ageing.append({"label": label, "n": len(hit),
+                           "t": sum((c.amount for c in hit), Decimal(0))})
+        keep = request.GET.copy()
+        keep.pop("export", None)
+        keep["as_of"] = as_of.isoformat()
         return render(request, "cashbook/payment_outstanding.html", {
-            "rows": qs, "total": total, "method": method, "as_of": as_of,
-            "methods": PaymentInstrument.Method.choices})
+            "rows": rows, "total": total, "method": method, "bank": bank,
+            "as_of": as_of, "ageing": ageing, "qs": keep.urlencode(),
+            "banks": BankAccount.objects.all(),
+            "methods": [m for m in PaymentInstrument.Method.choices
+                        if m[0] in PaymentInstrument.BANK_CLEARING_METHODS]})
 
 
 class PaymentAnalysisView(ReadAccessMixin, View):

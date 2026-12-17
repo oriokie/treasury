@@ -1482,6 +1482,20 @@ class PaymentInstrument(models.Model):
                         Q(date_reversed__isnull=True))
         return qs
 
+    @classmethod
+    def live_for_expense(cls, expense, exclude_pk=None):
+        """Instruments still paying (or that have paid) this expense — any not
+        cancelled, voided, reversed, rejected or expired — whether it is the
+        instrument's main voucher or one of several it covers. A second
+        payment for an expense that already has one is a double payment."""
+        from django.db.models import Q
+        qs = (cls.objects.filter(Q(expense=expense)
+                                 | Q(extra_expenses=expense))
+              .exclude(status__in=cls.TERMINAL_STATES).distinct())
+        if exclude_pk:
+            qs = qs.exclude(pk=exclude_pk)
+        return qs
+
     @property
     def is_outstanding(self):
         return self.status in self.OUTSTANDING_STATES
@@ -1514,8 +1528,12 @@ class PaymentInstrument(models.Model):
 
     @property
     def needs_source(self):
+        # A petty-cash replenishment pays the church's own float: there is no
+        # voucher behind it (the float top-up it creates on issue IS the
+        # record), so it stands on its own like a manual payment.
         return self.source_kind not in (self.SourceKind.MANUAL,
-                                        self.SourceKind.SUPPLIER)
+                                        self.SourceKind.SUPPLIER,
+                                        self.SourceKind.PETTY_CASH)
 
     def clean(self):
         from django.core.exceptions import ValidationError

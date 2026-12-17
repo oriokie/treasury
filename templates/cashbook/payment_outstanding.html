@@ -1,32 +1,50 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
 {% block title %}Outstanding payments · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Outstanding payments</h1>
-  <div class="sub">Issued but not yet cleared at the bank</div></div>
-<div class="btn-row">
-  <a class="btn btn-ghost btn-sm" href="?export=xlsx{% if method %}&method={{ method }}{% endif %}">Excel</a>
-  <a class="btn btn-ghost btn-sm" href="?export=csv{% if method %}&method={{ method }}{% endif %}">CSV</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}">Register</a>
+<div class="page-head"><div><div class="eyebrow">Banking · {{ SITE_NAME }}</div><h1>Outstanding payments</h1>
+  <div class="sub">Issued but not yet cleared at the bank as at {{ as_of|date:"d M Y" }} — the same figure the bank reconciliation subtracts</div></div>
+<div class="btn-row no-print">
+  <a class="btn btn-ghost btn-sm" href="?{{ qs }}&export=xlsx">⬇ Excel</a>
+  <a class="btn btn-ghost btn-sm" href="?{{ qs }}&export=csv">⬇ CSV</a>
+  <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">🖶 Print</button>
+  <a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}?status=_outstanding">← Register</a>
 </div></div>
 
-<div class="card u-mb"><div class="bd" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem">
-  <div><div class="muted u-xs">Total outstanding</div>
-    <div class="mono" style="font-size:1.5rem;font-weight:700;color:var(--brass)">{{ CURRENCY }} {{ total|money }}</div></div>
-  <form method="get" class="u-inline"><label class="u-xs">As at</label> <input type="date" name="as_of" value="{{ as_of|date:'Y-m-d' }}" class="field" onchange="this.form.submit()"></form> <form method="get"><select name="method" class="field field--select" onchange="this.form.submit()">
-    <option value="">All methods</option>
-    {% for v,l in methods %}<option value="{{ v }}" {% if method == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
-  </select></form>
-</div></div>
+<form method="get" class="filter-bar no-print u-mb" style="flex-wrap:wrap;gap:.6rem">
+  <label class="u-xs" for="oAsOf">As at</label>
+  <input type="date" id="oAsOf" name="as_of" value="{{ as_of|date:'Y-m-d' }}" class="field">
+  <select name="method" class="field--select" aria-label="Method"><option value="">All methods</option>
+    {% for v,l in methods %}<option value="{{ v }}" {% if method == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  {% if banks|length > 1 %}<select name="bank" class="field--select" aria-label="Bank account"><option value="">All bank accounts</option>
+    {% for b in banks %}<option value="{{ b.id }}" {% if bank == b.id|stringformat:'s' %}selected{% endif %}>{{ b }}</option>{% endfor %}</select>{% endif %}
+  <button class="btn btn-sm">Show</button>
+</form>
+
+<div class="grid cols-4 u-mb">
+  <div class="stat"><div class="lbl">Total outstanding</div>
+    <div class="val mono">{{ CURRENCY }} {{ total|money }}</div>
+    <div class="help u-mt-0">{{ rows|length }} payment{{ rows|length|pluralize }}</div></div>
+  {% for a in ageing %}{% if not forloop.first %}<div class="stat"><div class="lbl">{{ a.label }}</div>
+    <div class="val mono">{{ a.n }}</div><div class="help u-mt-0">{{ CURRENCY }} {{ a.t|money:0 }}</div></div>{% endif %}{% endfor %}
+</div>
 
 <div class="card"><div class="bd"><div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Method / No.</th><th>Payee</th><th>Source</th><th class="num">Amount</th><th>Issued</th></tr></thead>
+  <thead><tr><th>Method / No.</th><th>Payee</th><th>Source</th><th>Fund</th>{% if banks|length > 1 %}<th>Bank</th>{% endif %}<th class="num">Amount</th><th>Issued</th><th class="num">Days</th></tr></thead>
   <tbody>
   {% for c in rows %}<tr>
-    <td><span class="pill pill-grey u-xs">{{ c.get_method_display }}</span> <span class="mono">{{ c.instrument_number|default:"—" }}</span></td>
-    <td>{{ c.payee|default:"—" }}</td><td class="u-xs">{{ c.source_label }}</td>
+    <td><span class="pill pill-grey u-xs">{{ c.get_method_display }}</span> <a class="link mono" href="{% url 'payment_register' %}?q={{ c.instrument_number|default:c.payee|urlencode }}">{{ c.instrument_number|default:"—" }}</a></td>
+    <td>{{ c.payee|default:"—" }}</td>
+    <td class="u-xs">{% if c.expense_id %}<a class="link" href="{% url 'expense_detail' c.expense_id %}">{{ c.source_label|truncatechars:40 }}</a>
+      {% elif c.remittance_batch_id %}<a class="link" href="{% url 'remittance_batch_detail' c.remittance_batch_id %}">{{ c.source_label|truncatechars:40 }}</a>
+      {% else %}{{ c.source_label|truncatechars:40 }}{% endif %}</td>
+    <td class="muted u-xs">{{ c.fund_names|default:"—" }}</td>
+    {% if banks|length > 1 %}<td class="muted u-xs">{{ c.bank_account|default:"—" }}</td>{% endif %}
     <td class="num mono">{{ c.amount|money }}</td>
-    <td class="mono u-xs">{{ c.date_issued|date:"d/m/y"|default:"—" }}</td></tr>
-  {% empty %}<tr><td colspan="5" class="empty">No outstanding payments.</td></tr>{% endfor %}
+    <td class="mono u-xs">{{ c.date_issued|date:"d/m/y"|default:"—" }}</td>
+    <td class="num mono">{% if c.days_out != None %}{% if c.days_out > 180 %}<span class="pill pill-red u-xs" title="Older than six months: likely stale — re-issue or cancel">{{ c.days_out }}</span>{% elif c.days_out > 90 %}<span class="pill pill-amber u-xs">{{ c.days_out }}</span>{% else %}{{ c.days_out }}{% endif %}{% else %}—{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="{% if banks|length > 1 %}8{% else %}7{% endif %}" class="empty">No outstanding payments as at {{ as_of|date:"d M Y" }}.</td></tr>{% endfor %}
   </tbody>
+  {% if rows %}<tfoot><tr class="total-row"><td colspan="{% if banks|length > 1 %}5{% else %}4{% endif %}"><strong>Total</strong></td><td class="num mono"><strong>{{ total|money }}</strong></td><td colspan="2"></td></tr></tfoot>{% endif %}
 </table></div></div></div>
+<p class="help">Cash payments are left out: cash never passes through the bank, so it is never "outstanding" there.</p>
 {% endblock %}
