@@ -3,15 +3,12 @@
 A request never posts anything to the books. Paying it goes through the normal
 expense or advance screen, and the request follows the record it became.
 """
-import logging
-
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from cashbook.models import Expense, ExpenseAttachment, FundRequest
 
-logger = logging.getLogger(__name__)
 S = FundRequest.Status
 
 
@@ -27,25 +24,9 @@ def _leader_link(req):
 
 def tell_requester(req, message):
     """In-app always; SMS when SMS is on and the request has a phone; Telegram
-    when the leader has linked the bot. Never raises: a failed text must not
-    undo an approval."""
-    from core.models import SiteConfig, TelegramSession
-    from core.services.notifications import notify
-    notify("REQUEST", message, link=_leader_link(req), recipients=[req.requested_by])
-    try:
-        cfg = SiteConfig.get()
-        if cfg.sms_enabled and req.phone:
-            from core.services.sms import send_sms
-            send_sms(req.phone, f"{cfg.church_name}: {message}"[:300], cfg)
-        if getattr(cfg, "telegram_enabled", False):
-            chats = (TelegramSession.objects.filter(user=req.requested_by)
-                     .values_list("chat_id", flat=True))
-            if chats:
-                from core.services.telegram_bot import send_message
-                for chat in chats:
-                    send_message(chat, message, cfg)
-    except Exception:  # pragma: no cover - logged, never raised
-        logger.exception("could not notify requester of fund request %s", req.pk)
+    when the leader has linked the bot (core.services.notifications.tell_user)."""
+    from core.services.notifications import tell_user
+    tell_user(req.requested_by, message, link=_leader_link(req), phone=req.phone)
 
 
 def _tell_treasurers(req, message):

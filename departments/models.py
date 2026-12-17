@@ -648,3 +648,73 @@ class FundLeader(models.Model):
             return True
         except ValidationError:
             return False
+
+
+class BudgetProposal(models.Model):
+    """A leader's proposed budget for one fund and year (recommendation C2).
+
+    Drafted and submitted by a leader, approved or returned by a treasurer.
+    Approving writes the figures into ``Budget`` and its ``BudgetLine`` rows;
+    the proposal itself is kept, so every approved version (and the revisions
+    that replaced it, marked superseded) can be read later.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        SUBMITTED = "SUBMITTED", "Submitted"
+        RETURNED = "RETURNED", "Returned for changes"
+        APPROVED = "APPROVED", "Approved"
+        SUPERSEDED = "SUPERSEDED", "Approved, later revised"
+        WITHDRAWN = "WITHDRAWN", "Withdrawn"
+
+    EDITABLE = (Status.DRAFT, Status.RETURNED)
+
+    department = models.ForeignKey(Department, on_delete=models.CASCADE,
+                                   related_name="budget_proposals")
+    year = models.PositiveIntegerField(db_index=True)
+    version = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT,
+                              db_index=True)
+    note = models.TextField(blank=True, help_text="Anything the treasurer should know.")
+    created_by = models.ForeignKey("auth.User", on_delete=models.PROTECT,
+                                   related_name="budget_proposals")
+    created_at = models.DateTimeField(auto_now_add=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey("auth.User", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=300, blank=True)
+    replaced_total = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="The fund's budget for the year just before this proposal was "
+                  "approved, for comparison.")
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-year", "department__name", "-version"]
+
+    def __str__(self):
+        return f"{self.department.name} {self.year} v{self.version} ({self.get_status_display()})"
+
+    @property
+    def total(self):
+        return sum((ln.amount for ln in self.lines.all()), Decimal(0))
+
+    @property
+    def editable(self):
+        return self.status in self.EDITABLE
+
+
+class BudgetProposalLine(models.Model):
+    proposal = models.ForeignKey(BudgetProposal, on_delete=models.CASCADE, related_name="lines")
+    name = models.CharField(max_length=120)
+    category = models.CharField(max_length=14, blank=True)
+    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    quarter = models.CharField(max_length=2, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"{self.name}: {self.amount}"

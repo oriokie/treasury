@@ -1,0 +1,68 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}{{ p.department.name }} {{ p.year }} budget · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Budget proposals</div>
+      <h1>{{ p.department.name }} · {{ p.year }} <span class="muted">v{{ p.version }}</span></h1>
+      <div class="period">{{ p.get_status_display }}{% if current %} · current budget {{ CURRENCY }} {{ current.lines_total|default:current.amount|money }}{% endif %}</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'leader_budget_proposals' %}">← Budget proposals</a></div>
+  </div><div class="rule"></div>
+</div>
+
+{% if p.decision_note %}<div class="info-panel u-mb" id="proposalNote">Treasurer's note: <em>{{ p.decision_note }}</em></div>{% endif %}
+
+{% if p.editable %}
+<form method="post" id="proposalForm">{% csrf_token %}
+<div class="card u-mb"><div class="bd">
+<table class="ledger compact" id="proposalLines">
+  <thead><tr><th>Line</th><th>Category</th><th>Quarter</th><th class="num">Amount</th><th>Note</th><th></th></tr></thead>
+  <tbody>
+  {% for ln in lines %}{% include 'leaders/_proposal_line.html' %}{% endfor %}
+  {% with ln=None %}{% include 'leaders/_proposal_line.html' %}{% endwith %}
+  </tbody>
+  <tfoot><tr><th colspan="3">Total</th><th class="num mono" id="proposalTotal">{{ p.total|money }}</th><th colspan="2"></th></tr></tfoot>
+</table>
+<button type="button" class="btn btn-ghost btn-sm u-mt" id="addLine">Add a line</button>
+<div class="form-row u-mt"><label for="propNote">Note to the treasurer</label>
+  <textarea class="field" id="propNote" name="note" rows="3">{{ p.note }}</textarea></div>
+</div></div>
+<div class="btn-row">
+  <button class="btn btn-ghost" name="action" value="save">Save draft</button>
+  <button class="btn" name="action" value="submit" id="submitProposal">Submit for approval</button>
+</div>
+</form>
+{% else %}
+<div class="card u-mb"><div class="bd">
+<table class="ledger compact" id="proposalLines">
+  <thead><tr><th>Line</th><th>Category</th><th>Quarter</th><th class="num">Amount</th><th>Note</th></tr></thead>
+  <tbody>{% for ln in lines %}<tr><td>{{ ln.name }}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.quarter|default:"—" }}</td><td class="num mono">{{ ln.amount|money }}</td><td class="muted">{{ ln.note }}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th colspan="3">Total</th><th class="num mono">{{ p.total|money }}</th><th></th></tr></tfoot>
+</table>
+</div></div>
+<form method="post" class="btn-row">{% csrf_token %}
+  {% if p.status == 'SUBMITTED' %}<button class="btn btn-ghost" name="action" value="recall" id="recallProposal">Take it back to change it</button>{% endif %}
+  {% if p.status == 'APPROVED' %}<button class="btn btn-ghost" name="action" value="revise" id="reviseProposal">Propose a revision</button>{% endif %}
+</form>
+{% endif %}
+
+{% if versions %}
+<div class="card u-mt"><div class="hd">Other versions for {{ p.year }}</div><div class="bd">
+  {% for v in versions %}<div><a class="link" href="{% url 'leader_budget_proposal' v.pk %}">v{{ v.version }}</a> · {{ v.get_status_display }} · {{ v.total|money }}</div>{% endfor %}
+</div></div>{% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+(function(){
+  const body=document.querySelector("#proposalLines tbody"), add=document.getElementById("addLine");
+  const total=document.getElementById("proposalTotal");
+  if(!body||!add) return;
+  const blank=body.lastElementChild.cloneNode(true);
+  function sum(){ let t=0; body.querySelectorAll('input[name=line_amount]').forEach(i=>{ const v=parseFloat((i.value||"").replace(/,/g,"")); if(!isNaN(v)) t+=v; });
+    total.textContent=t.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  add.addEventListener("click",()=>{ body.appendChild(blank.cloneNode(true)); });
+  body.addEventListener("input",sum);
+  body.addEventListener("click",e=>{ if(e.target.classList.contains("rm-line")){ e.target.closest("tr").remove(); sum(); } });
+})();
+</script>
+{% endblock %}

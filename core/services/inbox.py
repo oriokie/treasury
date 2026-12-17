@@ -207,6 +207,21 @@ def _fund_requests(request):
                        x.amount))
 
 
+def _budget_proposals(request):
+    """Leader budget proposals (C2) waiting for a treasurer."""
+    from departments.models import BudgetProposal
+    if not (roles.is_staff_role(request.user) and roles.can_approve(request.user)):
+        return None
+    qs = (BudgetProposal.objects.filter(status=BudgetProposal.Status.SUBMITTED)
+          .select_related("department"))
+    return ("budget_proposals", "Budget proposals", reverse("budget_proposal_list"),
+            "Approve or return", qs, "submitted_at",
+            lambda x: (f"{x.department.name} {x.year} budget (v{x.version})",
+                       f"{x.total:,.2f} proposed",
+                       (x.submitted_at or x.created_at).date(),
+                       reverse("budget_proposal_detail", args=[x.pk]), x.total))
+
+
 def _liabilities(request):
     from cashbook.liabilities import LiabilityRegisterView
     from cashbook.models import Expense
@@ -311,7 +326,7 @@ def _intake(request):
 
 
 SOURCES = (_review_queue, _sabbath, _held, _nameless, _debits, _contrib_attempts,
-           _expenses, _fund_requests, _liabilities, _missing_receipts, _envelope_batches, _pledges,
+           _expenses, _fund_requests, _budget_proposals, _liabilities, _missing_receipts, _envelope_batches, _pledges,
            _portal_requests, _benevolent_tasks, _intake)
 
 

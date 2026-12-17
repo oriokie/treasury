@@ -46,6 +46,7 @@
       <a href="{% url 'leader_collections' leader_primary_dept.id %}" class="{% if 'collection' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📥</span> Collections</a>
       <a href="{% url 'leader_expenses' leader_primary_dept.id %}" class="{% if 'expense' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🧾</span> Expenses</a>
       {% endif %}
+      <a href="{% url 'leader_budget_proposals' %}" id="navLeaderBudget" class="{% if 'leader_budget' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📝</span> Budget proposals</a>
       <a href="{% url 'leader_requests' %}" id="navLeaderRequests" class="{% if 'leader_request' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">✋</span> My requests</a>
       <a href="{% url 'leader_advances' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">💵</span> Staff advances</a>
       {% if leader_has_loans %}<a href="{% url 'leader_loans' %}" class="{% if 'loan' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🤝</span> Loans</a>{% endif %}

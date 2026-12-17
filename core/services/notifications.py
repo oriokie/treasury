@@ -24,6 +24,29 @@ def notify(kind, message, link="", recipients=None, email=None):
         pass
 
 
+def tell_user(user, message, link="", phone="", kind="REQUEST"):
+    """Tell one person about their own request: in-app always, SMS when SMS is
+    on and a phone is given, and Telegram when they have linked the bot. Never
+    raises: a failed text must not undo the action that caused it."""
+    notify(kind, message, link=link, recipients=[user])
+    try:
+        from core.models import TelegramSession
+        cfg = SiteConfig.get()
+        if cfg.sms_enabled and phone:
+            from core.services.sms import send_sms
+            send_sms(phone, f"{cfg.church_name}: {message}"[:300], cfg)
+        if getattr(cfg, "telegram_enabled", False):
+            chats = list(TelegramSession.objects.filter(user=user)
+                         .values_list("chat_id", flat=True))
+            if chats:
+                from core.services.telegram_bot import send_message
+                for chat in chats:
+                    send_message(chat, message, cfg)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception("could not notify user %s", user.pk)
+
+
 def _email(users, message):
     from core.services.email import send_email, is_configured
     if not is_configured():
