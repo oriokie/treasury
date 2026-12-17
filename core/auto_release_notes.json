@@ -32,6 +32,7 @@
   "3.56.22": "Automated patch release: Pair reversals on bank Core Ref before storage suffix; align register.",
   "3.56.23": "Automated patch release: Close reversal and duplicate gaps in statement import and bank feed.",
   "3.56.24": "Automated patch release: Weigh this file's gifts in reversal lookback; dedup feed reversals on mpesa_ref.",
+  "3.56.25": "Automated patch release covering: Only count collection sub-accounts toward covering a parent; Don't flag a parent fund as overdrawn when its sub-accounts cover it.",
   "3.56.3": "Automated patch release: Improve item pledges: fund-scoped groups, mobile UX, offline entry, smarter matching.",
   "3.56.4": "Automated patch release covering: Define shared combo-input and combo-value CSS classes; Improve item desk UX, editable shared code, and queue allocate-picks.",
   "3.56.5": "Automated patch release: Add campaign sheet members, duplicate ignore, codes share, live board.",
