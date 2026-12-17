@@ -551,6 +551,22 @@ class _PostingConflict(Exception):
     the whole block rolls back (nothing partially posted)."""
 
 
+def separate_poster_refusal(batch, user, cfg=None):
+    """The sentence refusing ``user`` the Post step because they approved this
+    batch, or None. Three-way segregation of duties (recommendation #50b): with
+    ``require_separate_batch_poster`` on, the maker, the checker and the poster
+    are three people. The maker is already kept apart by
+    ``require_different_approver``; this keeps the checker apart from the
+    poster. Off by default, because a church with one treasurer could
+    otherwise never post a batch."""
+    cfg = cfg or SiteConfig.get()
+    if (cfg.require_separate_batch_poster and batch.reviewed_by_id
+            and batch.reviewed_by_id == user.id):
+        return ("You approved this batch, so a different treasurer must post it "
+                "(Settings → Approvals → the approver can't also post).")
+    return None
+
+
 def post_batch(batch, user):
     """The ONLY function in this workflow that touches the ledger. Re-validates
     one last time, then — inside one atomic transaction — posts every active
@@ -561,6 +577,9 @@ def post_batch(batch, user):
     if cfg.require_different_approver and batch.created_by_id == user.id:
         return (["You created this batch — a different treasurer must "
                  "post it (Settings → require a different approver)."], 0)
+    blocked = separate_poster_refusal(batch, user, cfg)
+    if blocked:
+        return [blocked], 0
     problems = validate_batch_for_post(batch)
     if problems:
         return problems, 0

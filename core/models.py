@@ -299,6 +299,11 @@ class SiteConfig(models.Model):
         help_text="Block a treasurer from approving an expense they recorded themselves, "
                   "for every expense (not just those above the dual-approval threshold). "
                   "Leave off if there is only one active treasurer.")
+    require_separate_batch_poster = models.BooleanField(
+        default=False,
+        help_text="Block the treasurer who approved an envelope batch from also "
+                  "posting it, so making, checking and posting take three people. "
+                  "Leave off unless at least two treasurers can approve and post.")
     auto_lock_on_reconciliation = models.BooleanField(
         default=False,
         help_text="Automatically lock the accounting month once a bank reconciliation for "
@@ -658,6 +663,11 @@ class SiteConfig(models.Model):
     # rather than implying everything sits in the bank.
     opening_bank_balance = models.DecimalField(max_digits=14, decimal_places=2,
         default=0, help_text="Bank statement balance at the start of the year.")
+    opening_bank_balance_confirmed = models.BooleanField(
+        default=False,
+        help_text="Tick once the opening bank balance above has been checked, even "
+                  "if it really is zero. Until then the Bank Position report warns "
+                  "that its system balance may be missing the opening amount.")
     opening_cash_on_hand = models.DecimalField(max_digits=14, decimal_places=2,
         default=0, help_text="Cash not yet banked at the start of the year.")
     opening_unremitted_trust = models.DecimalField(max_digits=14, decimal_places=2,

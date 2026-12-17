@@ -892,7 +892,10 @@ def bank_position(as_of=None):
         "live_balance": live["balance"],
         "live_as_at": live["as_at"],
         "opening": opening,
-        "opening_configured": bool(cfg.opening_bank_balance),
+        # A balance that really is zero is configured once a treasurer has
+        # said so; until then zero means "never set", the trap #9 describes.
+        "opening_configured": bool(cfg.opening_bank_balance
+                                   or cfg.opening_bank_balance_confirmed),
         "bank_credits": credits,
         "bank_debits": debits,
         "bank_expenses": bank_expenses,

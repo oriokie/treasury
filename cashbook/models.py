@@ -1677,3 +1677,21 @@ class PaymentAttachment(models.Model):
     uploaded_by = models.ForeignKey("auth.User", null=True, blank=True,
                                     on_delete=models.SET_NULL)
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+
+class BalanceLock(models.Model):
+    """One row per running balance that is computed rather than stored, so a
+    check against it can be serialised (recommendation #3).
+
+    The petty-cash float is an aggregate over top-ups, deposits, advances and
+    disbursements, so there is no single row to lock while "is there enough in
+    the tin?" is asked and answered. Two people issuing advances in the same
+    second could both read the same balance, both pass, and jointly overdraw
+    the float. Locking this row first makes the second one wait until the first
+    has committed, then read the balance that includes it. See
+    ``cashbook.services.locks``.
+    """
+    name = models.CharField(max_length=40, unique=True)
+
+    def __str__(self):
+        return self.name

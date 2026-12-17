@@ -5,6 +5,29 @@
   <div class="sub">Does the system's bank balance agree with the bank?</div></div>
   <button class="btn btn-ghost no-print" onclick="window.print()">⎙ Print</button></div>
 
+{% comment %} Recommendation #9: the system balance starts from the opening
+   bank balance in Settings. While that was never set (zero and unconfirmed),
+   every figure below is short by the real opening amount, so say so here,
+   where the gap shows, and let a treasurer fix it on the spot. {% endcomment %}
+{% if not opening_configured %}
+<div class="alert alert-amber u-mb no-print" id="openingPrompt" role="status">
+  <div>
+    <div class="alert-title">Set the opening bank balance first</div>
+    <div>The system bank balance below starts from the bank's balance at the start of the year, which hasn't been set. Until it is, the difference includes that whole opening amount and isn't a real gap.</div>
+    {% if can_set_opening %}
+    <form method="post" action="{% url 'report_bank_opening' %}" class="u-mt-sm" style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">{% csrf_token %}
+      <div class="form-row u-m-0"><label for="openingBankBalance">Bank balance at the start of the year ({{ CURRENCY }})</label>
+        <input class="field mono" id="openingBankBalance" type="text" inputmode="decimal" name="opening_bank_balance" value="{{ opening|floatformat:2 }}" required></div>
+      <button class="btn btn-save">Save opening balance</button>
+    </form>
+    <div class="help u-mt-sm">If the balance really was zero, save 0 and this note goes away. You can change it later in <a href="{% url 'settings' %}?tab=channels#opening-cash">Settings</a>.</div>
+    {% else %}
+    <div class="help u-mt-sm">Ask a treasurer to set it on this page or in Settings.</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
 {% comment %} Gated on having a bank figure at all, not on a statement import.
    The live feed states the balance with every transaction it pushes, so a
    church using it can reconcile without importing anything — and gating on the

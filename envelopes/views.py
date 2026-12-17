@@ -979,6 +979,8 @@ class EnvelopeBatchDetailView(ReadAccessMixin, View):
                 batch.status == EnvelopeBatch.Status.REVIEW,
             "can_post": roles.can_approve(request.user) and
                 batch.status == EnvelopeBatch.Status.APPROVED,
+            "post_blocked": (batch.status == EnvelopeBatch.Status.APPROVED and
+                             bsvc.separate_poster_refusal(batch, request.user)),
             "history": batch.history.select_related("history_user").all()[:50],
         })
 

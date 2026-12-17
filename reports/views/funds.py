@@ -5,6 +5,7 @@ from django.contrib import messages
 from django.db.models import Sum, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.views import View
 from django.views.generic import TemplateView
 from core.permissions import (ReportAccessMixin, TreasurerRequiredMixin,
                               RightRequiredMixin, ReportAccessMixin)
@@ -396,6 +397,35 @@ class FundThankSmsView(ReportAccessMixin, TemplateView):
                                     + ("Check SMS settings." if failed else "No recipients with a phone."))
         return redirect(f"{reverse('report_fund', kwargs={'pk': dept.id})}?start={start}&end={end}")
 
+class BankOpeningBalanceView(TreasurerRequiredMixin, View):
+    """Set the opening bank balance straight from the Bank Position page
+    (recommendation #9). The figure lives in Settings, but a treasurer only
+    learns it matters when this report shows a gap, so the report asks for it.
+    Saving here also marks the figure as confirmed, which is how a balance that
+    really is zero stops being treated as "never set"."""
+
+    def post(self, request):
+        from decimal import Decimal, InvalidOperation
+        from core.models import SiteConfig
+        raw = (request.POST.get("opening_bank_balance") or "").replace(",", "").strip()
+        try:
+            amount = Decimal(raw)
+        except InvalidOperation:
+            messages.error(request, "Enter the opening bank balance as a number, "
+                                    "for example 125000 or 0.")
+            return redirect("report_bank_position")
+        if amount.as_tuple().exponent < -2 or abs(amount) >= Decimal("1e12"):
+            messages.error(request, "Enter the balance to at most two decimal places.")
+            return redirect("report_bank_position")
+        cfg = SiteConfig.get()
+        cfg.opening_bank_balance = amount
+        cfg.opening_bank_balance_confirmed = True
+        cfg.save()
+        messages.success(request, f"Opening bank balance set to {amount:,.2f}. "
+                                  "The system bank balance below now starts from it.")
+        return redirect("report_bank_position")
+
+
 class BankPositionView(ReportAccessMixin, TemplateView):
     """Bank reconciliation: does the system's bank balance agree with the bank?
 
@@ -430,8 +460,11 @@ class BankPositionView(ReportAccessMixin, TemplateView):
         for key in ("balance_source", "balance_stale_days", "balance_note",
                     "cleared_balance", "statement_date",
                     "register_balance", "register_as_at",
-                    "live_balance", "live_as_at"):
+                    "live_balance", "live_as_at", "opening_configured"):
             ctx[key] = pos.get(key)
+        from core import roles
+        user = getattr(self.request, "user", None)
+        ctx["can_set_opening"] = bool(user and roles.is_treasurer(user))
         ctx["difference"] = pos["difference"]
 
         # real-time cleared balance from the CBS feed (independent of an imported

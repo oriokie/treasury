@@ -18,32 +18,6 @@ Each entry: description, reason it wasn't done, expected benefit, priority.
 
 ---
 
-## 3. Concurrency / race conditions were not fully audited
-
-**Description.** Several "read the current total, then act" sequences are not wrapped
-in row-level locking — e.g. the petty-cash-float check when issuing a staff advance or
-top-up (`if amount + charge > avail`) reads the current float balance and compares,
-without a `select_for_update()` on the contributing rows. Under concurrent requests
-(two treasurers/leaders acting at the same moment), this is a textbook
-time-of-check-to-time-of-use (TOCTOU) gap.
-
-**Reason not fixed.** The petty-cash float isn't a single row that can be
-locked directly — it's an aggregate computed across `PettyCashTopUp` and
-`StaffAdvance`/`Expense` rows, so a correct fix means either locking the whole
-contributing row set (heavier, and easy to get subtly wrong) or introducing a
-dedicated ledger-style running-balance row that can be locked cleanly (an
-architectural change).
-
-**Expected benefit.** Removes a narrow window where two simultaneous top-ups or
-advances could both pass a balance check based on stale data and jointly overdraw the
-float.
-
-**Priority: Low in practice today** (typical usage is one or two treasurers, rarely
-acting at the exact same second), **but worth revisiting if the number of concurrent
-users grows** (e.g. more department leaders self-serving advances at once).
-
----
-
 ## 4. No systematic N+1 / index audit against real production query logs
 
 **Description.** The performance review profiled the highest-traffic pages (dashboard,
@@ -169,50 +143,6 @@ near-duplicates; future changes to how fund dropdowns are built (e.g. adding
 `select_related("parent")`) would only need to happen in one place.
 
 **Priority: Low.**
-
----
-
-## 9. Bank Position report can be wrong if "Opening bank balance" was never configured
-
-**Where this stands.** The calculation is now the `bank_position` registry metric
-(`reports.services.balances.bank_position`), which returns an explicit
-`opening_configured` flag; the Treasurer's Report's Treasury Position section and the
-executive snapshot's bank-balance card show an "opening bank balance not configured"
-caveat while the flag is false, so the figure can no longer be silently trusted there.
-The standalone `/reports/bank-position/` page itself — the one named in the
-Description below — still does **not** read or display `opening_configured` at all; it
-carries no caveat and no onboarding prompt. The underlying operational/data-model gap
-remains open.
-
-**Description.** The Bank Position report (`/reports/bank-position/`) compares the
-system's recorded bank movements against the actual bank statement's captured
-closing balance, using `SiteConfig.opening_bank_balance` as its starting point. This
-report specifically needs the **bank account's own** opening balance — a figure that
-genuinely isn't derivable from per-fund opening balances, since those mix
-cash-on-hand, petty cash, and bank funds together per fund rather than separating them
-by which physical account holds the money. For this church's data,
-`opening_bank_balance` is still at its default of zero, so this report would currently
-show a spurious gap equal to the true bank-only opening balance.
-
-**Reason not fixed.** The field is genuinely configurable (Settings →
-Financial Setup already exposes `opening_bank_balance`), so the immediate action is
-operational, not a code fix: **a treasurer should set this figure once**, and the
-report will be correct from then on. Automatically deriving a sensible default would
-require either a new data field (e.g. tagging each fund's opening balance as
-bank-held vs cash-held) or a one-time reconciliation exercise — a data-model decision,
-not a safe quick fix.
-
-**Expected benefit.** Either a short onboarding prompt ("Bank Position needs your
-opening bank balance — set it here") shown the first time this report is opened while
-the field is still zero, or a data-model change to track opening balances by physical
-location (bank/cash/petty) rather than only by fund, would make this report reliable
-without depending on a treasurer discovering the right settings field on their own.
-
-**Priority: High** — this is a live, real problem for this deployment specifically,
-and a treasurer relying on this report today would see a confusing, wrong gap. The
-operational fix (set the field in Settings → Financial Setup) can be done right now,
-in five minutes, with no code change; the onboarding-prompt code fix is what stops the
-next deployment from hitting the same trap silently.
 
 ---
 
@@ -357,7 +287,7 @@ runs and still catches what it's meant to.
 ## 16. No concurrency/load testing
 
 **Description.** Reviews have reasoned carefully about concurrency risk (e.g. the
-petty-cash-float TOCTOU gap at #3, and the two atomicity fixes made in the database
+petty-cash-float TOCTOU gap formerly #3, now closed by `cashbook.services.locks`, and the two atomicity fixes made in the database
 review) but none could exercise *genuine* concurrent access — Django's default test
 runner and SQLite don't straightforwardly support multiple real threads/processes
 hitting the same test database at once the way production traffic would.
@@ -688,18 +618,6 @@ read-only and registry-sourced.
 * **Live-browser verification.** The DOM-harness testing is strong but
   not a substitute for clicking through the grid (especially drag-reorder,
   resize, and pin) in a real browser.
-* **Three-way segregation of duties.** `require_different_approver` still only
-  requires Post's actor to differ from the batch's *creator*
-  (`envelopes/services/batches.py`'s `post_batch` checks only
-  `batch.created_by_id == user.id`), not also from the *approver* — a treasurer who
-  approves a batch (setting `reviewed_by`) can still post that same batch
-  themselves; nothing checks `reviewed_by_id` anywhere in the post path. A
-  stricter three-actor mode (maker ≠ checker ≠ poster) would be a small,
-  config-gated addition on top of the same pattern already used elsewhere.
-  **Priority: Low-Medium** — worth weighing against the two recent audit rounds'
-  focus on exactly this class of control gap (an actor doing two roles a process
-  intends to keep separate); this is a live instance of the same shape, just not
-  yet reported as a defect.
 * **Column resize persistence granularity.** Widths save per user per grid;
   no per-device variant, so a very different screen size on a second device
   will reuse the same saved widths (usually fine, occasionally cramped).
@@ -1073,32 +991,6 @@ Until then the guard should be read as catching *widespread* gaps, not
 
 ---
 
-## 137d. The read-gated-view write sweep should be a standing guard test
-
-Three real permission holes were found by one AST sweep — every class whose base is a
-read-only mixin and which defines `post`/`put`/`patch`/`delete` (the reconciliation
-worksheet, the bank register's opening balance, and the register-exceptions
-resolve/recheck branches, all now fixed). That sweep is cheap and belongs as a guard
-test rather than something a reviewer remembers to do. Confirmed: no such test exists
-anywhere in `core/` today — this remains a one-off manual sweep, not a standing check.
-
-The sweep found nine such classes in total; six are fine and are named here so the
-next sweep is quicker: `TelegramSetPinView` and `ToggleFavouriteView` write only
-`request.user`'s own row (self-service, correctly read-gated); `FundThankSmsView`
-checks `is_treasurer` inside its own `post`; `RegisterImportView` is
-`DataEntryRequiredMixin`; `AssistantAskView` and `ExecutiveDashboardView` post no
-durable state. `InsightStatusView` (`ReportAccessMixin`) lets a report-access user
-dismiss an insight — fully audit-trailed and an annotation rather than a figure, so
-left alone, but noted. *Priority: Low.*
-
-**Why the original hole survived review.** The template had always hidden every one
-of those controls behind `{% if can_enter_data %}`, so the screen looked right to an
-auditor and to anyone reading the page. **A hidden button is not a permission** — and
-a view whose class-level mixin is named for *reading* will attract write actions
-precisely because the gate reads as already handled.
-
----
-
 ## 138. Residuals from the full-application audit remediation
 
 The audit confirmed 31 defects; 29 are fixed. These remain, all re-confirmed against
@@ -1141,17 +1033,32 @@ current source:
 
 ---
 
+## 139. The "enforce petty float" setting is not read anywhere — OPEN
+
+`SiteConfig.enforce_petty_float` (default on, shown under Settings → Approvals as
+"Block petty cash disbursements that exceed the float on hand") is never read by
+any code path. Advances, advance top-ups and float-to-bank deposits always check
+the float regardless of the setting, and an ordinary expense ticked "paid from
+petty cash" is never checked against the float at all. So the setting neither
+turns the existing checks off nor turns a check on for petty expenses.
+
+Wiring it in would start refusing petty-cash expenses that exceed the float,
+which is a behaviour change for a church that has been recording them, so it is
+the owner's decision rather than a quiet fix. Found while adding the float lock
+(formerly #3). *Priority: Medium.*
+
+---
+
 ## Summary table
 
 | # | Item | Priority |
 |---|---|---|
-| 9 | Bank Position report wrong until "Opening bank balance" is configured — operational fix available NOW (Settings → Financial Setup), code fix (onboarding prompt) still open | **High** |
+| 139 | `enforce_petty_float` setting is never read; petty expenses are not checked against the float | Medium |
 | 7 | `cashbook/views.py` remains a "god file" (`reports/views.py` has since been split into a package) | Medium |
 | 10 | Legacy-import-only opening-balance fields are a duplicate, easily-misused source of truth | Medium |
 | 24 | Executive + leader dashboards don't assemble figures via `ReportContext` | Medium |
 | 30 | Remaining reports to migrate onto the report engine | Medium |
 | 31 | Executive/leader dashboards still compute figures inline (consolidation) | Medium |
-| 50b | No three-way segregation of duties on envelope batch approve/post (approver can also post) | Low-Medium |
 | 56b | No benevolent sections wired into the Board Pack itself (components exist; wiring does not) | Low |
 | 119 | EAM Phases 3–7 unbuilt; asset improvements not separately datable (componentisation); design doc (`ASSET_EAM_DESIGN.md`) missing from the repo entirely | Medium |
 | 120b | No portal self-registration ("claim my record") | Medium |
@@ -1172,7 +1079,6 @@ current source:
 | 50a | Maker-checker: live-browser click-through not yet done | Low-Medium |
 | 50d | Maker-checker: bulk actions on the Review Queue | Low-Medium |
 | 54 | Canvas-export duplication (loan-retirement segregation of duties item is closed) | Low-Medium |
-| 3 | No row-level locking on petty-cash-float checks (TOCTOU race) | Low |
 | 4 | No systematic N+1/index audit against real production traffic | Low |
 | 5 | Large file imports run synchronously, no background task queue | Low |
 | 6 | `StaffAdvance.balance` computed per-row on the advance list | Low |
@@ -1201,7 +1107,6 @@ current source:
 | 128a | `ExpenseUpdate` still composes its own charge description | Low |
 | 128b | Batch expense entry has no draft or resume | Low |
 | 129a | A shared batch charge cannot be edited as a batch | Low |
-| 137d | Read-gated-view write sweep should become a standing guard test | Low |
 | 133 | Demo seed creates payables but no suppliers | Open |
 | 134 | Board report and executive overview bypass the Semantic Reporting Layer | Open |
 | 135 | Remaining lazy foreign keys on two screens (down from three) | Open (bounded) |

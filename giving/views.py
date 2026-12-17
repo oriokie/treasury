@@ -1148,8 +1148,16 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         messages.success(request, msg)
         return redirect("queue")
 
-    @db_tx.atomic
     def _petty_to_bank(self, request, txn):
+        """Take the petty-float lock FIRST, then check and record inside it, so
+        two deposits claimed at once can't both pass against the same float
+        (recommendation #3). The lock opens the transaction the old
+        ``@db_tx.atomic`` used to."""
+        from cashbook.services.locks import petty_float_lock
+        with petty_float_lock():
+            return self._petty_to_bank_locked(request, txn)
+
+    def _petty_to_bank_locked(self, request, txn):
         """Bank credit is excess float cash deposited — reduce the tin, leave
         the credit on the ledger as a non-income cash-location transfer."""
         from cashbook.models import PettyCashBankDeposit
