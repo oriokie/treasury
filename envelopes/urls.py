@@ -13,6 +13,7 @@ urlpatterns = [
     path("envelopes/ledger/<int:pk>/", views.EnvelopeLedgerCreate.as_view(), name="envelope_ledger_edit"),
     path("envelopes/batches/autosave/", views.EnvelopeBatchAutosaveView.as_view(), name="envelope_batch_autosave"),
     path("envelopes/batches/", views.EnvelopeBatchListView.as_view(), name="envelope_batch_list"),
+    path("envelopes/batches/bulk/", views.EnvelopeBatchBulkView.as_view(), name="envelope_batch_bulk"),
     path("envelopes/batches/<int:pk>/", views.EnvelopeBatchDetailView.as_view(), name="envelope_batch_detail"),
     path("envelopes/batches/<int:pk>/submit/", views.EnvelopeBatchSubmitView.as_view(), name="envelope_batch_submit"),
     path("envelopes/batches/<int:pk>/delete/", views.EnvelopeBatchDeleteDraftView.as_view(), name="envelope_batch_delete"),
