@@ -33,7 +33,7 @@
       </tr>{% endfor %}{% endif %}
       {% if subtractions %}<tr class="grp-row"><td colspan="3">Less</td></tr>
       {% for it in subtractions %}<tr>
-        <td class="indent">{{ it.description|default:it.get_kind_display }}</td>
+        <td class="indent">{% if it.kind == 'UNPRESENTED' and it.auto %}<a class="link" href="{% url 'payment_outstanding' %}?as_of={{ rec.statement_date|date:'Y-m-d' }}" title="The payments behind this figure, as at the statement date">{{ it.description|default:it.get_kind_display }}</a>{% else %}{{ it.description|default:it.get_kind_display }}{% endif %}</td>
         <td class="num mono row-debit">({{ it.amount|money }})</td>
         <td class="num act no-print">{% if can_enter_data and not it.auto %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn btn-xs btn-ghost">✕</button></form>{% elif it.auto %}<span class="muted u-xs">auto</span>{% endif %}</td>
       </tr>{% endfor %}{% endif %}

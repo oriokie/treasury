@@ -77,6 +77,16 @@ class PaymentViewMixin(RoleRequiredMixin):
     permission_message = "You don't have the payment-register right."
 
 
+class PaymentReportMixin(RoleRequiredMixin):
+    """The payment register's own reports and print pages (outstanding list,
+    analysis, cheque/advice print). Open to everyone who can see the full
+    register — including someone granted only the "view payments" right, who
+    used to be shown these links and then turned away. Leaders stay out: these
+    pages are unscoped, unlike the register, which scopes them to their funds."""
+    allow_check = staticmethod(roles.can_view_payments)
+    permission_message = "You don't have the payment-register right."
+
+
 class BenevolentViewMixin(RoleRequiredMixin):
     """Read access to schemes, memberships and cases."""
     allow_check = staticmethod(roles.can_view_benevolent)

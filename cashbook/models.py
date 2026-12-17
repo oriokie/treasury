@@ -195,6 +195,18 @@ class Expense(models.Model):
         return f"{self.date} {self.description} {self.amount}"
 
     @property
+    def needs_payment_instrument(self):
+        """True when this expense was (or will be) paid through the bank —
+        cheque, transfer or M-Pesa — and no live payment instrument records
+        it yet: the cue for an "Issue payment" link wherever it is listed."""
+        if self.method == self.Method.CASH or self.paid_from_petty_cash \
+                or self.bank_transaction_id \
+                or self.status not in (self.Status.APPROVED, self.Status.PAID):
+            return False
+        from cashbook.models import PaymentInstrument
+        return not PaymentInstrument.live_for_expense(self).exists()
+
+    @property
     def category_display(self):
         return category_label(self.category)
 
@@ -1635,6 +1647,7 @@ class PaymentEvent(models.Model):
         REVERSE = "REVERSE", "Reversed"
         EXPIRE = "EXPIRE", "Expired"
         REISSUE = "REISSUE", "Re-issued"
+        EDIT = "EDIT", "Draft edited"
 
     payment = models.ForeignKey(PaymentInstrument, on_delete=models.CASCADE,
                                 related_name="events")

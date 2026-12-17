@@ -217,6 +217,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         # One place that surfaces everything quietly rotting, each with a count,
         # tone and link. Only non-zero items appear.
         from django.urls import reverse as _rev
+        import datetime as _dt_mod
         attention = []
         if ctx["queue_count"]:
             attention.append({"label": "giving items need allocating",
@@ -246,6 +247,31 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             attention.append({"label": "pledges overdue (past end date)",
                 "count": ctx["pledge_overdue_count"], "tone": "muted",
                 "url": _rev("pledge_list") + "?status=LAPSED", "icon": "♡"})
+        # payments waiting on someone: drafts to approve, and cheques still
+        # unpresented after a month (the ones that go stale if forgotten)
+        try:
+            from cashbook.models import PaymentInstrument
+            from core import roles as _roles
+            if _roles.can_view_payments(self.request.user):
+                _today = _dt_mod.date.today()
+                _drafts = PaymentInstrument.objects.filter(
+                    status=PaymentInstrument.Status.DRAFT).count()
+                if _drafts:
+                    attention.append({"label": "payment(s) awaiting approval",
+                        "count": _drafts, "tone": "warn",
+                        "url": _rev("payment_register") + "?status=_awaiting",
+                        "icon": "✎"})
+                _old = PaymentInstrument.objects.filter(
+                    status__in=PaymentInstrument.OUTSTANDING_STATES,
+                    date_issued__lt=_today - _dt_mod.timedelta(days=30)).count()
+                if _old:
+                    attention.append({"label": "payment(s) outstanding over 30 days",
+                        "count": _old, "tone": "muted",
+                        "url": _rev("payment_register") + "?status=_outstanding&sort=date_issued",
+                        "icon": "⏲"})
+        except Exception:  # noqa: BLE001 — the dashboard must still render
+            from core.utils import log_exception as _lx
+            _lx("dashboard payment signals")
         if ctx["dup_count"]:
             attention.append({"label": "possible duplicate(s) to review",
                 "count": ctx["dup_count"], "tone": "muted",
