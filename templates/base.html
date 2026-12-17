@@ -62,6 +62,7 @@
       {% if can.view_reports %}<a href="{% url 'report_index' %}" class="{% if 'report' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">▤</span> Reports</a>{% endif %}
       {% else %}
       <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><span class="ic">▦</span> Home</a>
+      <a href="{% url 'inbox' %}" id="navInbox" data-count-url="{% url 'inbox_count' %}" class="{% if request.resolver_match.url_name == 'inbox' %}active{% endif %}"><span class="ic">📥</span> Inbox<span class="badge" id="navInboxBadge" hidden></span></a>
       <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><span class="ic">📊</span> Executive overview</a>
       {% if is_treasurer %}<a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>{% endif %}
       <a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><span class="ic">💬</span> Assistant</a>
@@ -544,5 +545,17 @@ document.addEventListener("click", function(e){
   {% block auth %}{% endblock %}
 {% endif %}
 {% block scripts %}{% endblock %}
+<script>
+// The Inbox number is fetched after the page has loaded (core.views.InboxCountView),
+// so counting thirteen queues never slows down the page itself.
+(function(){
+  var a=document.getElementById("navInbox"), b=document.getElementById("navInboxBadge");
+  if(!a||!b||!window.fetch) return;
+  fetch(a.dataset.countUrl,{credentials:"same-origin",headers:{"Accept":"application/json"}})
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(d){ if(d && d.total){ b.textContent=d.total; b.hidden=false; } })
+    .catch(function(){});
+})();
+</script>
 </body>
 </html>
