@@ -1753,6 +1753,10 @@ class Claimant(models.Model):
     phone = models.CharField(max_length=20, blank=True)
     note = models.CharField(max_length=200, blank=True)
     active = models.BooleanField(default=True)
+    #: On a record merged into another: the identity fields the merge copied
+    #: onto the other record (member, supplier, phone), so an undo can take
+    #: them back off it.
+    merge_copied = models.JSONField(default=dict, blank=True)
     merged_into = models.ForeignKey(
         "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="merged_from",
         help_text="Set when this record was merged into another. The record is kept "
