@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.37
+
+Automated patch release covering: Background jobs: keep the chosen Sabbath date, let slow SMS rates progress across passes, only cancel imports that have not started; Run large statement imports and campaign SMS sends in the background, behind a setting.
+
 ## 3.56.36
 
 Automated patch release covering: Fund requests: refuse a payment for a request paid since the form opened, lock and re-read before every state change; Giving summaries: tell same-name relatives apart in the household picker, count SMS units as billed, claim each summary before sending; Portal self-claim: a wrong code gets the same answer whether or not the details matched a member; Portal pledges: a payment made against a pledge always credits it, and balances are worked out after pending prompts are checked; Budget proposals: keep each line's funding source, lock every change of state, refuse rather than cut an over-long proposal; Leader requests: paying one obeys the approval rules and locks the request; a claim always carries a receipt; Claimants: undo takes back the fields a merge copied, and every text cell in the CSV is formula-safe; Budget warning: count the charge, leave the edited expense out of the live figure, keep both confirmations and the payment choices (+10 more).
