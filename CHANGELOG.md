@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.30
+
+Automated patch release: Match register duplicates one for one across both paths, and only on agreeing narrations.
+
 ## 3.56.29
 
 Automated patch release covering: Stop the bank register holding a cheque twice; let a treasurer remove existing duplicates; Payment register: default bank account; import from records via a reviewed preview; Payment register: don't mark a part-paid voucher paid; keep older vouchers reachable from the picker.
