@@ -853,6 +853,34 @@ class GlobalSearchView(ReadAccessMixin, View):
         return JsonResponse({"results": out[:30]})
 
 
+class InboxView(ReadAccessMixin, View):
+    """One list of everything waiting on this user, across every work queue
+    they may act on (recommendation B1). See core.services.inbox."""
+    template_name = "core/inbox.html"
+
+    def get(self, request):
+        from core.services.inbox import build_inbox, sort_items
+        sources = build_inbox(request)
+        how = "largest" if request.GET.get("sort") == "largest" else "oldest"
+        only = request.GET.get("source") or ""
+        shown = [s for s in sources if not only or s.key == only]
+        return render(request, self.template_name, {
+            "sources": sources, "items": sort_items(shown, how), "sort": how,
+            "only": only, "total": sum(s.total for s in sources),
+            "shown_total": sum(s.total for s in shown),
+            "shown_listed": sum(len(s.items) for s in shown),
+        })
+
+
+class InboxCountView(ReadAccessMixin, View):
+    """The sidebar's Inbox number, fetched after the page loads so it adds no
+    queries to every page render."""
+
+    def get(self, request):
+        from core.services.inbox import inbox_total
+        return JsonResponse({"total": inbox_total(request)})
+
+
 class ControlsView(TreasurerRequiredMixin, View):
     """Treasury controls: lock/unlock accounting periods and review possible
     duplicate entries."""

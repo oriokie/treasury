@@ -1,0 +1,63 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Inbox · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Inbox · {{ SITE_NAME }}</div><h1>Inbox</h1>
+  <div class="sub">{% if total %}{{ total }} item{{ total|pluralize }} waiting on you across {{ sources|length }} queue{{ sources|length|pluralize }}{% else %}Nothing is waiting on you{% endif %}</div></div>
+  <div class="btn-row no-print">
+    <a class="pill {% if sort == 'oldest' %}pill-active{% else %}pill-grey{% endif %}" href="?sort=oldest{% if only %}&source={{ only }}{% endif %}">Oldest first</a>
+    <a class="pill {% if sort == 'largest' %}pill-active{% else %}pill-grey{% endif %}" href="?sort=largest{% if only %}&source={{ only }}{% endif %}">Largest first</a>
+  </div>
+</div>
+
+{% if sources %}
+<div class="filters u-mb no-print" aria-label="Filter by queue">
+  <a class="pill {% if not only %}pill-active{% else %}pill-grey{% endif %}" href="?sort={{ sort }}">All <span class="mono">{{ total }}</span></a>
+  {% for s in sources %}
+  <a class="pill {% if only == s.key %}pill-active{% else %}pill-grey{% endif %}" href="?sort={{ sort }}&source={{ s.key }}">{{ s.label }} <span class="mono">{{ s.total }}</span></a>
+  {% endfor %}
+</div>
+
+<div class="inbox-queues u-mb">
+  {% for s in sources %}{% if not only or only == s.key %}
+  <a class="card inbox-q" href="{{ s.url }}"><div class="bd">
+    <div class="muted u-xs">{{ s.label }}</div>
+    <div class="inbox-q-n mono">{{ s.total }}</div>
+    {% if s.amount %}<div class="u-xs mono">{{ CURRENCY }} {{ s.amount|money }}</div>{% endif %}
+    <div class="u-xs link">Open the queue →</div>
+  </div></a>
+  {% endif %}{% endfor %}
+</div>
+
+<div class="card"><div class="bd">
+  <div class="table-wrap"><table class="ledger">
+    <thead><tr>
+      <th scope="col">Waiting since</th><th scope="col">Queue</th><th scope="col">Item</th>
+      <th scope="col" class="num">Amount</th><th scope="col" class="no-print"></th>
+    </tr></thead>
+    <tbody>
+    {% for i in items %}
+      <tr>
+        <td class="u-nowrap">{% if i.when %}{{ i.when|date:"d M Y" }}<div class="muted u-xs">{% if i.age_days == 0 %}today{% else %}{{ i.age_days }} day{{ i.age_days|pluralize }}{% endif %}</div>{% else %}—{% endif %}</td>
+        <td>{% for s in sources %}{% if s.key == i.source %}{{ s.label }}{% endif %}{% endfor %}</td>
+        <td><a class="link" href="{{ i.url }}">{{ i.title }}</a>{% if i.detail %}<div class="muted u-xs">{{ i.detail }}</div>{% endif %}</td>
+        <td class="num mono">{% if i.amount != None %}{{ i.amount|money }}{% else %}—{% endif %}</td>
+        <td class="no-print"><a class="btn btn-ghost btn-sm" href="{{ i.url }}">{{ i.action }}</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if shown_listed < shown_total %}
+  <div class="help u-mt-sm">Showing the oldest {{ shown_listed }} of {{ shown_total }}. Open a queue above to see the rest.</div>
+  {% endif %}
+</div></div>
+{% else %}
+<div class="card"><div class="bd"><p class="empty"><span class="big">✓</span>All clear. Nothing in any queue you can act on.</p></div></div>
+{% endif %}
+
+<style>
+.inbox-queues{display:grid;grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));gap:.75rem}
+.inbox-q{text-decoration:none;color:inherit;display:block}
+.inbox-q:hover{border-color:var(--brass)}
+.inbox-q-n{font-size:1.6rem;font-weight:600;line-height:1.2}
+</style>
+{% endblock %}

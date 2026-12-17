@@ -35,6 +35,8 @@ urlpatterns = [
     path("controls/", views.ControlsView.as_view(), name="controls"),
     path("controls/check/<str:kind>/", views.ControlsDuplicatesView.as_view(), name="controls_duplicates"),
     path("executive/", views.ExecutiveDashboardView.as_view(), name="executive"),
+    path("inbox/", views.InboxView.as_view(), name="inbox"),
+    path("inbox/count/", views.InboxCountView.as_view(), name="inbox_count"),
     path("workspace/", iv.TreasurerWorkspaceView.as_view(), name="treasurer_workspace"),
     path("workspace/insight-status/", iv.InsightStatusView.as_view(),
          name="insight_status"),
