@@ -1,0 +1,76 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Claimants · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Cash book · Expenses</div>
+      <h1>Claimants</h1>
+      <div class="desc">The people and suppliers the church pays claims to. Each record gathers
+        every spelling of a name, so you can see what one person has been paid and what is
+        still waiting. The names typed on expenses are never changed.</div></div>
+    {% if can_manage %}<div class="rpt-actions no-print">
+      <a class="btn btn-sm" href="#newClaimant">Add a claimant</a></div>{% endif %}
+  </div><div class="rule"></div>
+</div>
+
+{% if can_manage and unlinked %}
+<div class="panel panel-brass u-mb" id="claimantSetupPrompt">
+  <b>{{ unlinked }} name{{ unlinked|pluralize }} typed on expenses or advances {{ unlinked|pluralize:"is,are" }} not on the register yet.</b>
+  <span class="muted">Review them and confirm the ones you want. Nothing is created until you do.</span>
+  <a class="btn btn-sm u-ml" href="{% url 'claimant_suggestions' %}">Set up from existing names</a>
+</div>
+{% endif %}
+
+<form method="get" class="filter-bar no-print u-mb">
+  <input class="field" type="search" name="q" value="{{ q }}" placeholder="Name, any spelling, or phone">
+  <select class="field" name="show"><option value="">Active</option>
+    <option value="all" {% if show == 'all' %}selected{% endif %}>Include inactive and merged</option></select>
+  <button class="btn btn-sm">Filter</button>
+</form>
+
+<div class="panel">
+<table class="ledger compact" id="claimantTable">
+  <thead><tr><th>Claimant</th><th>Kind</th><th>Linked to</th><th class="num">Spellings</th>
+    <th class="num">Claims</th><th class="num">Paid</th><th class="num">Waiting</th></tr></thead>
+  <tbody>
+  {% for c in page %}
+  <tr {% if not c.active %}class="muted"{% endif %}>
+    <td><a class="link" href="{% url 'claimant_detail' c.pk %}">{{ c.name }}</a>
+      {% if c.merged_into %}<span class="pill u-xs">Merged into {{ c.merged_into.name }}</span>
+      {% elif not c.active %}<span class="pill u-xs">Inactive</span>{% endif %}</td>
+    <td>{{ c.get_kind_display }}</td>
+    <td>{% if c.member %}Member: {{ c.member.name }}{% elif c.vendor %}Supplier: {{ c.vendor.name }}{% else %}—{% endif %}</td>
+    <td class="num mono">{{ c.n_spellings }}</td>
+    <td class="num mono">{{ c.n_claims|default:"—" }}</td>
+    <td class="num mono">{% if c.paid %}{{ c.paid|money }}{% else %}—{% endif %}</td>
+    <td class="num mono">{% if c.waiting %}<b>{{ c.waiting|money }}</b>{% else %}—{% endif %}</td>
+  </tr>
+  {% empty %}<tr><td colspan="7" class="empty">No claimants yet.{% if can_manage %} Start from the names already typed on expenses: <a class="link" href="{% url 'claimant_suggestions' %}">set up from existing names</a>.{% endif %}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if page.has_other_pages %}
+<div class="u-mt no-print">
+  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page.previous_page_number }}&q={{ q|urlencode }}&show={{ show }}">← Previous</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page.next_page_number }}&q={{ q|urlencode }}&show={{ show }}">Next →</a>{% endif %}
+</div>
+{% endif %}
+
+{% if can_manage %}
+<div class="card u-mt" id="newClaimant"><div class="hd">Add a claimant</div><div class="bd">
+  <p class="help u-mt-0">Every expense or advance already typed with this name (in any order or case) is linked straight away.</p>
+  <form method="post" action="{% url 'claimant_create' %}" class="filters" style="margin:0;align-items:flex-end">{% csrf_token %}
+    <input type="hidden" name="action" value="create">
+    <div class="f"><label class="help" for="newClaimantName">Name</label><br>
+      <input class="field" id="newClaimantName" name="name" required maxlength="120"></div>
+    <div class="f"><label class="help" for="newClaimantKind">Kind</label><br>
+      <select class="field" id="newClaimantKind" name="kind">{% for v, l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="f"><label class="help" for="newClaimantPhone">Phone</label><br>
+      <input class="field" id="newClaimantPhone" name="phone" maxlength="20"></div>
+    <button class="btn btn-sm">Add</button>
+  </form>
+</div></div>
+{% endif %}
+{% endblock %}

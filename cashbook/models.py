@@ -133,6 +133,13 @@ class Expense(models.Model):
         max_length=120, blank=True,
         help_text="Who incurred or requested this — the person the church is "
                   "answerable to for the claim.")
+    claimant_record = models.ForeignKey(
+        "cashbook.Claimant", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="expenses", editable=False,
+        help_text="The claimant register entry this claim belongs to. Follows the "
+                  "claimant text: set when the text matches a claimant's name or "
+                  "one of their spellings, cleared when it matches none. The text "
+                  "itself is never changed by linking.")
     payee = models.CharField(
         max_length=160, blank=True,
         help_text="Who the money is actually PAID TO, if that is not the claimant — "
@@ -186,9 +193,15 @@ class Expense(models.Model):
         # categories file under the Liability Register, the rest are expenses.
         # Recomputed on every save so a category edit refiles the voucher.
         self.doc_class = classify_category(self.category)
+        extra = {"doc_class"}
+        # The claimant link follows the claimant text (see Claimant). Only
+        # recomputed when the text is part of this save.
+        uf = kwargs.get("update_fields")
+        if uf is None or "claimant" in uf:
+            self.claimant_record_id = Claimant.id_for_name(self.claimant)
+            extra.add("claimant_record")
         if "update_fields" in kwargs and kwargs["update_fields"] is not None:
-            kwargs["update_fields"] = list(
-                set(kwargs["update_fields"]) | {"doc_class"})
+            kwargs["update_fields"] = list(set(kwargs["update_fields"]) | extra)
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -956,6 +969,10 @@ class StaffAdvance(models.Model):
         MPESA = "MPESA", "M-Pesa"
 
     staff_name = models.CharField(max_length=120)
+    claimant_record = models.ForeignKey(
+        "cashbook.Claimant", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="advances", editable=False,
+        help_text="Follows staff_name, as Expense.claimant_record follows claimant.")
     department = models.ForeignKey("departments.Department", on_delete=models.PROTECT,
                                    related_name="advances")
     amount = models.DecimalField(max_digits=12, decimal_places=2,
@@ -988,6 +1005,14 @@ class StaffAdvance(models.Model):
 
     def __str__(self):
         return f"Advance to {self.staff_name}: {self.amount}"
+
+    def save(self, *args, **kwargs):
+        uf = kwargs.get("update_fields")
+        if uf is None or "staff_name" in uf:
+            self.claimant_record_id = Claimant.id_for_name(self.staff_name)
+            if uf is not None:
+                kwargs["update_fields"] = list(set(uf) | {"claimant_record"})
+        super().save(*args, **kwargs)
 
     @property
     def settled_total(self):
@@ -1695,3 +1720,136 @@ class BalanceLock(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class Claimant(models.Model):
+    """A person (or supplier) the church pays claims to: the claimant register.
+
+    Recommendation B2. ``Expense.claimant`` was always free text, so one person
+    appeared under several spellings and "what have we paid this person?" had
+    no answer. A Claimant gathers those spellings (``ClaimantAlias``) and the
+    expenses and staff advances whose text matches any of them.
+
+    The existing text is never rewritten. ``Expense.claimant_record`` and
+    ``StaffAdvance.claimant_record`` simply follow the text: on every save the
+    text is matched against the register (by ``members.models.name_key``,
+    which ignores case, punctuation and word order) and the link is set, or
+    cleared when nothing matches. Old rows are only linked when a treasurer
+    creates or merges a claimant, which relinks every row whose text matches.
+    """
+
+    class Kind(models.TextChoices):
+        MEMBER = "MEMBER", "Member"
+        STAFF = "STAFF", "Staff"
+        SUPPLIER = "SUPPLIER", "Supplier"
+        OTHER = "OTHER", "Other"
+
+    name = models.CharField(max_length=120)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.OTHER)
+    member = models.ForeignKey("members.Member", null=True, blank=True,
+                               on_delete=models.SET_NULL, related_name="claimant_records")
+    vendor = models.ForeignKey("vendors.Vendor", null=True, blank=True,
+                               on_delete=models.SET_NULL, related_name="claimant_records")
+    phone = models.CharField(max_length=20, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+    active = models.BooleanField(default=True)
+    #: On a record merged into another: the identity fields the merge copied
+    #: onto the other record (member, supplier, phone), so an undo can take
+    #: them back off it.
+    merge_copied = models.JSONField(default=dict, blank=True)
+    merged_into = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="merged_from",
+        help_text="Set when this record was merged into another. The record is kept "
+                  "(inactive) so the merge can be read in history and undone.")
+    created_by = models.ForeignKey("auth.User", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @staticmethod
+    def key(raw):
+        from members.models import name_key
+        return name_key(raw or "")
+
+    @classmethod
+    def id_for_name(cls, raw):
+        """The claimant whose name or spelling matches ``raw``, or None."""
+        k = cls.key(raw)
+        if not k:
+            return None
+        return (ClaimantAlias.objects.filter(name_key=k)
+                .values_list("claimant_id", flat=True).first())
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        # the claimant's own name is always one of its spellings
+        k = self.key(self.name)
+        if k and not ClaimantAlias.objects.filter(name_key=k).exists():
+            ClaimantAlias.objects.create(claimant=self, name=self.name)
+
+    def relink(self):
+        """Point every expense and advance whose text matches one of this
+        claimant's spellings at it. Text is left exactly as it is. Returns
+        (expenses, advances) linked."""
+        keys = set(self.aliases.values_list("name_key", flat=True))
+        return relink_names(keys)
+
+
+class ClaimantAlias(models.Model):
+    """One spelling of a claimant's name. A spelling belongs to one claimant
+    only, so a typed name can never match two people."""
+    claimant = models.ForeignKey(Claimant, on_delete=models.CASCADE, related_name="aliases")
+    merged_from = models.ForeignKey(
+        Claimant, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+        help_text="The record this spelling belonged to before a merge, so the "
+                  "merge can be undone.")
+    name = models.CharField(max_length=120)
+    name_key = models.CharField(max_length=120, unique=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        self.name_key = Claimant.key(self.name)
+        super().save(*args, **kwargs)
+
+
+def relink_names(keys):
+    """Recompute the claimant link on every expense and advance whose text has
+    one of these name keys. Uses queryset updates, so text, history and
+    timestamps of the rows are untouched. Returns (expenses, advances)."""
+    from members.models import name_key
+    keys = {k for k in keys if k}
+    if not keys:
+        return 0, 0
+    owner = dict(ClaimantAlias.objects.filter(name_key__in=keys)
+                 .values_list("name_key", "claimant_id"))
+    n_exp = n_adv = 0
+    for model, field in ((Expense, "claimant"), (StaffAdvance, "staff_name")):
+        by_target = {}
+        qs = model.objects.exclude(**{field: ""}).values_list("id", field, "claimant_record_id")
+        for pk, text, current in qs.iterator():
+            k = name_key(text)
+            if k not in keys:
+                continue
+            target = owner.get(k)
+            if target != current:
+                by_target.setdefault(target, []).append(pk)
+        for target, ids in by_target.items():
+            n = model.objects.filter(pk__in=ids).update(claimant_record_id=target)
+            if model is Expense:
+                n_exp += n
+            else:
+                n_adv += n
+    return n_exp, n_adv

@@ -40,7 +40,7 @@
 <div class="card detail-card"><div class="bd">
   <table class="ledger"><tbody>
     <tr><td class="muted">Amount</td><td class="num mono">{{ CURRENCY }} {{ expense.amount|money }}</td></tr>
-    <tr><td class="muted">Claimant</td><td>{{ expense.claimant|default:"—" }}</td></tr>
+    <tr><td class="muted">Claimant</td><td>{{ expense.claimant|default:"—" }}{% if expense.claimant_record %} <a class="link u-xs" id="claimantRecordLink" href="{% url 'claimant_detail' expense.claimant_record_id %}">statement →</a>{% endif %}</td></tr>
     <tr><td class="muted">Category</td><td>{{ expense.get_category_display }}</td></tr>
     <tr><td class="muted">Type</td><td>{{ expense.get_expenditure_type_display }}{% if expense.expenditure_type == "CAPITAL" %}{% if expense.capitalized_asset %} · <a class="link" href="{% url 'asset_detail' expense.capitalized_asset.id %}">{{ expense.capitalized_asset.name }}</a>{% elif can_approve %} · <a class="link" href="{% url 'expense_capitalise' expense.id %}">Put on the asset register</a>{% endif %}{% endif %}</td></tr>
     <tr><td class="muted">Method</td><td>{{ expense.get_method_display }}{% if expense.paid_from_petty_cash %} <span class="pill pill-amber" title="Paid out of the petty cash float">Petty cash</span>{% endif %}</td></tr>
