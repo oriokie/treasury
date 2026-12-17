@@ -245,6 +245,47 @@ class FundRequestTests(TestCase):
         with self.assertRaises(svc.RequestError):
             svc.link_expense(stale, exp2, self.tr)
 
+    def test_second_payment_form_for_a_paid_claim_saves_nothing(self):
+        # Two treasurers open the payment form; the first saves. The second
+        # submit must be refused, not saved as an unrelated expense.
+        self._raise()
+        req = FundRequest.objects.get()
+        self.client.force_login(self.tr)
+        self._expense_post(req)
+        self.assertEqual(Expense.objects.count(), 1)
+        self._expense_post(req)
+        self.assertEqual(Expense.objects.count(), 1)
+
+    def test_second_advance_form_for_a_paid_request_saves_nothing(self):
+        self._raise(kind="ADVANCE", files=False, needed_by=TODAY.isoformat())
+        req = FundRequest.objects.get()
+        self.client.force_login(self.tr)
+        data = {"fund_request": req.pk, "staff_name": "Ann Leader",
+                "department": self.fund.pk, "amount": "1500",
+                "date_issued": TODAY.isoformat(), "method": "MPESA", "purpose": "Trip"}
+        self.client.post(reverse("advance_new"), data)
+        self.client.post(reverse("advance_new"), data)
+        self.assertEqual(StaffAdvance.objects.count(), 1)
+
+    def test_stale_resubmit_or_cancel_cannot_undo_a_payment(self):
+        self._raise()
+        req = FundRequest.objects.get()
+        stale = FundRequest.objects.get(pk=req.pk)        # leader's page, pre-payment
+        self.client.force_login(self.tr)
+        self._expense_post(req)
+        req.refresh_from_db()
+        exp_id = req.expense_id
+        self.assertIsNotNone(exp_id)
+        with self.assertRaises(svc.RequestError):
+            svc.resubmit(stale, user=self.lead, description="changed")
+        with self.assertRaises(svc.RequestError):
+            svc.cancel(stale)
+        with self.assertRaises(svc.RequestError):
+            svc.approve(stale, self.tr)
+        req.refresh_from_db()
+        self.assertEqual(req.expense_id, exp_id)
+        self.assertNotEqual(req.description, "changed")
+
     def test_treasurer_cannot_approve_own_request(self):
         DepartmentLeadership.objects.create(user=self.tr, department=self.fund)
         req = svc.submit(user=self.tr, kind="ADVANCE", department=self.fund,

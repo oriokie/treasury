@@ -585,10 +585,10 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
             form.add_error("paid_from_petty_cash", petty_refusal)
             return self.render_to_response(self.get_context_data(form=form))
         from django.db import transaction
-        from .fund_requests import request_from_query
+        from .fund_requests import request_to_pay
         from .services import fund_requests as fr_svc
-        fund_req = request_from_query(self.request, "CLAIM")
         try:
+            fund_req = request_to_pay(self.request, "CLAIM")
             # Saving the expense and linking the claim are one step: if the
             # claim can't be paid by this user (or was paid a moment ago by
             # someone else) no expense is left behind.
@@ -2103,8 +2103,8 @@ class AdvanceCreate(AdvanceAccessMixin, View):
                 reference=(request.POST.get("reference") or "")[:40],
                 issued_by=request.user)
             _sync_advance_charge(adv, request.user)
-            from .fund_requests import request_from_query
-            fund_req = request_from_query(request, "ADVANCE")
+            from .fund_requests import request_to_pay
+            fund_req = request_to_pay(request, "ADVANCE")
             if fund_req:
                 fr_svc.link_advance(fund_req, adv, request.user)
                 messages.info(request, f"{fund_req.claimant}'s request is marked paid and "
