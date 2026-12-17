@@ -329,6 +329,29 @@ class FundRequestTests(TestCase):
         d = self.client.get(reverse("leader_request_detail", args=[req.pk]))
         self.assertContains(d, 'id="reqKind"')
 
+    def test_summary_counts_all_requests_and_pays_by_payment_year(self):
+        from django.utils import timezone
+        S = FundRequest.Status
+        rows = [FundRequest(kind="CLAIM", department=self.fund, amount=Decimal("10"),
+                            description=f"r{i}", claimant="Ann", requested_by=self.lead,
+                            status=S.PAID, paid_at=timezone.now()) for i in range(101)]
+        FundRequest.objects.bulk_create(rows)
+        old = FundRequest.objects.create(kind="CLAIM", department=self.fund, amount=Decimal("7"),
+                                         description="old", claimant="Ann", requested_by=self.lead,
+                                         status=S.RETURNED)
+        FundRequest.objects.filter(pk=old.pk).update(created_at=timezone.now() - dt.timedelta(days=900))
+        carried = FundRequest.objects.create(kind="CLAIM", department=self.fund, amount=Decimal("5"),
+                                             description="dec", claimant="Ann", requested_by=self.lead,
+                                             status=S.PAID, paid_at=timezone.now())
+        FundRequest.objects.filter(pk=carried.pk).update(
+            created_at=timezone.now() - dt.timedelta(days=400))
+        self.client.force_login(self.lead)
+        r = self.client.get(reverse("leader_requests"))
+        self.assertEqual(r.context["summary"]["returned"], 1)
+        self.assertIn(old, r.context["returned"])
+        self.assertEqual(r.context["summary"]["paid"], 102)
+        self.assertEqual(r.context["summary"]["paid_amt"], Decimal("1015"))
+
     def test_my_requests_page_empty_state(self):
         self.client.force_login(self.lead)
         r = self.client.get(reverse("leader_requests"))

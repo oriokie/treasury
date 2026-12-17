@@ -103,17 +103,24 @@ class LeaderRequestListView(LeaderRequiredMixin, TemplateView):
         ctx["requests"] = rows
         ctx["can_request"] = allowed_departments(user).exists()
         S = FundRequest.Status
-        # The four questions a leader comes here to answer, at a glance.
-        waiting = [r for r in rows if r.status == S.SUBMITTED]
-        approved = [r for r in rows if r.status == S.APPROVED]
-        ctx["returned"] = [r for r in rows if r.status == S.RETURNED]
+        # The four questions a leader comes here to answer, at a glance. Worked
+        # out over all their requests, not just the 100 listed below.
+        from django.db.models import Count, Q, Sum
+        mine = FundRequest.objects.filter(requested_by=user)
         year = dt.date.today().year
-        paid = [r for r in rows if r.status == S.PAID and r.created_at.year == year]
-        ctx["summary"] = {
-            "waiting": len(waiting), "waiting_amt": sum(r.amount for r in waiting),
-            "approved": len(approved), "approved_amt": sum(r.amount for r in approved),
-            "returned": len(ctx["returned"]),
-            "paid": len(paid), "paid_amt": sum(r.amount for r in paid), "year": year}
+        agg = mine.aggregate(
+            waiting=Count("id", filter=Q(status=S.SUBMITTED)),
+            waiting_amt=Sum("amount", filter=Q(status=S.SUBMITTED)),
+            approved=Count("id", filter=Q(status=S.APPROVED)),
+            approved_amt=Sum("amount", filter=Q(status=S.APPROVED)),
+            returned=Count("id", filter=Q(status=S.RETURNED)),
+            # by when it was paid, so a December request paid in January
+            # counts in January's year
+            paid=Count("id", filter=Q(status=S.PAID, paid_at__year=year)),
+            paid_amt=Sum("amount", filter=Q(status=S.PAID, paid_at__year=year)))
+        ctx["summary"] = {k: (v or 0) for k, v in agg.items()}
+        ctx["summary"]["year"] = year
+        ctx["returned"] = list(mine.filter(status=S.RETURNED).select_related("department"))
         return ctx
 
     def post(self, request):
