@@ -1,4 +1,6 @@
 from django.urls import path
+
+from .views.drilldown import DrillDownView
 from . import views
 from . import admin_views
 from . import loan_reports as lr
@@ -37,6 +39,7 @@ urlpatterns = [
          name="snapshot_history"),
     path("snapshots/compare/<int:a>/<int:b>/",
          admin_views.SnapshotCompareView.as_view(), name="snapshot_compare"),
+    path("drill/<slug:key>/", DrillDownView.as_view(), name="report_drill"),
     path("monthly/", views.MonthlyReportView.as_view(), name="report_monthly"),
     path("offering-summary/", views.OfferingSummaryView.as_view(), name="report_offering"),
     path("envelopes/sabbath/", views.EnvelopeSabbathView.as_view(), name="report_envelope_sabbath"),

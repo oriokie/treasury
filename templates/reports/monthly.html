@@ -10,10 +10,10 @@
 </div></div>
 {% include 'partials/period_filter.html' %}
 <div class="grid-4 u-my">
-  <div class="stat"><div class="lbl">Receipts</div><div class="val mono">{{ totals.receipts|money }}</div></div>
+  <div class="stat"><div class="lbl">Receipts</div><div class="val mono"><a class="drill" href="{% url 'report_drill' 'receipts' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ totals.receipts|money }}</a></div></div>
   <div class="stat"><div class="lbl">Local funds</div><div class="val mono">{{ local_total|money }}</div></div>
   <div class="stat"><div class="lbl">Trust funds</div><div class="val mono">{{ trust_total|money }}</div></div>
-  <div class="stat"><div class="lbl">Expenses</div><div class="val mono row-debit">{{ totals.expenses|money }}</div></div>
+  <div class="stat"><div class="lbl">Expenses</div><div class="val mono row-debit"><a class="drill" href="{% url 'report_drill' 'expenses' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ totals.expenses|money }}</a></div></div>
 </div>
 <div class="table-wrap"><table class="ledger">
   <thead><tr><th>Fund</th><th>Type</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Expenses</th><th class="num">Closing</th></tr></thead>
@@ -23,24 +23,24 @@
       <td><strong>{{ r.department.name }}</strong>{% if r.children %} <span class="muted u-xs">({{ r.children|length }} sub-account{{ r.children|length|pluralize }})</span>{% endif %}</td>
       <td>{% if r.is_trust %}<span class="pill pill-amber">Trust</span>{% else %}<span class="pill pill-grey">Local</span>{% endif %}</td>
       <td class="num mono">{{ r.opening|money }}</td>
-      <td class="num mono">{{ r.receipts|money }}</td>
-      <td class="num mono row-debit">{{ r.expenses|money }}</td>
+      <td class="num mono"><a class="drill" href="{% url 'report_drill' 'receipts' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&fund={{ r.department.pk }}&rollup=1&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ r.receipts|money }}</a></td>
+      <td class="num mono row-debit"><a class="drill" href="{% url 'report_drill' 'expenses' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&fund={{ r.department.pk }}&rollup=1&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ r.expenses|money }}</a></td>
       <td class="num mono"><strong>{{ r.closing|money }}</strong></td>
     </tr>
     {% for c in r.children %}{% if c.receipts or c.expenses or c.opening %}
     <tr class="child-row"><td class="u-indent-2" class="muted">↳ {{ c.department.name }}</td><td></td>
       <td class="num mono muted">{{ c.opening|money }}</td>
-      <td class="num mono muted">{{ c.receipts|money }}</td>
-      <td class="num mono muted">{{ c.expenses|money }}</td>
+      <td class="num mono muted"><a class="drill" href="{% url 'report_drill' 'receipts' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&fund={{ c.department.pk }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ c.receipts|money }}</a></td>
+      <td class="num mono muted"><a class="drill" href="{% url 'report_drill' 'expenses' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&fund={{ c.department.pk }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ c.expenses|money }}</a></td>
       <td class="num mono muted">{{ c.closing|money }}</td></tr>
     {% endif %}{% endfor %}
   {% empty %}<tr><td colspan="6" class="empty">No activity in this period.</td></tr>{% endfor %}
   </tbody>
-  <style>.child-row td{font-size:.85rem;border-top:1px dotted var(--line)}</style>
+  <style>.child-row td{font-size:.85rem;border-top:1px dotted var(--line)}a.drill{color:inherit;text-decoration:underline dotted;text-underline-offset:3px}a.drill:hover{color:var(--forest,inherit)}@media print{a.drill{text-decoration:none}}</style>
   <tfoot><tr><th colspan="2">Total</th>
     <th class="num mono">{{ totals.opening|money }}</th>
-    <th class="num mono">{{ totals.receipts|money }}</th>
-    <th class="num mono">{{ totals.expenses|money }}</th>
+    <th class="num mono"><a class="drill" href="{% url 'report_drill' 'receipts' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ totals.receipts|money }}</a></th>
+    <th class="num mono"><a class="drill" href="{% url 'report_drill' 'expenses' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ totals.expenses|money }}</a></th>
     <th class="num mono">{{ totals.closing|money }}</th></tr></tfoot>
 </table></div>
 {% endblock %}
