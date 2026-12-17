@@ -11,6 +11,8 @@ statement the office and the member portal show.
 """
 import datetime as dt
 from decimal import Decimal
+from django.db import transaction
+from django.db.models import Q
 
 from core.models import SiteConfig
 from members.models import GivingSummaryLog, Member, normalize_phone
@@ -22,20 +24,27 @@ CHANNEL_PREFER_EMAIL = "prefer_email"
 CHANNELS = [(CHANNEL_SMS, "SMS"), (CHANNEL_EMAIL, "Email"),
             (CHANNEL_PREFER_EMAIL, "Email where we have one, otherwise SMS")]
 
-_GSM = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?"
-           "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"
-           "^{}\\[~]|€")
+_GSM_BASIC = set("@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?"
+                 "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà")
+#: The GSM extension table: each of these is sent as an escape plus the
+#: character, so it takes two of the 160 places.
+_GSM_EXT = set("^{}\\[~]|€\f")
+
+
+def sms_units(text):
+    """(length in billing units, GSM or not): septets for GSM text, UTF-16
+    code units otherwise (an emoji outside the basic plane counts two)."""
+    text = text or ""
+    if all(c in _GSM_BASIC or c in _GSM_EXT for c in text):
+        return sum(2 if c in _GSM_EXT else 1 for c in text), True
+    return len(text.encode("utf-16-le")) // 2, False
 
 
 def sms_parts(text):
-    """How many SMS messages ``text`` is billed as: 160 characters for one,
-    153 each when split; 70 and 67 when it has characters outside GSM."""
-    text = text or ""
-    if all(c in _GSM for c in text):
-        one, many = 160, 153
-    else:
-        one, many = 70, 67
-    n = len(text)
+    """How many SMS messages ``text`` is billed as: 160 GSM units for one,
+    153 each when split; 70 and 67 when it needs Unicode."""
+    n, gsm = sms_units(text)
+    one, many = (160, 153) if gsm else (70, 67)
     return 1 if n <= one else -(-n // many)
 
 
@@ -99,7 +108,8 @@ def plan(start, end, label, channel, cfg=None):
     givers = (income_credits(start, end).filter(member__isnull=False)
               .values_list("member_id", flat=True).distinct())
     members = Member.objects.filter(active=True, pk__in=givers).order_by("name")
-    done = set(GivingSummaryLog.objects.filter(start=start, end=end, ok=True)
+    done = set(GivingSummaryLog.objects.filter(start=start, end=end)
+               .filter(Q(ok=True) | Q(detail=SENDING))
                .values_list("member_id", "channel"))
     rows, skipped = [], []
     sms_count = email_count = parts = 0
@@ -148,6 +158,9 @@ def send(start, end, label, channel, member_ids, user=None, cfg=None):
     for r in p["rows"]:
         if r["member"].pk not in wanted:
             continue
+        entry = _reserve(r, start, end, user)
+        if entry is None:
+            continue      # someone else's send got to this member first
         if r["channel"] == "SMS":
             if not p["sms_ready"]:
                 ok, detail = False, "SMS is not set up"
@@ -156,9 +169,30 @@ def send(start, end, label, channel, member_ids, user=None, cfg=None):
                 ok, detail = log.status == log.Status.SENT, log.get_status_display()
         else:
             ok, detail = send_email(r["subject"], r["text"], r["to"], cfg)
-        GivingSummaryLog.objects.create(
-            member=r["member"], start=start, end=end, channel=r["channel"],
-            total=r["total"], ok=ok, detail=(detail or "")[:200], sent_by=user)
+        entry.ok, entry.detail = ok, (detail or "")[:200]
+        entry.save(update_fields=["ok", "detail"])
         sent += ok
         failed += not ok
     return sent, failed
+
+
+#: A log entry's detail while its message is on the way. Counts as sent for
+#: the plan, so a second Send pressed meanwhile skips this member.
+SENDING = "Sending…"
+
+
+def _reserve(row, start, end, user):
+    """Claim this member's summary for the period and channel before
+    contacting the provider: the member row is locked while the log is
+    checked and the claim written, so two overlapping Sends can't both send.
+    A failed attempt is not a claim, so it can be retried."""
+    with transaction.atomic():
+        Member.objects.select_for_update().filter(pk=row["member"].pk).first()
+        taken = (GivingSummaryLog.objects.filter(
+            member=row["member"], start=start, end=end, channel=row["channel"])
+            .filter(Q(ok=True) | Q(detail=SENDING)).exists())
+        if taken:
+            return None
+        return GivingSummaryLog.objects.create(
+            member=row["member"], start=start, end=end, channel=row["channel"],
+            total=row["total"], ok=False, detail=SENDING, sent_by=user)
