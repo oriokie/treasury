@@ -59,8 +59,18 @@ def add_files(req, files, user):
         FundRequestAttachment.objects.create(request=req, file=f, uploaded_by=user)
 
 
+def _fresh(req):
+    """Re-read the request under the same row lock payment takes, so a change
+    never works from (or saves over) a copy that went stale while the page
+    was open. Callers run inside a transaction."""
+    return FundRequest.objects.select_for_update().get(pk=req.pk)
+
+
 @transaction.atomic
 def resubmit(req, *, user, **fields):
+    req = _fresh(req)
+    if req.expense_id or req.advance_id:
+        raise RequestError("This request has already been paid and can't be changed.")
     if req.status not in (S.SUBMITTED, S.RETURNED):
         raise RequestError("Only a request that is waiting or was returned can be changed.")
     files = fields.pop("files", ())
@@ -79,7 +89,11 @@ def resubmit(req, *, user, **fields):
     return req
 
 
+@transaction.atomic
 def cancel(req):
+    req = _fresh(req)
+    if req.expense_id or req.advance_id:
+        raise RequestError("This request has already been acted on and can't be withdrawn.")
     if req.status not in (S.SUBMITTED, S.RETURNED):
         raise RequestError("This request has already been acted on and can't be withdrawn.")
     req.status = S.CANCELLED
@@ -96,7 +110,11 @@ def _decide(req, user, status, note):
     req.save()
 
 
+@transaction.atomic
 def approve(req, user, note=""):
+    req = _fresh(req)
+    if req.expense_id or req.advance_id:
+        raise RequestError("This request has already been paid.")
     if req.status != S.SUBMITTED:
         raise RequestError("Only a waiting request can be approved.")
     if req.requested_by_id == user.pk:
@@ -106,7 +124,9 @@ def approve(req, user, note=""):
                    + (f" Note: {req.decision_note}" if req.decision_note else ""))
 
 
+@transaction.atomic
 def return_request(req, user, reason):
+    req = _fresh(req)
     reason = (reason or "").strip()
     if not reason:
         raise RequestError("Say why it is being returned, so the leader can fix it.")
