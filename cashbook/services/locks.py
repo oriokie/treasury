@@ -16,8 +16,13 @@ at the first plain read, so taking the lock first guarantees the balance read
 inside the block already includes anything a competing request committed while
 this one waited. Call it before reading the balance, never after.
 
-On SQLite ``FOR UPDATE`` is ignored, but SQLite serialises writers anyway, so
-the behaviour is the same for a single-server install.
+On SQLite ``FOR UPDATE`` is ignored, and a read alone takes no write lock:
+two requests could both read the float, and the second to write would fail
+with "database is locked" instead of waiting and re-checking. So on SQLite
+the lock row is *written* as the first statement, which takes SQLite's write
+lock straight away; a competing request then waits at that same point (up to
+the connection timeout) and reads the balance only once the first has
+committed.
 """
 from contextlib import contextmanager
 
@@ -30,7 +35,13 @@ PETTY_FLOAT = "petty_cash_float"
 def balance_lock(name):
     from cashbook.models import BalanceLock
     with transaction.atomic():
-        BalanceLock.objects.select_for_update().get_or_create(name=name)
+        conn = transaction.get_connection()
+        if conn.vendor == "sqlite":
+            # A write, not a read: it takes the write lock now.
+            if not BalanceLock.objects.filter(name=name).update(name=name):
+                BalanceLock.objects.get_or_create(name=name)
+        else:
+            BalanceLock.objects.select_for_update().get_or_create(name=name)
         yield
 
 
