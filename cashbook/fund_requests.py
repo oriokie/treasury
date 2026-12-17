@@ -225,3 +225,18 @@ def request_from_query(request, kind):
         return None
     return req
 
+
+def request_to_pay(request, kind):
+    """For saving a payment: the request the form names, whatever its state
+    now. None only when the form names no request. A request that was paid
+    or closed since the form opened is returned as it is, so the locked
+    check in ``link_expense``/``link_advance`` refuses it rather than the
+    payment being saved as if no request had been named."""
+    raw = (request.POST.get("fund_request") or request.GET.get("fund_request") or "").strip()
+    if not raw:
+        return None
+    req = FundRequest.objects.filter(pk=raw, kind=kind).first() if raw.isdigit() else None
+    if req is None:
+        raise svc.RequestError("The request this payment was for no longer exists.")
+    return req
+
