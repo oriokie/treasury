@@ -51,12 +51,27 @@
 </div>
 {% endif %}
 
-{% if summary.drift %}
-<div class="alert alert-warn u-mb"><strong>The register is missing lines.</strong>
-  On {{ summary.drift|length }} line{{ summary.drift|length|pluralize }}, our sum of the register does not reach the
-  balance the bank itself printed — which means the bank included entries this register has never seen. Import the
-  missing statement period.</div>
-{% endif %}
+{% if summary.drift %}{% with gb=summary.drift_breaks %}
+<div class="alert alert-warn u-mb"><strong>The register does not tally with the bank.</strong>
+  Our running balance parts from the balance the bank printed at {{ gb.count }} point{{ gb.count|pluralize }}
+  ({{ summary.drift|length|intcomma }} line{{ summary.drift|length|pluralize }} are affected, because one gap throws out
+  every line after it). Each point below is where it starts: the gap lies between that line and the one before it.
+  <ul class="u-mt">
+  {% for b in gb.breaks %}
+    <li><span class="mono">{{ b.line.date|date:"d M Y" }}</span>
+      {% if b.after %}(after <span class="mono">{{ b.after.date|date:"d M Y" }} {{ b.after.core_ref|default:b.after.mpesa_ref }}</span>){% endif %}
+      — {% if b.tallies %}the register tallies with the bank again here (it moved {{ CURRENCY }}
+      <span class="mono">{{ b.amount|money }}</span> back into line).
+      {% else %}the register is now {{ CURRENCY }} <span class="mono">{{ b.now_amount|money }}</span>
+      {% if b.now_short %}short of the bank{% else %}over the bank{% endif %}
+      (changed by {{ CURRENCY }} <span class="mono">{{ b.amount|money }}</span> at this point:
+      {% if b.short %}a credit the register has never seen, or a debit it holds twice{% else %}a credit it holds twice, or a debit it has never seen{% endif %}).{% endif %}
+      First line out: <span class="mono">{{ b.line.core_ref|default:b.line.mpesa_ref }}</span>.</li>
+  {% endfor %}
+  {% if gb.count > gb.breaks|length %}<li class="muted">… and {{ gb.count|add:"-10" }} more.</li>{% endif %}
+  </ul>
+  Import the statement covering the first gap, or undo an upload that brought in a line twice.</div>
+{% endwith %}{% endif %}
 
 {% if date_default_applied %}
 <div class="alert alert-info u-mb no-print">Showing <strong>this month</strong>. <a class="link" href="?account={{ account.id }}&amp;start=&amp;end=">See everything</a>.</div>
