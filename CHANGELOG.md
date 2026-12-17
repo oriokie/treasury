@@ -6,6 +6,14 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.35
+
+Automated patch release covering: Petty-cash guard: allow edits that leave a deficit unchanged, always check today, include the shared charge's date; Make 'block petty cash disbursements that exceed the float' actually block.
+
+## 3.56.34
+
+Automated patch release covering: Define the shared Save button style in app.css; Section the recurring-expense form; bulk approve, return and post envelope batches.
+
 ## 3.56.33
 
 Automated patch release: Add bank opening prompt, separate batch poster setting, petty-float lock, read-gate sweep test.

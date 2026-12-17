@@ -1,25 +1,170 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load treasury_extras %}
 {% block title %}{% if object %}Edit{% else %}New{% endif %} recurring expense · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>{% if object %}Edit{% else %}New{% endif %} recurring expense</h1>
-<div class="sub">A predetermined payment on a fixed cadence</div></div></div>
-<div class="card u-narrow-md"><div class="bd">
-  <form method="post">{% csrf_token %}
+{% comment %} Laid out in the same numbered sections as the expense form
+   (cashbook/form.html), because a schedule IS an expense that repeats: every
+   field here becomes the matching field on each expense it generates. The
+   schedule-only fields (how often, from when, until when) take the first
+   section's place beside the amount. Recommendation #127a-ii. {% endcomment %}
+<div class="rpt-mast">
+  <div>
+    <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
+    <h1>{% if object %}Edit recurring expense{% else %}New recurring expense{% endif %}</h1>
+    <div class="desc">A predetermined payment on a fixed cadence. Each due date creates a real expense that goes through approval like any other.</div>
+  </div>
+  <div class="rule" aria-hidden="true"></div>
+</div>
+<form method="post" class="xf-shell">{% csrf_token %}
+<div class="card form-card xf-main"><div class="bd">
     {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
-    <div class="form-row"><label>Description</label>{{ form.description }}{% for e in form.description.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+
     <div class="form-grid">
-      <div class="form-row"><label>Fund charged</label>{{ form.department }}{% for e in form.department.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
-      <div class="form-row"><label>Category</label>{{ form.category }}</div>
-      <div class="form-row"><label>Amount</label>{{ form.amount }}{% for e in form.amount.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
-      <div class="form-row"><label>Frequency</label>{{ form.frequency }}</div>
-      <div class="form-row"><label>Day of month <span class="muted">(monthly only)</span></label>{{ form.day_of_month }}</div>
-      <div class="form-row"><label>Method</label>{{ form.method }}</div>
-      <div class="form-row"><label>Claimant / payee</label>{{ form.claimant }}</div>
-      <div class="form-row"><label>Start date</label>{{ form.start_date }}{% for e in form.start_date.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
-      <div class="form-row"><label>End date <span class="muted">(optional)</span></label>{{ form.end_date }}</div>
+      {% for f in form %}{% if f.name|in_names:'department budget_line' %}
+        <div class="form-row">
+          <label for="{{ f.id_for_label }}">{% if f.name == 'department' %}Fund charged{% else %}{{ f.label }} <span class="muted u-xs">(optional)</span>{% endif %}</label>{{ f }}
+          {% if f.name == 'department' %}<div class="help" id="balBox" style="display:none"></div>{% endif %}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
     </div>
-    <div class="check-row">{{ form.active }} <label for="{{ form.active.id_for_label }}">Active</label></div>
-    <div class="btn-row"><button class="btn">Save schedule</button><a class="btn btn-ghost" href="{% url 'recurring_list' %}">Cancel</a></div>
-  </form>
+
+    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">1</span> How much, and how often</div>
+      <div class="form-grid xf-grid-2">
+      {% for f in form %}{% if f.name|in_names:'amount frequency day_of_month start_date end_date' %}
+        <div class="form-row{% if f.name == 'amount' %} xf-amount{% endif %}">
+          <label for="{{ f.id_for_label }}">{{ f.label }}{% if f.name == 'day_of_month' %} <span class="muted u-xs">(monthly only)</span>{% elif f.name == 'end_date' %} <span class="muted u-xs">(optional)</span>{% endif %}</label>{{ f }}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
+      </div>
+    </div>
+
+    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">2</span> Who claims it · Who is paid</div>
+      <div class="form-grid xf-grid-2">
+      {% for f in form %}{% if f.name|in_names:'claimant vendor payee' %}
+        <div class="form-row">
+          <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
+      </div>
+      <div class="help">Choosing a supplier puts each generated payment on their account.
+        Leave it blank for a one-off payee — the payee name is still recorded.</div>
+    </div>
+
+    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">3</span> What it is for</div>
+      <div class="form-grid">
+      {% for f in form %}{% if f.name|in_names:'description category expenditure_type' %}
+        <div class="form-row">
+          <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
+      </div>
+    </div>
+
+    <div class="xf-group"><div class="xf-group-h"><span class="xf-n">4</span> How it is paid</div>
+      <div class="form-grid xf-grid-2">
+      {% for f in form %}{% if f.name|in_names:'method voucher_no paid_from_petty_cash' %}
+        <div class="form-row">
+          <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
+      </div>
+    </div>
+
+    {% comment %} Safety net, as on the expense form: a field added to
+       RecurringExpenseForm later that no group above names still renders here
+       instead of silently disappearing. Hidden while empty. {% endcomment %}
+    <div class="xf-group xf-fallback"><div class="xf-group-h"><span class="xf-n">5</span> Other details</div>
+      <div class="form-grid">
+      {% for f in form %}{% if not f.name|in_names:'department budget_line amount frequency day_of_month start_date end_date claimant vendor payee description category expenditure_type method voucher_no paid_from_petty_cash active' %}
+        <div class="form-row">
+          <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+        </div>
+      {% endif %}{% endfor %}
+      </div>
+    </div>
+
+    <div class="check-row u-mt">{{ form.active }} <label for="{{ form.active.id_for_label }}" class="u-m-0">Active <span class="muted u-xs">(a paused schedule generates nothing until it is switched back on)</span></label></div>
 </div></div>
+
+<aside class="xf-rail">
+  <div class="card"><div class="bd">
+    <div class="xf-rail-h">Before you save</div>
+    <div class="xf-sum"><span>Fund</span><b id="sumFund">—</b></div>
+    <div class="xf-sum"><span>Amount</span><b id="sumAmount" class="mono">—</b></div>
+    <div class="xf-sum"><span>How often</span><b id="sumFreq">—</b></div>
+    <div class="xf-sum"><span>Paid to</span><b id="sumPayee">—</b></div>
+    <div class="xf-outcome">Saving creates no expense yet. Use <b>Generate due</b> on the
+      recurring list to create the entries up to today; locked months are skipped
+      and no due date is ever created twice.</div>
+    <div class="btn-row xf-actions">
+      <button class="btn">Save schedule</button>
+      <a class="btn btn-ghost" href="{% url 'recurring_list' %}">Cancel</a>
+    </div>
+  </div></div>
+</aside>
+</form>
+
+<script>
+(function(){
+  const fmt=n=>Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+  const balUrl="{% url 'department_balance' %}", searchUrl="{% url 'member_search' %}";
+  const dept=document.getElementById("id_department"), box=document.getElementById("balBox");
+  async function showBal(){
+    if(!dept || !dept.value || !box){ if(box) box.style.display="none"; return; }
+    try{ const d=await (await fetch(balUrl+"?id="+dept.value)).json();
+      if(!d.ok){ box.style.display="none"; return; }
+      box.innerHTML=`Available balance today <strong>KES ${fmt(d.balance)}</strong>`;
+      box.style.display="block";
+    }catch(e){ box.style.display="none"; }
+  }
+  if(dept){ dept.addEventListener("change",showBal); showBal(); }
+
+  // claimant: suggest members as you type, the same lookup as the expense form
+  const cl=document.getElementById("id_claimant");
+  if(cl){
+    cl.setAttribute("autocomplete","off");
+    const wrap=document.createElement("div"); wrap.className="pos-rel";
+    cl.parentNode.insertBefore(wrap,cl); wrap.appendChild(cl);
+    const acb=document.createElement("div"); acb.className="ac-box"; wrap.appendChild(acb);
+    let t=null;
+    cl.addEventListener("input",()=>{ clearTimeout(t); const q=cl.value.trim();
+      if(q.length<2){ acb.style.display="none"; return; }
+      t=setTimeout(async()=>{ try{ const d=await (await fetch(searchUrl+"?q="+encodeURIComponent(q))).json();
+        acb.innerHTML=""; if(!d.results.length){ acb.style.display="none"; return; }
+        d.results.forEach(m=>{ const it=document.createElement("div"); it.className="ac-item";
+          it.textContent=m.name+(m.type?" · "+m.type:"");
+          it.addEventListener("mousedown",e=>{ e.preventDefault(); cl.value=m.name; acb.style.display="none"; sync(); });
+          acb.appendChild(it); });
+        acb.style.display="block";
+      }catch(e){ acb.style.display="none"; } },170);
+    });
+    cl.addEventListener("blur",()=>setTimeout(()=>acb.style.display="none",150));
+  }
+
+  const set=(id,v)=>{ const el=document.getElementById(id); if(el) el.textContent=v||"—"; };
+  const opt=sel=>sel && sel.selectedIndex>0 ? sel.options[sel.selectedIndex].text : "";
+  const amt=document.getElementById("id_amount"), freq=document.getElementById("id_frequency"),
+        payee=document.getElementById("id_payee"), vendor=document.getElementById("id_vendor");
+  function sync(){
+    set("sumFund", opt(dept));
+    set("sumAmount", amt && amt.value ? "KES "+fmt(amt.value) : "");
+    set("sumFreq", freq && freq.selectedIndex>=0 ? freq.options[freq.selectedIndex].text : "");
+    set("sumPayee", opt(vendor) || (payee && payee.value.trim()) || (cl && cl.value.trim()));
+  }
+  ["input","change"].forEach(ev=>document.addEventListener(ev,sync,true));
+  sync();
+})();
+</script>
+{% include 'cashbook/_xf_styles.html' %}
 {% endblock %}
