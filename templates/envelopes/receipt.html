@@ -51,7 +51,7 @@
   <div class="rc-meta"><span>Date:</span><span>{{ envelope.date|date:"d M Y" }}</span></div>
   <div class="rc-meta"><span>Received from:</span><strong>{{ envelope.contributor_name }}</strong></div>
   <table>
-    <thead><tr><th>Contribution</th><th class="amt">Amount (KES)</th></tr></thead>
+    <thead><tr><th scope="col">Contribution</th><th scope="col" class="amt">Amount (KES)</th></tr></thead>
     <tbody>
       {% for l in envelope.lines.all %}<tr><td>{{ l.department.name }}</td><td class="amt">{{ l.amount|money }}</td></tr>{% endfor %}
     </tbody>

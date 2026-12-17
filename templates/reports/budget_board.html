@@ -29,7 +29,7 @@
 
 <div class="card"><div class="hd">Budget by department &amp; source of funds</div><div class="bd u-pad-cell">
 <table class="ledger compact">
-  <thead><tr><th>Department</th><th class="num">Own funds</th><th class="num">Local Church Budget</th><th class="num">Other</th><th class="num">Total {{ year }}</th><th class="num">{{ year|add:"-1" }}</th></tr></thead>
+  <thead><tr><th scope="col">Department</th><th scope="col" class="num">Own funds</th><th scope="col" class="num">Local Church Budget</th><th scope="col" class="num">Other</th><th scope="col" class="num">Total {{ year }}</th><th scope="col" class="num">{{ year|add:"-1" }}</th></tr></thead>
   <tbody>
   {% for r in data.rows %}<tr>
     <td>{{ r.dept.name }}{% if r.is_trust %} <span class="pill pill-amber u-xxs">Trust</span>{% endif %}</td>
@@ -51,7 +51,7 @@
 
 <div class="card u-mt"><div class="hd">Local Church Budget — departmental allocations <span class="muted">(what LCB is likely to incur)</span></div><div class="bd u-pad-cell">
 <table class="ledger compact">
-  <thead><tr><th>Department</th><th class="num">Allocation from LCB</th><th class="num">% of LCB outlay</th></tr></thead>
+  <thead><tr><th scope="col">Department</th><th scope="col" class="num">Allocation from LCB</th><th scope="col" class="num">% of LCB outlay</th></tr></thead>
   <tbody>
   {% for a in data.lcb_alloc %}<tr>
     <td>{{ a.dept.name }}</td>

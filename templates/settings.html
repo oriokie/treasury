@@ -282,7 +282,7 @@
     <div class="card"><div class="hd">What the bot can do</div><div class="bd">
       <div class="help u-mb-sm">Send <span class="mono">/help</span> in the chat for this list at any time. Anything that changes money is saved as <strong>PENDING</strong> for approval in the web app; everything else is read-only.</div>
       <table class="ledger compact">
-        <thead><tr><th>Command</th><th>What it returns</th></tr></thead>
+        <thead><tr><th scope="col">Command</th><th scope="col">What it returns</th></tr></thead>
         <tbody>
           <tr><td class="mono">/summary</td><td>Collections, expenses and surplus this month</td></tr>
           <tr><td class="mono">/trust</td><td>Trust collected, remitted and still outstanding</td></tr>
@@ -325,7 +325,7 @@
         <div class="form-row" style="align-self:end"><button class="btn" type="submit" form="telegram-pin-form">Save my PIN</button></div>
       </div>
       {% if telegram_users %}
-      <table class="ledger compact u-mt"><thead><tr><th>User</th><th>Role</th><th>Personal PIN set?</th></tr></thead><tbody>
+      <table class="ledger compact u-mt"><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Personal PIN set?</th></tr></thead><tbody>
         {% for u in telegram_users %}<tr><td>{{ u.name }}</td><td>{{ u.role }}</td><td>{% if u.has_pin %}<span class="pill pill-green">Yes</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}
       </tbody></table>{% endif %}
     </div></div>
@@ -594,7 +594,7 @@
     <button class="btn btn-sm" name="send_test" value="1">Send test</button>
   </form>
   <table class="ledger u-mt">
-    <thead><tr><th>When</th><th>To</th><th>Status</th><th>Response</th></tr></thead>
+    <thead><tr><th scope="col">When</th><th scope="col">To</th><th scope="col">Status</th><th scope="col">Response</th></tr></thead>
     <tbody>
     {% for s in recent_sms %}
       <tr><td class="mono">{{ s.created_at|date:"d/m/y H:i" }}</td><td class="mono">{{ s.to }}</td>

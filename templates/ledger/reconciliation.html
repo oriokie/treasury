@@ -43,7 +43,7 @@
 
 <div class="card u-mt"><div class="hd">Fund balances vs general ledger</div><div class="bd bd-flush">
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Fund</th><th class="num">Per fund report</th><th class="num">Per general ledger</th><th class="num">Difference</th><th></th></tr></thead>
+  <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Per fund report</th><th scope="col" class="num">Per general ledger</th><th scope="col" class="num">Difference</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for r in rows %}<tr>
     <td>{{ r.fund.name }}{% if r.is_trust %} <span class="pill pill-grey">trust</span>{% endif %}</td>

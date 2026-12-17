@@ -4,7 +4,7 @@
 <div class="ws-head"><div class="ws-titles"><h1>Campaigns</h1><div class="ws-sub">Giving drives and their progress</div></div>
   <div class="ws-actions"><a class="btn btn-ghost btn-sm" href="{% url 'pledge_dashboard' %}">← Overview</a>{% if is_treasurer %}<a class="btn" href="{% url 'pledge_campaign_create' %}">＋ Campaign</a>{% endif %}</div></div>
 <div class="ws-table"><table class="ledger compact">
-  <thead><tr><th>Campaign</th><th>Status</th><th class="num">Goal</th><th class="num">Pledged</th><th class="num">Received</th><th class="num">Pledges</th></tr></thead><tbody>
+  <thead><tr><th scope="col">Campaign</th><th scope="col">Status</th><th scope="col" class="num">Goal</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Received</th><th scope="col" class="num">Pledges</th></tr></thead><tbody>
   {% for c in campaigns %}
     <tr><td><a class="link" href="{% url 'pledge_campaign_detail' c.id %}">{{ c.name }}</a></td><td><span class="pill {% if c.status == 'ACTIVE' %}pill-green{% elif c.status == 'CLOSED' %}pill-grey{% else %}pill-amber{% endif %}">{{ c.get_status_display }}</span></td><td class="num mono">{{ c.goal_amount|money:0 }}</td><td class="num mono">{{ c.total_pledged|money:0 }}</td><td class="num mono">{{ c.total_received|money:0 }}</td><td class="num">{{ c.pledge_count }}</td></tr>
   {% empty %}<tr><td colspan="6"><div class="ws-empty"><div class="we-title">No campaigns</div></div></td></tr>{% endfor %}

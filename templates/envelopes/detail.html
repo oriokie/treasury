@@ -6,7 +6,7 @@
 <div class="btn-row"><a class="btn btn-sm" href="{% url 'envelope_receipt' envelope.id %}" target="_blank">🧾 Print receipt</a>
 <a class="btn btn-ghost btn-sm" href="{% url 'envelope_receipt' envelope.id %}?format=etr&print=1" target="_blank">ETR receipt</a></div></div>
 <div class="card u-narrow"><div class="bd">
-  <table class="ledger"><thead><tr><th>Fund</th><th class="num">Amount</th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Fund</th><th scope="col" class="num">Amount</th></tr></thead><tbody>
   {% for l in envelope.lines.all %}<tr><td>{{ l.department.name }}{% if l.department.is_trust %} <span class="pill pill-amber">Trust</span>{% endif %}</td><td class="num mono">{{ l.amount|money }}</td></tr>{% endfor %}
   <tr><td><strong>Total</strong></td><td class="num mono"><strong>{{ envelope.total|money }}</strong></td></tr>
   </tbody></table>

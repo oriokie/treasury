@@ -20,7 +20,7 @@
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Budget vs Actual — {{ d.label }}</div></div>
 
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Fund</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">Variance %</th></tr></thead>
+  <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Variance</th><th scope="col" class="num">Variance %</th></tr></thead>
   <tbody>
   {% for r in d.rows %}
     <tr>

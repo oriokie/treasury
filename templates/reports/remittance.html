@@ -7,7 +7,7 @@
 {% include 'partials/period_filter.html' %}
 <div class="card u-mt"><div class="bd">
   <table class="ledger plain">
-    <thead><tr><th>Fund remitted</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th scope="col">Fund remitted</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>{% for r in rows %}<tr><td>{{ r.department.name }}</td><td class="num mono">{{ r.to_remit|money }}</td></tr>{% empty %}<tr><td colspan="2" class="empty">Nothing to remit.</td></tr>{% endfor %}</tbody>
     <tfoot><tr><th>Total enclosed</th><th class="num mono">{{ total|money }}</th></tr></tfoot>
   </table>

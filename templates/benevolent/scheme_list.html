@@ -9,8 +9,8 @@
   <a class="btn btn-ghost btn-sm" href="{% url 'benevolent_dashboard' %}">← Benevolent</a></div></div>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Scheme</th><th>Code</th><th>Type</th><th>Fund</th><th>Policy in force</th>
-<th class="num">Balance</th><th class="num">Members</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Scheme</th><th scope="col">Code</th><th scope="col">Type</th><th scope="col">Fund</th><th scope="col">Policy in force</th>
+<th scope="col" class="num">Balance</th><th scope="col" class="num">Members</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for r in rows %}<tr>
   <td><a class="link" href="{% url 'benevolent_scheme_detail' r.scheme.id %}">{{ r.scheme.name }}</a></td>
   <td class="mono">{{ r.scheme.code }}</td>
@@ -27,7 +27,7 @@
 {% if drafts %}
 <h2 class="u-mt">Drafts</h2>
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Scheme</th><th>Fund</th><th>Policy</th><th></th></tr></thead>
+<thead><tr><th scope="col">Scheme</th><th scope="col">Fund</th><th scope="col">Policy</th><th scope="col"></th></tr></thead>
 <tbody>{% for s in drafts %}<tr>
   <td>{{ s.name }}</td><td class="muted">{{ s.fund.name }}</td>
   <td>{% if s.current_policy %}v{{ s.current_policy.version }}{% else %}<span class="muted">Not yet published</span>{% endif %}</td>

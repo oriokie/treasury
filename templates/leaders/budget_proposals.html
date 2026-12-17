@@ -24,7 +24,7 @@
 
 <div class="card"><div class="hd">Proposals for your funds</div><div class="bd">
 <table class="ledger compact" id="leaderProposals">
-  <thead><tr><th>Fund</th><th>Year</th><th>Version</th><th class="num">Total</th><th>Status</th></tr></thead>
+  <thead><tr><th scope="col">Fund</th><th scope="col">Year</th><th scope="col">Version</th><th scope="col" class="num">Total</th><th scope="col">Status</th></tr></thead>
   <tbody>{% for p in proposals %}
   <tr><td><a class="link" href="{% url 'leader_budget_proposal' p.pk %}">{{ p.department.name }}</a></td><td>{{ p.year }}</td><td>v{{ p.version }}</td>
     <td class="num mono">{{ p.total|money }}</td><td>{{ p.get_status_display }}</td></tr>

@@ -12,7 +12,7 @@
 
 <div class="card u-mb"><div class="hd">Your requests</div><div class="bd">
 <table class="ledger compact" id="leaderRequests">
-  <thead><tr><th>Sent</th><th>Type</th><th>Fund</th><th>For</th><th class="num">Amount</th><th>Status</th></tr></thead>
+  <thead><tr><th scope="col">Sent</th><th scope="col">Type</th><th scope="col">Fund</th><th scope="col">For</th><th scope="col" class="num">Amount</th><th scope="col">Status</th></tr></thead>
   <tbody>{% for r in requests %}
   <tr><td>{{ r.created_at|date:"d M y" }}</td><td>{{ r.get_kind_display }}</td><td>{{ r.department.name }}</td>
     <td><a class="link" href="{% url 'leader_request_detail' r.pk %}">{{ r.description|truncatechars:50 }}</a></td>

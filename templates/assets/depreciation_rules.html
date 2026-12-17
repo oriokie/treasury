@@ -5,7 +5,7 @@
 <a class="btn btn-ghost btn-sm" href="{% url 'asset_list' %}">Back to register</a></div>
 <div class="info-panel">Default for assets without a category rule: <strong>{{ cfg.get_asset_depr_method_display|default:cfg.asset_depr_method }}</strong> at <strong>{{ cfg.asset_depr_rate }}%</strong> (set on the Assets tab in Settings). Land is normally not depreciated.</div>
 <form method="post"><div class="card"><div class="bd">{% csrf_token %}
-<table class="ledger compact"><thead><tr><th>Category</th><th>Method</th><th class="num">Rate %</th></tr></thead><tbody>
+<table class="ledger compact"><thead><tr><th scope="col">Category</th><th scope="col">Method</th><th scope="col" class="num">Rate %</th></tr></thead><tbody>
 {% for c in cats %}
   <tr><td>{{ c.label }}</td>
     <td><select name="method_{{ c.value }}" class="field--select">{% for mv,ml in methods %}<option value="{{ mv }}" {% if c.rule and c.rule.method == mv %}selected{% endif %}>{{ ml }}</option>{% endfor %}</select></td>

@@ -12,7 +12,7 @@
     (so the audit trail and each sub-account's history stay intact). This is typically done at the
     end of a camp or fundraising drive to roll the collection groups up into the main account.</p>
 
-  <table class="ledger compact"><thead><tr><th>Sub-account</th><th class="num">Current balance</th><th>Will move</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Sub-account</th><th scope="col" class="num">Current balance</th><th scope="col">Will move</th></tr></thead>
   <tbody>
     {% for r in rows %}<tr>
       <td>{{ r.child.name }}{% if r.child.collection_only %} <span class="pill pill-grey">collection</span>{% endif %}</td>

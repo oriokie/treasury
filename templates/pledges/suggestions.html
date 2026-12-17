@@ -5,7 +5,7 @@
   <div class="ws-actions"><a class="btn btn-ghost btn-sm" href="{% url 'pledge_dashboard' %}">← Overview</a></div></div>
 
 <div class="ws-table"><table class="ledger compact">
-  <thead><tr><th>Date</th><th>Giver</th><th>Contribution</th><th>Pledge / campaign</th><th class="num">Apply</th><th></th></tr></thead><tbody>
+  <thead><tr><th scope="col">Date</th><th scope="col">Giver</th><th scope="col">Contribution</th><th scope="col">Pledge / campaign</th><th scope="col" class="num">Apply</th><th scope="col"></th></tr></thead><tbody>
   {% for s in suggestions %}
     <tr>
       <td class="mono">{{ s.transaction.date|date:"d/m/y" }}</td>

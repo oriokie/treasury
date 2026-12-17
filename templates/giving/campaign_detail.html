@@ -93,8 +93,8 @@
     supporters put in a bank reference to credit them.</span></div>
 <div class="bd u-pad-cell">
   <table class="ledger compact">
-    <thead><tr><th>Name</th><th>Group</th><th>Code</th><th class="num">Gifts</th>
-      <th class="num">Contributed</th><th>Phone</th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Group</th><th scope="col">Code</th><th scope="col" class="num">Gifts</th>
+      <th scope="col" class="num">Contributed</th><th scope="col">Phone</th></tr></thead>
     <tbody>
     {% for m in members %}
       <tr{% if m.n_gifts == 0 %} class="text-amber"{% endif %}>
@@ -135,8 +135,8 @@ action that costs money and cannot be recalled.{% endcomment %}
 </div>
 <div class="bd u-pad-cell">
   <table class="ledger compact">
-    <thead><tr><th>Group</th><th class="num">Target</th><th class="num">Raised</th>
-      <th class="num">Short by</th><th></th></tr></thead>
+    <thead><tr><th scope="col">Group</th><th scope="col" class="num">Target</th><th scope="col" class="num">Raised</th>
+      <th scope="col" class="num">Short by</th><th scope="col"></th></tr></thead>
     <tbody>
     {% for r in progress %}
       <tr>
@@ -296,8 +296,8 @@ compose it rather than on the confirmation screen afterwards.{% endcomment %}
   {% endif %}
 
   <table class="ledger compact">
-    <thead><tr><th>Name</th><th>Code</th><th class="num">Gifts</th>
-      <th class="num">Contributed</th><th>Phone</th><th>Group</th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Code</th><th scope="col" class="num">Gifts</th>
+      <th scope="col" class="num">Contributed</th><th scope="col">Phone</th><th scope="col">Group</th></tr></thead>
     <tbody>
     {% for m in g.members %}
       <tr{% if m.n_gifts == 0 %} class="text-amber"{% endif %}>

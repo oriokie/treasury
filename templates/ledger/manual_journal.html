@@ -12,7 +12,7 @@
   </div>
 
   <table class="ledger compact u-mt" id="jlines">
-    <thead><tr><th>Account</th><th>Fund (optional)</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
+    <thead><tr><th scope="col">Account</th><th scope="col">Fund (optional)</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
     <tbody>
     {% for i in "12345" %}<tr>
       <td><select name="account" class="field--select"><option value="">—</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} · {{ a.name }}</option>{% endfor %}</select></td>

@@ -16,7 +16,7 @@
 {% endif %}
 
 <div class="table-wrap u-mb"><table class="ledger compact">
-<thead><tr><th>Person</th><th>Role</th><th>Seated since</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Seated since</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for s in seats %}<tr>
   <td>{{ s.user.get_full_name|default:s.user.username }}</td>
   <td>{% if s.role == 'CHAIR' %}<span class="pill pill-amber u-xs">{{ s.get_role_display }}</span>{% else %}{{ s.get_role_display }}{% endif %}</td>

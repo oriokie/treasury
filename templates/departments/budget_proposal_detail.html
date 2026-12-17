@@ -21,7 +21,7 @@
 {% if p.decision_note %}<div class="info-panel u-mb">Decision note: <em>{{ p.decision_note }}</em></div>{% endif %}
 
 <div class="panel u-mb"><table class="ledger compact" id="proposalLines">
-  <thead><tr><th>Line</th><th>Category</th><th>Quarter</th><th class="num">Last year</th><th class="num">Proposed</th><th>Note</th></tr></thead>
+  <thead><tr><th scope="col">Line</th><th scope="col">Category</th><th scope="col">Quarter</th><th scope="col" class="num">Last year</th><th scope="col" class="num">Proposed</th><th scope="col">Note</th></tr></thead>
   <tbody>{% for ln in lines %}<tr><td>{{ ln.name }}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.quarter|default:"—" }}</td>
     <td class="num mono muted">{% if ln.prior is not None %}{{ ln.prior|money }}{% else %}—{% endif %}</td>
     <td class="num mono">{{ ln.amount|money }}</td><td class="muted">{{ ln.note }}</td></tr>{% endfor %}</tbody>

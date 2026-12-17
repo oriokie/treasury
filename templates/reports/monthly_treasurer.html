@@ -161,7 +161,7 @@
   <div class="kpi"><div class="l">Trust funds</div><div class="v">{{ collections.trust|money:0 }}</div></div>
   <div class="kpi"><div class="l">Local funds</div><div class="v">{{ collections.local|money:0 }}</div></div>
 </div>
-<table><thead><tr><th>Fund</th><th class="num">Amount</th><th class="num">% of total</th></tr></thead><tbody>
+<table><thead><tr><th scope="col">Fund</th><th scope="col" class="num">Amount</th><th scope="col" class="num">% of total</th></tr></thead><tbody>
   {% if collection_detail.trust %}<tr><th colspan="3">Trust funds — top {% if collection_detail_more.trust %}10 of {{ collection_detail.trust|length }}{% else %}funds{% endif %}</th></tr>
   {% for r in collection_detail.trust|slice:":10" %}<tr><td>{{ r.department.name|sentence_fund }}</td>
     <td class="num">{{ r.receipts|money:0 }}</td>
@@ -175,7 +175,7 @@
 {% if collection_detail_more.trust or collection_detail_more.local %}
 <details class="appendix"><summary>Appendix — full collections listing
   <span class="badge-count">{{ collection_detail_more.trust|add:collection_detail_more.local|add:20 }} funds</span></summary>
-  <table><thead><tr><th>Fund</th><th>Type</th><th class="num">Amount</th></tr></thead><tbody>
+  <table><thead><tr><th scope="col">Fund</th><th scope="col">Type</th><th scope="col" class="num">Amount</th></tr></thead><tbody>
   {% for r in collection_detail.trust %}<tr><td>{{ r.department.name|sentence_fund }}</td><td>Trust</td><td class="num">{{ r.receipts|money:0 }}</td></tr>{% endfor %}
   {% for r in collection_detail.local %}<tr><td>{{ r.department.name|sentence_fund }}</td><td>Local</td><td class="num">{{ r.receipts|money:0 }}</td></tr>{% endfor %}
   </tbody></table>
@@ -189,7 +189,7 @@
 <p class="narrative">Only <b>receipted</b> trust giving is a firm liability to remit onward — bank credits not yet
   receipted are shown separately in the Financial Position, not here.</p>
 <div style="height:200px" class="u-mb"><canvas id="trustTrendChart"></canvas></div>
-<table><thead><tr><th>Trust fund</th>{% for c in trust_trend.columns %}<th class="num">{{ c.label }}</th>{% endfor %}</tr></thead>
+<table><thead><tr><th scope="col">Trust fund</th>{% for c in trust_trend.columns %}<th scope="col" class="num">{{ c.label }}</th>{% endfor %}</tr></thead>
 <tbody>{% for r in trust_trend.rows %}<tr><td>{{ r.dept.name|sentence_fund }}</td>{% for v in r.cells %}<td class="num">{{ v|money:0 }}</td>{% endfor %}</tr>
 {% empty %}<tr><td colspan="5" class="muted">No receipted trust collections.</td></tr>{% endfor %}
 {% if trust_trend.rows %}<tr class="tot"><td>Total</td>{% for v in trust_trend.col_totals %}<td class="num">{{ v|money:0 }}</td>{% endfor %}</tr>{% endif %}
@@ -200,7 +200,7 @@
 <div class="bd">
 <p class="narrative">Each local fund's movement for the month — {{ notes.lcb_trend }}</p>
 <div style="height:200px" class="u-mb"><canvas id="lcbTrendChart"></canvas></div>
-<table><thead><tr><th>Fund</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Expenses</th><th class="num">Closing</th></tr></thead>
+<table><thead><tr><th scope="col">Fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Expenses</th><th scope="col" class="num">Closing</th></tr></thead>
 <tbody>{% for r in local_statement.rows|slice:":10" %}<tr{% if r.closing < 0 %} class="neg"{% endif %}><td>{{ r.department.name|sentence_fund }}{% if r.closing < 0 %} ⚑{% endif %}</td>
   <td class="num">{{ r.opening|money:0 }}</td>
   <td class="num">{{ r.receipts|money:0 }}</td>
@@ -215,7 +215,7 @@
 </tbody></table>
 {% if local_statement_more %}<details class="appendix"><summary>Appendix — full local funds listing
   <span class="badge-count">{{ local_statement.rows|length }} funds</span></summary>
-  <table><thead><tr><th>Fund</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Expenses</th><th class="num">Closing</th></tr></thead>
+  <table><thead><tr><th scope="col">Fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Expenses</th><th scope="col" class="num">Closing</th></tr></thead>
   <tbody>{% for r in local_statement.rows %}<tr{% if r.closing < 0 %} class="neg"{% endif %}><td>{{ r.department.name|sentence_fund }}</td>
     <td class="num">{{ r.opening|money:0 }}</td><td class="num">{{ r.receipts|money:0 }}</td>
     <td class="num">{{ r.expenses|money:0 }}</td><td class="num">{{ r.closing|money:0 }}</td></tr>{% endfor %}
@@ -240,7 +240,7 @@
 <div class="sec"><div class="sh"><div class="n">Budget &amp; goal tracking</div><div class="d">This month's spend against each fund's prorated annual budget, plus fundraising/goal progress.</div></div>
 <div class="bd">
 {% if budget_summary.rows %}
-<table><thead><tr><th>Fund</th><th class="num">Budget (month)</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">%</th></tr></thead>
+<table><thead><tr><th scope="col">Fund</th><th scope="col" class="num">Budget (month)</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Variance</th><th scope="col" class="num">%</th></tr></thead>
 <tbody>{% for r in budget_summary.rows|slice:":10" %}<tr{% if r.over %} class="over neg"{% endif %}>
   <td>{{ r.department.name|sentence_fund }}{% if r.over %} ⚑ over budget{% endif %}</td>
   <td class="num">{{ r.budget|money:0 }}</td>
@@ -255,7 +255,7 @@
 {% else %}<div class="muted">No budgets set for {{ as_of|date:"Y" }} yet.</div>{% endif %}
 
 {% if camp_goals %}<p class="narrative u-mt"><b>Camp Meeting goals</b> — {{ insights.camp }}</p>
-<table><thead><tr><th>Goal</th><th class="num">Target</th><th class="num">Collected</th><th class="num">Variance</th><th class="num">% complete</th></tr></thead>
+<table><thead><tr><th scope="col">Goal</th><th scope="col" class="num">Target</th><th scope="col" class="num">Collected</th><th scope="col" class="num">Variance</th><th scope="col" class="num">% complete</th></tr></thead>
 <tbody>{% for g in camp_goals %}<tr>
   <td>{{ g.name }}</td><td class="num">{{ g.goal|money:0 }}</td>
   <td class="num">{{ g.collected|money:0 }}</td><td class="num">{{ g.variance|money:0 }}</td>
@@ -308,7 +308,7 @@
 <div class="bd">
   <div style="height:230px"><canvas id="yearlyChart"></canvas></div>
   <details class="appendix u-mt"><summary>Appendix — five-year table</summary>
-  <table><thead><tr><th>Year (to {{ end|date:"M" }})</th><th class="num">Collections</th><th class="num">Trust</th><th class="num">Local</th><th class="num">Expenses</th></tr></thead>
+  <table><thead><tr><th scope="col">Year (to {{ end|date:"M" }})</th><th scope="col" class="num">Collections</th><th scope="col" class="num">Trust</th><th scope="col" class="num">Local</th><th scope="col" class="num">Expenses</th></tr></thead>
   <tbody>{% for y in yearly %}<tr><td>{{ y.year }}{% if y.source == 'history' %} <span class="muted" style="font-size:.7rem">(history)</span>{% endif %}</td>
   <td class="num">{{ y.collection|money:0 }}</td><td class="num">{{ y.trust|money:0 }}</td>
   <td class="num">{{ y.local|money:0 }}</td><td class="num">{{ y.expense|money:0 }}</td></tr>{% endfor %}</tbody></table>

@@ -81,7 +81,7 @@
 </div>
 <div class="ws-table sticky">
   <table class="ledger tx-table">
-    <thead><tr>{% if is_treasurer %}<th style="width:28px"><input type="checkbox" id="txcheckall" title="Select all"></th>{% endif %}<th>Date</th><th>Channel</th><th>Type</th><th>Payer / detail</th><th>Fund</th><th>Reference</th>{% if show_mpesa_ref %}<th>M-Pesa ref</th>{% endif %}<th>Status</th><th class="num">Amount</th><th class="num">Running balance</th>{% if can_enter_data %}<th></th>{% endif %}</tr></thead>
+    <thead><tr>{% if is_treasurer %}<th scope="col" style="width:28px"><input type="checkbox" id="txcheckall" title="Select all"></th>{% endif %}<th scope="col">Date</th><th scope="col">Channel</th><th scope="col">Type</th><th scope="col">Payer / detail</th><th scope="col">Fund</th><th scope="col">Reference</th>{% if show_mpesa_ref %}<th scope="col">M-Pesa ref</th>{% endif %}<th scope="col">Status</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Running balance</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
     <tbody>
     {% for t in transactions %}
       <tr class="{% if t.direction == 'DEBIT' or t.is_reversal %}tx-debit{% endif %}{% if t.is_reversed %} tx-reversed{% endif %}">

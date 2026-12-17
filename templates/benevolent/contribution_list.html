@@ -21,7 +21,7 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Date</th><th>Scheme</th><th>Member</th><th>Paid by</th><th>Period</th><th>Channel</th><th class="num">Amount</th><th></th></tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col">Scheme</th><th scope="col">Member</th><th scope="col">Paid by</th><th scope="col">Period</th><th scope="col">Channel</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
 <tbody>{% for c in contributions %}<tr{% if c.reversed_at %} class="is-reversed"{% endif %}>
   <td>{{ c.date|date:"d M y" }}</td>
   <td class="muted">{{ c.scheme.code }}</td>

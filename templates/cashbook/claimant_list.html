@@ -30,8 +30,8 @@
 
 <div class="panel">
 <table class="ledger compact" id="claimantTable">
-  <thead><tr><th>Claimant</th><th>Kind</th><th>Linked to</th><th class="num">Spellings</th>
-    <th class="num">Claims</th><th class="num">Paid</th><th class="num">Waiting</th></tr></thead>
+  <thead><tr><th scope="col">Claimant</th><th scope="col">Kind</th><th scope="col">Linked to</th><th scope="col" class="num">Spellings</th>
+    <th scope="col" class="num">Claims</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Waiting</th></tr></thead>
   <tbody>
   {% for c in page %}
   <tr {% if not c.active %}class="muted"{% endif %}>

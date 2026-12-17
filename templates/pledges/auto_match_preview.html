@@ -43,10 +43,10 @@
   <div class="card u-mb"><div class="hd">Proposed matches</div><div class="bd bd-flush">
     <table class="ledger compact">
       <thead><tr>
-        <th><input type="checkbox" checked
+        <th scope="col"><input type="checkbox" checked
                    onclick="document.querySelectorAll('input[name=match]').forEach(c=>c.checked=this.checked)"
                    title="Select all"></th>
-        <th>Date</th><th>Member</th><th>Campaign</th><th>Contribution</th><th class="num">Apply</th>
+        <th scope="col">Date</th><th scope="col">Member</th><th scope="col">Campaign</th><th scope="col">Contribution</th><th scope="col" class="num">Apply</th>
       </tr></thead>
       <tbody>
       {% for r in plan %}

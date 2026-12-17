@@ -72,7 +72,7 @@
   <h3>What each person will receive</h3>
   <p class="muted">Shown for the first few, with their own name and group filled in.</p>
   <table class="ledger compact">
-    <thead><tr><th>Name</th>{% if all_groups %}<th>Group</th>{% endif %}<th>Phone</th><th>Message</th></tr></thead>
+    <thead><tr><th scope="col">Name</th>{% if all_groups %}<th scope="col">Group</th>{% endif %}<th scope="col">Phone</th><th scope="col">Message</th></tr></thead>
     <tbody>
     {% for r in plan.recipients|slice:":8" %}
       <tr><td>{{ r.member.name }}</td>
@@ -93,7 +93,7 @@ every group is included.{% endcomment %}
 <div class="panel u-mb">
   <h3>{% if behind_send %}Groups being chased{% else %}Groups this reaches{% endif %}</h3>
   <table class="ledger compact">
-    <thead><tr><th>Group</th><th class="num">Will receive</th><th class="num">No phone</th></tr></thead>
+    <thead><tr><th scope="col">Group</th><th scope="col" class="num">Will receive</th><th scope="col" class="num">No phone</th></tr></thead>
     <tbody>
     {% for row in group_breakdown %}
       <tr><td>{{ row.label }}{% if row.number %} <span class="muted u-xs">· <code>{group_no}</code> = {{ row.number }}</span>{% endif %}</td>

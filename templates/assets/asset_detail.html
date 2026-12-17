@@ -39,7 +39,7 @@
 {% if linked_expenses %}
 <div class="card u-narrow-md u-mt"><div class="hd">Expenses included in the cost ({{ linked_expenses|length }})</div><div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger compact">
-    <thead><tr><th>Date</th><th>Description</th><th>Fund</th><th>Status</th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Fund</th><th scope="col">Status</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for x in linked_expenses %}
       <tr><td class="mono">{{ x.date|date:"d/m/y" }}</td>
@@ -131,7 +131,7 @@
   {% endif %}
 
   {% if assignments %}
-  <div class="table-wrap"><table class="ledger compact u-mt"><thead><tr><th>Holder</th><th>From</th><th>To</th><th>Condition</th></tr></thead><tbody>
+  <div class="table-wrap"><table class="ledger compact u-mt"><thead><tr><th scope="col">Holder</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Condition</th></tr></thead><tbody>
     {% for a in assignments %}<tr>
       <td>{{ a.holder }}</td><td>{{ a.from_date|date:"d M Y" }}</td>
       <td>{% if a.to_date %}{{ a.to_date|date:"d M Y" }}{% else %}<em>open</em>{% endif %}</td>
@@ -169,7 +169,7 @@
   </form>{% endif %}
 
   {% if transfers %}
-  <div class="table-wrap"><table class="ledger compact u-mt"><thead><tr><th>Date</th><th>To</th><th>Fund</th><th>Status</th></tr></thead><tbody>
+  <div class="table-wrap"><table class="ledger compact u-mt"><thead><tr><th scope="col">Date</th><th scope="col">To</th><th scope="col">Fund</th><th scope="col">Status</th></tr></thead><tbody>
     {% for t in transfers %}<tr>
       <td>{{ t.date|date:"d M Y" }}</td><td>{{ t.to_location.name|default:"—" }}</td>
       <td>{{ t.to_fund.name|default:"—" }}</td><td>{{ t.get_status_display }}</td>
@@ -180,7 +180,7 @@
 {% if journal_lines or depreciation_lines %}
 <div class="card u-narrow-md u-mt"><div class="hd">On the books</div><div class="bd bd-flush">
   {% if journal_lines %}
-  <div class="table-wrap"><table class="ledger compact"><thead><tr><th>Date</th><th>Entry</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
+  <div class="table-wrap"><table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Account</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead><tbody>
     {% for l in journal_lines %}<tr>
       <td>{{ l.entry.date|date:"d M Y" }}</td><td class="mono">{{ l.entry.number }}</td>
       <td>{{ l.account.name }}</td>
@@ -189,7 +189,7 @@
     </tr>{% endfor %}
   </tbody></table></div>{% endif %}
   {% if depreciation_lines %}
-  <div class="table-wrap"><table class="ledger compact"><thead><tr><th>Depreciation run</th><th class="num">Charge</th><th class="num">Accumulated</th></tr></thead><tbody>
+  <div class="table-wrap"><table class="ledger compact"><thead><tr><th scope="col">Depreciation run</th><th scope="col" class="num">Charge</th><th scope="col" class="num">Accumulated</th></tr></thead><tbody>
     {% for d in depreciation_lines %}<tr>
       <td>{{ d.run.year }}-{{ d.run.month|stringformat:"02d" }}</td>
       <td class="num mono">{{ d.amount|money }}</td>

@@ -31,7 +31,7 @@
 {% if loan.written_off_total %}<p class="help"><span class="pill pill-brass u-xs">Written off</span> {{ CURRENCY }} {{ loan.written_off_total|money }} was forgiven.</p>{% endif %}
 
 <div class="card u-mb"><div class="hd">Loan ledger</div><div class="bd">
-<table class="ledger"><thead><tr><th>Date</th><th>Type</th><th>Detail</th><th class="num">Amount</th><th class="num">Outstanding after</th><th>Document</th></tr></thead>
+<table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Type</th><th scope="col">Detail</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Outstanding after</th><th scope="col">Document</th></tr></thead>
 <tbody>{% for r in rows %}<tr {% if not r.effective %}style="opacity:.55"{% endif %}>
   <td>{{ r.t.date|date:"d M y" }}</td>
   <td><span class="pill {% if r.t.kind == 'RECEIPT' %}pill-blue{% elif r.t.kind == 'PRINCIPAL' %}pill-green{% elif r.t.kind == 'INTEREST' %}pill-amber{% else %}pill-brass{% endif %} u-xs">{{ r.t.get_kind_display }}</span>

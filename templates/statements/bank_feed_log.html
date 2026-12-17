@@ -13,7 +13,7 @@
   {% for label, n in counts.items %}<div class="stat"><div class="lbl">{{ label }}</div><div class="val mono">{{ n }}</div></div>{% endfor %}
 </div>
 <table class="ledger u-mt"><thead><tr>
-  <th>Received</th><th>Transaction ID</th><th>Account</th><th>Type</th><th class="num">Amount</th><th>Status</th><th>Linked</th><th>Raw</th>
+  <th scope="col">Received</th><th scope="col">Transaction ID</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="num">Amount</th><th scope="col">Status</th><th scope="col">Linked</th><th scope="col">Raw</th>
 </tr></thead><tbody>
 {% for e in events %}
   <tr>

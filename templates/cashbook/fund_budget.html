@@ -40,7 +40,7 @@
   <p class="help u-mt-0">Each development group has its own contribution goal. Progress is each group's own collection toward its target.</p>
   {% if group_rows %}
   <div class="table-wrap">
-  <table class="ledger compact u-mt"><thead><tr><th>Group</th><th class="num">Goal</th><th class="num">Collected {{ year }}</th><th class="num">To go</th><th style="width:96px">Progress</th></tr></thead><tbody>
+  <table class="ledger compact u-mt"><thead><tr><th scope="col">Group</th><th scope="col" class="num">Goal</th><th scope="col" class="num">Collected {{ year }}</th><th scope="col" class="num">To go</th><th scope="col" style="width:96px">Progress</th></tr></thead><tbody>
   {% for g in group_rows %}<tr>
     <td>{{ g.name }}</td>
     <td class="num mono">{{ g.goal|money:0 }}</td>
@@ -97,7 +97,7 @@
     <div style="border-left:1px solid var(--line);padding-left:1.5rem"><div class="help u-mt-0">Outstanding loan balance</div>
       <div class="mono" style="font-size:1.2rem;font-weight:700;color:var(--red,#b00)">{{ CURRENCY }} {{ loan_summary.outstanding|money }}</div></div>
   </div>
-  <table class="ledger compact u-mt"><thead><tr><th>Loan</th><th>Lender</th><th class="num">Received</th><th class="num">Outstanding</th><th>Status</th></tr></thead>
+  <table class="ledger compact u-mt"><thead><tr><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col" class="num">Received</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th></tr></thead>
   <tbody>{% for l in loan_summary.loans %}<tr>
     <td><a class="link" href="{% url 'loan_detail' l.id %}">{{ l.number }}</a></td><td>{{ l.lender.name }}</td>
     <td class="num mono">{{ l.received_total|money }}</td>
@@ -112,7 +112,7 @@
 <div class="card"><div class="bd bd-flush">
   <div class="table-wrap">
   <table class="ledger compact" id="campBudget">
-    <thead><tr><th>Budget item</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Variance</th><th>Used</th></tr></thead>
+    <thead><tr><th scope="col">Budget item</th><th scope="col" class="num">Budget</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Variance</th><th scope="col">Used</th></tr></thead>
     <tbody>
     {% for r in rows %}<tr>
       <td>{{ r.name }}{% if r.category %} <span class="muted u-xs">· {{ r.category }}</span>{% endif %}{% if r.note %} <span class="muted u-xs">· {{ r.note }}</span>{% endif %}</td>

@@ -24,7 +24,7 @@
 </div>
 
 <div class="card"><div class="hd">Advances</div><div class="bd">
-<table class="ledger"><thead><tr><th>Issued</th><th>Staff</th><th>Fund</th><th>Purpose</th><th class="num">Amount</th><th class="num">Accounted</th><th class="num">Balance</th><th>Status</th><th></th></tr></thead>
+<table class="ledger"><thead><tr><th scope="col">Issued</th><th scope="col">Staff</th><th scope="col">Fund</th><th scope="col">Purpose</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Accounted</th><th scope="col" class="num">Balance</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for a in advances %}<tr>
   <td>{{ a.date_issued|date:"d M y" }}</td>
   <td><a href="{% url 'leader_advance_detail' a.id %}">{{ a.staff_name }}</a>{% if a.from_petty_cash %} <span class="pill pill-brass" title="From petty cash">PC</span>{% endif %}</td>

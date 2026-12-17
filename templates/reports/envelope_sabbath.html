@@ -32,12 +32,12 @@
         <table class="ledger report-table sabbath-tbl">
           <thead>
             <tr>
-              <th class="rcpt-col">Receipt</th>
-              <th class="contrib-col">Contributor</th>
+              <th scope="col" class="rcpt-col">Receipt</th>
+              <th scope="col" class="contrib-col">Contributor</th>
               {% for f in d.funds %}
-              <th class="num fundh">{{ f.name }}{% if f.is_trust %} <span class="es-star">*</span>{% endif %}</th>
+              <th scope="col" class="num fundh">{{ f.name }}{% if f.is_trust %} <span class="es-star">*</span>{% endif %}</th>
               {% endfor %}
-              <th class="num totcol">Total</th>
+              <th scope="col" class="num totcol">Total</th>
             </tr>
           </thead>
           <tbody>

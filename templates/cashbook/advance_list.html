@@ -18,7 +18,7 @@
 {% endif %}
 
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Staff</th><th>Purpose</th><th>Fund</th><th>Source</th><th class="num">Advanced</th><th class="num">Settled</th><th class="num">Balance</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th scope="col">Staff</th><th scope="col">Purpose</th><th scope="col">Fund</th><th scope="col">Source</th><th scope="col" class="num">Advanced</th><th scope="col" class="num">Settled</th><th scope="col" class="num">Balance</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for a in advances %}<tr>
     <td>{{ a.staff_name }}</td><td class="muted">{{ a.purpose|truncatechars:40 }}</td>

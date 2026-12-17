@@ -20,8 +20,8 @@
 </form>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Applicant</th><th>Says they are</th><th>Scheme</th><th class="num">Household</th>
-  <th>Submitted</th><th>Status</th><th></th></tr></thead>
+<thead><tr><th scope="col">Applicant</th><th scope="col">Says they are</th><th scope="col">Scheme</th><th scope="col" class="num">Household</th>
+  <th scope="col">Submitted</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for a in applications %}<tr>
   <td><a class="link" href="{% url 'benevolent_application_detail' a.id %}">{{ a.full_name }}</a>
     <div class="muted u-xs mono">{{ a.phone }}</div></td>

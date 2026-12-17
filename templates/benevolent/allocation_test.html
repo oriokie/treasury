@@ -53,7 +53,7 @@
 <div class="card u-mt"><div class="hd">How the signals are weighted</div><div class="bd">
 <p class="help u-mt-0">Signals <strong>add</strong>. Corroboration is what produces confidence, so no single
   medium signal reaches the auto-allocation threshold by itself — which is exactly how a careful treasurer works.</p>
-<table class="ledger compact"><thead><tr><th>Signal</th><th class="num">Weight</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Signal</th><th scope="col" class="num">Weight</th></tr></thead>
 <tbody>{% for code, w in weights %}<tr><td class="mono u-xs">{{ code }}</td><td class="num mono">{{ w }}</td></tr>{% endfor %}</tbody>
 </table>
 </div></div>

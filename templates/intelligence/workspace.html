@@ -43,7 +43,7 @@
   <span class="muted u-xs">— ranked actions, highest priority first</span></div><div class="bd">
 {% if recommendations %}
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th style="width:96px">Priority</th><th>Action</th><th>Why it matters</th></tr></thead>
+<thead><tr><th scope="col" style="width:96px">Priority</th><th scope="col">Action</th><th scope="col">Why it matters</th></tr></thead>
 <tbody>{% for r in recommendations %}<tr>
   <td><span class="pill {% if r.severity == 'critical' %}pill-red{% elif r.severity == 'warning' %}pill-amber{% else %}pill-grey{% endif %}">{{ r.priority }}</span></td>
   <td><strong>{{ r.action }}</strong>{% if r.subject %}<div class="muted u-xs">{{ r.subject }}</div>{% endif %}</td>
@@ -90,7 +90,7 @@
 <div class="ws-two">
   <div class="card"><div class="hd">Health indicators</div><div class="bd">
     <div class="table-wrap"><table class="ledger">
-    <thead><tr><th>Indicator</th><th class="num">Score</th><th>Detail</th></tr></thead>
+    <thead><tr><th scope="col">Indicator</th><th scope="col" class="num">Score</th><th scope="col">Detail</th></tr></thead>
     <tbody>{% for ind in health.indicators %}<tr>
       <td>{{ ind.label }}</td>
       <td class="num mono">

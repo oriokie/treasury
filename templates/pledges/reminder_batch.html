@@ -50,7 +50,7 @@
 </form>
 
 <div class="ws-table"><table class="ledger compact">
-  <thead><tr><th>Member</th><th>Campaign(s)</th><th>Phone</th><th class="num">Pledges</th><th class="num">Outstanding</th></tr></thead><tbody>
+  <thead><tr><th scope="col">Member</th><th scope="col">Campaign(s)</th><th scope="col">Phone</th><th scope="col" class="num">Pledges</th><th scope="col" class="num">Outstanding</th></tr></thead><tbody>
   {% for b in batches %}
     <tr>
       <td>{{ b.member.name }}</td>

@@ -68,7 +68,7 @@ choice would invite an entry nobody can act on.{% endcomment %}
 
 <div class="card"><div class="bd bd-flush">
   <table class="ledger compact">
-    <thead><tr><th>Member</th><th>Phone</th><th>Campaign</th><th class="num">Pledged</th><th class="num">Paid</th><th class="num">Outstanding</th><th style="width:140px">Progress</th><th>Status</th><th class="no-print">Tags / actions</th></tr></thead>
+    <thead><tr><th scope="col">Member</th><th scope="col">Phone</th><th scope="col">Campaign</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Outstanding</th><th scope="col" style="width:140px">Progress</th><th scope="col">Status</th><th scope="col" class="no-print">Tags / actions</th></tr></thead>
     <tbody>
     {% for r in rows %}<tr>
       <td>{{ r.member }}</td>

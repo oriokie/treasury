@@ -14,7 +14,7 @@
 <div class="alert alert-amber u-mb">⚠ {{ unassigned_count }} development offering(s) totalling {{ unassigned_total|money }} are on the parent fund with no group assigned — these aren't counted in any group's progress below. <a class="link" href="{% url 'dev_unassigned' %}">Review &amp; assign →</a></div>
 {% endif %}
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Group</th><th class="num">Collected</th><th class="num">Target</th><th class="num">Balance</th><th style="width:200px">Progress</th><th></th></tr></thead>
+  <thead><tr><th scope="col">Group</th><th scope="col" class="num">Collected</th><th scope="col" class="num">Target</th><th scope="col" class="num">Balance</th><th scope="col" style="width:200px">Progress</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>

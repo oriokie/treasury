@@ -6,7 +6,7 @@
 <button class="btn btn-ghost no-print" onclick="window.print()">⎙ Print</button></div>
 {% include 'partials/period_filter.html' %}
 <div class="table-wrap u-mt"><table class="ledger">
-  <thead><tr><th>Fund</th>{% for s in sabbaths %}<th class="num">{{ s|date:"d M" }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <thead><tr><th scope="col">Fund</th>{% for s in sabbaths %}<th scope="col" class="num">{{ s|date:"d M" }}</th>{% endfor %}<th scope="col" class="num">Total</th></tr></thead>
   <tbody>
   {% for name, row in rows.items %}
     <tr><td><strong>{{ name }}</strong></td>

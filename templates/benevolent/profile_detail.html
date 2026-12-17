@@ -25,7 +25,7 @@
 
 <div class="card u-mb"><div class="hd">The rules it carries</div><div class="bd">
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Rule</th><th>Value</th></tr></thead>
+<thead><tr><th scope="col">Rule</th><th scope="col">Value</th></tr></thead>
 <tbody>{% for k, v in profile.config.items %}<tr>
   <td class="mono u-xs">{{ k }}</td><td class="mono">{{ v }}</td>
 </tr>{% endfor %}</tbody></table></div>
@@ -34,7 +34,7 @@
 {% if profile.benefit_lines %}
 <div class="card u-mb"><div class="hd">Benefit schedule</div><div class="bd">
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Event</th><th>Code</th><th class="num">Amount</th></tr></thead>
+<thead><tr><th scope="col">Event</th><th scope="col">Code</th><th scope="col" class="num">Amount</th></tr></thead>
 <tbody>{% for l in profile.benefit_lines %}<tr>
   <td>{{ l.event }}</td><td class="mono u-xs">{{ l.code }}</td>
   <td class="num mono">{{ l.amount|default:"—" }}</td>

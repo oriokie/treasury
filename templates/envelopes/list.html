@@ -101,7 +101,7 @@
 {% if month_funds %}
 <div class="card u-mt"><div class="hd">{{ month_label }} — all funds</div><div class="bd">
   <div class="table-wrap"><table class="ledger">
-    <thead><tr><th>Fund</th><th></th><th class="num">Amount</th></tr></thead>
+    <thead><tr><th scope="col">Fund</th><th scope="col"></th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for f in month_funds %}
       <tr>

@@ -44,7 +44,7 @@ separate lines.{% endcomment %}
 
 <div class="ws-table sticky">
 <table class="ledger prv-table">
-<thead><tr><th>Name</th><th>Phone</th><th>Date</th><th>Fund</th><th>Reference</th><th>M-Pesa ref</th><th class="num">Amount</th></tr></thead>
+<thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Date</th><th scope="col">Fund</th><th scope="col">Reference</th><th scope="col">M-Pesa ref</th><th scope="col" class="num">Amount</th></tr></thead>
 <tbody id="prvRows">
 {% for r in rows %}
 <tr class="{% if r.is_duplicate_name %}prv-dupe-row {% endif %}{% if r.group_start and not forloop.first %}prv-group-start{% endif %}"

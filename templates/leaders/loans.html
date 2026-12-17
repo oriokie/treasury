@@ -19,7 +19,7 @@
 </div>
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Loan</th><th>Lender</th><th>Fund</th><th class="num">Original</th><th class="num">Outstanding</th><th>Loan date</th><th>Maturity</th><th>Status</th></tr></thead>
+<thead><tr><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col">Fund</th><th scope="col" class="num">Original</th><th scope="col" class="num">Outstanding</th><th scope="col">Loan date</th><th scope="col">Maturity</th><th scope="col">Status</th></tr></thead>
 <tbody>{% for l in loans %}<tr>
   <td class="mono"><a class="link" href="{% url 'leader_loan_detail' l.id %}">{{ l.number }}</a></td>
   <td>{{ l.lender.name }}</td><td class="muted">{{ l.fund.name }}</td>

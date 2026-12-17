@@ -4,12 +4,12 @@
 <div class="page-head"><div><h1>Loan Ageing</h1><div class="sub">Outstanding by age since drawdown · as at {{ as_of_date|date:"d M Y" }}</div></div></div>
 {% with show_asof=1 %}{% include 'reports/loans/_filters.html' %}{% endwith %}
 <div class="grid cols-2 u-mb"><div class="card"><div class="hd">Summary by bucket</div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Age</th><th class="num">Loans</th><th class="num">Outstanding</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Age</th><th scope="col" class="num">Loans</th><th scope="col" class="num">Outstanding</th></tr></thead>
 <tbody>{% for label, b in buckets.items %}<tr><td>{{ label }}</td><td class="num">{{ b.count }}</td><td class="num mono">{{ b.amount|money }}</td></tr>{% endfor %}</tbody>
 <tfoot><tr class="total-row"><td colspan="2"><strong>Total</strong></td><td class="num mono"><strong>{{ total|money }}</strong></td></tr></tfoot></table>
 </div></div></div>
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Loan</th><th>Lender</th><th>Fund</th><th class="num">Age (days)</th><th>Bucket</th><th class="num">Outstanding</th></tr></thead>
+<thead><tr><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col">Fund</th><th scope="col" class="num">Age (days)</th><th scope="col">Bucket</th><th scope="col" class="num">Outstanding</th></tr></thead>
 <tbody>{% for r in rows %}<tr><td class="mono">{{ r.loan.number }}</td><td>{{ r.loan.lender.name }}</td><td class="muted">{{ r.loan.fund.name }}</td>
   <td class="num">{{ r.age_days }}</td><td class="muted">{{ r.bucket }}</td><td class="num mono">{{ r.outstanding|money }}</td></tr>
 {% empty %}<tr><td colspan="6" class="empty">Nothing outstanding.</td></tr>{% endfor %}</tbody></table></div>

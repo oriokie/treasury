@@ -14,7 +14,7 @@
 </div></div>
 
 <form method="post" class="card u-mt"><div class="bd">{% csrf_token %}
-  <table class="ledger" id="rows"><thead><tr><th>Fund</th><th>Development group</th><th class="num">Amount</th><th></th></tr></thead>
+  <table class="ledger" id="rows"><thead><tr><th scope="col">Fund</th><th scope="col">Development group</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
   <tbody id="rowBody"></tbody></table>
   <div class="btn-row u-mt-sm">
     <button type="button" class="btn btn-sm" id="addRow">＋ Add part</button>

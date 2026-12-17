@@ -6,7 +6,7 @@
 <div class="head-actions no-print"><a class="btn btn-sm btn-ghost" href="{% url 'report_collections_detail' %}">Detail by fund</a></div></div>
 {% include 'reports/_year_filter.html' %}
 <div class="table-wrap"><table class="ledger report-table">
-  <thead><tr><th>Month</th><th class="num">Collections</th><th class="num">Trust funds</th><th class="num">Local funds</th><th class="num">Expenditure</th><th class="num">Net (coll − exp)</th></tr></thead>
+  <thead><tr><th scope="col">Month</th><th scope="col" class="num">Collections</th><th scope="col" class="num">Trust funds</th><th scope="col" class="num">Local funds</th><th scope="col" class="num">Expenditure</th><th scope="col" class="num">Net (coll − exp)</th></tr></thead>
   <tbody>
   {% for r in d.rows %}
     <tr><td>{{ r.month }}</td>

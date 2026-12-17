@@ -59,7 +59,7 @@
 
 {% if unbalanced_journals %}
 <div class="card u-mb"><div class="hd">Unbalanced journals</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Entry</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Difference</th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Entry</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th><th scope="col" class="num">Difference</th></tr></thead><tbody>
   {% for b in unbalanced_journals %}<tr class="row-warn"><td>{{ b.entry.number|default:b.entry_id }} — {{ b.entry.memo }}</td>
     <td class="num mono">{{ b.debit|money }}</td><td class="num mono">{{ b.credit|money }}</td>
     <td class="num mono">{{ b.diff|money }}</td></tr>{% endfor %}
@@ -69,7 +69,7 @@
 
 {% if orphan_journals %}
 <div class="card u-mb"><div class="hd">Orphan journals — source document no longer exists</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Date</th><th>Source</th><th>Memo</th><th class="num">Lines</th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Source</th><th scope="col">Memo</th><th scope="col" class="num">Lines</th></tr></thead><tbody>
   {% for je in orphan_journals %}<tr class="row-warn"><td class="mono">{{ je.date|date:"d/m/y" }}</td>
     <td>{{ je.source_type }} #{{ je.source_id }}</td><td>{{ je.memo }}</td>
     <td class="num">{{ je.lines.all|length }}</td></tr>{% endfor %}
@@ -81,13 +81,13 @@
 {% if missing_source_documents.transactions or missing_source_documents.expenses %}
 <div class="card u-mb"><div class="hd">Missing postings — should be in the ledger, isn't</div><div class="bd">
   {% if missing_source_documents.transactions %}<div class="section-title">Receipts</div>
-  <table class="ledger"><thead><tr><th>Date</th><th>Fund</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Fund</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead><tbody>
   {% for t in missing_source_documents.transactions %}<tr class="row-warn"><td class="mono">{{ t.date|date:"d/m/y" }}</td>
     <td>{{ t.department.name|sentence_fund }}</td><td class="num mono">{{ t.amount|money }}</td>
     <td>{% if can_enter_data %}<a class="link" href="{% url 'transaction_edit' t.id %}">View / edit →</a>{% endif %}</td></tr>{% endfor %}
   </tbody></table>{% endif %}
   {% if missing_source_documents.expenses %}<div class="section-title u-mt">Expenses</div>
-  <table class="ledger"><thead><tr><th>Date</th><th>Fund</th><th>Description</th><th class="num">Amount</th><th></th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Fund</th><th scope="col">Description</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead><tbody>
   {% for e in missing_source_documents.expenses %}<tr class="row-warn"><td class="mono">{{ e.date|date:"d/m/y" }}</td>
     <td>{{ e.department.name|sentence_fund }}</td><td>{{ e.description }}</td><td class="num mono">{{ e.amount|money }}</td>
     <td><a class="link" href="{% url 'expense_detail' e.id %}">View →</a></td></tr>{% endfor %}
@@ -98,7 +98,7 @@
 
 {% if duplicate_postings %}
 <div class="card u-mb"><div class="hd">Duplicate postings — same source document posted more than once</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Source</th><th class="num">Entries</th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col" class="num">Entries</th></tr></thead><tbody>
   {% for d in duplicate_postings %}<tr class="row-warn"><td>{{ d.source_type }} #{{ d.source_id }}</td><td class="num">{{ d.count }}</td></tr>{% endfor %}
   </tbody></table>
 </div></div>
@@ -106,7 +106,7 @@
 
 {% if duplicate_references %}
 <div class="card u-mb"><div class="hd">Shared M-Pesa/bank receipt references</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Reference</th><th class="num">Rows</th><th>Likely cause</th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Reference</th><th scope="col" class="num">Rows</th><th scope="col">Likely cause</th></tr></thead><tbody>
   {% for d in duplicate_references %}<tr>
     <td class="mono">{{ d.mpesa_ref }}</td><td class="num">{{ d.count }}</td>
     <td>{% if d.likely_split %}<span class="pill pill-grey">Likely a split gift</span>{% else %}<span class="pill pill-amber">Worth checking</span>{% endif %}</td>
@@ -117,7 +117,7 @@
 
 {% if funds_out_of_balance %}
 <div class="card u-mb"><div class="hd">Funds out of balance</div><div class="bd">
-  <table class="ledger"><thead><tr><th>Fund</th><th class="num">Per fund report</th><th class="num">Per ledger</th><th class="num">Difference</th></tr></thead><tbody>
+  <table class="ledger"><thead><tr><th scope="col">Fund</th><th scope="col" class="num">Per fund report</th><th scope="col" class="num">Per ledger</th><th scope="col" class="num">Difference</th></tr></thead><tbody>
   {% for f in funds_out_of_balance %}<tr class="row-warn"><td>{{ f.fund.name|sentence_fund }}</td>
     <td class="num mono">{{ f.engine|money }}</td><td class="num mono">{{ f.ledger|money }}</td>
     <td class="num mono">{{ f.diff|money }}</td></tr>{% endfor %}

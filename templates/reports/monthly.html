@@ -16,7 +16,7 @@
   <div class="stat"><div class="lbl">Expenses</div><div class="val mono row-debit"><a class="drill" href="{% url 'report_drill' 'expenses' %}?start={{ start|date:"Y-m-d" }}&end={{ end|date:"Y-m-d" }}&back={{ request.get_full_path|urlencode }}" title="See the entries behind this figure">{{ totals.expenses|money }}</a></div></div>
 </div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Fund</th><th>Type</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Expenses</th><th class="num">Closing</th></tr></thead>
+  <thead><tr><th scope="col">Fund</th><th scope="col">Type</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Expenses</th><th scope="col" class="num">Closing</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>

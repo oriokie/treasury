@@ -20,7 +20,7 @@
 </div>
 
 <div class="ws-table"><table class="ledger compact">
-  <thead><tr><th>Department</th><th class="num">Opening</th><th class="num">Collections</th><th class="num">Expenses</th><th class="num">Balance</th><th></th>{% if can_view_fund_budget %}<th></th>{% endif %}</tr></thead>
+  <thead><tr><th scope="col">Department</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Collections</th><th scope="col" class="num">Expenses</th><th scope="col" class="num">Balance</th><th scope="col"></th>{% if can_view_fund_budget %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>

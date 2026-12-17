@@ -4,7 +4,7 @@
 <div class="page-head"><div><div class="eyebrow">Giving · {{ SITE_NAME }}</div><h1>Sabbath cash counts</h1><div class="sub">Counting-team verification sheets</div></div>
 {% if can_enter_data %}<a class="btn btn-sm" href="{% url 'count_new' %}">+ New count</a>{% endif %}</div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Sabbath</th><th class="num">Counted</th><th class="num">Expected</th><th class="num">Discrepancy</th><th>Counters</th><th></th></tr></thead>
+  <thead><tr><th scope="col">Sabbath</th><th scope="col" class="num">Counted</th><th scope="col" class="num">Expected</th><th scope="col" class="num">Discrepancy</th><th scope="col">Counters</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for s in sessions %}<tr>
     <td>{{ s.date|date:"d M Y" }}</td>

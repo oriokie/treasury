@@ -13,7 +13,7 @@
 </form>
 
 <div class="card u-mb"><div class="hd">Cases approved despite failing a check <span class="muted u-xs">— {{ overridden_cases|length }}</span></div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Case</th><th>Scheme</th><th>Approved by</th><th>When</th><th class="num">Amount</th><th>Override reason</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Case</th><th scope="col">Scheme</th><th scope="col">Approved by</th><th scope="col">When</th><th scope="col" class="num">Amount</th><th scope="col">Override reason</th></tr></thead>
 <tbody>{% for c in overridden_cases %}<tr>
   <td><a class="link" href="{% url 'benevolent_case_detail' c.id %}">{{ c.number }}</a></td>
   <td class="muted">{{ c.scheme.code }}</td>
@@ -25,7 +25,7 @@
 </div></div>
 
 <div class="card u-mb"><div class="hd">Committee votes <span class="muted u-xs">— {{ votes|length }}</span></div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Case</th><th>Scheme</th><th>Voter</th><th>Decision</th><th class="num">Amount</th><th>When</th><th>Note</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Case</th><th scope="col">Scheme</th><th scope="col">Voter</th><th scope="col">Decision</th><th scope="col" class="num">Amount</th><th scope="col">When</th><th scope="col">Note</th></tr></thead>
 <tbody>{% for v in votes %}<tr>
   <td><a class="link" href="{% url 'benevolent_case_detail' v.case.id %}">{{ v.case.number }}</a></td>
   <td class="muted">{{ v.case.scheme.code }}</td>
@@ -38,7 +38,7 @@
 </div></div>
 
 <div class="card u-mb"><div class="hd">Exemptions granted <span class="muted u-xs">— {{ exemptions|length }}</span></div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Member</th><th>Scheme</th><th>Kind</th><th>Approved by</th><th>Policy</th><th>Reason</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Member</th><th scope="col">Scheme</th><th scope="col">Kind</th><th scope="col">Approved by</th><th scope="col">Policy</th><th scope="col">Reason</th></tr></thead>
 <tbody>{% for e in exemptions %}<tr>
   <td>{{ e.membership.member.name }}</td>
   <td class="muted">{{ e.membership.scheme.code }}</td>
@@ -51,7 +51,7 @@
 </div></div>
 
 <div class="card"><div class="hd">Charges &amp; waivers approved <span class="muted u-xs">— {{ adjustments|length }}</span></div><div class="bd">
-<table class="ledger compact"><thead><tr><th>Member</th><th>Scheme</th><th>Kind</th><th class="num">Amount</th><th>Approved by</th><th>Policy</th><th>Reason</th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Member</th><th scope="col">Scheme</th><th scope="col">Kind</th><th scope="col" class="num">Amount</th><th scope="col">Approved by</th><th scope="col">Policy</th><th scope="col">Reason</th></tr></thead>
 <tbody>{% for a in adjustments %}<tr>
   <td>{{ a.membership.member.name }}</td>
   <td class="muted">{{ a.membership.scheme.code }}</td>

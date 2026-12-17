@@ -55,7 +55,7 @@
   {% endif %}
 
   <div class="ws-table"><table class="ledger compact">
-    <thead><tr><th>Member</th><th>Campaign</th><th class="num">Amount</th><th>Frequency</th><th>Dates</th></tr></thead>
+    <thead><tr><th scope="col">Member</th><th scope="col">Campaign</th><th scope="col" class="num">Amount</th><th scope="col">Frequency</th><th scope="col">Dates</th></tr></thead>
     <tbody>
     {% for p in plan %}
     <tr class="{% if not p.member_id or p.campaign_raw and not p.campaign_id %}row-warn{% endif %}">

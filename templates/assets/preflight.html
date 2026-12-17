@@ -30,7 +30,7 @@
 {% if r.double_counted %}
 <div class="card u-mt"><div class="hd">Payments that would be counted twice</div><div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger"><thead><tr>
-    <th>Asset</th><th>Acquired</th><th class="num">Payment dated after opening</th><th>What to do</th>
+    <th scope="col">Asset</th><th scope="col">Acquired</th><th scope="col" class="num">Payment dated after opening</th><th scope="col">What to do</th>
   </tr></thead><tbody>
     {% for row in r.double_counted %}<tr>
       <td><a class="link" href="{% url 'asset_detail' row.asset.id %}">{{ row.asset.name }}</a></td>
@@ -45,8 +45,8 @@
 {% if r.unbacked %}
 <div class="card u-mt"><div class="hd">Needs attention</div><div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger"><thead><tr>
-    <th>Asset</th><th>Acquired</th><th>How acquired</th>
-    <th class="num">Cost</th><th class="num">Backed</th><th class="num">Short by</th><th>What to do</th>
+    <th scope="col">Asset</th><th scope="col">Acquired</th><th scope="col">How acquired</th>
+    <th scope="col" class="num">Cost</th><th scope="col" class="num">Backed</th><th scope="col" class="num">Short by</th><th scope="col">What to do</th>
   </tr></thead><tbody>
     {% for row in r.unbacked %}<tr>
       <td><a class="link" href="{% url 'asset_detail' row.asset.id %}">{{ row.asset.name }}</a></td>
@@ -64,8 +64,8 @@
 {% if r.rows %}
 <div class="card u-mt"><div class="hd">All assets acquired since the opening date ({{ r.totals.count }})</div><div class="bd bd-flush">
   <div class="table-wrap"><table class="ledger compact"><thead><tr>
-    <th>Asset</th><th>Acquired</th><th>How acquired</th><th class="num">Payments linked</th>
-    <th class="num">Cost</th><th class="num">Backed</th>
+    <th scope="col">Asset</th><th scope="col">Acquired</th><th scope="col">How acquired</th><th scope="col" class="num">Payments linked</th>
+    <th scope="col" class="num">Cost</th><th scope="col" class="num">Backed</th>
   </tr></thead><tbody>
     {% for row in r.rows %}<tr>
       <td><a class="link" href="{% url 'asset_detail' row.asset.id %}">{{ row.asset.name }}</a></td>

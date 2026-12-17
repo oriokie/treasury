@@ -18,7 +18,7 @@
 <p class="help u-mt-0">A treasurer allocated the same unrecognised narration by hand three times, so the system worked
   out a rule for it — and left it <strong>switched off</strong>. A rule that silently started routing money because of
   a pattern nobody agreed to would be a rule nobody agreed to.</p>
-<table class="ledger compact"><thead><tr><th>Pattern</th><th>Scheme</th><th>Kind</th><th></th></tr></thead>
+<table class="ledger compact"><thead><tr><th scope="col">Pattern</th><th scope="col">Scheme</th><th scope="col">Kind</th><th scope="col"></th></tr></thead>
 <tbody>{% for r in proposed %}<tr>
   <td class="mono">{{ r.pattern }}</td><td>{{ r.scheme.code }}</td>
   <td class="muted">{{ r.kind|default:"—"|lower }}</td>
@@ -29,8 +29,8 @@
 {% endif %}
 
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Pattern</th><th>Match</th><th>Scheme</th><th>Kind</th><th class="num">Priority</th>
-<th class="num">Hits</th><th>Source</th><th>Active</th><th></th></tr></thead>
+<thead><tr><th scope="col">Pattern</th><th scope="col">Match</th><th scope="col">Scheme</th><th scope="col">Kind</th><th scope="col" class="num">Priority</th>
+<th scope="col" class="num">Hits</th><th scope="col">Source</th><th scope="col">Active</th><th scope="col"></th></tr></thead>
 <tbody>{% for r in rules %}<tr>
   <td class="mono">{{ r.pattern }}</td>
   <td class="muted u-xs">{{ r.get_match_type_display }}</td>

@@ -5,7 +5,7 @@
   <div class="ws-actions"><a class="btn btn-ghost btn-sm" href="{% url 'pledge_dashboard' %}">← Overview</a><a class="btn btn-ghost btn-sm" href="?export=xlsx">⤓ Excel</a></div></div>
 
 <div class="card u-mb"><div class="hd">Campaign progress</div><div class="bd bd-flush">
-  <table class="ledger compact"><thead><tr><th>Campaign</th><th>Status</th><th class="num">Goal</th><th class="num">Pledged</th><th class="num">Received</th><th class="num">Outstanding</th><th class="num">% recd</th></tr></thead><tbody>
+  <table class="ledger compact"><thead><tr><th scope="col">Campaign</th><th scope="col">Status</th><th scope="col" class="num">Goal</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Received</th><th scope="col" class="num">Outstanding</th><th scope="col" class="num">% recd</th></tr></thead><tbody>
   {% for c in campaigns %}
     <tr><td>{{ c.name }}</td><td>{{ c.get_status_display }}</td><td class="num mono">{{ c.goal_amount|money:0 }}</td><td class="num mono">{{ c.total_pledged|money:0 }}</td><td class="num mono">{{ c.total_received|money:0 }}</td><td class="num mono">{{ c.total_outstanding|money:0 }}</td><td class="num">{{ c.pct_received }}%</td></tr>
   {% empty %}<tr><td colspan="7" class="empty">No campaigns.</td></tr>{% endfor %}
@@ -13,7 +13,7 @@
 </div></div>
 
 <div class="card"><div class="hd">Pledges by status</div><div class="bd bd-flush">
-  <table class="ledger compact"><thead><tr><th>Status</th><th class="num">Count</th><th class="num">Total pledged</th></tr></thead><tbody>
+  <table class="ledger compact"><thead><tr><th scope="col">Status</th><th scope="col" class="num">Count</th><th scope="col" class="num">Total pledged</th></tr></thead><tbody>
   {% for r in status_rows %}<tr><td>{{ r.status }}</td><td class="num">{{ r.n }}</td><td class="num mono">{{ r.total|money:0 }}</td></tr>{% endfor %}
   </tbody></table>
 </div></div>

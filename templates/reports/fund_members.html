@@ -23,7 +23,7 @@
 </div>
 
 <div class="card"><div class="hd">By member <span class="muted u-xs">(highest first)</span></div><div class="bd">
-<table class="ledger"><thead><tr><th>#</th><th>Member</th><th class="num">Gifts</th><th class="num">Total given</th><th class="num">Share</th></tr></thead>
+<table class="ledger"><thead><tr><th scope="col">#</th><th scope="col">Member</th><th scope="col" class="num">Gifts</th><th scope="col" class="num">Total given</th><th scope="col" class="num">Share</th></tr></thead>
 <tbody>{% for m in members %}<tr>
   <td class="muted">{{ forloop.counter }}</td>
   <td>{% if m.member_id %}<a href="{% url 'report_member' m.member_id %}">{{ m.name }}</a>{% else %}{{ m.name }} <span class="muted u-xs">(unlinked)</span>{% endif %}</td>

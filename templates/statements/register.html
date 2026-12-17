@@ -107,8 +107,8 @@
 </form>
 
 <div class="table-wrap"><table class="ledger compact">
-<thead><tr><th>Date</th><th>Narration</th><th>Payer</th><th>Reference</th>
-  <th class="num">In</th><th class="num">Out</th><th class="num">Running balance</th><th class="num">Bank's own</th></tr></thead>
+<thead><tr><th scope="col">Date</th><th scope="col">Narration</th><th scope="col">Payer</th><th scope="col">Reference</th>
+  <th scope="col" class="num">In</th><th scope="col" class="num">Out</th><th scope="col" class="num">Running balance</th><th scope="col" class="num">Bank's own</th></tr></thead>
 <tbody>{% for r in rows %}<tr {% if r.drift %}class="row-mismatch"{% endif %}>
   <td>{{ r.line.date|date:"d M y" }}</td>
   <td class="u-xs">{{ r.line.raw_narration|default:"—"|truncatechars:52 }}</td>

@@ -19,7 +19,7 @@
 <div class="card"><div class="bd">
 {% if definitions %}
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th>Title</th><th>Key</th><th>Category</th><th>Status</th><th>Version</th><th></th></tr></thead>
+<thead><tr><th scope="col">Title</th><th scope="col">Key</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col"></th></tr></thead>
 <tbody>{% for d in definitions %}<tr>
   <td><a class="link" href="{% url 'designer_edit' d.key %}"><strong>{{ d.title }}</strong></a></td>
   <td class="mono u-xs">{{ d.key }}</td>

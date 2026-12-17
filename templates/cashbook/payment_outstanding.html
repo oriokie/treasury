@@ -29,7 +29,7 @@
 </div>
 
 <div class="card"><div class="bd"><div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Method / No.</th><th>Payee</th><th>Source</th><th>Fund</th>{% if banks|length > 1 %}<th>Bank</th>{% endif %}<th class="num">Amount</th><th>Issued</th><th class="num">Days</th></tr></thead>
+  <thead><tr><th scope="col">Method / No.</th><th scope="col">Payee</th><th scope="col">Source</th><th scope="col">Fund</th>{% if banks|length > 1 %}<th scope="col">Bank</th>{% endif %}<th scope="col" class="num">Amount</th><th scope="col">Issued</th><th scope="col" class="num">Days</th></tr></thead>
   <tbody>
   {% for c in rows %}<tr>
     <td><span class="pill pill-grey u-xs">{{ c.get_method_display }}</span> <a class="link mono" href="{% url 'payment_register' %}?q={{ c.instrument_number|default:c.payee|urlencode }}">{{ c.instrument_number|default:"—" }}</a></td>

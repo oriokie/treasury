@@ -85,7 +85,7 @@
 <div class="card u-mt"><div class="hd">Likely culprits ({{ suspects|length }})</div><div class="bd">
   <p class="help u-mt-0">Bank entries that are unconfirmed, in review, or unallocated — these most often explain a difference.</p>
   {% if suspects %}
-  <table class="ledger"><thead><tr><th>Date</th><th>Payer</th><th>Reference</th><th class="num">Amount</th><th>Issue</th><th></th></tr></thead>
+  <table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Payer</th><th scope="col">Reference</th><th scope="col" class="num">Amount</th><th scope="col">Issue</th><th scope="col"></th></tr></thead>
     <tbody>
     {% for s in suspects %}
       <tr><td class="mono">{{ s.date|date:"d M Y" }}</td><td>{{ s.payer }}</td>

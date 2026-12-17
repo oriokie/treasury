@@ -58,7 +58,7 @@
   {% if import_rows %}
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="sync"><input type="hidden" name="return_qs" value="">
   <div class="table-wrap"><table class="ledger">
-    <thead><tr><th><input type="checkbox" checked onclick="document.querySelectorAll('.imp-pick').forEach(function(c){c.checked=this.checked}.bind(this))" aria-label="Tick all"></th><th>Record</th><th>Cheque no.</th><th>Payee</th><th class="num">Amount</th><th>Issued</th><th>Import as</th></tr></thead>
+    <thead><tr><th scope="col"><input type="checkbox" checked onclick="document.querySelectorAll('.imp-pick').forEach(function(c){c.checked=this.checked}.bind(this))" aria-label="Tick all"></th><th scope="col">Record</th><th scope="col">Cheque no.</th><th scope="col">Payee</th><th scope="col" class="num">Amount</th><th scope="col">Issued</th><th scope="col">Import as</th></tr></thead>
     <tbody>{% for r in import_rows %}<tr>
       <td><input type="checkbox" class="imp-pick" name="pick" value="{{ r.key }}" checked></td>
       <td class="u-xs">{{ r.kind }} · {% if r.kind == 'Expense' %}<a class="link" href="{% url 'expense_detail' r.obj.id %}">{{ r.label|truncatechars:50 }}</a>{% else %}{{ r.label|truncatechars:50 }}{% endif %}</td>
@@ -106,7 +106,7 @@
 </form>
 {% endif %}
 <div class="table-wrap"><table class="ledger">
-  <thead><tr>{% if can_approve or can_clear %}<th class="no-print"><input type="checkbox" id="bulkAll" aria-label="Tick all on this page"></th>{% endif %}<th>Method / No.</th><th>Payee</th><th>Source</th><th>Fund</th><th class="num">Amount</th><th>Issued</th><th>Cleared</th><th>Status</th>{% if can_enter_data %}<th></th>{% endif %}</tr></thead>
+  <thead><tr>{% if can_approve or can_clear %}<th scope="col" class="no-print"><input type="checkbox" id="bulkAll" aria-label="Tick all on this page"></th>{% endif %}<th scope="col">Method / No.</th><th scope="col">Payee</th><th scope="col">Source</th><th scope="col">Fund</th><th scope="col" class="num">Amount</th><th scope="col">Issued</th><th scope="col">Cleared</th><th scope="col">Status</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for c in cheques %}
   {% with evs=c.events.all extras=c.extra_expenses.all %}

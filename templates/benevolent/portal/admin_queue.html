@@ -30,7 +30,7 @@
 
 <div class="panel">
 <table class="table">
-  <thead><tr><th>Reference</th><th>Member</th><th>Type</th><th>About</th><th>Sent</th><th>Status</th></tr></thead>
+  <thead><tr><th scope="col">Reference</th><th scope="col">Member</th><th scope="col">Type</th><th scope="col">About</th><th scope="col">Sent</th><th scope="col">Status</th></tr></thead>
   <tbody>
   {% for r in page %}
   <tr><td><a class="link" href="{% url 'portal_admin_review' r.pk %}">{{ r.reference }}</a></td>

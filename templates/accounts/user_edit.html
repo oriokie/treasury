@@ -143,7 +143,7 @@
 <section class="tabpane {% if active_tab == 'activity' %}active{% endif %}" data-pane="activity">
   <div class="card"><div class="hd">Recent security events</div><div class="bd bd-flush">
     {% if audit_entries %}
-    <div class="table-wrap"><table class="ledger compact"><thead><tr><th>When</th><th>Event</th><th>Detail</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="ledger compact"><thead><tr><th scope="col">When</th><th scope="col">Event</th><th scope="col">Detail</th></tr></thead><tbody>
       {% for e in audit_entries|slice:":20" %}<tr>
         <td class="mono u-xs">{{ e.created_at|date:"d M Y, H:i" }}</td>
         <td>{{ e.get_action_display }}</td>
@@ -159,7 +159,7 @@
   <div class="card"><div class="hd">Full administrative audit trail</div><div class="bd bd-flush">
     {% if audit_entries %}
     <div class="table-wrap"><table class="ledger compact">
-      <thead><tr><th>Date &amp; time</th><th>Action</th><th>By</th><th>Before</th><th>After</th><th>Detail</th><th>IP</th></tr></thead>
+      <thead><tr><th scope="col">Date &amp; time</th><th scope="col">Action</th><th scope="col">By</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Detail</th><th scope="col">IP</th></tr></thead>
       <tbody>
       {% for e in audit_entries %}<tr>
         <td class="mono u-xs">{{ e.created_at|date:"d M Y, H:i:s" }}</td>

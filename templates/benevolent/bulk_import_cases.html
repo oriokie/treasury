@@ -36,7 +36,7 @@
     {% if total_paid %}, <strong>{{ CURRENCY }} {{ total_paid|floatformat:2 }}</strong> recorded as historically paid across them{% endif %}
     {% if skipped %}, <strong>{{ skipped }}</strong> row{{ skipped|pluralize }} skipped{% endif %}.</p>
   {% if problems %}
-  <table class="ledger compact"><thead><tr><th>Row</th><th>Reference</th><th>Problem</th></tr></thead>
+  <table class="ledger compact"><thead><tr><th scope="col">Row</th><th scope="col">Reference</th><th scope="col">Problem</th></tr></thead>
   <tbody>{% for row_n, label, problem in problems %}<tr>
     <td class="mono">{{ row_n }}</td><td>{{ label }}</td><td class="muted">{{ problem }}</td>
   </tr>{% endfor %}</tbody></table>

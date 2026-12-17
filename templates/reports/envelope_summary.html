@@ -39,7 +39,7 @@
   </div>
 
   <table class="ledger report-table">
-    <thead><tr><th class="fundcol">Fund</th>{% for s in d.saturdays %}<th class="num sat">{{ s|date:"d/m" }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+    <thead><tr><th scope="col" class="fundcol">Fund</th>{% for s in d.saturdays %}<th scope="col" class="num sat">{{ s|date:"d/m" }}</th>{% endfor %}<th scope="col" class="num">Total</th></tr></thead>
     <tbody>
     <tr class="section-row"><td colspan="{{ d.saturdays|length|add:2 }}"><strong>Trust funds (remitted to {{ FIELD_NAME }})</strong></td></tr>
     {% for r in d.trust_rows %}<tr><td class="fundcol">{{ r.fund.name }}</td>{% for c in r.cols %}<td class="num mono">{% if c %}{{ c|money:0 }}{% endif %}</td>{% endfor %}<td class="num mono">{{ r.total|money:0 }}</td></tr>{% endfor %}

@@ -26,7 +26,7 @@
 <div class="alert alert-success">Nothing to review. No open tasks match this filter.</div>
 {% else %}
 <div class="card"><table class="ledger">
-  <thead><tr><th>Task</th><th>Detail</th><th></th><th class="no-print"></th></tr></thead>
+  <thead><tr><th scope="col">Task</th><th scope="col">Detail</th><th scope="col"></th><th scope="col" class="no-print"></th></tr></thead>
   <tbody>
     {% for task in tasks %}
     <tr>

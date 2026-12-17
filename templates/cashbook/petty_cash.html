@@ -91,13 +91,13 @@
       <table class="ledger compact pc-table">
         <thead>
           <tr>
-            <th>Date</th>
-            <th>Detail</th>
-            <th>Charged to</th>
-            <th class="num">Top-up</th>
-            <th class="num">Paid out</th>
-            <th class="num">Float</th>
-            {% if can_enter_data %}<th class="no-print pc-col-act"></th>{% endif %}
+            <th scope="col">Date</th>
+            <th scope="col">Detail</th>
+            <th scope="col">Charged to</th>
+            <th scope="col" class="num">Top-up</th>
+            <th scope="col" class="num">Paid out</th>
+            <th scope="col" class="num">Float</th>
+            {% if can_enter_data %}<th scope="col" class="no-print pc-col-act"></th>{% endif %}
           </tr>
         </thead>
         <tbody>

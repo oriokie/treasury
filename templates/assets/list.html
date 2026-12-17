@@ -6,7 +6,7 @@
 <form method="get" class="filters no-print"><div class="f"><label>As at</label><input type="date" name="as_of" value="{{ as_of|date:'Y-m-d' }}" class="field"></div><button class="btn btn-sm">View</button></form>
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Fixed-asset register — {{ as_of|date:"d M Y" }}</div></div>
 <div class="table-wrap"><table class="ledger compact">
-  <thead><tr><th>Asset</th><th>Category</th><th>Acquired</th><th class="num">Cost</th><th class="num">Accum. dep'n</th><th class="num">Net book value</th>{% if is_treasurer %}<th></th>{% endif %}</tr></thead>
+  <thead><tr><th scope="col">Asset</th><th scope="col">Category</th><th scope="col">Acquired</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Accum. dep'n</th><th scope="col" class="num">Net book value</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
     <tr {% if r.a.disposed %}class="muted" style="text-decoration:line-through"{% endif %}>

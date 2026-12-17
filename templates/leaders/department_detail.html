@@ -108,7 +108,7 @@
 </div>
 <div class="card u-mb-lg"><div class="bd bd-flush ld-table-scroll">
   <table class="ledger compact">
-    <thead><tr><th>Group</th><th class="num">Opening</th><th class="num">Receipts</th><th class="num">Closing</th></tr></thead>
+    <thead><tr><th scope="col">Group</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th><th scope="col" class="num">Closing</th></tr></thead>
     <tbody>
     {% for g in dev_groups %}<tr>
       <td><a class="link" href="{% url 'leader_group_detail' g.group.id %}">{{ g.group }}</a></td>
@@ -134,7 +134,7 @@
   <button type="button" class="btn btn-ghost btn-sm no-print" onclick="tableToPng('ldSubgroups', {title:'{{ dept.name|escapejs }} — sub-accounts', subtitle:'{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}', filename:'{{ dept.slug|default:dept.id }}-subgroups', stamp:'Collections as of '+new Date().toLocaleString()})" title="Download as a PNG image">⤓ PNG</button></div>
 <div class="card u-mb-lg"><div class="bd bd-flush ld-table-scroll">
   <table class="ledger compact" id="ldSubgroups">
-    <thead><tr><th>Fund</th><th class="num">Opening</th><th class="num">Receipts</th>{% if sub_show_expenses %}<th class="num">Expenses</th>{% endif %}<th class="num">Closing</th><th></th></tr></thead>
+    <thead><tr><th scope="col">Fund</th><th scope="col" class="num">Opening</th><th scope="col" class="num">Receipts</th>{% if sub_show_expenses %}<th scope="col" class="num">Expenses</th>{% endif %}<th scope="col" class="num">Closing</th><th scope="col"></th></tr></thead>
     <tbody>
     {% for r in subrows %}<tr>
       <td><a class="link" href="{% url 'leader_department_detail' r.department.id %}">{{ r.department.name }}</a></td>

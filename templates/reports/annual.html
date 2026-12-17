@@ -6,7 +6,7 @@
 <div class="toolbar no-print">{% if is_treasurer %}<a class="btn btn-ghost" href="{% url 'historical_manage' %}">▦ Add / manage historical data</a>{% endif %}
 <button class="btn btn-ghost" onclick="window.print()">⎙ Print</button></div></div>
 <div class="table-wrap"><table class="ledger">
-  <thead><tr><th>Year</th><th class="num">Income</th><th class="num">Expenditure</th><th class="num">Net</th></tr></thead>
+  <thead><tr><th scope="col">Year</th><th scope="col" class="num">Income</th><th scope="col" class="num">Expenditure</th><th scope="col" class="num">Net</th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr><td><strong>{{ r.year }}</strong></td>
@@ -19,7 +19,7 @@
 {% if historical %}
 <div class="card" style="margin-top:1.5rem"><div class="hd">Historical comparison (prior years) <a class="link" href="{% url 'historical_manage' %}" style="float:right;font-weight:400;font-size:.8rem">Manage years</a></div><div class="bd">
   <p class="help">Reference figures from earlier years, for trend comparison. These do not affect the live ledger.</p>
-  <table class="ledger"><thead><tr><th>Year</th><th class="num">Collection</th><th class="num">Trust fund</th><th class="num">Expenditure</th><th class="num">Net (local)</th></tr></thead>
+  <table class="ledger"><thead><tr><th scope="col">Year</th><th scope="col" class="num">Collection</th><th scope="col" class="num">Trust fund</th><th scope="col" class="num">Expenditure</th><th scope="col" class="num">Net (local)</th></tr></thead>
   <tbody>
   {% for h in historical %}
     <tr><td><strong>{{ h.year }}</strong></td>
