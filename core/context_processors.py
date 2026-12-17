@@ -66,6 +66,12 @@ def site_context(request):
             for key in ReportFavourite.objects.filter(user=user).values_list(
                     "report_key", flat=True)[:6]:
                 r = registry.get(key)
+                if r is None and key.startswith("def__"):
+                    # Designed reports are registered lazily, per worker, the
+                    # first time they are opened; resolve a starred one from
+                    # its saved definition so it shows after a restart too.
+                    from reports.views.engine import EngineReportView
+                    r = EngineReportView._resolve_definition(key)
                 if r is not None:
                     ctx["nav_favourites"].append({"key": key, "title": r.title})
         except Exception:  # noqa: BLE001 — the sidebar must always render

@@ -62,6 +62,25 @@ class NavByRoleTests(TestCase):
         body = c.get(reverse("dashboard")).content.decode()
         self.assertIn('id="navFavouritesTip"', body)
 
+    def test_starred_designed_report_shows_after_a_restart(self):
+        # Designed reports register lazily per worker; a fresh worker (here:
+        # the report taken out of the registry) must still list the star.
+        from core.reporting import registry
+        from reports.models import ReportDefinition, ReportFavourite
+        u, c = _user("t5", roles.TREASURER, su=True)
+        d = ReportDefinition.objects.create(
+            key="nav_custom", title="Nav Custom Report", category="Custom",
+            sections=[{"component": "kpi_cards", "layout": {"width": 12, "order": 10}}])
+        ReportFavourite.objects.create(user=u, report_key=d.engine_key)
+        registry._reports.pop(d.engine_key, None)
+        try:
+            body = c.get(reverse("dashboard")).content.decode()
+            fav = body.split('id="navFavourites"')[1][:2000]
+            self.assertIn("Nav Custom Report", fav)
+            self.assertIn(reverse("engine_report", args=[d.engine_key]), fav)
+        finally:
+            registry._reports.pop(d.engine_key, None)
+
     def test_preferences_are_read_once_per_page(self):
         """The favourites add one small query to the sidebar; reading the
         user's display preferences once per request instead of three times
