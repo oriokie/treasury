@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.41
+
+Automated patch release: Inbox: a setting to show it in the menu, off by default.
+
 ## 3.56.40
 
 Automated patch release: Petty float lock takes SQLite's write lock up front; refuse NaN and Infinity as an opening bank balance.
