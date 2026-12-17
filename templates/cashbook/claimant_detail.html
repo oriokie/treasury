@@ -1,0 +1,158 @@
+{% extends 'base.html' %}{% load treasury_extras rights_tags %}
+{% block title %}{{ claimant.name }} · Claimants{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Cash book · Claimants</div>
+      <h1>{{ claimant.name }}
+        {% if claimant.merged_into %}<span class="pill">Merged</span>{% elif not claimant.active %}<span class="pill">Inactive</span>{% endif %}</h1>
+      <div class="desc">{{ claimant.get_kind_display }}
+        {% if claimant.member %} · Member: <a class="link" href="{% url 'member_detail' claimant.member.pk %}">{{ claimant.member.name }}</a>{% endif %}
+        {% if claimant.vendor %} · Supplier: <a class="link" href="{% url 'vendor_detail' claimant.vendor.pk %}">{{ claimant.vendor.name }}</a>{% endif %}
+        {% if claimant.phone %} · {{ claimant.phone|phone_for:request.user }}{% endif %}</div></div>
+    <div class="rpt-actions no-print">
+      <a class="btn btn-ghost btn-sm" href="?export=csv{% if start %}&start={{ start|date:'Y-m-d' }}{% endif %}{% if end %}&end={{ end|date:'Y-m-d' }}{% endif %}" id="claimantCsv">Download CSV</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'claimant_list' %}">All claimants</a></div>
+  </div><div class="rule"></div>
+</div>
+
+{% if claimant.merged_into %}
+<div class="panel panel-brass u-mb" id="mergedNotice">
+  This record was merged into <a class="link" href="{% url 'claimant_detail' claimant.merged_into.pk %}">{{ claimant.merged_into.name }}</a>; its spellings and claims show there.
+  {% if can_manage %}<form method="post" action="{% url 'claimant_save' claimant.pk %}" class="u-inline">{% csrf_token %}
+    <input type="hidden" name="action" value="unmerge"><button class="btn btn-sm btn-ghost">Undo the merge</button></form>{% endif %}
+</div>
+{% endif %}
+
+<form method="get" class="filter-bar no-print u-mb">
+  <label class="help">From <input class="field" type="date" name="start" value="{{ start|date:'Y-m-d' }}"></label>
+  <label class="help">To <input class="field" type="date" name="end" value="{{ end|date:'Y-m-d' }}"></label>
+  <button class="btn btn-sm">Apply</button>
+  {% if start or end %}<a class="btn btn-ghost btn-sm" href="?">All dates</a>{% endif %}
+</form>
+
+<div class="grid cols-4 u-mb" id="claimantStatement">
+  <div class="stat accent"><div class="lbl">Paid</div><div class="val mono">{{ CURRENCY }} {{ st.paid|money }}</div>
+    <div class="foot">{{ st.count }} claim{{ st.count|pluralize }}{% if st.rejected_count %}, {{ st.rejected_count }} rejected{% endif %}</div></div>
+  <div class="stat"><div class="lbl">Approved, not yet paid</div><div class="val mono">{{ CURRENCY }} {{ st.approved|money }}</div></div>
+  <div class="stat {% if st.pending %}warn{% endif %}"><div class="lbl">Pending approval</div><div class="val mono">{{ CURRENCY }} {{ st.pending|money }}</div></div>
+  <div class="stat {% if st.advance_outstanding %}warn{% endif %}"><div class="lbl">Open advances</div><div class="val mono">{{ CURRENCY }} {{ st.advance_outstanding|money }}</div>
+    <div class="foot">{{ st.open_advances|length }} not yet accounted for</div></div>
+</div>
+
+<div class="panel u-mb">
+<h2 class="u-mt-0">Claims</h2>
+<table class="ledger compact" id="claimantExpenses">
+  <thead><tr><th>Date</th><th>Voucher</th><th>Fund</th><th>Description</th><th>Typed as</th><th>Status</th><th class="num">Amount</th></tr></thead>
+  <tbody>
+  {% for e in expenses %}
+  <tr><td>{{ e.date|date:"d M Y" }}</td><td>{{ e.voucher_no|default:"—" }}</td><td>{{ e.department.name }}</td>
+    <td><a class="link" href="{% url 'expense_detail' e.pk %}">{{ e.description|truncatechars:60 }}</a></td>
+    <td class="muted">{{ e.claimant }}</td><td>{{ e.get_status_display }}</td>
+    <td class="num mono">{{ e.amount|money }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="empty">No claims in this period.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% if st.count > 200 %}<p class="help">Showing the latest 200. Download the CSV for all of them.</p>{% endif %}
+</div>
+
+{% if st.advances %}
+<div class="panel u-mb">
+<h2 class="u-mt-0">Staff advances</h2>
+<table class="ledger compact" id="claimantAdvances">
+  <thead><tr><th>Issued</th><th>Fund</th><th>Status</th><th class="num">Amount</th><th class="num">Still to account for</th></tr></thead>
+  <tbody>{% for a in st.advances %}
+  <tr><td><a class="link" href="{% url 'advance_detail' a.pk %}">{{ a.date_issued|date:"d M Y" }}</a></td><td>{{ a.department.name }}</td>
+    <td>{{ a.get_status_display }}</td><td class="num mono">{{ a.amount|money }}</td>
+    <td class="num mono">{% if a.outstanding_amount %}<b>{{ a.outstanding_amount|money }}</b>{% else %}—{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+</div>
+{% endif %}
+
+<div class="card u-mb" id="claimantSpellings"><div class="hd">Spellings</div><div class="bd">
+  <p class="help u-mt-0">Any expense or advance typed with one of these names belongs here. Case, punctuation and word order are ignored.</p>
+  <table class="ledger compact"><tbody>
+  {% for a in aliases %}
+  <tr><td>{{ a.name }}{% if a.merged_from %} <span class="muted u-xs">· from {{ a.merged_from.name }}</span>{% endif %}</td>
+    <td class="num">{% if can_manage and a.name_key != claimant_key and not claimant.merged_into %}
+      <form method="post" action="{% url 'claimant_save' claimant.pk %}" class="u-inline" onsubmit="return confirm('Move this spelling and its claims to a record of its own?');">{% csrf_token %}
+        <input type="hidden" name="action" value="split"><input type="hidden" name="alias" value="{{ a.pk }}">
+        <button class="btn btn-ghost btn-sm">Not this person</button></form>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% if can_manage and not claimant.merged_into %}
+  <form method="post" action="{% url 'claimant_save' claimant.pk %}" class="filters u-mt" style="margin:0;align-items:flex-end">{% csrf_token %}
+    <input type="hidden" name="action" value="add_spelling">
+    <div class="f"><label class="help" for="addSpelling">Add a spelling</label><br>
+      <input class="field" id="addSpelling" name="spelling" required maxlength="120" placeholder="e.g. Jon Motari"></div>
+    <button class="btn btn-sm">Add</button>
+  </form>
+  {% endif %}
+</div></div>
+
+{% if merged_from %}
+<div class="card u-mb" id="mergedFrom"><div class="hd">Merged into this record</div><div class="bd">
+  {% for m in merged_from %}
+  <div class="u-mb">{{ m.name }}
+    {% if can_manage %}<form method="post" action="{% url 'claimant_save' m.pk %}" class="u-inline">{% csrf_token %}
+      <input type="hidden" name="action" value="unmerge"><button class="btn btn-ghost btn-sm">Undo this merge</button></form>{% endif %}</div>
+  {% endfor %}
+</div></div>
+{% endif %}
+
+{% if can_manage and not claimant.merged_into %}
+<div class="grid cols-2">
+<div class="card" id="claimantEdit"><div class="hd">Edit</div><div class="bd">
+  <form method="post" action="{% url 'claimant_save' claimant.pk %}">{% csrf_token %}
+    <input type="hidden" name="action" value="update">
+    <div class="form-row"><label for="editName">Name</label><input class="field" id="editName" name="name" value="{{ claimant.name }}" required maxlength="120">
+      <div class="help">The old name stays as a spelling, so claims typed with it remain linked.</div></div>
+    <div class="form-row"><label for="editKind">Kind</label><select class="field" id="editKind" name="kind">{% for v, l in kinds %}<option value="{{ v }}" {% if claimant.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="form-row"><label for="linkMember">Member</label>
+      <input type="hidden" name="member" id="linkMemberId" value="{{ claimant.member_id|default:'' }}">
+      <input class="field link-ac" id="linkMember" data-url="{% url 'member_search' %}" data-target="linkMemberId" value="{{ claimant.member.name|default:'' }}" placeholder="Type to find a member; clear to unlink" autocomplete="off"></div>
+    <div class="form-row"><label for="linkVendor">Supplier</label>
+      <input type="hidden" name="vendor" id="linkVendorId" value="{{ claimant.vendor_id|default:'' }}">
+      <input class="field link-ac" id="linkVendor" data-url="{% url 'vendor_lookup' %}" data-target="linkVendorId" value="{{ claimant.vendor.name|default:'' }}" placeholder="Type to find a supplier; clear to unlink" autocomplete="off"></div>
+    <div class="form-row"><label for="editPhone">Phone</label><input class="field" id="editPhone" name="phone" value="{{ claimant.phone }}" maxlength="20"></div>
+    <div class="form-row"><label for="editNote">Note</label><input class="field" id="editNote" name="note" value="{{ claimant.note }}" maxlength="200"></div>
+    <div class="form-row"><label><input type="checkbox" name="active" {% if claimant.active %}checked{% endif %}> Active (offered when typing a claimant)</label></div>
+    <button class="btn btn-sm">Save</button>
+  </form>
+</div></div>
+<div class="card" id="claimantMerge"><div class="hd">Merge into another record</div><div class="bd">
+  <p class="help u-mt-0">Use this when two records are the same person. This record's spellings and claims move across; it is kept, inactive, so the merge can be undone.</p>
+  <form method="post" action="{% url 'claimant_save' claimant.pk %}" onsubmit="return confirm('Merge {{ claimant.name|escapejs }} into the selected record?');">{% csrf_token %}
+    <input type="hidden" name="action" value="merge">
+    <select class="field" name="target" required><option value="">Choose…</option>
+      {% for t in merge_targets %}<option value="{{ t.pk }}">{{ t.name }}</option>{% endfor %}</select>
+    <button class="btn btn-sm btn-ghost u-mt">Merge</button>
+  </form>
+</div></div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+// Link a member or supplier: pick from the lookup; clearing the box unlinks.
+document.querySelectorAll(".link-ac").forEach(inp=>{
+  const hid=document.getElementById(inp.dataset.target);
+  const wrap=document.createElement("div"); wrap.style.position="relative";
+  inp.parentNode.insertBefore(wrap,inp); wrap.appendChild(inp);
+  const box=document.createElement("div"); box.className="ac-box"; wrap.appendChild(box);
+  let t=null;
+  inp.addEventListener("input",()=>{ hid.value=""; clearTimeout(t); const q=inp.value.trim();
+    if(q.length<2){ box.style.display="none"; return; }
+    t=setTimeout(async()=>{ try{
+      const d=await (await fetch(inp.dataset.url+"?q="+encodeURIComponent(q))).json();
+      box.innerHTML=""; (d.results||[]).forEach(r=>{ const it=document.createElement("div");
+        it.className="ac-item"; it.textContent=r.name;
+        it.addEventListener("mousedown",e=>{ e.preventDefault(); inp.value=r.name; hid.value=r.id; box.style.display="none"; });
+        box.appendChild(it); });
+      box.style.display=box.children.length?"block":"none";
+    }catch(e){ box.style.display="none"; } },170); });
+  inp.addEventListener("blur",()=>setTimeout(()=>box.style.display="none",150));
+});
+</script>
+{% endblock %}

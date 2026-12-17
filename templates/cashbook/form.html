@@ -172,7 +172,7 @@
 </form>
 
 <script>
-const balUrl="{% url 'department_balance' %}", searchUrl="{% url 'member_search' %}", fundUrl="{% url 'fund_search' %}";
+const balUrl="{% url 'department_balance' %}", searchUrl="{% url 'member_search' %}", claimantUrl="{% url 'claimant_search' %}", fundUrl="{% url 'fund_search' %}";
 const fmt=n=>Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const deptHidden=document.getElementById("id_department");
 const deptSearch=document.getElementById("deptSearch"), deptAc=document.getElementById("deptAc");
@@ -293,10 +293,14 @@ if(cl){ const wrap=document.createElement("div"); wrap.style.position="relative"
   let t=null;
   cl.addEventListener("input",()=>{ clearTimeout(t); const q=cl.value.trim();
     if(q.length<2){ acb.style.display="none"; return; }
-    t=setTimeout(async()=>{ try{ const d=await (await fetch(searchUrl+"?q="+encodeURIComponent(q))).json();
+    // Claimant register first, then members. Free text is still accepted:
+    // a name nobody has set up yet simply is not linked to a record.
+    t=setTimeout(async()=>{ try{ const d=await (await fetch(claimantUrl+"?q="+encodeURIComponent(q))).json();
       acb.innerHTML=""; if(!d.results.length){ acb.style.display="none"; return; }
       d.results.forEach(m=>{ const it=document.createElement("div"); it.className="ac-item";
-        it.innerHTML=`${m.name}${m.type?' <span class="muted">· '+m.type+'</span>':''}${m.phone?' <span class="muted">· '+m.phone+'</span>':''}`;
+        it.textContent=m.name;
+        const extra=[m.source==="claimant"?"claimant":"", m.type||"", m.phone||""].filter(Boolean).join(" · ");
+        if(extra){ const sp=document.createElement("span"); sp.className="muted"; sp.textContent=" · "+extra; it.appendChild(sp); }
         const doPick=()=>{ cl.value=m.name; acb.style.display="none"; };
         it.addEventListener("mousedown",e=>{ e.preventDefault(); doPick(); });
         it._pick=doPick;

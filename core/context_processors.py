@@ -193,6 +193,9 @@ def site_context(request):
 
 # url_name -> (section label, page label) for a consistent breadcrumb trail.
 _BREADCRUMBS = {
+    "claimant_list": ("Expenses", "Claimants"),
+    "claimant_detail": ("Expenses", "Claimant"),
+    "claimant_suggestions": ("Expenses", "Set up claimants"),
     "inbox": ("Home", "Inbox"),
     # Giving
     "transaction_list": ("Giving", "Transactions"),

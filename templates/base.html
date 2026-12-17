@@ -149,6 +149,7 @@
           <a href="{% url 'petty_cash' %}" class="{% if request.resolver_match.url_name == 'petty_cash' %}active{% endif %}">Petty cash</a>
           <a href="{% url 'accruals' %}" class="{% if request.resolver_match.url_name == 'accruals' %}active{% endif %}">Payables &amp; accruals</a>
       <a href="{% url 'vendor_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'vendor' %}active{% endif %}"><span class="ic">🏪</span> Suppliers</a>
+          <a href="{% url 'claimant_list' %}" id="navClaimants" class="{% if 'claimant' in request.resolver_match.url_name %}active{% endif %}">Claimants</a>
           <a href="{% url 'advance_list' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}">Staff advances</a>
           <a href="{% url 'receipt_archive' %}" class="{% if request.resolver_match.url_name == 'receipt_archive' %}active{% endif %}">Receipts</a>
           <a href="{% url 'missing_receipts' %}" class="{% if request.resolver_match.url_name == 'missing_receipts' %}active{% endif %}">Awaiting receipts{% if missing_receipts_count %}<span class="badge">{{ missing_receipts_count }}</span>{% endif %}</a>
