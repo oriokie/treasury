@@ -860,8 +860,8 @@ class InboxView(ReadAccessMixin, View):
 
     def get(self, request):
         from core.services.inbox import build_inbox, sort_items
-        sources = build_inbox(request)
         how = "largest" if request.GET.get("sort") == "largest" else "oldest"
+        sources = build_inbox(request, order=how)
         only = request.GET.get("source") or ""
         shown = [s for s in sources if not only or s.key == only]
         return render(request, self.template_name, {
