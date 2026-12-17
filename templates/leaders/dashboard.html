@@ -3,13 +3,15 @@
 {% block content %}
 <div class="ws-head">
   <div class="ws-titles"><div class="eyebrow">Leaders · {{ SITE_NAME }}</div><h1>My departments</h1>
-    <div class="ws-sub">{{ start|date:"j M Y" }} – {{ end|date:"j M Y" }} · read-only overview</div></div>
+    <div class="ws-sub">{{ start|date:"j M Y" }} – {{ end|date:"j M Y" }} · overview</div></div>
   <form method="get" class="btn-row u-items-end">
     <input type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field u-w-auto">
     <input type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field u-w-auto">
     <button class="btn btn-sm">Apply</button>
   </form>
 </div>
+
+{% include 'leaders/_request_prompt.html' %}
 
 <div class="ws-summary">
   <div class="ws-metric is-primary"><span class="wm-l">Departments</span><span class="wm-v">{{ dept_count }}</span></div>

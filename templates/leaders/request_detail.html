@@ -1,0 +1,44 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}{{ req.get_kind_display }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">My requests</div>
+      <h1>{{ req.get_kind_display }}: {{ req.amount|money }}</h1>
+      <div class="period">{{ req.department.name }} · sent {{ req.created_at|date:"d M Y" }}</div></div>
+    <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'leader_requests' %}">← My requests</a></div>
+  </div><div class="rule"></div>
+</div>
+
+<div class="info-panel u-mb" id="requestStatus"><strong>{{ req.get_status_display }}.</strong>
+  {% if req.status == 'SUBMITTED' %}The treasurer hasn't acted on it yet. You can still change or withdraw it.
+  {% elif req.status == 'APPROVED' %}Approved{% if req.decided_by %} by {{ req.decided_by.get_full_name|default:req.decided_by.username }}{% endif %}. You'll be told when it is paid.
+  {% elif req.status == 'RETURNED' %}Fix what the treasurer asked for below and send it again.
+  {% elif req.status == 'PAID' %}Paid {{ req.paid_at|date:"d M Y" }}.{% endif %}
+  {% if req.decision_note %}<div class="u-mt">Treasurer's note: <em>{{ req.decision_note }}</em></div>{% endif %}
+</div>
+
+<div class="card u-mb"><div class="bd">
+<table class="ledger compact"><tbody>
+  <tr><td class="muted">For</td><td>{{ req.description }}</td></tr>
+  {% if req.category %}<tr><td class="muted">Category</td><td>{{ req.get_category_display }}</td></tr>{% endif %}
+  {% if req.spent_on %}<tr><td class="muted">Spent on</td><td>{{ req.spent_on|date:"d M Y" }}</td></tr>{% endif %}
+  {% if req.needed_by %}<tr><td class="muted">Needed by</td><td>{{ req.needed_by|date:"d M Y" }}</td></tr>{% endif %}
+  <tr><td class="muted">Pay</td><td>{{ req.claimant }}{% if req.pay_to %} · {{ req.pay_to }}{% endif %}</td></tr>
+  <tr><td class="muted">Receipts</td><td>{% for a in req.attachments.all %}<a class="link" href="{{ a.file.url }}" target="_blank">📄 {{ a.filename }}</a>{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</td></tr>
+</tbody></table>
+</div></div>
+
+{% if form %}
+<div class="card u-mb" id="editRequest"><div class="hd">{% if req.status == 'RETURNED' %}Fix and send again{% else %}Change this request{% endif %}</div><div class="bd">
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  <input type="hidden" name="action" value="resubmit">
+  {% include 'leaders/_request_form.html' %}
+  <div class="help">New receipts are added to the ones already attached.</div>
+  <div class="btn-row"><button class="btn">Send to the treasurer</button></div>
+</form>
+<form method="post" class="u-mt" onsubmit="return confirm('Withdraw this request?');">{% csrf_token %}
+  <input type="hidden" name="action" value="cancel"><button class="btn btn-ghost btn-sm" id="withdrawRequest">Withdraw it</button></form>
+</div></div>
+{% endif %}
+{% endblock %}

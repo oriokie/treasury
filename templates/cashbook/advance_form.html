@@ -5,6 +5,8 @@
   <div class="sub">{% if editing %}Correct the details — linked entries update automatically{% else %}Record cash given to staff ahead of expenses{% endif %}</div></div>
 <a class="btn btn-ghost btn-sm" href="{% if editing %}{% url 'advance_detail' adv.id %}{% else %}{% url 'advance_list' %}{% endif %}">← Back</a></div>
 <form method="post" class="card form-card u-narrow-md" {% if editing %}action="{% url 'advance_edit' adv.id %}"{% endif %}><div class="bd">{% csrf_token %}
+  {% if fund_request %}<input type="hidden" name="fund_request" value="{{ fund_request.pk }}">
+  <div class="alert alert-info u-mb" id="fundRequestBanner">Issuing the advance {{ fund_request.claimant }} asked for{% if fund_request.needed_by %} (needed by {{ fund_request.needed_by|date:"d M Y" }}){% endif %}{% if fund_request.pay_to %}. Pay to: {{ fund_request.pay_to }}{% endif %}. They will be told it is paid.</div>{% endif %}
   <div class="form-row"><label>Staff name</label><input name="staff_name" class="field" required value="{{ adv.staff_name }}"></div>
   <div class="form-row"><label>Fund charged</label><select name="department" class="field--select" required><option value="">Choose…</option>{% for d in departments %}<option value="{{ d.id }}" {% if adv.department_id == d.id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
   <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.7rem">

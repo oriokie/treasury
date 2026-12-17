@@ -193,6 +193,23 @@ def _expenses(request):
                        x.date, reverse("expense_detail", args=[x.pk]), x.amount))
 
 
+def _fund_requests(request):
+    """Leader expense claims and advance requests (C1): waiting for a decision,
+    or approved and waiting to be paid."""
+    from cashbook.models import FundRequest
+    if not (roles.is_staff_role(request.user) and roles.can_approve(request.user)):
+        return None
+    qs = (FundRequest.objects.filter(status__in=FundRequest.OPEN)
+          .select_related("department"))
+    return ("fund_requests", "Leader requests", reverse("fund_request_list"),
+            "Approve, return or pay", qs, "created_at",
+            lambda x: (x.description,
+                       " · ".join([x.get_kind_display(), x.claimant, x.department.name,
+                                   x.get_status_display()]),
+                       x.created_at.date(), reverse("fund_request_detail", args=[x.pk]),
+                       x.amount))
+
+
 def _liabilities(request):
     from cashbook.liabilities import LiabilityRegisterView
     from cashbook.models import Expense
@@ -299,7 +316,7 @@ def _intake(request):
 
 
 SOURCES = (_review_queue, _sabbath, _held, _nameless, _debits, _contrib_attempts,
-           _expenses, _liabilities, _missing_receipts, _envelope_batches, _pledges,
+           _expenses, _fund_requests, _liabilities, _missing_receipts, _envelope_batches, _pledges,
            _portal_requests, _benevolent_tasks, _intake)
 
 

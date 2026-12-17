@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load treasury_extras %}
 {% block title %}{% if object %}Edit expense{% else %}New expense{% endif %} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -11,6 +11,8 @@
 </div>
 <form method="post" class="xf-shell">{% csrf_token %}
 <div class="card form-card xf-main"><div class="bd">
+    {% if fund_request %}<input type="hidden" name="fund_request" value="{{ fund_request.pk }}">
+    <div class="alert alert-info u-mb" id="fundRequestBanner">Paying {{ fund_request.claimant }}'s claim: {{ fund_request.description }} ({{ fund_request.amount|money }}){% if fund_request.pay_to %}. Pay to: {{ fund_request.pay_to }}{% endif %}. Their {{ fund_request.attachments.count }} receipt{{ fund_request.attachments.count|pluralize }} will be attached.</div>{% endif %}
     {% if settle %}<input type="hidden" name="settle" value="{{ settle }}">
     <div class="alert alert-info u-mb">{{ settle_label }} — complete how it was paid (method, claimant, any charge) and save to settle it.</div>{% endif %}
     {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}

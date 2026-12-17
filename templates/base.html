@@ -46,6 +46,7 @@
       <a href="{% url 'leader_collections' leader_primary_dept.id %}" class="{% if 'collection' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📥</span> Collections</a>
       <a href="{% url 'leader_expenses' leader_primary_dept.id %}" class="{% if 'expense' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🧾</span> Expenses</a>
       {% endif %}
+      <a href="{% url 'leader_requests' %}" id="navLeaderRequests" class="{% if 'leader_request' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">✋</span> My requests</a>
       <a href="{% url 'leader_advances' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">💵</span> Staff advances</a>
       {% if leader_has_loans %}<a href="{% url 'leader_loans' %}" class="{% if 'loan' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🤝</span> Loans</a>{% endif %}
       {% if leader_has_pledges and leader_primary_dept %}
@@ -149,6 +150,7 @@
           <a href="{% url 'petty_cash' %}" class="{% if request.resolver_match.url_name == 'petty_cash' %}active{% endif %}">Petty cash</a>
           <a href="{% url 'accruals' %}" class="{% if request.resolver_match.url_name == 'accruals' %}active{% endif %}">Payables &amp; accruals</a>
       <a href="{% url 'vendor_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'vendor' %}active{% endif %}"><span class="ic">🏪</span> Suppliers</a>
+          <a href="{% url 'fund_request_list' %}" id="navFundRequests" class="{% if 'fund_request' in request.resolver_match.url_name %}active{% endif %}">Leader requests</a>
           <a href="{% url 'claimant_list' %}" id="navClaimants" class="{% if 'claimant' in request.resolver_match.url_name %}active{% endif %}">Claimants</a>
           <a href="{% url 'advance_list' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}">Staff advances</a>
           <a href="{% url 'receipt_archive' %}" class="{% if request.resolver_match.url_name == 'receipt_archive' %}active{% endif %}">Receipts</a>
