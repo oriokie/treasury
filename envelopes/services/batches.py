@@ -32,6 +32,7 @@ in doesn't come back out.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction as db_tx
@@ -74,6 +75,8 @@ ERR_NO_RECEIPT = "NO_RECEIPT"
 ERR_DUPLICATE_RECEIPT = "DUPLICATE_RECEIPT"
 ERR_NO_ALLOCATION = "NO_ALLOCATION"
 ERR_AMOUNT_TOO_LARGE = "AMOUNT_TOO_LARGE"
+ERR_NO_NAME = "NO_NAME"
+ERR_BAD_GROUP = "BAD_GROUP"
 # Shown when a typed figure cannot fit the DECIMAL(12, 2) money columns.
 # 12 digits with 2 scale leaves 10 digits before the point.
 _AMOUNT_TOO_LARGE_DETAIL = (
@@ -110,6 +113,12 @@ def validate_row(*, contributor_name, receipt_no, amounts, manual_total):
     (error_code, error_detail, computed_total); error_code is "" when clean."""
     computed = recompute_row_total(amounts)
     if not row_is_active(contributor_name, amounts):
+        # A nameless row is a spare and is deleted at submit
+        # (drop_empty_rows). If it carries money, that deletion would lose a
+        # keyed envelope without a word, so it blocks instead.
+        if computed or manual_total:
+            return (ERR_NO_NAME, "Enter the contributor's name — a row "
+                    "without a name is discarded when you submit.", computed)
         return "", "", computed
     if not (receipt_no or "").strip():
         return ERR_NO_RECEIPT, "Enter a receipt number.", computed
@@ -151,8 +160,14 @@ def find_duplicate_receipts(batch):
     for key in posted:
         conflicts.setdefault(key, "Already used by a posted envelope.")
 
+    # Only NAMED rows in other batches hold a number. A draft's spare blank
+    # rows carry pre-filled receipt numbers too (the grid numbers rows ahead
+    # of the cashier), and they are dropped at submit — counting them meant
+    # a colleague's half-finished sheet, or an empty draft left by opening
+    # the page, blocked receipts nobody had actually used.
     other_open = (EnvelopeBatchRow.objects
                   .filter(receipt_no__in=keys)
+                  .exclude(contributor_name="")
                   .exclude(batch_id=batch.id)
                   .exclude(batch__status__in=[EnvelopeBatch.Status.POSTED,
                                               EnvelopeBatch.Status.REJECTED])
@@ -170,6 +185,11 @@ def revalidate_batch_rows(batch):
     all read. Returns the list of active rows that are NOT clean."""
     dup = find_duplicate_receipts(batch)
     rows = list(batch.rows.all())
+    dev_fund_ids = None
+    if any((r.dev_group_hint or "").strip() and r.dev_group_id is None for r in rows):
+        dev_fund_ids = {str(i) for i in Department.objects.filter(
+            category=Department.Category.DEVELOPMENT).values_list("id", flat=True)}
+    dev_fund_ids = dev_fund_ids or set()
     dirty = []
     for r in rows:
         code, detail, computed = validate_row(
@@ -185,6 +205,17 @@ def revalidate_batch_rows(batch):
             key = (r.receipt_no or "").strip()
             if key in dup:
                 code, detail = ERR_DUPLICATE_RECEIPT, dup[key]
+        # Only where the row actually has Development money: the same
+        # "Group" cell on an imported sheet also picks a numbered sub-account
+        # of other funds (rekey_to_subgroups), and there a number with no
+        # development group is perfectly normal.
+        if (not code and row_is_active(r.contributor_name, r.amounts)
+                and (r.dev_group_hint or "").strip() and r.dev_group_id is None
+                and any(str(k) in dev_fund_ids and _amount(v)
+                        for k, v in (r.amounts or {}).items())):
+            code, detail = (ERR_BAD_GROUP,
+                            f"No development group matches “{r.dev_group_hint}”. "
+                            "Use an existing group number or name.")
         changed = (r.computed_total != computed or r.error != code
                   or r.error_detail != detail)
         r.computed_total, r.error, r.error_detail = computed, code, detail
@@ -361,6 +392,20 @@ def _as_id(value):
         return None
 
 
+def dev_group_hint_text(value):
+    """A typed or imported group cell as clean text. Spreadsheet numbers can
+    arrive as floats (12.0), which used to read as "120" once the digits were
+    pulled out, matching the wrong group or none."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = str(value).strip()
+    if re.fullmatch(r"\d+\.0+", text):
+        text = text.split(".", 1)[0]
+    return text[:40]
+
+
 def autosave_rows(batch, rows_payload):
     """Replace the batch's rows from the client's current grid state and
     re-validate. `rows_payload` is a list of dicts (line_no, receipt_no,
@@ -372,12 +417,27 @@ def autosave_rows(batch, rows_payload):
     members = {m.id: m for m in Member.objects.filter(pk__in=member_ids)}
     dg_ids = {_as_id(r.get("dev_group_id")) for r in rows_payload} - {None}
     dev_groups = {g.id: g for g in DevelopmentGroup.objects.filter(pk__in=dg_ids)}
+    # A typed group the browser couldn't resolve (or an older page that only
+    # sends the text) is resolved here with the same matcher the importer
+    # uses, so the grid and the import agree on what a hint means.
+    from departments.services.matching import match_existing_dev_group
+    hint_cache = {}
+
+    def _group_for(row):
+        hint = dev_group_hint_text(row.get("dev_group_number"))
+        dg = dev_groups.get(_as_id(row.get("dev_group_id")))
+        if dg is None and hint:
+            if hint not in hint_cache:
+                hint_cache[hint] = match_existing_dev_group(hint)
+            dg = hint_cache[hint]
+        return dg, hint
 
     with db_tx.atomic():
         batch.rows.all().delete()
         new_rows = []
         too_big_lines = set()
         for i, r in enumerate(rows_payload, start=1):
+            dev_group, dev_group_hint = _group_for(r)
             amounts = r.get("amounts") or {}
             if not isinstance(amounts, dict):
                 amounts = {}
@@ -395,7 +455,7 @@ def autosave_rows(batch, rows_payload):
                 member=members.get(_as_id(r.get("member_id"))),
                 phone=(r.get("phone") or "")[:20],
                 channel=r.get("channel") if r.get("channel") in ("CASH", "BANK") else "CASH",
-                dev_group=dev_groups.get(_as_id(r.get("dev_group_id"))),
+                dev_group=dev_group, dev_group_hint=dev_group_hint,
                 amounts=amounts, manual_total=manual_total))
         EnvelopeBatchRow.objects.bulk_create(new_rows)
     revalidate_batch_rows(batch)

@@ -755,6 +755,7 @@ class EnvelopeLedgerCreate(DataEntryRequiredMixin, View):
                     "contributor_name": r.contributor_name,
                     "member_id": r.member_id, "phone": r.phone,
                     "channel": r.channel, "dev_group_id": r.dev_group_id,
+                    "dev_group_number": r.dev_group_hint,
                     "manual_total": (str(r.manual_total)
                                     if r.manual_total is not None else ""),
                     "amounts": r.amounts, "error": r.error,
@@ -780,6 +781,9 @@ class EnvelopeLedgerCreate(DataEntryRequiredMixin, View):
             "return_reason": batch.return_reason if batch and batch.status ==
                 EnvelopeBatch.Status.RETURNED else "",
         })
+
+
+DRAFT_TOKENS_KEY = "envelope_draft_tokens"
 
 
 class EnvelopeBatchAutosaveView(DataEntryRequiredMixin, View):
@@ -821,8 +825,24 @@ class EnvelopeBatchAutosaveView(DataEntryRequiredMixin, View):
             rows_payload = []
 
         from .services import batches as bsvc
-        batch, created = bsvc.get_or_create_draft(
-            request.user, payload.get("batch_id"), sab)
+        # Each ledger page sends a random token with every save. The first
+        # save that creates a batch records token -> batch id in the
+        # session, so a later save that still has no id (the beacon a page
+        # sends as it closes while its first save is in flight) lands in
+        # that same batch instead of creating a hidden duplicate. Keyed per
+        # page, so two sheets for one date stay two sheets.
+        batch_id = payload.get("batch_id")
+        token = str(payload.get("client_token") or "")[:64]
+        token_map = request.session.get(DRAFT_TOKENS_KEY) or {}
+        if not batch_id and token:
+            batch_id = token_map.get(token)
+        batch, created = bsvc.get_or_create_draft(request.user, batch_id, sab)
+        if token and token_map.get(token) != batch.id:
+            token_map = {k: v for k, v in token_map.items() if k != token}
+            token_map[token] = batch.id
+            # keep the session small: only the most recent pages matter
+            request.session[DRAFT_TOKENS_KEY] = dict(list(token_map.items())[-20:])
+            request.session.save()
         try:
             bsvc.autosave_rows(batch, rows_payload)
         except DataError:
@@ -1076,9 +1096,13 @@ class EnvelopeTemplateView(DataEntryRequiredMixin, View):
                   [100 if i == 0 else "" for i in range(len(chosen))])
         for n in range(2, 30):
             ws.append([n] + [""] * (len(headers) - 1))
+        from openpyxl.utils import get_column_letter
         ws.column_dimensions["B"].width = 26
-        for i in range(len(headers)):
-            ws.column_dimensions[chr(65 + i)].width = max(ws.column_dimensions[chr(65 + i)].width or 12, 14)
+        # get_column_letter, not chr(65 + i): past 26 columns chr() gives
+        # "[", "\\", … instead of AA, AB, … (many funds ticked).
+        for i in range(1, len(headers) + 1):
+            letter = get_column_letter(i)
+            ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 12, 14)
         ws.freeze_panes = "A2"
         buf = io.BytesIO()
         wb.save(buf)
@@ -1139,9 +1163,10 @@ class EnvelopeLedgerExportView(DataEntryRequiredMixin, View):
                 raw = amounts.get(c["key"], "")
                 line.append(raw if raw not in (None, "") else "")
             ws.append(line)
+        from openpyxl.utils import get_column_letter
         ws.column_dimensions["B"].width = 26
-        for i in range(min(len(headers), 26)):
-            letter = chr(65 + i)
+        for i in range(1, len(headers) + 1):
+            letter = get_column_letter(i)
             ws.column_dimensions[letter].width = max(
                 ws.column_dimensions[letter].width or 12, 14)
         ws.freeze_panes = "A2"
@@ -1153,6 +1178,21 @@ class EnvelopeLedgerExportView(DataEntryRequiredMixin, View):
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         resp["Content-Disposition"] = f'attachment; filename="{fname}"'
         return resp
+
+
+def _is_group_header(header):
+    """True for any column heading that means the development (building)
+    group: "Group", "Grp", "Group No.", "Dev Group", "Development Group",
+    "Building Group #" and the like. Only the exact words "group", "group
+    number" and "dev group" used to count; a sheet headed "Group No" or
+    "Building Group" had its group numbers treated as an unknown FUND column
+    of small amounts instead."""
+    words = re.sub(r"[^a-z]+", " ", str(header or "").lower()).split()
+    if not words or not ({"group", "grp", "gp"} & set(words)):
+        return False
+    allowed = {"group", "grp", "gp", "dev", "devt", "development", "building",
+               "no", "num", "number", "nbr", "id", "code"}
+    return set(words) <= allowed
 
 
 class EnvelopeImportView(DataEntryRequiredMixin, View):
@@ -1222,7 +1262,7 @@ class EnvelopeImportView(DataEntryRequiredMixin, View):
         unknown = []
         for i, h in enumerate(header):
             hl = h.lower()
-            if not hl or hl in meta or hl in label_to_key:
+            if not hl or hl in meta or hl in label_to_key or _is_group_header(hl):
                 continue
             has_num = False
             for r in rows[1:]:
@@ -1291,6 +1331,7 @@ class EnvelopeImportView(DataEntryRequiredMixin, View):
 
     def _import(self, request, sab, content, extra_cols=None, filename=""):
         import openpyxl
+        from .services import batches as bsvc
         extra_cols = extra_cols or {}
         funds = {d.id: d for d in Department.objects.filter(active=True)}
         label_to_key = self._fund_label_map()
@@ -1312,7 +1353,8 @@ class EnvelopeImportView(DataEntryRequiredMixin, View):
         phone_i = idx.get("phone")
         rcpt_i = idx.get("receipt no", idx.get("receipt"))
         chan_i = idx.get("channel")
-        group_i = idx.get("group", idx.get("group number", idx.get("dev group")))
+        group_i = next((i for h, i in idx.items()
+                        if _is_group_header(h) and h not in label_to_key), None)
         fund_cols = []  # (col_index, key)
         for h, i in idx.items():
             if h in label_to_key:
@@ -1353,25 +1395,26 @@ class EnvelopeImportView(DataEntryRequiredMixin, View):
                 continue
             dev_group_id = None
             group_number = None
+            group_hint = ""
             if group_i is not None:
-                gv = cell(group_i)
-                if gv not in (None, ""):
+                # dev_group_hint_text turns a spreadsheet float (12.0) back
+                # into "12"; pulling digits out of "12.0" used to give 120.
+                group_hint = bsvc.dev_group_hint_text(cell(group_i))
+                if group_hint:
                     from departments.services.matching import match_existing_dev_group
-                    dg = match_existing_dev_group(gv)
+                    dg = match_existing_dev_group(group_hint)
                     if dg is not None:
                         group_number = dg.number
                         dev_group_id = dg.id
                     else:
                         # Digits still drive fund-subgroup rekeying even when
                         # no DevelopmentGroup tag exists — do not clear them.
-                        digits = "".join(ch for ch in str(gv) if ch.isdigit())
+                        # The unmatched text is kept on the row as its hint,
+                        # which flags it in the Review Queue (BAD_GROUP)
+                        # instead of the group silently disappearing.
+                        digits = "".join(ch for ch in group_hint if ch.isdigit())
                         if digits:
                             group_number = int(digits)
-                            from departments.models import DevelopmentGroup
-                            dg = DevelopmentGroup.objects.filter(
-                                number=group_number, active=True).first()
-                            if dg is not None:
-                                dev_group_id = dg.id
             # One "Group"/"Group Number" cell applies row-wide: it both feeds
             # the Development-Group tag above (unchanged) and — generalised —
             # reattributes any OTHER fund column's amount to that fund's own
@@ -1398,6 +1441,7 @@ class EnvelopeImportView(DataEntryRequiredMixin, View):
                 "receipt_no_overridden": bool(cell(rcpt_i)),
                 "contributor_name": name, "member_id": member.id if member else None,
                 "phone": phone, "channel": channel, "dev_group_id": dev_group_id,
+                "dev_group_number": group_hint,
                 # the sheet has no separate "manual total" column — the sheet
                 # row IS the source document, so the allocation sum stands in
                 # as the manual total (nothing to mismatch-check against for

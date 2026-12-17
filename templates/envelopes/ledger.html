@@ -14,8 +14,11 @@
 
 <form id="envForm" onsubmit="return false">
   <div class="entry-toolbar">
-    <div class="tb-field"><label>Sabbath</label><input type="date" id="sabDate" value="{{ default_date }}" class="field"></div>
-    <div class="tb-status" id="saveStatus"><span class="save-dot" id="saveDot"></span><span id="saveStatusText">Not saved yet</span></div>
+    <div class="tb-field"><label for="sabDate">Sabbath</label><input type="date" id="sabDate" value="{{ default_date }}" class="field"></div>
+    <div class="tb-meta">
+      <span id="batchPill" class="pill {% if batch.status == 'RETURNED' %}pill-amber{% else %}pill-muted{% endif %} pill-xs"{% if not batch %} hidden{% endif %} title="This sheet is saved as a draft batch in the Review queue{% if batch.created_by %}, started by {{ batch.created_by }}{% endif %}">{% if batch %}{{ batch.get_status_display }} #{{ batch.pk }}{% if batch.created_by and batch.created_by != request.user %} · {{ batch.created_by }}{% endif %}{% endif %}</span>
+      <div class="tb-status" id="saveStatus" role="status" aria-live="polite"><span class="save-dot" id="saveDot"></span><span id="saveStatusText">Not saved yet</span></div>
+    </div>
     <div class="tb-spacer"></div>
     <button type="button" class="btn btn-sm btn-ghost" id="toggleCols">⚙ Columns</button>
     <a class="btn btn-sm btn-ghost" id="tplLink" href="{% url 'envelope_template' %}">⬇ Template</a>
@@ -54,11 +57,21 @@
 
   <div class="entry-summary" id="entrySummary">
     <div class="es-stat"><span class="es-num" id="esRows">0</span><span class="es-lbl">contributors</span></div>
-    <div class="es-stat"><span class="es-num mono" id="esTotal">0</span><span class="es-lbl">total (KSh)</span></div>
+    <div class="es-stat"><span class="es-num mono" id="esTotal">0</span><span class="es-lbl">in funds (KSh)</span></div>
+    <div class="es-stat" id="esManualWrap" title="Sum of the totals written on the envelopes. It should equal the amount in funds."><span class="es-num mono" id="esManual">0</span><span class="es-lbl">envelope totals (KSh)</span></div>
     <div class="es-funds" id="esFunds"></div>
   </div>
 
+  <details class="help ledger-help">
+  <summary>How this sheet works</summary>
+  <ul>
+    <li><strong>Enter</strong> or <strong>↓</strong> moves down a row (Enter on the last row adds one); <strong>↑</strong> moves up. In the name box, ↑ / ↓ and Enter pick a member from the list.</li>
+    <li><strong>Total</strong> is what's written on the envelope. It must equal the fund amounts on that row; anything that doesn't add up is listed under the table. Commas are fine (1,500).</li>
+    <li>Receipt numbers count up from row 1. Edit one to renumber every later row you haven't edited; <strong>＋</strong> inserts a row below and shifts the numbers. Deleting a row leaves a gap.</li>
+    <li>Rows without a name are spare and are dropped when you submit, so a row with an amount must have a name.</li>
+  </ul>
   <p class="help">Trust funds (T) are remitted to {{ FIELD_NAME }}. Split offerings divide automatically. <strong>Total</strong> is what's written on the envelope — it's checked against the fund amounts you enter automatically; a mismatch shows below the table. <strong>↑ / ↓ or Enter</strong> moves between rows; Enter on the last row adds a new one. Use <strong>＋</strong> on a row to insert below it — later un-edited receipt numbers shift automatically. Edit a row's <strong>Receipt</strong> to renumber every later un-edited row from that point. Type a development <strong>group number</strong> on the Development column (resolved when you submit) — leave it blank when there is no group. New rows copy the Channel above them; the group number starts empty so a previous row’s group is never carried onto an envelope that had none.</p>
+  </details>
 
   <div class="btn-row entry-actions">
     <div class="add-rows-ctl" title="How many blank rows to append">
@@ -127,12 +140,19 @@ const INITIAL_BATCH_ID = {{ batch.id|default:"null" }};
 // carries the precise subgroup id the cashier picked.
 const SUBGROUP_PARENT = {};
 ALL_COLS.forEach(c=>{ (c.subgroups||[]).forEach(s=>{ SUBGROUP_PARENT[String(s.id)] = c.key; }); });
-function displayKeyFor(fid){ return SUBGROUP_PARENT[fid] || fid; }
+// A sub-account that has its OWN column (Tithe is both a column and a
+// sub-account of Trust Fund) totals under that column. Mapping it to its
+// parent first left the Tithe column's footer and summary chip blank.
+function displayKeyFor(fid){
+  if(COLS.some(c => c.key === fid)) return fid;
+  return SUBGROUP_PARENT[fid] || fid;
+}
 const searchUrl = "{% url 'member_search' %}";
 const nextUrl = "{% url 'next_receipt' %}";
 const tplUrl = "{% url 'envelope_template' %}";
 const autosaveUrl = "{% url 'envelope_batch_autosave' %}";
 const submitUrlBase = "/envelopes/batches/";
+const editUrlBase = "{% url 'envelope_ledger' %}";
 const tableStateUrl = "{% url 'table_state' 'envelope_ledger_grid' %}";
 
 function getCookie(name){
@@ -164,6 +184,9 @@ const DEFAULT_PINNED = ["__rownum", "__name"];
 let COLS = [];              // active fund columns (from the picker), in ALL_COLS order
 let layout = null;          // {order:[keys], hidden:[keys], widths:{key:px}, pinned:[keys]}
 let currentBatchId = INITIAL_BATCH_ID;
+// Identifies this page to the autosave endpoint; see beaconSave.
+const CLIENT_TOKEN = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+  : (Date.now().toString(36) + Math.random().toString(36).slice(2));
 let nextReceipt = null;
 let saveTimer = null, heartbeatTimer = null, saving = false, dirty = false;
 // Saves run one at a time. Submit waits on this chain so it never posts
@@ -174,6 +197,11 @@ let blockedReason = null, blockedForDate = null;   // a hard, permanent save blo
                                                     // (closed Sabbath / locked period)
                                                     // for the date it was seen on —
                                                     // see saveNow()/showBlockedBanner()
+
+function notify(msg, kind){
+  if(window.toast) toast(msg, kind || "info");
+  else { const el = document.getElementById("saveStatusText"); if(el) el.textContent = msg; }
+}
 
 function selectedFundKeys(){ return Array.from(document.querySelectorAll(".colcb:checked")).map(cb=>cb.value); }
 function syncTemplateLink(){ document.getElementById("tplLink").href = tplUrl + "?cols=" + encodeURIComponent(selectedFundKeys().join(",")); }
@@ -269,38 +297,7 @@ function rebuildTable(){
   const saved = [];
   document.querySelectorAll("#envBody tr").forEach(tr=>saved.push(readRow(tr)));
 
-  // colgroup + header
-  const colgroup = document.getElementById("envColgroup");
-  const head = document.getElementById("headRow");
-  colgroup.innerHTML = ""; head.innerHTML = "";
-  let leftAcc = 0;
-  cols.forEach(c=>{
-    const w = layout.widths[c.key] || c.width || 90;
-    const col = document.createElement("col"); col.style.width = w + "px";
-    colgroup.appendChild(col);
-    const th = document.createElement("th");
-    th.className = "colhead"; th.dataset.key = c.key;
-    th.draggable = true;
-    const pinned = layout.pinned.indexOf(c.key) > -1;
-    if(pinned){ th.classList.add("pinned"); th.style.left = leftAcc + "px"; leftAcc += w; }
-    const lbl = document.createElement("span"); lbl.className = "colhead-lbl"; lbl.textContent = c.label;
-    th.appendChild(lbl);
-    if(c.hideable !== false){
-      const pinBtn = document.createElement("button"); pinBtn.type="button"; pinBtn.className="colhead-pin";
-      pinBtn.title = pinned ? "Unpin column" : "Pin column"; pinBtn.textContent = pinned ? "📌" : "📍";
-      pinBtn.addEventListener("click", (e)=>{ e.stopPropagation(); togglePin(c.key); });
-      th.appendChild(pinBtn);
-    }
-    if(c.resizable !== false){
-      const grip = document.createElement("span"); grip.className = "colhead-resize";
-      grip.addEventListener("mousedown", (e)=>startResize(e, c.key));
-      th.appendChild(grip);
-    }
-    th.addEventListener("dragstart", ()=>{ dragCol = c.key; th.classList.add("dragging"); });
-    th.addEventListener("dragend", ()=>{ th.classList.remove("dragging"); dragCol=null; });
-    head.appendChild(th);
-  });
-  const rmTh = document.createElement("th"); rmTh.className = "rm-col"; head.appendChild(rmTh);
+  buildHeader(cols);
 
   // rebuild rows from saved data
   const body = document.getElementById("envBody");
@@ -366,12 +363,21 @@ function onResizeUp(){
   document.removeEventListener("mouseup", onResizeUp);
 }
 
+// Pinned columns can only take up part of the visible width. On a phone (or
+// a narrow window) the default pins — #, Contributor and five fund columns —
+// are wider than the screen, so Receipt, Total and Channel slid underneath
+// them and could not be reached at all. Pins that would push past the limit
+// simply scroll like ordinary columns until there is room again.
+const PIN_MAX_SHARE = 0.6;
 function applyPinLeftOffsets(){
   const cols = visibleOrderedColumns();
   let left = 0;
   const widths = cols.map(c => layout.widths[c.key] || c.width || 90);
+  const wrap = document.getElementById("xlWrap");
+  const budget = wrap && wrap.clientWidth ? wrap.clientWidth * PIN_MAX_SHARE : Infinity;
   cols.forEach((c, i)=>{
-    const pinned = layout.pinned.indexOf(c.key) > -1;
+    const pinned = layout.pinned.indexOf(c.key) > -1 &&
+                   (left + widths[i] <= budget || c.key === "__rownum");
     const cells = document.querySelectorAll('[data-col="'+c.key+'"]');
     const th = document.querySelector('th.colhead[data-key="'+c.key+'"]');
     if(pinned){
@@ -432,9 +438,17 @@ function readRow(tr){
   };
 }
 
+// Anything typed or loaded from the server that is placed inside an HTML
+// attribute or element via a template string goes through escText first: a
+// name like O"BRIEN used to end the value="" attribute early, so the input
+// showed a truncated name and the next autosave saved the truncated one.
+function escAttr(s){
+  return escText(s).replace(/"/g, "&quot;");
+}
+
 function subgroupOptions(c, sel){
-  let o = `<option value="${c.key}">This fund only</option>`;
-  c.subgroups.forEach(s=>{ o += `<option value="${s.id}" ${sel==s.id?'selected':''}>${s.label}</option>`; });
+  let o = `<option value="${escAttr(c.key)}" title="The fund itself, not one of its sub-accounts">General</option>`;
+  c.subgroups.forEach(s=>{ o += `<option value="${escAttr(s.id)}" ${sel==s.id?'selected':''}>${escText(s.label)}</option>`; });
   return o;
 }
 
@@ -461,8 +475,8 @@ function fundCellHtml(c, data){
     const grpNum = (data.dev_group_number != null && data.dev_group_number !== "")
       ? data.dev_group_number
       : numberForDevGroupId(data.dev_group_id || "");
-    return `<input class="field amt num mono" data-fid="${c.key}" inputmode="decimal" value="${v}">`
-         + `<span class="devgrp-wrap"><input class="field devgrp num mono" inputmode="numeric" placeholder="grp#" title="Development group number" value="${grpNum}"></span>`;
+    return `<div class="fc fc-dev"><input class="field amt num mono" data-fid="${escAttr(c.key)}" inputmode="decimal" aria-label="${escAttr(c.label)}" value="${escAttr(v)}">`
+         + `<span class="devgrp-wrap"><input class="field devgrp num mono" inputmode="numeric" placeholder="grp#" title="Development group number" aria-label="Development group number" value="${escAttr(grpNum)}"></span></div>`;
   }
   if(c.subgroups && c.subgroups.length){
     // Generic subgroup picker: this fund has real sub-account funds (e.g.
@@ -471,19 +485,19 @@ function fundCellHtml(c, data){
     // cashier had typed it in that subgroup's own column — not a tag
     // alongside the parent, since these are independent real funds with
     // their own balances.
-    return `<input class="field amt num mono" data-fid="${targetKey}" inputmode="decimal" value="${v}">`
-         + `<select class="field--select subgrp-select">${subgroupOptions(c, targetKey===c.key?'':targetKey)}</select>`;
+    return `<div class="fc fc-sub"><input class="field amt num mono" data-fid="${escAttr(targetKey)}" inputmode="decimal" aria-label="${escAttr(c.label)}" value="${escAttr(v)}">`
+         + `<select class="field--select subgrp-select" title="Which ${escAttr(c.label)} account this amount goes to" aria-label="${escAttr(c.label)} account">${subgroupOptions(c, targetKey===c.key?'':targetKey)}</select></div>`;
   }
-  return `<input class="field amt num mono" data-fid="${c.key}" inputmode="decimal" value="${v}">`;
+  return `<input class="field amt num mono" data-fid="${escAttr(c.key)}" inputmode="decimal" aria-label="${escAttr(c.label)}" value="${escAttr(v)}">`;
 }
 
 function cellHtml(colKey, data, receiptValue){
   switch(colKey){
     case "__rownum": return `<span class="rownum-txt"></span>`;
-    case "__name": return `<input class="field cname" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="name…" value="${data.name||''}">`
-                        + `<input type="hidden" class="mid" value="${data.mid||''}"><div class="ac-box"></div>`;
-    case "__receipt": return `<input class="field rcpt mono" value="${(data.rcpt!=null?data.rcpt:receiptValue)||''}">`;
-    case "__manual_total": return `<input class="field mtotal num mono" inputmode="decimal" placeholder="0.00" value="${data.manual_total||''}">`;
+    case "__name": return `<input class="field cname" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="name…" aria-label="Contributor name" value="${escAttr(data.name||'')}">`
+                        + `<input type="hidden" class="mid" value="${escAttr(data.mid||'')}"><div class="ac-box"></div>`;
+    case "__receipt": return `<input class="field rcpt mono" aria-label="Receipt number" value="${escAttr((data.rcpt!=null?data.rcpt:receiptValue)||'')}">`;
+    case "__manual_total": return `<input class="field mtotal num mono" inputmode="decimal" placeholder="0.00" aria-label="Envelope total" value="${escAttr(data.manual_total||'')}">`;
     case "__channel": return `<select class="field--select chan"><option value="CASH">Cash</option><option value="BANK" ${data.chan==='BANK'?'selected':''}>Bank</option></select>`;
     default: {
       const c = COLS.find(x=>x.key===colKey);
@@ -683,6 +697,7 @@ function wireRowEvents(tr){
       midI.value = ""; clearTimeout(timer);
       const q = nameI.value.trim();
       flagDuplicateName(tr);
+      flagDuplicateReceipt();
       markDirtyAndSave();
       if(q.length < 2){ hideBox(); return; }
       const mySeq = ++reqSeq;
@@ -727,6 +742,7 @@ function wireRowEvents(tr){
   if(rcptI){
     rcptI.addEventListener("input", ()=>{
       tr.dataset.rcptOverridden = "1";
+      delete tr.dataset.serverDup;
       resequenceFrom(tr);
       flagDuplicateReceipt();
       markDirtyAndSave();
@@ -817,24 +833,36 @@ function flagDuplicateReceipt(){
   const seen = {};
   document.querySelectorAll("#envBody tr").forEach(tr=>{
     const v = (tr.querySelector(".rcpt").value || "").trim();
-    if(v){ seen[v] = (seen[v]||0) + 1; }
+    if(v && rowIsActive(tr)){ seen[v] = (seen[v]||0) + 1; }
   });
   document.querySelectorAll("#envBody tr").forEach(tr=>{
     const v = (tr.querySelector(".rcpt").value || "").trim();
-    tr.classList.toggle("row-dup-receipt", !!v && seen[v] > 1);
+    // Only rows that will actually be submitted can clash; a spare blank row
+    // holding a pre-filled number is dropped at submit.
+    const clash = !!v && seen[v] > 1 && rowIsActive(tr);
+    tr.classList.toggle("row-dup-receipt", clash || !!tr.dataset.serverDup);
   });
   updateBlockingState();
 }
 
-function flagDuplicateName(tr){
-  const cell = tr.querySelector('[data-col="__name"]'); if(!cell) return;
-  let flag = cell.querySelector(".dup-flag");
-  const name = tr.querySelector(".cname").value.trim().toLowerCase();
-  let dup = false;
-  if(name){ document.querySelectorAll("#envBody tr").forEach(o=>{
-    if(o !== tr && o.querySelector(".cname").value.trim().toLowerCase() === name) dup = true; }); }
-  if(dup){ if(!flag){ flag = document.createElement("span"); flag.className = "dup-flag"; flag.textContent = "dup?"; cell.appendChild(flag); } }
-  else if(flag){ flag.remove(); }
+// Marks every row whose name appears more than once. It used to look only at
+// the row being typed in, so the FIRST of two matching rows never showed the
+// hint, and clearing one left a stale "dup?" on the other.
+function flagDuplicateName(){
+  const rows = Array.from(document.querySelectorAll("#envBody tr"));
+  const key = tr => normName(tr.querySelector(".cname") ? tr.querySelector(".cname").value : "");
+  const count = {};
+  rows.forEach(tr=>{ const k = key(tr); if(k) count[k] = (count[k]||0) + 1; });
+  rows.forEach(tr=>{
+    const cell = tr.querySelector('[data-col="__name"]'); if(!cell) return;
+    let flag = cell.querySelector(".dup-flag");
+    const dup = count[key(tr)] > 1;
+    if(dup && !flag){
+      flag = document.createElement("span"); flag.className = "dup-flag"; flag.textContent = "dup?";
+      flag.title = "This name appears on another row too. Fine if they gave two envelopes.";
+      cell.appendChild(flag);
+    } else if(!dup && flag){ flag.remove(); }
+  });
 }
 
 // ===========================================================================
@@ -843,6 +871,20 @@ function flagDuplicateName(tr){
 // DECIMAL(12, 2) stores at most 10 digits before the decimal point.
 // Anything larger is what made autosave raise
 // "Out of range value for column 'manual_total'" and Submit fail.
+// Cashiers often type thousands separators ("1,500"). The server already
+// strips them (posting._amount), but parseFloat("1,500") is 1 — so a row
+// keyed with commas showed "Total 1 doesn't match …" and the column totals
+// were wrong. Every on-screen sum goes through parseAmt instead.
+function parseAmt(raw){
+  const s = String(raw == null ? "" : raw).replace(/[,\s]/g, "");
+  if(!s) return NaN;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+function fmtAmt(n){
+  return (Math.round(n * 100) / 100).toLocaleString(undefined, {maximumFractionDigits: 2});
+}
+
 function amountTooBig(raw){
   let s = String(raw == null ? "" : raw).replace(/[,\s]/g, "").trim();
   if(!s) return false;
@@ -868,6 +910,26 @@ function rowIsActive(tr){
   return !!name;
 }
 
+// A row with money on it but no name. The server treats a nameless row as an
+// unused spare and DELETES it when the batch is submitted (see
+// batches.drop_empty_rows), so an envelope keyed without its name used to
+// vanish at submit with no warning. Flag it instead.
+function rowHasMoneyButNoName(tr){
+  if(rowIsActive(tr)) return false;
+  const mt = tr.querySelector(".mtotal");
+  if(mt && parseAmt(mt.value)) return true;
+  return Object.values(currentAmounts(tr)).some(v => parseAmt(v));
+}
+
+// Recomputing the footer and summary walks every row, so it is coalesced to
+// once per frame: validating a 200-row sheet on load used to rebuild the
+// footer hundreds of times over (each rowTotal and each problem message did).
+let totalsFrame = 0;
+function scheduleTotals(){
+  if(totalsFrame) return;
+  totalsFrame = requestAnimationFrame(()=>{ totalsFrame = 0; updateTotals(); });
+}
+
 function rowTotal(tr){
   // Still computed for the background Total-vs-fund-amounts check
   // (validateRow) and the running summary — there just isn't a visible
@@ -880,9 +942,9 @@ function rowTotal(tr){
   // and — the original bug — a fund that was never shown in the first
   // place would make its total look like 0 rather than what was saved.
   let t = 0;
-  Object.values(currentAmounts(tr)).forEach(v=>{ const n = parseFloat(v); if(!isNaN(n)) t += n; });
-  updateTotals();
-  return t;
+  Object.values(currentAmounts(tr)).forEach(v=>{ const n = parseAmt(v); if(!isNaN(n)) t += n; });
+  scheduleTotals();
+  return Math.round(t * 100) / 100;
 }
 
 function escText(s){
@@ -894,12 +956,20 @@ function escText(s){
 function validateRow(tr){
   tr.classList.remove("row-mismatch", "row-bad-group");
   if(!rowHasOversizedAmount(tr)) delete tr.dataset.amountTooBig;
-  if(!rowIsActive(tr)){ updateBlockingState(); return true; }
+  if(!rowIsActive(tr)){
+    const orphan = rowHasMoneyButNoName(tr);
+    tr.classList.toggle("row-mismatch", orphan);
+    updateBlockingState(); return !orphan;
+  }
   const computed = rowTotal(tr);
   const mtotalI = tr.querySelector(".mtotal");
-  const manual = mtotalI ? parseFloat(mtotalI.value) : NaN;
+  const manual = mtotalI ? parseAmt(mtotalI.value) : NaN;
   const rcpt = (tr.querySelector(".rcpt").value || "").trim();
-  let bad = !rcpt || isNaN(manual) || Math.abs(manual - computed) >= 0.01 || rowHasOversizedAmount(tr);
+  // computed <= 0 mirrors the server's "Enter at least one fund amount."
+  // (batches.validate_row): a name with a 0 total and no fund amounts used
+  // to pass here and only fail after Submit had already left the page.
+  let bad = !rcpt || isNaN(manual) || computed <= 0 ||
+            Math.abs(manual - computed) >= 0.01 || rowHasOversizedAmount(tr);
   if(bad) tr.classList.add("row-mismatch");
     // Typed group must resolve to a known DevelopmentGroup before
     // Submit — empty is fine (group is optional); a non-matching hint is not.
@@ -925,13 +995,17 @@ function rowProblemMessages(tr){
   } else if(tr.classList.contains("row-mismatch")){
     const computed = rowTotal(tr);
     const mtotalI = tr.querySelector(".mtotal");
-    const manual = mtotalI ? parseFloat(mtotalI.value) : NaN;
+    const manual = mtotalI ? parseAmt(mtotalI.value) : NaN;
     const rcpt = (tr.querySelector(".rcpt").value || "").trim();
-    if(!rcpt) msgs.push("Enter a receipt number.");
+    if(!rowIsActive(tr)) msgs.push("Enter the contributor's name — a row without a name is discarded when you submit.");
+    else if(!rcpt) msgs.push("Enter a receipt number.");
+    else if(computed <= 0) msgs.push("Enter at least one fund amount.");
     else if(isNaN(manual)) msgs.push("Enter the total written on the envelope.");
-    else msgs.push(`Total ${manual.toLocaleString()} doesn't match the fund amounts entered (${computed.toLocaleString()}).`);
+    else msgs.push(`Total ${fmtAmt(manual)} doesn't match the fund amounts entered (${fmtAmt(computed)}).`);
   }
-  if(tr.classList.contains("row-dup-receipt")){
+  if(tr.dataset.serverDup){
+    msgs.push(tr.dataset.serverDup);
+  } else if(tr.classList.contains("row-dup-receipt")){
     msgs.push("Receipt number is used by another row.");
   }
   if(tr.classList.contains("row-bad-group")){
@@ -964,7 +1038,7 @@ function updateBlockingState(){
     panel.innerHTML =
       `<p class="row-errors-head">⚠ ${problems.length} row${problems.length===1?"":"s"} need${problems.length===1?"s":""} fixing before you can submit:</p>` +
       "<ul>" + problems.map(p =>
-        `<li><b>Row ${p.row}</b> (${escText(p.name)}): ${p.msgs.map(escText).join(" ")}</li>`
+        `<li><a data-row="${p.row}" role="button" tabindex="0"><b>Row ${p.row}</b></a> (${escText(p.name)}): ${p.msgs.map(escText).join(" ")}</li>`
       ).join("") + "</ul>";
     panel.style.display = "block";
     btn.disabled = true;
@@ -977,6 +1051,30 @@ function updateBlockingState(){
   if(blockedReason) btn.disabled = true;
 }
 
+// "Row 12" in the problems list jumps to that row and puts the cursor in it.
+function goToRow(n){
+  const tr = document.querySelectorAll("#envBody tr")[n - 1];
+  if(!tr) return;
+  tr.scrollIntoView({behavior:"smooth", block:"center"});
+  const target = tr.querySelector(".cname") && !tr.querySelector(".cname").value.trim()
+    ? tr.querySelector(".cname")
+    : (tr.querySelector(".mtotal") || tr.querySelector("input,select"));
+  if(target) setTimeout(()=>target.focus({preventScroll:true}), 250);
+  tr.classList.remove("row-flash"); void tr.offsetWidth; tr.classList.add("row-flash");
+}
+(function(){
+  const panel = document.getElementById("rowErrorsPanel");
+  const go = e=>{
+    const a = e.target.closest("a[data-row]");
+    if(!a) return;
+    if(e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    goToRow(parseInt(a.dataset.row, 10));
+  };
+  panel.addEventListener("click", go);
+  panel.addEventListener("keydown", go);
+})();
+
 function renumber(){
   let n = 0;
   document.querySelectorAll("#envBody tr").forEach(tr=>{
@@ -988,16 +1086,20 @@ function renumber(){
 }
 
 function updateTotals(){
+  if(totalsFrame){ cancelAnimationFrame(totalsFrame); totalsFrame = 0; }
   const colSum = {}; let grand = 0, manualSum = 0, filledRows = 0;
   COLS.forEach(c=>colSum[c.key] = 0);
   document.querySelectorAll("#envBody tr").forEach(tr=>{
-    tr.querySelectorAll(".amt").forEach(i=>{
-      const v = parseFloat(i.value);
-      if(!isNaN(v)){ const dk = displayKeyFor(i.dataset.fid);
+    // currentAmounts, not just the inputs on screen: an amount under a fund
+    // whose column is hidden is still on the envelope and still gets posted,
+    // so it belongs in the grand total and on the Submit button.
+    Object.entries(currentAmounts(tr)).forEach(([fid, raw])=>{
+      const v = parseAmt(raw);
+      if(!isNaN(v)){ const dk = displayKeyFor(fid);
         colSum[dk] = (colSum[dk]||0) + v; grand += v; }
     });
     const mt = tr.querySelector(".mtotal");
-    const mv = mt ? parseFloat(mt.value) : NaN;
+    const mv = mt ? parseAmt(mt.value) : NaN;
     if(!isNaN(mv)) manualSum += mv;
     if(rowIsActive(tr)) filledRows++;
   });
@@ -1006,20 +1108,26 @@ function updateTotals(){
   visibleOrderedColumns().forEach(c=>{
     const td = document.createElement("td"); td.dataset.col = c.key;
     if(c.key === "__name"){ td.className = "foot-label meta-cell"; td.textContent = "Column totals"; }
-    else if(c.key === "__manual_total"){ td.className = "num mono foot-grand"; td.textContent = manualSum ? manualSum.toLocaleString() : ""; }
-    else if(!c.key.startsWith("__")){ td.className = "num mono"; td.textContent = colSum[c.key] ? colSum[c.key].toLocaleString() : ""; }
+    else if(c.key === "__manual_total"){ td.className = "num mono foot-grand"; td.textContent = manualSum ? fmtAmt(manualSum) : ""; }
+    else if(!c.key.startsWith("__")){ td.className = "num mono"; td.textContent = colSum[c.key] ? fmtAmt(colSum[c.key]) : ""; }
     foot.appendChild(td);
   });
   foot.appendChild(document.createElement("td"));
   applyPinLeftOffsets();
 
   document.getElementById("esRows").textContent = filledRows;
-  document.getElementById("esTotal").textContent = grand.toLocaleString();
+  document.getElementById("esTotal").textContent = fmtAmt(grand);
+  // The envelopes' own written totals vs. what has been spread across the
+  // funds — the one number a counter checks against the cash in hand.
+  const esManual = document.getElementById("esManual");
+  if(esManual) esManual.textContent = fmtAmt(manualSum);
+  const esManualWrap = document.getElementById("esManualWrap");
+  if(esManualWrap) esManualWrap.classList.toggle("es-off", Math.abs(manualSum - grand) >= 0.01);
   const ef = document.getElementById("esFunds"); ef.innerHTML = "";
-  COLS.forEach(c=>{ if(colSum[c.key] > 0){ const s = document.createElement("span"); s.className = "es-fund";
-    s.innerHTML = `<b>${c.label}</b> ${colSum[c.key].toLocaleString()}`; ef.appendChild(s); } });
+  COLS.forEach(c=>{ if(colSum[c.key] !== 0 && colSum[c.key] != null){ const s = document.createElement("span"); s.className = "es-fund";
+    s.innerHTML = `<b>${escText(c.label)}</b> ${fmtAmt(colSum[c.key])}`; ef.appendChild(s); } });
   const st = document.getElementById("saveTotal");
-  if(st) st.textContent = grand ? ("· KSh " + grand.toLocaleString()) : "";
+  if(st) st.textContent = grand ? ("· KSh " + fmtAmt(grand)) : "";
 }
 
 function inheritFrom(prev){
@@ -1103,10 +1211,12 @@ function collectPayload(){
       line_no: i + 1, receipt_no: d.rcpt, receipt_no_overridden: d.rcpt_overridden,
       contributor_name: d.name, member_id: d.mid || null, phone: d.phone,
       channel: d.chan, dev_group_id: d.dev_group_id || null,
+      dev_group_number: d.dev_group_number,
       manual_total: d.manual_total, amounts: d.amounts,
     });
   });
-  return {batch_id: currentBatchId, date: document.getElementById("sabDate").value, rows};
+  return {batch_id: currentBatchId, client_token: CLIENT_TOKEN,
+          date: document.getElementById("sabDate").value, rows};
 }
 
 function setSaveStatus(state, when){
@@ -1140,36 +1250,51 @@ document.getElementById("blockedRetryBtn").addEventListener("click", ()=>{
   saveNow();
 });
 
+// Bumped on every edit. A save only clears `dirty` if nothing was typed
+// while it was in flight — otherwise those keystrokes were not in the
+// payload, and clearing the flag meant the heartbeat never sent them.
+let editSeq = 0;
 function markDirtyAndSave(){
-  dirty = true;
+  dirty = true; editSeq++;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 1500);
 }
 
-function saveNow(){
-  const run = saveTail.then(() => performSave());
+function saveNow(force){
+  const run = saveTail.then(() => performSave(force));
   // A failed save must not stall every later one.
   saveTail = run.then(() => false, () => false);
   return run;
 }
 
-async function performSave(){
+async function performSave(force){
+  // Nothing changed since the last save: don't send anything. Building the
+  // blank sheet on page load also passes through markDirtyAndSave, and that
+  // timer used to fire anyway — so just OPENING this page created an empty
+  // draft batch (with five pre-numbered blank rows) in the Review Queue.
+  if(!dirty && !force) return true;
   const dateNow = document.getElementById("sabDate").value;
   if(blockedReason && dateNow === blockedForDate) return false;   // known permanent block, unchanged
   if(!navigator.onLine){ setSaveStatus("offline"); return false; }
   saving = true;
   setSaveStatus("saving");
   try{
+    const seqAtSend = editSeq;
     const payload = collectPayload();
     const r = await fetch(autosaveUrl, {
       method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF},
       body: JSON.stringify(payload),
+      // Lets a save started just before the tab closes still reach the
+      // server (browsers cap keepalive bodies at 64 KB; a bigger sheet
+      // simply saves as a normal request).
+      keepalive: JSON.stringify(payload).length < 60000,
     });
     let d = null;
     try{ d = await r.json(); }catch(e){ d = null; }
     if(d && d.ok){
       currentBatchId = d.batch_id;
-      dirty = false;
+      rememberBatchInUrl();
+      dirty = editSeq !== seqAtSend;
       blockedReason = null; blockedForDate = null;
       hideBlockedBanner();
       applyServerErrors(d.errors || {});
@@ -1196,6 +1321,19 @@ async function performSave(){
   }
 }
 
+// Once the sheet has a batch, make the address bar point at it. A refresh, a
+// bookmark or reopening the tab then resumes THIS draft, even after the
+// Sabbath date was changed (the plain /envelopes/ledger/ address looks the
+// draft up by last Saturday's date, so a draft moved to another date
+// seemed to vanish on refresh).
+function rememberBatchInUrl(){
+  if(!currentBatchId || !window.history || !history.replaceState) return;
+  const pill = document.getElementById("batchPill");
+  if(pill && pill.hidden){ pill.textContent = "Draft #" + currentBatchId; pill.hidden = false; }
+  const want = editUrlBase + currentBatchId + "/";
+  if(location.pathname !== want) history.replaceState(null, "", want);
+}
+
 function applyServerErrors(errors){
   // server-side errors (e.g. a receipt another open batch claimed) layer on
   // top of the client's own instant checks — merged, not replacing them
@@ -1203,30 +1341,47 @@ function applyServerErrors(errors){
     const e = errors[i + 1];
     if(e && e.code === "AMOUNT_TOO_LARGE") tr.dataset.amountTooBig = e.detail || "1";
     else delete tr.dataset.amountTooBig;
+    // The server's reason (e.g. "Already claimed by another open batch
+    // (#12)") goes to the problems panel below the table, like every other
+    // row problem. It used to be written into the narrow receipt cell, and
+    // never removed again once the clash was fixed.
     if(e && e.code === "DUPLICATE_RECEIPT"){
       tr.classList.add("row-dup-receipt");
-      let note = tr.querySelector(".row-err-server");
-      if(!note){
-        note = document.createElement("div"); note.className = "row-err row-err-server";
-        const anchor = tr.querySelector(".rcpt").closest("td");
-        anchor.appendChild(note);
-      }
-      note.textContent = e.detail;
+      tr.dataset.serverDup = e.detail || "Receipt number is already in use.";
+    } else if(tr.dataset.serverDup){
+      delete tr.dataset.serverDup;
+      flagDuplicateReceipt();
     }
   });
   updateBlockingState();
 }
 
+// The last-chance save as the page goes away. It may run while the sheet's
+// very first save is still in flight (no batch id yet); the server treats a
+// save carrying this page's CLIENT_TOKEN as the batch that token already
+// created (EnvelopeBatchAutosaveView), so this carries the newest rows into
+// that batch instead of forking a hidden duplicate. If the page is
+// restored from the back/forward cache afterwards, reload so it picks up the
+// batch id it never heard about.
+let beaconMadeBatch = false;
 function beaconSave(){
   if(!dirty) return;
+  clearTimeout(saveTimer);
   const payload = collectPayload();
   const form = new URLSearchParams();
   form.set("csrfmiddlewaretoken", CSRF);
   form.set("payload", JSON.stringify(payload));
-  try{ navigator.sendBeacon(autosaveUrl, form); }catch(e){ /* best effort */ }
+  try{
+    if(navigator.sendBeacon(autosaveUrl, form) && !currentBatchId) beaconMadeBatch = true;
+  }catch(e){ /* best effort */ }
 }
 window.addEventListener("pagehide", beaconSave);
-document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState === "hidden") beaconSave(); });
+// Switching tabs leaves the page alive, so save normally (we learn the batch
+// id); only a real unload needs the fire-and-forget beacon.
+document.addEventListener("visibilitychange", ()=>{
+  if(document.visibilityState === "hidden" && dirty){ clearTimeout(saveTimer); saveNow(); }
+});
+window.addEventListener("pageshow", e=>{ if(e.persisted && beaconMadeBatch) location.reload(); });
 window.addEventListener("online", ()=>{ if(dirty) saveNow(); });
 heartbeatTimer = setInterval(()=>{ if(dirty) saveNow(); }, 15000);
 
@@ -1236,12 +1391,18 @@ heartbeatTimer = setInterval(()=>{ if(dirty) saveNow(); }, 15000);
 document.getElementById("submitBtn").addEventListener("click", async ()=>{
   document.querySelectorAll("#envBody tr").forEach(validateRow);
   const btn = document.getElementById("submitBtn");
+  if(!btn.disabled && !Array.from(document.querySelectorAll("#envBody tr")).some(rowIsActive)){
+    notify("Add at least one contributor before submitting.", "error");
+    const first = document.querySelector("#envBody .cname");
+    if(first) first.focus();
+    return;
+  }
   if(btn.disabled){
     document.getElementById("rowErrorsPanel").scrollIntoView({behavior:"smooth", block:"center"});
     return;
   }
   clearTimeout(saveTimer);
-  const saved = await saveNow();
+  const saved = await saveNow(true);
   document.querySelectorAll("#envBody tr").forEach(validateRow);
   if(saved !== true || !currentBatchId || btn.disabled){
     if(saved === true && !currentBatchId) setSaveStatus("error");
@@ -1271,7 +1432,7 @@ function renderPinGrid(){
     const hidden = layout.hidden.indexOf(key) > -1;
     const pinned = layout.pinned.indexOf(key) > -1;
     const row = document.createElement("div"); row.className = "cp-pin-row";
-    row.innerHTML = `<span class="cp-pin-label">${def.label}</span>`;
+    row.innerHTML = `<span class="cp-pin-label">${escText(def.label)}</span>`;
     if(def.hideable !== false){
       const hideCb = document.createElement("label"); hideCb.className = "u-inline-flex u-xs";
       hideCb.innerHTML = `<input type="checkbox" ${hidden?"":"checked"}> shown`;
@@ -1367,7 +1528,7 @@ document.getElementById("exportGridBtn")?.addEventListener("click", async ()=>{
     document.body.appendChild(a); a.click(); a.remove();
     URL.revokeObjectURL(url);
   }catch(e){
-    alert("Could not download the sheet. Try again, or copy the rows by hand.");
+    notify("Could not download the sheet. Try again, or copy the rows by hand.", "error");
   }finally{
     btn.disabled = false; btn.textContent = prev;
   }
@@ -1378,7 +1539,7 @@ document.getElementById("exportGridBtn")?.addEventListener("click", async ()=>{
   const wrap = document.getElementById("xlWrap");
   if(wrap) wrap.addEventListener("scroll", hideBoxes);
   window.addEventListener("scroll", hideBoxes, {passive:true});
-  window.addEventListener("resize", ()=>{ hideBoxes(); syncLedgerStickyOffsets(); });
+  window.addEventListener("resize", ()=>{ hideBoxes(); syncLedgerStickyOffsets(); applyPinLeftOffsets(); });
 })();
 
 // Keep thead / entry-toolbar stuck under the app topbar on PAGE scroll.
@@ -1390,7 +1551,10 @@ function syncLedgerStickyOffsets(){
   const topbar = document.querySelector(".topbar");
   const toolbar = document.querySelector(".entry-toolbar");
   const topbarH = topbar ? Math.ceil(topbar.getBoundingClientRect().height) : 0;
-  const toolbarH = toolbar ? Math.ceil(toolbar.getBoundingClientRect().height) : 0;
+  // On a phone the toolbar is not sticky (it would cover a third of the
+  // screen), so the header must not leave room for it.
+  const toolbarSticks = toolbar && getComputedStyle(toolbar).position === "sticky";
+  const toolbarH = toolbarSticks ? Math.ceil(toolbar.getBoundingClientRect().height) : 0;
   document.documentElement.style.setProperty("--ledger-topbar-h", topbarH + "px");
   document.documentElement.style.setProperty("--ledger-toolbar-h", toolbarH + "px");
   document.documentElement.style.setProperty("--ledger-head-top", (topbarH + toolbarH) + "px");
@@ -1426,7 +1590,21 @@ if(addCountEl){
     if(e.key === "Enter"){ e.preventDefault(); addRows(addRowCount()); }
   });
 }
-document.getElementById("sabDate").addEventListener("change", markDirtyAndSave);
+// Changing the date of a sheet that has nothing on it yet opens that date's
+// own sheet instead, so an earlier draft for it is resumed rather than a new
+// empty one started. A sheet with entries moves to the new date as before.
+document.getElementById("sabDate").addEventListener("change", e=>{
+  const v = e.target.value;
+  const hasContent = Array.from(document.querySelectorAll("#envBody tr")).some(tr=>{
+    const d = readRow(tr);
+    return d.name || d.manual_total || Object.keys(d.amounts).length;
+  });
+  if(!currentBatchId && !hasContent && v){
+    location.href = editUrlBase + "?date=" + encodeURIComponent(v);
+    return;
+  }
+  markDirtyAndSave();
+});
 
 // ===========================================================================
 // Boot
@@ -1465,6 +1643,9 @@ async function seedReceipt(){
         name: r.contributor_name, mid: r.member_id || "", phone: r.phone,
         rcpt: r.receipt_no, rcpt_overridden: r.receipt_no_overridden,
         chan: r.channel, manual_total: r.manual_total, dev_group_id: r.dev_group_id || "",
+        // what was typed, so a number that matched no group is still shown
+        // (and still flagged) after a reload instead of quietly vanishing
+        dev_group_number: r.dev_group_number || "",
         amounts: r.amounts,
       }));
     });
@@ -1489,7 +1670,13 @@ async function seedReceipt(){
 function rebuildHeaderOnly(){
   // same header/colgroup construction as rebuildTable(), without touching
   // the body — used when rows were already hydrated from INITIAL_ROWS
-  const cols = visibleOrderedColumns();
+  buildHeader(visibleOrderedColumns());
+  syncTemplateLink();
+}
+
+// The one place the <colgroup> and header row are built (rebuildTable and
+// rebuildHeaderOnly used to carry two copies of this that had drifted).
+function buildHeader(cols){
   const colgroup = document.getElementById("envColgroup");
   const head = document.getElementById("headRow");
   colgroup.innerHTML = ""; head.innerHTML = "";
@@ -1499,12 +1686,18 @@ function rebuildHeaderOnly(){
     colgroup.appendChild(col);
     const th = document.createElement("th");
     th.className = "colhead"; th.dataset.key = c.key; th.draggable = true;
+    th.scope = "col";
+    // Fund names are long and columns narrow: the label wraps to two lines,
+    // and the full name is always on hover.
+    th.title = c.label;
     const lbl = document.createElement("span"); lbl.className = "colhead-lbl"; lbl.textContent = c.label;
     th.appendChild(lbl);
     if(c.hideable !== false){
       const pinBtn = document.createElement("button"); pinBtn.type="button"; pinBtn.className="colhead-pin";
       const pinned = layout.pinned.indexOf(c.key) > -1;
       pinBtn.title = pinned ? "Unpin column" : "Pin column"; pinBtn.textContent = pinned ? "📌" : "📍";
+      pinBtn.setAttribute("aria-label", (pinned ? "Unpin " : "Pin ") + c.label);
+      pinBtn.classList.toggle("is-pinned", pinned);
       pinBtn.addEventListener("click", (e)=>{ e.stopPropagation(); togglePin(c.key); });
       th.appendChild(pinBtn);
     }
@@ -1518,7 +1711,6 @@ function rebuildHeaderOnly(){
     head.appendChild(th);
   });
   const rmTh = document.createElement("th"); rmTh.className = "rm-col"; head.appendChild(rmTh);
-  syncTemplateLink();
 }
 </script>
 
@@ -1535,31 +1727,46 @@ function rebuildHeaderOnly(){
 .xl-wrap{overflow-x:auto;overflow-y:visible;border:1px solid var(--line);border-radius:8px;-webkit-overflow-scrolling:touch;position:relative}
 .xl-grid{border-collapse:separate;border-spacing:0;table-layout:fixed;min-width:max-content}
 .xl-grid th,.xl-grid td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0;overflow:hidden}
+/* The shared table style (app.css: table:is(.ledger,.table) td) is more
+   specific than .xl-grid td, so its .62rem .9rem cell padding was winning:
+   every row was ~60px tall and a 78px fund column left only ~49px for the
+   amount, clipping the group-number box and sub-account picker. */
+table.xl-grid tbody td{padding:0}
+table.xl-grid tbody td.rownum{padding:0 .2rem}
 /* thead sticks under the toolbar via pinLedgerHead() translateY (page scroll);
    position:sticky + left still pins identity columns during horizontal scroll */
-.xl-grid thead th{position:sticky;top:0;z-index:5;background:var(--accent,#1f5f4f);color:#fff;padding:.25rem .35rem;
-  font-size:.7rem;white-space:nowrap;text-align:right;cursor:grab;will-change:transform}
+.xl-grid thead th{position:sticky;top:0;z-index:5;background:var(--accent,#1f5f4f);color:#fff;padding:.3rem .4rem .3rem .9rem;
+  font-size:.68rem;line-height:1.15;text-align:right;vertical-align:bottom;cursor:grab;will-change:transform}
+/* Long fund names wrap to two lines instead of being cut off mid-word. */
+.colhead-lbl{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;overflow-wrap:break-word;hyphens:auto}
 .xl-grid thead th.is-page-stuck{box-shadow:0 2px 6px -2px rgba(0,0,0,.25)}
 .xl-grid thead th.dragging{opacity:.5}
 .xl-grid thead th.pinned{z-index:7}
 .colhead-lbl{pointer-events:none}
-.colhead-pin{background:none;border:0;cursor:pointer;font-size:.7rem;padding:0 .15rem;opacity:.85}
+.colhead-pin{position:absolute;top:.2rem;left:.15rem;background:none;border:0;cursor:pointer;font-size:.62rem;padding:0;opacity:0;transition:opacity .15s}
+.colhead:hover .colhead-pin,.colhead-pin:focus-visible,.colhead-pin.is-pinned{opacity:.85}
+.colhead-pin.is-pinned{filter:grayscale(1) brightness(2.2)}
 .colhead-resize{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}
 .xl-grid th.colhead{position:sticky;top:0}
-.xl-grid td .field,.xl-grid td .field--select{border:none;border-radius:0;width:100%;background:transparent;padding:.18rem .3rem;font-size:.78rem;box-shadow:none}
+.xl-grid td .field,.xl-grid td .field--select{border:none;border-radius:0;width:100%;background:transparent;padding:.4rem .4rem;font-size:.8rem;box-shadow:none}
 .xl-grid td .amt,.xl-grid td .mtotal,.xl-grid td .devgrp{text-align:right}
+/* Fund cells that carry a second control (development group number, or a
+   sub-account picker). Amount and group number sit side by side on one line;
+   the sub-account picker sits under the amount. They used to wrap
+   unpredictably and get clipped, and made every row taller. */
+.xl-grid td .fc{display:flex;align-items:stretch;min-width:0}
+.xl-grid td .fc .amt{flex:1 1 auto;min-width:0}
+.xl-grid td .fc-sub{flex-direction:column}
+.xl-grid td .fc-sub .subgrp-select{font-size:.66rem;padding:0 .2rem .1rem;color:var(--muted,#777);border-top:1px dashed var(--line)}
 .xl-grid td .devgrp-wrap{
-  display:inline-flex;align-items:center;justify-content:flex-end;
-  margin-top:.2rem;padding:.15rem .25rem;border-radius:4px;
-  border:1px solid var(--line-strong,#c5d0c8);
+  flex:0 0 2.9rem;display:flex;align-items:center;
+  border-left:1px dashed var(--line-strong,#c5d0c8);
   background:color-mix(in srgb, var(--forest-soft,#e8f2ec) 70%, white);
-  max-width:100%;
 }
 .xl-grid td .devgrp-wrap .devgrp{
-  max-width:3.6rem;border:0!important;background:transparent!important;
-  box-shadow:none!important;padding:.1rem .2rem;margin:0;
+  width:100%;border:0!important;background:transparent!important;
+  box-shadow:none!important;padding:.18rem .2rem;margin:0;font-size:.72rem;
 }
-.xl-grid td .devgrp{max-width:4.2rem}
 .xl-grid td .field:focus{outline:2px solid var(--accent,#1f5f4f);outline-offset:-2px;background:#fff}
 .xl-grid .rownum{text-align:center;color:var(--muted,#888);background:var(--card-head,#faf7f0);font-size:.72rem}
 .xl-grid td.pinned,.xl-grid th.pinned{position:sticky;z-index:4;background:#fff}
@@ -1569,6 +1776,12 @@ function rebuildHeaderOnly(){
 .add-rows-ctl{display:inline-flex;align-items:center;gap:.35rem}
 .add-rows-ctl .field{width:3.6rem;margin:0;padding:.2rem .35rem;text-align:center}
 .xl-grid tr.row-mismatch td,.xl-grid tr.row-dup-receipt td,.xl-grid tr.row-bad-group td{background:var(--danger-soft,#fbeceb) !important}
+.xl-grid tr.row-mismatch td.rownum,.xl-grid tr.row-dup-receipt td.rownum,.xl-grid tr.row-bad-group td.rownum{box-shadow:inset 3px 0 0 var(--danger,#b04a4a);color:var(--danger,#b04a4a);font-weight:700}
+.xl-grid tbody tr:focus-within td{background:color-mix(in srgb, var(--accent-soft,#eef5f2) 60%, white)}
+.xl-grid tbody tr:focus-within td.pinned{background:color-mix(in srgb, var(--accent-soft,#eef5f2) 60%, white)}
+.xl-grid tr.row-flash td{animation:rowflash 1.2s ease-out}
+@keyframes rowflash{0%{background:#fff1c2}100%{}}
+.row-errors-panel li a{color:inherit;text-decoration:underline;cursor:pointer}
 .meta-cell{position:relative}
 .pos-rel{position:relative}
 /* This table-embedded search positions its popup by fixed viewport
@@ -1587,6 +1800,7 @@ function rebuildHeaderOnly(){
 .entry-toolbar .tb-field label{font-size:.72rem;font-weight:600;color:var(--muted,#777);text-transform:uppercase;letter-spacing:.03em}
 .entry-toolbar .tb-field .field{min-width:150px}
 .entry-toolbar .tb-spacer{flex:1}
+.tb-meta{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
 .tb-status{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:var(--muted,#777)}
 .save-dot{width:8px;height:8px;border-radius:50%;background:#ccc;display:inline-block}
 .save-dot.save-saving{background:var(--amber,#b07d2c);animation:pulse 1s infinite}
@@ -1606,6 +1820,11 @@ function rebuildHeaderOnly(){
 .es-funds{display:flex;gap:.4rem;flex-wrap:wrap;flex:1;justify-content:flex-end}
 .es-fund{font-size:.74rem;background:var(--accent-soft,#eef5f2);border-radius:20px;padding:.18rem .6rem;white-space:nowrap}
 .es-fund b{color:var(--accent,#1f5f4f);font-weight:600}
+#esManualWrap.es-off .es-num{color:var(--danger,#b04a4a)}
+.ledger-help{margin:.6rem 0}
+.ledger-help summary{cursor:pointer;font-weight:600;color:var(--accent,#1f5f4f);list-style-position:inside}
+.ledger-help ul{margin:.4rem 0 .4rem 1.1rem;padding:0}
+.ledger-help li{margin:.2rem 0}
 .btn-save{font-weight:600}
 .btn-save:disabled{opacity:.5;cursor:not-allowed}
 .save-total{font-weight:400;opacity:.85;font-size:.85em}
@@ -1621,7 +1840,7 @@ function rebuildHeaderOnly(){
 @media(max-width:760px){
   .entry-summary{gap:1rem}.es-num{font-size:1.15rem}
   .es-funds{justify-content:flex-start;width:100%}
-  .entry-toolbar{gap:.6rem}
+  .entry-toolbar{gap:.6rem;position:static}
   .entry-toolbar .tb-field{flex:1 1 100%}
   .entry-toolbar .tb-field .field{min-width:0;width:100%}
   .entry-toolbar .tb-spacer{display:none}
@@ -1629,6 +1848,7 @@ function rebuildHeaderOnly(){
   .entry-actions .btn{width:100%;padding:.6rem}
   .xl-grid td .field,.xl-grid td .field--select{padding:.45rem .3rem;min-height:40px;font-size:.82rem}
   .cp-grid{grid-template-columns:1fr 1fr}
+  .xl-grid td .fc-sub .subgrp-select{min-height:0;padding:.1rem .3rem}
   .cp-item{min-height:34px}
 }
 </style>
