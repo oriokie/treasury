@@ -5,6 +5,7 @@ import re
 from unittest import mock
 
 from django.contrib.auth.models import Group, User
+from django.contrib.messages import get_messages
 from django.test import Client, TestCase
 from django.urls import reverse
 
@@ -127,6 +128,23 @@ class ClaimTests(ClaimFixture):
             self.assertContains(r, "If those details match")
         send_sms.assert_not_called()
         self.assertFalse(PortalClaimCode.objects.exists())
+
+    def test_wrong_code_answers_the_same_for_a_member_and_for_no_one(self, send_sms):
+        def wrong_code_responses(phone, name):
+            c = Client()
+            c.post(reverse("portal_claim_start"), {"phone": phone, "name": name})
+            out = []
+            for _ in range(PortalClaimCode.MAX_VERIFY_ATTEMPTS):
+                r = c.post(reverse("portal_claim_verify"), {
+                    "code": "000000", "new_password": "x", "confirm_password": "x"})
+                out.append((r.status_code, r.get("Location"),
+                            [m.message for m in get_messages(r.wsgi_request)]))
+            return out
+        real = wrong_code_responses("0790301470", "Ruth Momanyi")
+        nobody = wrong_code_responses("0700999999", "Nobody Here")
+        if self._code(send_sms) == "000000":
+            self.skipTest("the issued code happened to be 000000")
+        self.assertEqual(real, nobody)
 
     def test_member_with_a_login_cannot_claim_again(self, send_sms):
         portal_svc.invite(self.ruth)
