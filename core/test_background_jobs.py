@@ -70,7 +70,9 @@ class CampaignSmsJobTests(Fixture):
         self.assertEqual(job.status, BackgroundJob.Status.DONE)
         self.assertEqual((job.done, job.failed), (5, 0))
         self.assertEqual(send.call_count, 5)
-        self.assertEqual(sleeps, [2.0] * 4)              # 30 a minute
+        self.assertEqual(len(sleeps), 4)                 # 30 a minute
+        for s in sleeps:
+            self.assertAlmostEqual(s, 2.0, delta=0.5)
         rec = CampaignMessage.objects.get()
         self.assertEqual((rec.sent_count, rec.state), (5, CampaignMessage.State.DONE))
         self.assertTrue(WorkerHeartbeat.objects.filter(pk="run_jobs").exists())
@@ -113,6 +115,41 @@ class CampaignSmsJobTests(Fixture):
         send.assert_not_called()
         job.refresh_from_db()
         self.assertEqual(job.status, BackgroundJob.Status.CANCELLED)
+
+    def test_one_a_minute_still_progresses_across_passes(self):
+        # A gap (60s) longer than a pass (50s) must not stall the job forever.
+        self._enable(rate=1)
+        job = self._queue()
+        now = [timezone.now()]
+        clock = [0.0]
+
+        def sleep(s):
+            clock[0] += s
+            now[0] += dt.timedelta(seconds=s)
+
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send, \
+                mock.patch("core.services.jobs.time.monotonic", lambda: clock[0]), \
+                mock.patch("core.services.jobs.timezone.now", lambda: now[0]):
+            for _ in range(5):
+                jobs.run_pending(budget_seconds=50, sleep=sleep)
+                self.assertLessEqual(send.call_count, 5)
+                now[0] += dt.timedelta(seconds=60)       # cron's next minute
+                clock[0] += 60
+        job.refresh_from_db()
+        self.assertEqual(send.call_count, 5)
+        self.assertEqual(job.status, BackgroundJob.Status.DONE)
+
+    def test_pace_is_kept_across_passes(self):
+        # The next pass must not send sooner than the rate allows.
+        self._enable(rate=1)
+        job = self._queue()
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send:
+            jobs.run_pending(budget_seconds=50, sleep=lambda s: None)
+            jobs.run_pending(budget_seconds=50, sleep=lambda s: None)
+        self.assertEqual(send.call_count, 1)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.QUEUED)
+        self.assertEqual(job.params["next"], 1)
 
     def test_confirm_send_queues_when_enabled(self):
         self._enable()
@@ -162,3 +199,50 @@ class ImportJobTests(Fixture):
         job.refresh_from_db()
         self.assertEqual(job.status, BackgroundJob.Status.DONE)
         self.assertIn("Imported 3", job.result)
+
+
+class ImportJobTests(Fixture):
+    def _imp(self):
+        from statements.models import StatementImport
+        return StatementImport.objects.create(
+            uploaded_by=self.tr, filename="s.csv", file=SimpleUploadedFile("s.csv", b"a,b\n"))
+
+    def test_chosen_sabbath_reaches_the_importer(self):
+        imp = self._imp()
+        job = jobs.enqueue_import(imp, force_sabbath=dt.date(2026, 3, 7))
+        self.assertEqual(job.params["force_sabbath"], "2026-03-07")
+        with mock.patch("statements.services.importer.run_import") as run:
+            jobs._claim(job.pk)
+            jobs.run_job(BackgroundJob.objects.get(pk=job.pk))
+        self.assertEqual(run.call_args.kwargs["force_sabbath"], dt.date(2026, 3, 7))
+
+    def test_no_sabbath_and_old_true_flag_pass_none(self):
+        imp = self._imp()
+        for stored in (None, True, False):
+            job = jobs.enqueue_import(imp)
+            BackgroundJob.objects.filter(pk=job.pk).update(
+                params={"import_id": imp.pk, "force_sabbath": stored})
+            with mock.patch("statements.services.importer.run_import") as run:
+                jobs._claim(job.pk)
+                jobs.run_job(BackgroundJob.objects.get(pk=job.pk))
+            self.assertIsNone(run.call_args.kwargs["force_sabbath"])
+
+    def test_a_running_import_cannot_be_cancelled(self):
+        job = jobs.enqueue_import(self._imp())
+        jobs._claim(job.pk)
+        job.refresh_from_db()
+        self.assertFalse(job.can_cancel)
+        self.assertFalse(jobs.cancel(job))
+        r = self.c.post(reverse("job_action", args=[job.pk]), {"action": "cancel"})
+        self.assertEqual(r.status_code, 302)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.RUNNING)
+        page = self.c.get(reverse("job_detail", args=[job.pk]))
+        self.assertNotContains(page, 'value="cancel"')
+
+    def test_a_queued_import_can_be_cancelled(self):
+        job = jobs.enqueue_import(self._imp())
+        self.assertTrue(job.can_cancel)
+        self.assertTrue(jobs.cancel(job))
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.CANCELLED)

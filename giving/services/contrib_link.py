@@ -293,6 +293,7 @@ def _book(attempt, receipt):
                 updates.append("department_id")
             if updates:
                 existing.save(update_fields=list(dict.fromkeys(updates)))
+            _credit_directed_pledge(attempt, existing)
             return existing
     txn = Transaction.objects.create(
         date=timezone.localdate(),
@@ -321,7 +322,41 @@ def _book(attempt, receipt):
         handle_new_contribution(txn, credited_member_only=True)
     except Exception:  # noqa: BLE001 — the gift is already on the ledger
         pass
+    _credit_directed_pledge(attempt, txn)
     return txn
+
+
+def _credit_directed_pledge(attempt, txn):
+    """A member who paid a named pledge from the portal said which pledge the
+    money is for, so it is credited to that pledge whatever the church's
+    matching setting for unsolicited gifts (which may only suggest, or be off).
+    Only the part of the gift not already applied is credited, and never more
+    than the pledge still owes."""
+    try:
+        from django.db.models import Sum
+        from pledges.models import Pledge, PledgePayment
+        code = (attempt.code or "").strip()
+        if not code or code == (attempt.member.match_code or ""):
+            return None
+        pledge = Pledge.objects.filter(match_code__iexact=code,
+                                       member_id=attempt.member_id).first()
+        if pledge is None or PledgePayment.objects.filter(
+                pledge=pledge, transaction=txn).exists():
+            return None
+        used = (PledgePayment.objects.filter(transaction=txn)
+                .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+        amount = min(Decimal(attempt.amount), Decimal(txn.amount) - used,
+                     pledge.outstanding)
+        if amount <= 0:
+            return None
+        return PledgePayment.objects.create(
+            pledge=pledge, transaction=txn, amount=amount, date=txn.date,
+            source=PledgePayment.Source.AUTO,
+            note="Paid by the member from the portal")
+    except Exception:  # noqa: BLE001 — the gift is already on the ledger
+        import logging
+        logging.getLogger("treasury").exception("crediting portal pledge payment failed")
+        return None
 
 
 def _notify_incomplete(attempt):

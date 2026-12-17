@@ -56,6 +56,14 @@ class BackgroundJob(models.Model):
     def is_open(self):
         return self.status in self.OPEN
 
+    @property
+    def can_cancel(self):
+        """A send can stop between messages; an import already running
+        cannot be stopped part-way, so only a queued import can be cancelled."""
+        if self.kind == self.Kind.STATEMENT_IMPORT:
+            return self.status == self.Status.QUEUED
+        return self.is_open
+
 
 class WorkerHeartbeat(models.Model):
     """When the background worker last ran. One row, written every run, so a

@@ -214,7 +214,11 @@
       const d=await (await fetch("{% url 'member_search' %}?q="+encodeURIComponent(q))).json();
       list.textContent=""; found={};
       (d.results||[]).forEach(r=>{ if(r.id==={{ member.pk }}) return;
-        const o=document.createElement("option"); o.value=r.name; list.appendChild(o); found[r.name]=r.id; });
+        // Two relatives can share a name, so each option carries something
+        // that tells them apart, and maps to its own member id.
+        const extra=[r.phone, r.dev_group_label].filter(Boolean).join(", ")||("member #"+r.id);
+        const label=r.name+" ("+extra+")";
+        const o=document.createElement("option"); o.value=label; list.appendChild(o); found[label]=r.id; });
       hid.value=found[inp.value]||"";
     },200);
   });

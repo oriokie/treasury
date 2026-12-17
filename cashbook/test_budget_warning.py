@@ -102,3 +102,38 @@ class BudgetWarningTests(TestCase):
         self._on()
         b = self.client.get(url).json()["budget"]
         self.assertEqual(b["available"], 3000.0)
+
+    # --- review follow-ups -------------------------------------------------
+
+    def test_charge_counts_towards_the_budget(self):
+        self._on()
+        # 2,900 fits in the 3,000 left, but 2,900 + a 200 charge does not
+        r = self._post(2900, charge="200")
+        self.assertContains(r, 'name="confirm_over_budget"')
+        self.assertFalse(Expense.objects.filter(description="Snacks").exists())
+
+    def test_edit_json_leaves_out_the_expense_being_edited(self):
+        self._on()
+        bus = Expense.objects.get(description="Bus")
+        url = reverse("department_balance") + f"?id={self.fund.pk}&exclude={bus.pk}"
+        self.assertEqual(self.client.get(url).json()["budget"]["available"], 4000.0)
+
+    def test_both_guards_keep_each_others_confirmation(self):
+        self._on()
+        cfg = SiteConfig.get()
+        cfg.enforce_fund_balance = True
+        cfg.save()
+        # Over the fund's cash (nothing received) and over the budget.
+        r = self._post(5000)
+        self.assertContains(r, 'name="override_balance"')
+        r = self._post(5000, override_balance="1")
+        self.assertContains(r, 'name="confirm_over_budget"')
+        self.assertContains(r, 'name="override_balance" value="1" checked')
+        self.assertFalse(Expense.objects.filter(description="Snacks").exists())
+        self._post(5000, override_balance="1", confirm_over_budget="1")
+        self.assertTrue(Expense.objects.filter(description="Snacks").exists())
+
+    def test_payment_choices_survive_the_warning(self):
+        self._on()
+        r = self._post(5000, raise_payable="1", payment_reference="CHQ-77")
+        self.assertContains(r, 'name="raise_payable" value="1" checked')
