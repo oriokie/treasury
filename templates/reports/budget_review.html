@@ -35,13 +35,15 @@
 .brev tfoot td{font-weight:700;border-top:2px solid var(--forest);border-bottom:0}
 .brev .neg{color:var(--danger);font-weight:600}
 .brev .muted{color:var(--muted,#6b746f)}
-.brev .note{font-size:.8rem;color:var(--muted,#6b746f)}
+.brev .rv-note{font-size:.8rem;color:var(--muted,#6b746f)}
 .brev .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin:1rem 0}
 .brev .kpis div{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem}
 .brev .kpis span{display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#6b746f)}
 .brev .kpis b{display:block;font-size:1.35rem}
 .brev .kpis small{color:var(--muted,#6b746f)}
 .brev .scroll{overflow-x:auto}
+.brev table.rv-wide{font-size:.78rem}.brev table.rv-wide td:first-child{min-width:150px}
+.page-head form .btn{white-space:nowrap}.page-head form select{width:auto}
 .brev ul.take li{margin:.25rem 0}
 @media (max-width:720px){.brev{padding:1rem}.brev .kpis{grid-template-columns:1fr 1fr}}
 @media print{.no-print,nav,header,.sidebar,.topbar{display:none!important}.brev{border:0;padding:0}

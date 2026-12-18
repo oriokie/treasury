@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django import template
 
 register = template.Library()
@@ -109,6 +110,18 @@ def get_item(d, key):
         return d.get(key)
     except AttributeError:
         return None
+
+
+@register.filter
+def acct0(value):
+    """Whole currency in accounting style, with a dash for zero — the style of
+    a printed budget table, where a column of zeros hides the figures that matter."""
+    try:
+        if value is None or Decimal(str(value)) == 0:
+            return "–"
+    except Exception:  # noqa: BLE001
+        return value
+    return money_acct(value, 0)
 
 
 @register.filter

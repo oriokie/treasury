@@ -1,6 +1,6 @@
 {% load treasury_extras %}{% with qkey=kind|add:"_q" tkey=kind|add:"_total" %}
 <table class="bdoc-t">
   <thead><tr><th>Fund</th>{% for q in quarters %}<th class="num">{{ q }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
-  <tbody>{% for r in rows %}{% if r|get_item:tkey %}<tr><td>{{ r.dept.name }}</td>{% for v in r|get_item:qkey %}<td class="num">{{ v|money_acct:0 }}</td>{% endfor %}<td class="num"><b>{{ r|get_item:tkey|money_acct:0 }}</b></td></tr>{% endif %}{% endfor %}</tbody>
-  <tfoot><tr><td>Total</td>{% for v in totals|get_item:qkey %}<td class="num">{{ v|money_acct:0 }}</td>{% endfor %}<td class="num">{{ totals|get_item:tkey|money_acct:0 }}</td></tr></tfoot>
+  <tbody>{% for r in rows %}{% if r|get_item:tkey %}<tr><td>{{ r.dept.name }}</td>{% for v in r|get_item:qkey %}<td class="num">{{ v|acct0 }}</td>{% endfor %}<td class="num"><b>{{ r|get_item:tkey|acct0 }}</b></td></tr>{% endif %}{% endfor %}</tbody>
+  <tfoot><tr><td>Total</td>{% for v in totals|get_item:qkey %}<td class="num">{{ v|acct0 }}</td>{% endfor %}<td class="num">{{ totals|get_item:tkey|acct0 }}</td></tr></tfoot>
 </table>{% endwith %}

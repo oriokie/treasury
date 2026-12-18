@@ -25,7 +25,7 @@
     <div><span>Brought forward</span><b>{{ totals.bf|money:0 }}</b></div>
     <div><span>Projected income</span><b>{{ totals.income_total|money:0 }}</b></div>
     <div><span>Projected expenses</span><b>{{ totals.expense_total|money:0 }}</b></div>
-    <div><span>Projected balance</span><b {% if totals.balance < 0 %}class="neg"{% endif %}>{{ totals.balance|money_acct:0 }}</b></div>
+    <div><span>Projected balance</span><b {% if totals.balance < 0 %}class="neg"{% endif %}>{{ totals.balance|acct0 }}</b></div>
   </div>
   {% if by.introduction %}<p>{{ by.introduction|linebreaksbr }}</p>{% endif %}
   <div class="bdoc-cols">
@@ -43,10 +43,10 @@
   <table class="bdoc-t">
     <thead><tr><th>Fund</th><th class="num">B/F</th><th class="num">Projected income</th><th class="num">Projected expenses</th>{% if any_support %}<th class="num">Support (net)</th>{% endif %}<th class="num">Balance</th></tr></thead>
     <tbody>{% for r in rows %}<tr><td>{{ r.dept.name }}{% if r.is_trust %} <span class="muted u-xs">(pass-through)</span>{% endif %}</td>
-      <td class="num">{{ r.bf|money_acct:0 }}</td><td class="num">{{ r.income_total|money_acct:0 }}</td><td class="num">{{ r.expense_total|money_acct:0 }}</td>
-      {% if any_support %}<td class="num">{{ r.net_support|money_acct:0 }}</td>{% endif %}
-      <td class="num {% if r.negative %}neg{% endif %}">{{ r.balance|money_acct:0 }}</td></tr>{% endfor %}</tbody>
-    <tfoot><tr><td>Total</td><td class="num">{{ totals.bf|money_acct:0 }}</td><td class="num">{{ totals.income_total|money_acct:0 }}</td><td class="num">{{ totals.expense_total|money_acct:0 }}</td>{% if any_support %}<td class="num">–</td>{% endif %}<td class="num">{{ totals.balance|money_acct:0 }}</td></tr></tfoot>
+      <td class="num">{{ r.bf|acct0 }}</td><td class="num">{{ r.income_total|acct0 }}</td><td class="num">{{ r.expense_total|acct0 }}</td>
+      {% if any_support %}<td class="num">{{ r.net_support|acct0 }}</td>{% endif %}
+      <td class="num {% if r.negative %}neg{% endif %}">{{ r.balance|acct0 }}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td>Total</td><td class="num">{{ totals.bf|acct0 }}</td><td class="num">{{ totals.income_total|acct0 }}</td><td class="num">{{ totals.expense_total|acct0 }}</td>{% if any_support %}<td class="num">–</td>{% endif %}<td class="num">{{ totals.balance|acct0 }}</td></tr></tfoot>
   </table>
   <p class="bdoc-note">Balance = B/F + projected income − projected expenses{% if any_support %} + support from other funds − support given{% endif %}. Figures in brackets are negative; funds planned to close below zero are in red.</p>
 </section>
@@ -63,14 +63,16 @@
 <section class="bdoc-sec" id="docCash">
   <h2>Money in and out through the year</h2>
   <p class="bdoc-lead">All funds together, if every line happens in the month planned. Months where planned spending is far above income show where cash must be set aside in advance.</p>
+  <div class="bdoc-note"><b>Income and expenses by month</b></div>
   <div class="bdoc-chart">{{ chart_months }}</div>
+  <div class="bdoc-note"><b>Month-end position, all funds together</b> (starting from {{ totals.bf|acct0 }} brought forward)</div>
   <div class="bdoc-chart">{{ chart_position }}</div>
   <table class="bdoc-t">
     <thead><tr><th></th>{% for c in plan.cash %}<th class="num">{{ c.month }}</th>{% endfor %}</tr></thead>
     <tbody>
-      <tr><td>Income</td>{% for c in plan.cash %}<td class="num">{{ c.income|money_acct:0 }}</td>{% endfor %}</tr>
-      <tr><td>Expenses</td>{% for c in plan.cash %}<td class="num">{{ c.expense|money_acct:0 }}</td>{% endfor %}</tr>
-      <tr><td>Month-end position</td>{% for c in plan.cash %}<td class="num {% if c.closing < 0 %}neg{% endif %}">{{ c.closing|money_acct:0 }}</td>{% endfor %}</tr>
+      <tr><td>Income</td>{% for c in plan.cash %}<td class="num">{{ c.income|acct0 }}</td>{% endfor %}</tr>
+      <tr><td>Expenses</td>{% for c in plan.cash %}<td class="num">{{ c.expense|acct0 }}</td>{% endfor %}</tr>
+      <tr><td>Month-end position</td>{% for c in plan.cash %}<td class="num {% if c.closing < 0 %}neg{% endif %}">{{ c.closing|acct0 }}</td>{% endfor %}</tr>
     </tbody>
   </table>
 </section>
@@ -90,7 +92,7 @@
   <h2>{{ year|add:"-1" }} actual against the {{ year }} budget</h2>
   <table class="bdoc-t">
     <thead><tr><th>Fund</th><th class="num">{{ year|add:"-1" }} income (actual)</th><th class="num">{{ year }} projected income</th><th class="num">{{ year|add:"-1" }} expenses (actual)</th><th class="num">{{ year }} projected expenses</th></tr></thead>
-    <tbody>{% for c in compare %}<tr><td>{{ c.dept.name }}</td><td class="num">{{ c.prev_income|money_acct:0 }}</td><td class="num">{{ c.income|money_acct:0 }}</td><td class="num">{{ c.prev_expense|money_acct:0 }}</td><td class="num">{{ c.expense|money_acct:0 }}</td></tr>{% endfor %}</tbody>
+    <tbody>{% for c in compare %}<tr><td>{{ c.dept.name }}</td><td class="num">{{ c.prev_income|acct0 }}</td><td class="num">{{ c.income|acct0 }}</td><td class="num">{{ c.prev_expense|acct0 }}</td><td class="num">{{ c.expense|acct0 }}</td></tr>{% endfor %}</tbody>
   </table>
   <p class="bdoc-note">Last year's figures are what the treasury recorded, so the plan can be checked against history.</p>
 </section>
@@ -100,11 +102,11 @@
 <section class="bdoc-sec" id="docLcb">
   <h2>{{ lcb.name }} breakdown</h2>
   <table class="bdoc-t bdoc-narrow"><thead><tr><th>Expense</th><th class="num">Amount</th></tr></thead>
-    <tbody>{% for l in lcb_lines %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money_acct:0 }}</td></tr>{% endfor %}</tbody>
-    <tfoot><tr><td>Total</td><td class="num">{{ lcb_lines_total|money_acct:0 }}</td></tr></tfoot></table>
+    <tbody>{% for l in lcb_lines %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|acct0 }}</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><td>Total</td><td class="num">{{ lcb_lines_total|acct0 }}</td></tr></tfoot></table>
   {% if lcb_alloc %}<h3>Lines in other funds paid by {{ lcb.name }}</h3>
   <table class="bdoc-t bdoc-narrow"><thead><tr><th>Fund</th><th>Line</th><th class="num">Amount</th></tr></thead>
-    <tbody>{% for a in lcb_alloc %}<tr><td>{{ a.dept.name }}</td><td>{{ a.name }}</td><td class="num">{{ a.amount|money_acct:0 }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    <tbody>{% for a in lcb_alloc %}<tr><td>{{ a.dept.name }}</td><td>{{ a.name }}</td><td class="num">{{ a.amount|acct0 }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 </section>
 {% endif %}
 
@@ -144,6 +146,7 @@
 .bdoc-chart{margin:.4rem 0 .8rem}
 .bdoc-wide .bdoc-t{font-size:.74rem}.bdoc-wide .bdoc-t td,.bdoc-wide .bdoc-t th{padding:.22rem .3rem}
 .bdoc-scroll{overflow-x:auto}
+.page-head form .btn{white-space:nowrap}.page-head form select{width:auto}
 @media (max-width:720px){.bdoc{padding:1rem}.bdoc-headline,.bdoc-cols{grid-template-columns:1fr 1fr}}
 @page{size:A4;margin:14mm}
 @page wide{size:A4 landscape;margin:10mm}
