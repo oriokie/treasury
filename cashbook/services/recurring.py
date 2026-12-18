@@ -272,6 +272,14 @@ def adjust_instalment(sched, due_date, *, action, moved_to=None, reason="", user
     already been raised or paid — change that expense instead."""
     _check_instalment(sched, due_date, allow_adjusted=True)
     existing = RecurringAdjustment.objects.filter(schedule=sched, due_date=due_date).first()
+    if (existing and existing.kind == RecurringAdjustment.Kind.SKIP and action != "skip"
+            and sched.last_generated and sched.last_generated >= due_date):
+        # Generation stepped over the skipped date and moved its cursor past
+        # it. Wind the cursor back so the restored instalment is raised again;
+        # later dates are re-checked too, which is harmless because generation
+        # never creates an instalment that already exists.
+        sched.last_generated = due_date - dt.timedelta(days=1)
+        sched.save(update_fields=["last_generated"])
     if action == "restore":
         if existing:
             existing.delete()
@@ -474,8 +482,9 @@ def _issue_instrument(expense, method, reference, on, user, bank_account):
     inst_method = _INSTRUMENT_METHOD.get(method)
     if not inst_method or expense.paid_from_petty_cash:
         return None
-    if not reference and method != Expense.Method.CHEQUE:
-        return None
+    # A transfer or M-Pesa payment with no reference is still a payment: it is
+    # recorded with a blank number (as the expense form does), so the
+    # instalment stops showing as unpaid and cannot be paid a second time.
     live = expense.status in (Expense.Status.APPROVED, Expense.Status.PAID)
     inst = PaymentInstrument(
         method=inst_method, instrument_number=reference,
@@ -537,7 +546,10 @@ def record_payment(sched, due_date, *, on=None, user=None, method=None,
         paid_from_petty_cash=petty, auto_approve=auto, user=sched.created_by)
     # A treasurer writing the cheque is approving the payment, as on the
     # expense form, where issuing a payment at entry approves it too.
-    if status == Expense.Status.PENDING and reference and user is not None:
+    # Not for a high-value amount: that needs two treasurers' approval, which
+    # one treasurer writing a cheque cannot stand in for.
+    if status == Expense.Status.PENDING and reference and user is not None \
+            and not high_value:
         from core.roles import is_treasurer
         if is_treasurer(user):
             status, approver = Expense.Status.APPROVED, user
@@ -586,6 +598,14 @@ def pay_instalment(expense, *, method=None, reference="", on=None, user=None,
     if expense.status != Expense.Status.APPROVED:
         raise ValueError("That instalment has not been approved yet — approve it "
                          "before paying it.")
+    # The same control as "Mark paid" on the expense: a high-value expense
+    # needs two different treasurers' approval before any money goes out.
+    threshold = SiteConfig.get().dual_approval_threshold or 0
+    if threshold and expense.amount >= threshold and not (
+            expense.approved_by_id and expense.second_approved_by_id):
+        raise ValueError(
+            f"Payments of {threshold:,.2f} or more need two treasurers' approval "
+            f"before they are paid. Have a second treasurer co-approve it first.")
     live = PaymentInstrument.live_for_expense(expense).first()
     if live:
         raise ValueError(

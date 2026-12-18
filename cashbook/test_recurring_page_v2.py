@@ -324,3 +324,50 @@ class MoveAndSkipTests(_Base):
         self.assertIn("Skipped", body)
         list_body = self.client.get(reverse("recurring_list")).content.decode()
         self.assertIn("Change next date", list_body)
+
+
+class ReviewFollowUpTests(_Base):
+    def _raised(self):
+        self.sched.start_date = self.today - dt.timedelta(days=40)
+        self.sched.day_of_month = self.sched.start_date.day
+        self.sched.save()
+        rec.generate_schedule(self.sched, self.today, self.user)
+        return Expense.objects.filter(recurring=self.sched).first()
+
+    def test_transfer_without_reference_is_still_recorded(self):
+        exp = self._raised()
+        inst = rec.pay_instalment(exp, method="BANK", user=self.user)
+        self.assertIsNotNone(inst)
+        self.assertEqual(inst.instrument_number, "")
+        self.assertNotIn(exp, rec.awaiting_payment(self.sched))
+        with self.assertRaises(ValueError):
+            rec.pay_instalment(exp, method="BANK", user=self.user)
+
+    def test_high_value_needs_two_approvals_before_paying(self):
+        cfg = SiteConfig.get(); cfg.dual_approval_threshold = Decimal("5000"); cfg.save()
+        exp = self._raised()
+        exp.status = "APPROVED"; exp.approved_by = self.user; exp.save()
+        with self.assertRaisesMessage(ValueError, "two treasurers"):
+            rec.pay_instalment(exp, reference="1", user=self.user)
+        self.assertFalse(exp.payments.exists())
+
+    def test_high_value_cheque_by_treasurer_stays_pending(self):
+        cfg = SiteConfig.get(); cfg.dual_approval_threshold = Decimal("5000"); cfg.save()
+        exp, inst = rec.record_payment(self.sched, self.due, on=self.today,
+                                       user=self.user, reference="55")
+        self.assertEqual(exp.status, "PENDING")
+        self.assertEqual(inst.status, "DRAFT")
+
+    def test_undoing_a_skip_after_generation_raises_it_again(self):
+        self.sched.method = "CASH"
+        self.sched.start_date = self.today - dt.timedelta(days=40)
+        self.sched.day_of_month = self.sched.start_date.day
+        self.sched.save()
+        first = self.sched.start_date
+        rec.adjust_instalment(self.sched, first, action="skip")
+        rec.generate_schedule(self.sched, self.today, self.user)
+        self.assertFalse(Expense.objects.filter(recurring=self.sched, recurring_due_date=first).exists())
+        self.sched.refresh_from_db()
+        rec.adjust_instalment(self.sched, first, action="restore")
+        rec.generate_schedule(self.sched, self.today, self.user)
+        self.assertTrue(Expense.objects.filter(recurring=self.sched, recurring_due_date=first).exists())
