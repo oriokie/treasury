@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.43
+
+Automated patch release covering: My requests: work the summary out over every request, and count payments in the year they were paid; Merge the two 0078 core migrations so the update can apply them; My requests: summary of where each request stands, returned requests up top with the treasurer's note, filters, a cleaner grouped form, and cards on phones.
+
 ## 3.56.42
 
 Automated patch release covering: Preferences contract: favourite pages are edited on their own screen, like dashboard widgets; Favourites: keep the list on the user's preferences so the menu adds no query; Favourites: pin any page to the top of the sidebar, with rename, reorder and remove.
