@@ -1,0 +1,6 @@
+<div class="form-row req-{{ f.name }}{% if wide %} lr-wide{% endif %}">
+  <label for="{{ f.id_for_label }}">{{ f.label }}{% if f.field.required %} <span class="lr-req" aria-hidden="true">*</span>{% endif %}</label>
+  {{ f }}
+  {% if f.help_text %}<div class="help u-mt-0">{{ f.help_text }}</div>{% endif %}
+  {% for e in f.errors %}<div class="text-danger">{{ e }}</div>{% endfor %}
+</div>

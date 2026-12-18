@@ -41,6 +41,18 @@ class FundRequestForm(forms.Form):
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["department"].queryset = allowed_departments(user).order_by("name")
+        self.fields["department"].empty_label = "Choose a fund"
+        for name, f in self.fields.items():
+            if name != "kind":
+                f.widget.attrs.setdefault("class", "field")
+        attrs = {"amount": {"inputmode": "decimal", "placeholder": "0.00"},
+                 "description": {"placeholder": "e.g. Snacks for youth day"},
+                 "claimant": {"placeholder": "You", "autocomplete": "name"},
+                 "pay_to": {"placeholder": "07XX XXX XXX or bank details"},
+                 "phone": {"placeholder": "07XX XXX XXX", "inputmode": "tel",
+                           "autocomplete": "tel"}}
+        for name, a in attrs.items():
+            self.fields[name].widget.attrs.update(a)
 
     def clean(self):
         cd = super().clean()
@@ -86,9 +98,29 @@ class LeaderRequestListView(LeaderRequiredMixin, TemplateView):
             "department": self.request.GET.get("dept") or None,
             "phone": last.phone if last else "",
             "pay_to": last.pay_to if last else ""})
-        ctx["requests"] = (FundRequest.objects.filter(requested_by=user)
-                           .select_related("department").prefetch_related("attachments")[:100])
+        rows = list(FundRequest.objects.filter(requested_by=user)
+                    .select_related("department").prefetch_related("attachments")[:100])
+        ctx["requests"] = rows
         ctx["can_request"] = allowed_departments(user).exists()
+        S = FundRequest.Status
+        # The four questions a leader comes here to answer, at a glance. Worked
+        # out over all their requests, not just the 100 listed below.
+        from django.db.models import Count, Q, Sum
+        mine = FundRequest.objects.filter(requested_by=user)
+        year = dt.date.today().year
+        agg = mine.aggregate(
+            waiting=Count("id", filter=Q(status=S.SUBMITTED)),
+            waiting_amt=Sum("amount", filter=Q(status=S.SUBMITTED)),
+            approved=Count("id", filter=Q(status=S.APPROVED)),
+            approved_amt=Sum("amount", filter=Q(status=S.APPROVED)),
+            returned=Count("id", filter=Q(status=S.RETURNED)),
+            # by when it was paid, so a December request paid in January
+            # counts in January's year
+            paid=Count("id", filter=Q(status=S.PAID, paid_at__year=year)),
+            paid_amt=Sum("amount", filter=Q(status=S.PAID, paid_at__year=year)))
+        ctx["summary"] = {k: (v or 0) for k, v in agg.items()}
+        ctx["summary"]["year"] = year
+        ctx["returned"] = list(mine.filter(status=S.RETURNED).select_related("department"))
         return ctx
 
     def post(self, request):

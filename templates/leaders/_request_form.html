@@ -1,26 +1,51 @@
 {# Shared by the new-request form and the edit-and-resend form. #}
 {% if form.non_field_errors %}<div class="alert alert-danger u-mb">{% for e in form.non_field_errors %}{{ e }} {% endfor %}</div>{% endif %}
-<div class="form-row" id="reqKind"><label>What are you asking for?</label>
-  {% for radio in form.kind %}<label class="check-row" style="display:inline-flex;gap:.35rem;margin-right:1rem">{{ radio.tag }} {{ radio.choice_label }}</label>{% endfor %}
-  <div class="help u-mt-0">A <b>claim</b> is money you have already spent and want back. An <b>advance</b> is money you need before you spend it.</div></div>
-{% for f in form %}{% if f.name != 'kind' %}
-<div class="form-row req-{{ f.name }}">
-  <label for="{{ f.id_for_label }}">{{ f.label }}</label>
-  {{ f }}
-  {% if f.help_text %}<div class="help u-mt-0">{{ f.help_text }}</div>{% endif %}
-  {% for e in f.errors %}<div class="text-danger">{{ e }}</div>{% endfor %}
-</div>{% endif %}{% endfor %}
-<div class="form-row"><label for="reqFiles">Receipts</label>
-  <input type="file" id="reqFiles" name="files" multiple accept="image/*,.pdf" class="field" data-camera>
-  <div class="help u-mt-0">Up to 5 photos or PDFs, 1 MB each. Required for a claim.</div></div>
+<fieldset class="lr-kinds" id="reqKind"><legend>What are you asking for?</legend>
+  {% for radio in form.kind %}<label class="lr-kind-card">{{ radio.tag }}
+    <span><b>{{ radio.choice_label }}</b>
+      <small>{% if radio.data.value == 'CLAIM' %}Money you already spent and want back. Needs the receipt.{% else %}Money you need before you spend it.{% endif %}</small></span></label>{% endfor %}
+</fieldset>
+
+{% for e in form.kind.errors %}<div class="text-danger">{{ e }}</div>{% endfor %}
+<div class="lr-sec">
+  <div class="lr-sec-h">The money</div>
+  <div class="form-grid">
+    {% include 'leaders/_request_field.html' with f=form.department %}
+    {% include 'leaders/_request_field.html' with f=form.amount %}
+    {% include 'leaders/_request_field.html' with f=form.description wide=1 %}
+    {% include 'leaders/_request_field.html' with f=form.category %}
+    {% include 'leaders/_request_field.html' with f=form.spent_on %}
+    {% include 'leaders/_request_field.html' with f=form.needed_by %}
+  </div>
+</div>
+<div class="lr-sec">
+  <div class="lr-sec-h">Paying you</div>
+  <div class="form-grid">
+    {% include 'leaders/_request_field.html' with f=form.claimant %}
+    {% include 'leaders/_request_field.html' with f=form.pay_to %}
+    {% include 'leaders/_request_field.html' with f=form.phone %}
+  </div>
+</div>
+<div class="lr-sec">
+  <div class="lr-sec-h">Receipts</div>
+  <div class="form-row"><label for="reqFiles" class="lr-drop">
+    <span class="lr-drop-ic" aria-hidden="true">📎</span>
+    <span><b>Add photos or PDFs of the receipts</b><small id="reqFilesNote">Up to 5 files, 1 MB each. Required for a claim.</small></span></label>
+    <input type="file" id="reqFiles" name="files" multiple accept="image/*,.pdf" class="field" data-camera></div>
+</div>
 <script>
 (function(){
   const radios=document.querySelectorAll('#reqKind input[type=radio]');
   function sync(){ const v=[...radios].find(r=>r.checked)?.value;
+    radios.forEach(r=>r.closest('.lr-kind-card').classList.toggle('on', r.checked));
     const spent=document.querySelector('.req-spent_on'), need=document.querySelector('.req-needed_by'), cat=document.querySelector('.req-category');
     if(spent) spent.style.display = v==='CLAIM' ? '' : 'none';
     if(need) need.style.display = v==='ADVANCE' ? '' : 'none';
     if(cat) cat.style.display = v==='CLAIM' ? '' : 'none'; }
   radios.forEach(r=>r.addEventListener('change',sync)); sync();
+  const files=document.getElementById('reqFiles'), note=document.getElementById('reqFilesNote');
+  if(files&&note){ const base=note.textContent;
+    files.addEventListener('change',()=>{ const n=files.files.length;
+      note.textContent = n ? [...files.files].map(f=>f.name).join(', ') : base; }); }
 })();
 </script>

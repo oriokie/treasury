@@ -311,6 +311,53 @@ class FundRequestTests(TestCase):
         sms.assert_called_once()
         self.assertIn("approved", sms.call_args[0][1])
 
+    def test_my_requests_page_summary_and_returned_list(self):
+        self._raise()
+        req = FundRequest.objects.get()
+        self.client.force_login(self.tr)
+        self.client.post(reverse("fund_request_act", args=[req.pk]),
+                         {"action": "return", "note": "Receipt is blurry"})
+        self.client.force_login(self.lead)
+        r = self.client.get(reverse("leader_requests"))
+        self.assertContains(r, 'id="leaderRequestSummary"')
+        self.assertContains(r, 'id="leaderRequestsReturned"')
+        self.assertContains(r, "Receipt is blurry")
+        self.assertContains(r, reverse("leader_request_detail", args=[req.pk]))
+        self.assertEqual(r.context["summary"]["returned"], 1)
+        self.assertContains(r, 'class="field"')
+        # the edit-and-resend page shares the form
+        d = self.client.get(reverse("leader_request_detail", args=[req.pk]))
+        self.assertContains(d, 'id="reqKind"')
+
+    def test_summary_counts_all_requests_and_pays_by_payment_year(self):
+        from django.utils import timezone
+        S = FundRequest.Status
+        rows = [FundRequest(kind="CLAIM", department=self.fund, amount=Decimal("10"),
+                            description=f"r{i}", claimant="Ann", requested_by=self.lead,
+                            status=S.PAID, paid_at=timezone.now()) for i in range(101)]
+        FundRequest.objects.bulk_create(rows)
+        old = FundRequest.objects.create(kind="CLAIM", department=self.fund, amount=Decimal("7"),
+                                         description="old", claimant="Ann", requested_by=self.lead,
+                                         status=S.RETURNED)
+        FundRequest.objects.filter(pk=old.pk).update(created_at=timezone.now() - dt.timedelta(days=900))
+        carried = FundRequest.objects.create(kind="CLAIM", department=self.fund, amount=Decimal("5"),
+                                             description="dec", claimant="Ann", requested_by=self.lead,
+                                             status=S.PAID, paid_at=timezone.now())
+        FundRequest.objects.filter(pk=carried.pk).update(
+            created_at=timezone.now() - dt.timedelta(days=400))
+        self.client.force_login(self.lead)
+        r = self.client.get(reverse("leader_requests"))
+        self.assertEqual(r.context["summary"]["returned"], 1)
+        self.assertIn(old, r.context["returned"])
+        self.assertEqual(r.context["summary"]["paid"], 102)
+        self.assertEqual(r.context["summary"]["paid_amt"], Decimal("1015"))
+
+    def test_my_requests_page_empty_state(self):
+        self.client.force_login(self.lead)
+        r = self.client.get(reverse("leader_requests"))
+        self.assertContains(r, "haven't sent any requests yet")
+        self.assertNotContains(r, 'id="leaderRequestSummary"')
+
     def test_inbox_and_nav(self):
         from core.models import SiteConfig
         cfg = SiteConfig.get()
