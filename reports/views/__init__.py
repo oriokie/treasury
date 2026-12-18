@@ -54,4 +54,5 @@ from .drilldown import DrillDownView
 from .narrative import _date, NarrativeSaveView, NarrativeAiView
 from .budget_docs import (BudgetDocumentView, BudgetReviewView, _year, _years,  # noqa: F401
                           _is_treasurer, budget_document_context, _xl_sheet,
-                          budget_document_xlsx, budget_review_xlsx, _p)
+                          budget_document_xlsx, budget_review_xlsx, _p,
+                          BudgetEstimatesView, budget_estimates_xlsx)

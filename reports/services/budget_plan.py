@@ -18,7 +18,8 @@ import datetime as dt
 from collections import defaultdict
 from decimal import Decimal
 
-from departments.models import (Budget, Department, MONTHS_SHORT, lcb_fund_ids)
+from departments.models import (Budget, Department, MONTHS_SHORT, budget_owner_map,
+                                lcb_fund_ids)
 
 ZERO = Decimal(0)
 QUARTERS = [("Q1", range(0, 3)), ("Q2", range(3, 6)), ("Q3", range(6, 9)),
@@ -38,13 +39,16 @@ def quarters_of(months):
 
 
 def _top_map():
-    return {d.id: (d.parent_id or d.id) for d in Department.objects.all()}
+    """Each fund's budgeting home: its parent, or the fund it is budgeted
+    under (see ``budget_owner_map``)."""
+    return budget_owner_map()
 
 
 def _blank_row(dept):
     return {"dept": dept, "bf": ZERO, "income": _z12(), "expense": _z12(),
             "support_in": ZERO, "support_out": ZERO,
-            "income_lines": [], "expense_lines": [], "has_budget": False}
+            "income_lines": [], "expense_lines": [], "has_budget": False,
+            "folded": []}
 
 
 def _finish(row):
@@ -79,7 +83,9 @@ def fund_plan(year, consolidated=True, with_bf=True, sort=True):
     from reports.services.balances import brought_forward_map
 
     depts = {d.id: d for d in Department.objects.all()}
-    top = {d.id: (d.parent_id or d.id) for d in depts.values()}
+    # sub-accounts count in their parent; a fund budgeted under another fund
+    # counts in that fund. Budgets are made for these owners only.
+    top = budget_owner_map(depts.values())
 
     def owner(dept_id):
         return top.get(dept_id, dept_id) if consolidated else dept_id
@@ -131,6 +137,10 @@ def fund_plan(year, consolidated=True, with_bf=True, sort=True):
             continue
         row_for(did)["bf"] += val
 
+    if consolidated:
+        for d in depts.values():
+            if not d.parent_id and d.budget_under_id and d.budget_under_id in rows:
+                rows[d.budget_under_id]["folded"].append(d)
     out = [_finish(r) for r in rows.values()
            if r["has_budget"] or r["bf"] or r["support_out"]]
     if sort:
@@ -303,6 +313,37 @@ def _receipts_by_top_month(year, as_at, top):
     return out
 
 
+def actuals_by_home(start, end, top=None):
+    """``department_summary`` rows keyed by budget home: each top-level fund's
+    row, with any fund budgeted under it added in (and listed among its
+    ``children`` like a sub-account)."""
+    from reports.services.balances import department_summary
+    if top is None:
+        top = _top_map()
+    summary = department_summary(start, end)
+    out = {}
+    for r in summary:
+        did = r["department"].id
+        if top.get(did, did) == did:
+            out[did] = {**r, "children": list(r.get("children") or [])}
+    for r in summary:
+        did = r["department"].id
+        home = top.get(did, did)
+        if home == did:
+            continue
+        h = out.get(home)
+        if h is None:
+            h = out[home] = {
+                "department": Department.objects.get(pk=home), "opening": ZERO,
+                "receipts": ZERO, "expenses": ZERO, "transfers_in": ZERO,
+                "transfers_out": ZERO, "closing": ZERO, "children": []}
+        for k in ("opening", "receipts", "expenses", "transfers_in",
+                  "transfers_out", "closing"):
+            h[k] = (h.get(k) or ZERO) + (r.get(k) or ZERO)
+        h["children"].append(r)
+    return out
+
+
 def budget_review(year, as_at=None, fund_id=None):
     """Projected vs actual for every fund, from 1 January to ``as_at``.
 
@@ -312,7 +353,6 @@ def budget_review(year, as_at=None, fund_id=None):
     both. ``monthly`` compares one fund month by month (the Trust Fund unless
     ``fund_id`` names another). ``takeaways`` are drafted from the figures.
     """
-    from reports.services.balances import department_summary
     from departments.models import BudgetRevision, BudgetYear
 
     today = dt.date.today()
@@ -323,8 +363,8 @@ def budget_review(year, as_at=None, fund_id=None):
     start = dt.date(year, 1, 1)
     plan = fund_plan(year)
     planned = {r["dept"].id: r for r in plan["rows"]}
-    actual_rows = {r["department"].id: r for r in department_summary(start, as_at)}
     top = _top_map()
+    actual_rows = actuals_by_home(start, as_at, top)
 
     rows = []
     ids = list(planned) + [i for i in actual_rows if i not in planned]

@@ -164,6 +164,24 @@ def months_from_post(post, prefix=""):
     return months
 
 
+def _budget_home(dept):
+    """The fund ``dept`` is budgeted in, or None when it has its own budget.
+    Sub-accounts are budgeted in their parent; a fund with "Budget under" set
+    is budgeted in that fund."""
+    if dept.parent_id:
+        top = dept.parent
+        return Department.objects.get(pk=top.budget_under_id) if top.budget_under_id else top
+    if dept.budget_under_id:
+        return dept.budget_under
+    return None
+
+
+def _budget_members(dept):
+    """Ids of every fund counted in ``dept``'s budget, ``dept`` included."""
+    from .models import budget_owner_map
+    return [i for i, o in budget_owner_map().items() if o == dept.id] or [dept.id]
+
+
 class BudgetView(TreasurerRequiredMixin, View):
     """Annual budgeting: each fund's plan for the year at a glance — brought
     forward, projected income, projected expenses and the balance it is
@@ -178,17 +196,23 @@ class BudgetView(TreasurerRequiredMixin, View):
     template_name = "departments/budget.html"
 
     def _ordered(self):
+        """Budgets are made for top-level funds only. A sub-account is counted
+        in its parent, and a fund set to "Budget under" another fund is counted
+        in that fund, so neither gets a row of its own."""
         from collections import defaultdict
         kids = defaultdict(list)
+        folded = defaultdict(list)
         tops = []
         for d in Department.objects.filter(active=True).select_related("parent"):
-            (kids[d.parent_id].append(d) if d.parent_id else tops.append(d))
-        rows = []
-        for t in sorted(tops, key=lambda x: x.name):
-            rows.append({"d": t, "child": False})
-            for c in sorted(kids.get(t.id, []), key=lambda x: x.name):
-                rows.append({"d": c, "child": True})
-        return rows
+            if d.parent_id:
+                kids[d.parent_id].append(d)
+            elif d.budget_under_id:
+                folded[d.budget_under_id].append(d)
+            else:
+                tops.append(d)
+        return [{"d": t, "sub_count": len(kids.get(t.id, [])),
+                 "folded": sorted(folded.get(t.id, []), key=lambda x: x.name)}
+                for t in sorted(tops, key=lambda x: x.name)]
 
     def get(self, request):
         from reports.services.budget_plan import fund_plan
@@ -198,7 +222,7 @@ class BudgetView(TreasurerRequiredMixin, View):
             year = int(request.GET.get("year") or _dt.date.today().year)
         except (TypeError, ValueError):
             year = _dt.date.today().year
-        plan = fund_plan(year, consolidated=False)
+        plan = fund_plan(year)
         by_id = {r["dept"].id: r for r in plan["rows"]}
         rows = self._ordered()
         zero = Decimal(0)
@@ -243,7 +267,19 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
             year = int(request.GET.get("year") or _dt.date.today().year)
         except (TypeError, ValueError):
             year = _dt.date.today().year
+        home = _budget_home(dept)
+        if home is not None:
+            messages.info(request, f"{dept.name} is budgeted as part of {home.name}, "
+                                   f"so its plan is made here.")
+            return redirect(f"{reverse_lazy('budget_lines', args=[home.id])}?year={year}")
         budget, _ = Budget.objects.get_or_create(year=year, department=dept)
+        # funds counted in this one: its sub-accounts, and funds budgeted under it
+        members = _budget_members(dept)
+        folded_budgets = list(Budget.objects.filter(year=year, department_id__in=members)
+                              .exclude(department=dept).select_related("department")
+                              .prefetch_related("lines", "income_lines"))
+        folded_income = [ln for b in folded_budgets for ln in b.income_lines.all()]
+        folded_expense = [ln for b in folded_budgets for ln in b.lines.all()]
         lcb = lcb_fund()
         other_funds = Department.objects.filter(active=True).exclude(pk=dept.id)
         if lcb:
@@ -259,15 +295,16 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
                 t = [a + b for a, b in zip(t, ln.month_amounts())]
             return t
 
-        inc_m = month_totals(income_lines)
-        exp_m = month_totals(lines)
-        bf = brought_forward_map([dept.id], _dt.date(year, 1, 1)).get(dept.id, zero)
+        inc_m = month_totals(income_lines + folded_income)
+        exp_m = month_totals(lines + folded_expense)
+        bf = sum(brought_forward_map(members, _dt.date(year, 1, 1)).values(), zero)
         # support this fund gives to other funds' lines (they spend, it pays)
         from .models import BudgetLine as _BL
         support_out = sum((ln.amount for ln in _BL.objects.filter(
-            budget__year=year, source_fund=dept).exclude(budget__department=dept)), zero)
-        support_in = sum((ln.amount for ln in lines
-                          if ln.source_fund_id and ln.source_fund_id != dept.id), zero)
+            budget__year=year, source_fund_id__in=members)
+            .exclude(budget__department_id__in=members)), zero)
+        support_in = sum((ln.amount for ln in lines + folded_expense
+                          if ln.source_fund_id and ln.source_fund_id not in members), zero)
         income_total = sum(inc_m, zero)
         expense_total = sum(exp_m, zero)
         by = BudgetYear.objects.filter(year=year).first()
@@ -290,6 +327,10 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
             "balance": bf + income_total - expense_total + support_in - support_out,
             "budget_year": by,
             "needs_reason": bool(by and by.is_approved),
+            "folded_budgets": [b for b in folded_budgets
+                               if b.lines.all() or b.income_lines.all() or b.amount],
+            "member_funds": Department.objects.filter(id__in=members)
+                            .exclude(pk=dept.id).order_by("name"),
             "years": range(_dt.date.today().year + 1, _dt.date.today().year - 5, -1),
         })
 
@@ -302,6 +343,11 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
         except (TypeError, ValueError):
             year = _dt.date.today().year
         back = f"{reverse_lazy('budget_lines', args=[dept.id])}?year={year}"
+        home = _budget_home(dept)
+        if home is not None:
+            messages.error(request, f"{dept.name} is budgeted as part of {home.name}. "
+                                    f"Add its lines on {home.name}'s budget.")
+            return redirect(f"{reverse_lazy('budget_lines', args=[home.id])}?year={year}")
         budget, _ = Budget.objects.get_or_create(year=year, department=dept)
         action = request.POST.get("action")
         by = BudgetYear.objects.filter(year=year).first()
@@ -374,6 +420,30 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
                                           f"Adjust the amounts as needed.")
             else:
                 messages.info(request, f"No {year - 1} breakdown to copy from.")
+        elif action == "adopt_folded":
+            # bring lines planned on sub-accounts / funds budgeted here onto
+            # this fund's own budget. Totals don't change, so no revision.
+            from .models import spread_evenly
+
+            def headline_as_line(b, name):
+                # a planned total with no expense lines must survive the move
+                if b.amount and not b.lines.exists():
+                    BudgetLine.objects.create(budget=budget, name=name, amount=b.amount,
+                        monthly=[str(v) for v in spread_evenly(b.amount)])
+                    return 1
+                return 0
+
+            members = _budget_members(dept)
+            n = headline_as_line(budget, f"{dept.name} (planned total)")
+            for b in Budget.objects.filter(year=year, department_id__in=members
+                                           ).exclude(pk=budget.pk):
+                n += headline_as_line(b, f"{b.department.name} (planned total)")
+                n += b.lines.update(budget=budget) + b.income_lines.update(budget=budget)
+                if b.amount:
+                    b.amount = Decimal(0)
+                    b.save(update_fields=["amount"])
+            kind = "expense"
+            messages.success(request, f"Moved {n} line(s) onto {dept.name}'s budget.")
         # Keep the headline Budget amount in step with the expense breakdown —
         # but only when expenses changed: a budget held as a headline figure
         # alone must not drop to zero because an income line was added.
@@ -787,7 +857,11 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
         except (TypeError, ValueError):
             year = _dt.date.today().year
 
-        depts = list(Department.objects.filter(active=True, selectable=True)
+        # budgets are made for main funds only (no sub-accounts, nothing
+        # budgeted under another fund)
+        depts = list(Department.objects.filter(active=True, selectable=True,
+                                               parent__isnull=True,
+                                               budget_under__isnull=True)
                      .order_by("name"))
         cats = [lbl for _, lbl in Expense.Category.choices]
         cat_label = dict(Expense.Category.choices)
@@ -811,16 +885,24 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
             ws.cell(r, total_col, f"=SUM({get_column_letter(first_m)}{r}:"
                                   f"{get_column_letter(last_m)}{r})")
 
+        from .models import budget_owner_map
+        all_depts = {d.id: d for d in Department.objects.all()}
+        home_of = budget_owner_map(all_depts.values())
+
+        def home_name(d):
+            h = all_depts.get(home_of.get(d.id, d.id))
+            return h.name if h else d.name
+
         existing = []
         for ln in (BudgetIncomeLine.objects.filter(budget__year=year)
                    .select_related("budget__department")
                    .order_by("budget__department__name", "name")):
-            existing.append([ln.budget.department.name, "Income", ln.name, "", ""]
+            existing.append([home_name(ln.budget.department), "Income", ln.name, "", ""]
                             + [float(v) or None for v in ln.month_amounts()])
         for ln in (BudgetLine.objects.filter(budget__year=year)
                    .select_related("budget__department", "source_fund")
                    .order_by("budget__department__name", "name")):
-            existing.append([ln.budget.department.name, "Expense", ln.name,
+            existing.append([home_name(ln.budget.department), "Expense", ln.name,
                              cat_label.get(ln.category, ""),
                              ln.source_fund.name if ln.source_fund_id else ""]
                             + [float(v) or None for v in ln.month_amounts()])
@@ -853,6 +935,24 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
         ref["D1"] = "Type"; ref["D1"].font = Font(bold=True)
         ref["D2"] = "Income"; ref["D3"] = "Expense"
 
+        # which main fund each sub-account / "Budget under" fund is budgeted in
+        homes = sorted(((d, all_depts[home_of[d.id]]) for d in all_depts.values()
+                        if d.active and home_of.get(d.id, d.id) != d.id
+                        and home_of[d.id] in all_depts),
+                       key=lambda x: (x[1].name, x[0].name))
+        wf = wb.create_sheet("Where funds budget")
+        wf.append(["Fund", "Budgeted in", "Why"])
+        for c in wf[1]:
+            c.font = Font(bold=True)
+        for d, h in homes:
+            wf.append([d.name, h.name,
+                       "Sub-account" if d.parent_id else "Set to 'Budget under'"])
+        if not homes:
+            wf.append(["Every active fund has its own budget.", "", ""])
+        wf.column_dimensions["A"].width = 34
+        wf.column_dimensions["B"].width = 34
+        wf.column_dimensions["C"].width = 22
+
         nrows = max(ws.max_row + 50, 300)
         dv_dept = DataValidation(type="list",
             formula1=f"=Lists!$A$2:$A${max(len(depts), 1) + 1}", allow_blank=False)
@@ -877,7 +977,10 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
             f"Budget template for {year}",
             "",
             "One row per budget line: what a fund expects to RECEIVE, or plans to SPEND.",
-            "  • Department — the fund the line belongs to (pick from the list).",
+            "  • Department — the MAIN fund the line belongs to (pick from the list).",
+            "      Budgets are made for main funds only. A sub-account, or a fund set to",
+            "      'Budget under' another fund, is budgeted in that fund: see the sheet",
+            "      'Where funds budget'. A row naming one of them goes onto its main fund.",
             "  • Type — Income (projected income) or Expense (planned spending).",
             "  • Line item — a short description, e.g. 'Registration' or 'Camp transport'.",
             "  • Category — optional, expenses only; lets reports compare plan vs actual.",
@@ -963,6 +1066,9 @@ def _bulk_parse_line_items(view, request, ws, year):
         return redirect("bulk_fund_import")
 
     depts = list(Department.objects.all())
+    from .models import budget_owner_map
+    owner_of = budget_owner_map(depts)
+    dept_by_id = {d.id: d for d in depts}
     cat_by_label = {lbl.lower(): code for code, lbl in Expense.Category.choices}
     cat_by_code = {code.upper(): code for code, _ in Expense.Category.choices}
 
@@ -1013,6 +1119,10 @@ def _bulk_parse_line_items(view, request, ws, year):
                 prev["amount"] = sum(prev["months"])
                 continue
         dept, dscore = _match_department(dname, depts)
+        if dept is not None:
+            home = owner_of.get(dept.id, dept.id)
+            if home != dept.id and home in dept_by_id:
+                dept = dept_by_id[home]       # a sub-account's lines go on its parent
         if raw_src:
             src, sscore = _match_department(raw_src, depts)
         else:
@@ -1094,6 +1204,7 @@ def _bulk_apply_line_items(view, request):
         if not dept:
             skipped += 1
             continue
+        dept = _budget_home(dept) or dept     # budgets live on main funds only
         kind = l.get("kind", "expense")
         if l["src_blank"] or kind == "income":
             src = None

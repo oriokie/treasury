@@ -21,6 +21,10 @@
   <div class="stat"><div class="lbl">Projected balance 31 Dec</div><div class="val mono" id="projectedBalance" {% if balance < 0 %}style="color:var(--danger)"{% endif %}>{{ balance|money }}</div></div>
 </div>
 
+{% if member_funds %}
+<p class="help u-mb" id="memberFunds">This budget also counts {% for f in member_funds %}{{ f.name }}{% if not forloop.last %}, {% endif %}{% endfor %}: their brought-forward balances, receipts and spending are part of {{ dept.name }}'s figures here and in the budget reports.</p>
+{% endif %}
+
 {% if not lines and not income_lines and prior_has_lines %}
 <div class="info-panel">No lines yet for {{ year }}. You can start from last year's plan.
   <form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
@@ -41,7 +45,7 @@
         <td class="u-nowrap">{% include "departments/_budget_line_edit.html" with ln=ln kind="income" %}</td></tr>
     {% empty %}<tr><td colspan="4" class="empty">No income lines yet. Add what this fund expects to receive, and when.</td></tr>{% endfor %}
     </tbody>
-    {% if income_lines %}<tfoot><tr><td colspan="2"><strong>Total income</strong></td><td class="num mono"><strong>{{ income_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
+    {% if income_lines %}<tfoot><tr><td colspan="2"><strong>Total income{% if folded_budgets %} (incl. funds below){% endif %}</strong></td><td class="num mono"><strong>{{ income_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
   </table>
   {% include "departments/_budget_line_add.html" with kind="income" %}
 </div></div>
@@ -61,11 +65,30 @@
         <td class="u-nowrap">{% include "departments/_budget_line_edit.html" with ln=ln kind="expense" %}</td></tr>
     {% empty %}<tr><td colspan="6" class="empty">No expense lines yet.</td></tr>{% endfor %}
     </tbody>
-    {% if lines %}<tfoot><tr><td colspan="4"><strong>Total expenses</strong></td><td class="num mono"><strong>{{ expense_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
+    {% if lines %}<tfoot><tr><td colspan="4"><strong>Total expenses{% if folded_budgets %} (incl. funds below){% endif %}</strong></td><td class="num mono"><strong>{{ expense_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
   </table>
   {% include "departments/_budget_line_add.html" with kind="expense" %}
   <p class="help">Leave “Source of funds” as the department's own funds, or charge a line to the Local Church Budget or another fund. That fund's projected balance then carries the cost.</p>
 </div></div>
+
+{% if folded_budgets %}
+<div class="card u-mb" id="foldedSection"><div class="hd">Lines already entered on funds counted here</div><div class="bd">
+  <p class="help">These were planned on a sub-account or a fund budgeted under {{ dept.name }}. They count in the totals above.
+  Move them here to edit them as {{ dept.name }}'s own lines (the totals stay the same).</p>
+  <form method="post" class="u-mb">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+    <button name="action" value="adopt_folded" class="btn btn-sm" id="adoptFolded">Move these lines to {{ dept.name }}</button></form>
+  <table class="ledger compact">
+    <thead><tr><th scope="col">Fund</th><th scope="col">Type</th><th scope="col">Line</th><th scope="col">When</th><th scope="col" class="num">Amount</th></tr></thead>
+    <tbody>
+    {% for b in folded_budgets %}
+      {% for ln in b.income_lines.all %}<tr><td>{{ b.department.name }}</td><td>Income</td><td>{{ ln.name }}</td><td><span class="pill pill-grey">{{ ln.when_label }}</span></td><td class="num mono">{{ ln.amount|money }}</td></tr>{% endfor %}
+      {% if b.amount and not b.lines.all %}<tr><td>{{ b.department.name }}</td><td>Expense</td><td>Planned total (no breakdown)</td><td><span class="pill pill-grey">Spread</span></td><td class="num mono">{{ b.amount|money }}</td></tr>{% endif %}
+      {% for ln in b.lines.all %}<tr><td>{{ b.department.name }}</td><td>Expense</td><td>{{ ln.name }}</td><td><span class="pill pill-grey">{{ ln.when_label }}</span></td><td class="num mono">{{ ln.amount|money }}</td></tr>{% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+</div></div>
+{% endif %}
 
 {# ---------- Month by month ---------- #}
 <div class="card u-mb" id="monthSection"><div class="hd">Month by month</div><div class="bd u-pad-cell">
