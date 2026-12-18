@@ -751,3 +751,18 @@ class Pr97ReviewTests(MainFundsOnlyTests):
                                  "show_in_expenses": "on"}, instance=self.youth)
         self.assertFalse(f.is_valid())
         self.assertIn("parent", f.errors)
+
+
+class TemplateMainFundsTests(MainFundsOnlyTests):
+    def test_template_lists_main_funds_and_where_others_budget(self):
+        import io
+        import openpyxl
+        r = self.client.get(reverse("budget_template_download"), {"year": Y})
+        wb = openpyxl.load_workbook(io.BytesIO(r.content))
+        listed = [c.value for c in wb["Lists"]["A"][1:] if c.value]
+        self.assertIn("Youth", listed)
+        self.assertNotIn("Potluck", listed)
+        self.assertNotIn("Master Guide", listed)
+        rows = {row[0]: row[1] for row in wb["Where funds budget"].iter_rows(min_row=2, values_only=True)}
+        self.assertEqual(rows["Potluck"], "Youth")
+        self.assertEqual(rows["Master Guide"], "Youth")

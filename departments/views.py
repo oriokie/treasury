@@ -935,6 +935,24 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
         ref["D1"] = "Type"; ref["D1"].font = Font(bold=True)
         ref["D2"] = "Income"; ref["D3"] = "Expense"
 
+        # which main fund each sub-account / "Budget under" fund is budgeted in
+        homes = sorted(((d, all_depts[home_of[d.id]]) for d in all_depts.values()
+                        if d.active and home_of.get(d.id, d.id) != d.id
+                        and home_of[d.id] in all_depts),
+                       key=lambda x: (x[1].name, x[0].name))
+        wf = wb.create_sheet("Where funds budget")
+        wf.append(["Fund", "Budgeted in", "Why"])
+        for c in wf[1]:
+            c.font = Font(bold=True)
+        for d, h in homes:
+            wf.append([d.name, h.name,
+                       "Sub-account" if d.parent_id else "Set to 'Budget under'"])
+        if not homes:
+            wf.append(["Every active fund has its own budget.", "", ""])
+        wf.column_dimensions["A"].width = 34
+        wf.column_dimensions["B"].width = 34
+        wf.column_dimensions["C"].width = 22
+
         nrows = max(ws.max_row + 50, 300)
         dv_dept = DataValidation(type="list",
             formula1=f"=Lists!$A$2:$A${max(len(depts), 1) + 1}", allow_blank=False)
@@ -959,7 +977,10 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
             f"Budget template for {year}",
             "",
             "One row per budget line: what a fund expects to RECEIVE, or plans to SPEND.",
-            "  • Department — the fund the line belongs to (pick from the list).",
+            "  • Department — the MAIN fund the line belongs to (pick from the list).",
+            "      Budgets are made for main funds only. A sub-account, or a fund set to",
+            "      'Budget under' another fund, is budgeted in that fund: see the sheet",
+            "      'Where funds budget'. A row naming one of them goes onto its main fund.",
             "  • Type — Income (projected income) or Expense (planned spending).",
             "  • Line item — a short description, e.g. 'Registration' or 'Camp transport'.",
             "  • Category — optional, expenses only; lets reports compare plan vs actual.",
