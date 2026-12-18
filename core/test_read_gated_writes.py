@@ -33,6 +33,9 @@ WRITE_METHODS = ("post", "put", "patch", "delete")
 
 # dotted path -> why its write path is safe for a read-only user
 REVIEWED = {
+    "reports.views.budget_docs.BudgetReviewView":
+        "post() saves only the review's notes and recommendations text, and "
+        "refuses unless roles.can_approve (Treasurer); never a financial figure.",
     "assets.views.DepreciationRunsView":
         "post() refuses unless roles.can_approve (Treasurer) before any action.",
     "core.intelligence_views.InsightStatusView":

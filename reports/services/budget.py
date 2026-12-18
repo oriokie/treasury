@@ -123,9 +123,10 @@ def _actuals_by_top_department(start, end):
     return agg
 
 
-def _receipts_by_top_department(start, end):
+def _receipts_by_top_department(start, end, parent_of=None):
     from reports.services.balances import receipts_by_department
-    parent_of = {d.id: (d.parent_id or d.id) for d in Department.objects.all()}
+    if parent_of is None:
+        parent_of = {d.id: (d.parent_id or d.id) for d in Department.objects.all()}
     agg = {}
     for did, v in receipts_by_department(start, end).items():
         top = parent_of.get(did, did)
@@ -156,7 +157,7 @@ def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None,
         qs = qs.filter(is_trust=False)
     top_depts = list(qs)
     annual_by_dept = budget_amounts_bulk(year, top_depts)
-    planned = {r["dept"].id: r for r in fund_plan(year, with_bf=False)["rows"]}
+    planned = {r["dept"].id: r for r in fund_plan(year, with_bf=False, sort=False)["rows"]}
     rows = []
     tot_b = tot_a = tot_ib = tot_ia = Decimal(0)
     for dept in top_depts:

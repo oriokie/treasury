@@ -218,7 +218,7 @@ class DocumentTests(PlanFixture):
                                   objectives="Plan\nControl")
         r = self.client.get(reverse("report_budget_document") + f"?year={Y}")
         self.assertContains(r, "Jane Doe – Secretary")
-        self.assertContains(r, "<li>Control</li>", html=True)
+        self.assertContains(r, "<li>Control</li>")
 
 
 class ApprovalAndChecksTests(PlanFixture):

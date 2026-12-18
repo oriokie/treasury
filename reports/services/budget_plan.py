@@ -67,7 +67,7 @@ def _sort_key(lcb_ids):
     return key
 
 
-def fund_plan(year, consolidated=True, with_bf=True):
+def fund_plan(year, consolidated=True, with_bf=True, sort=True):
     """Every fund's plan for ``year``.
 
     Returns ``{"year", "rows", "totals", "months", "quarters", "cash"}`` where
@@ -78,15 +78,15 @@ def fund_plan(year, consolidated=True, with_bf=True):
     """
     from reports.services.balances import brought_forward_map
 
-    top = _top_map() if consolidated else None
+    depts = {d.id: d for d in Department.objects.all()}
+    top = {d.id: (d.parent_id or d.id) for d in depts.values()}
 
     def owner(dept_id):
         return top.get(dept_id, dept_id) if consolidated else dept_id
 
     budgets = list(Budget.objects.filter(year=year)
                    .select_related("department")
-                   .prefetch_related("lines__source_fund", "income_lines"))
-    depts = {d.id: d for d in Department.objects.all()}
+                   .prefetch_related("lines", "income_lines"))
     rows = {}
 
     def row_for(dept_id):
@@ -110,6 +110,8 @@ def fund_plan(year, consolidated=True, with_bf=True):
             from departments.models import spread_evenly
             r["expense"] = _add(r["expense"], spread_evenly(b.amount))
         for ln in exp_lines:
+            if ln.source_fund_id in depts:
+                ln.source_fund = depts[ln.source_fund_id]   # cached, no query
             months = ln.month_amounts()
             r["expense"] = _add(r["expense"], months)
             r["expense_lines"].append({"line": ln, "fund": b.department,
@@ -129,10 +131,10 @@ def fund_plan(year, consolidated=True, with_bf=True):
             continue
         row_for(did)["bf"] += val
 
-    lcb_ids = lcb_fund_ids()
     out = [_finish(r) for r in rows.values()
            if r["has_budget"] or r["bf"] or r["support_out"]]
-    out.sort(key=_sort_key(lcb_ids))
+    if sort:
+        out.sort(key=_sort_key(lcb_fund_ids()))
 
     t_inc = _z12()
     t_exp = _z12()

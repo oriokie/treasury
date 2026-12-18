@@ -17,7 +17,7 @@
 
 <h2>Overall position</h2>
 <table id="reviewOverall">
-  <thead><tr><th></th>{% if d.approved %}<th class="num">Approved budget</th>{% endif %}<th class="num">Projected (full year)</th><th class="num">Planned {{ d.month_label }}</th><th class="num">Actual to {{ d.as_at|date:"j M" }}</th><th class="num">Actual vs full year</th></tr></thead>
+  <th scope="col"ead><tr><th scope="col"></th>{% if d.approved %}<th scope="col" class="num">Approved budget</th>{% endif %}<th scope="col" class="num">Projected (full year)</th><th scope="col" class="num">Planned {{ d.month_label }}</th><th scope="col" class="num">Actual to {{ d.as_at|date:"j M" }}</th><th scope="col" class="num">Actual vs full year</th></tr></thead>
   <tbody>
     <tr><td>Balance brought forward</td>{% if d.approved %}<td class="num">{{ d.approved.bf|acct0 }}</td>{% endif %}<td class="num">{{ t.opening|acct0 }}</td><td class="num">{{ t.opening|acct0 }}</td><td class="num">{{ t.opening|acct0 }}</td><td class="num">–</td></tr>
     <tr><td>Total income</td>{% if d.approved %}<td class="num">{{ d.approved.income|acct0 }}</td>{% endif %}<td class="num">{{ t.proj_income|acct0 }}</td><td class="num">{{ t.ytd_income|acct0 }}</td><td class="num">{{ t.income|acct0 }}</td><td class="num">{% if t.pct_income != None %}{{ t.pct_income|floatformat:1 }}%{% else %}–{% endif %}</td></tr>
@@ -31,7 +31,7 @@
 
 <h2>Projected against actual by fund</h2>
 <div class="scroll"><table id="reviewByFund" class="rv-wide">
-  <thead><tr><th>Fund</th><th class="num">Projected<br>income</th><th class="num">Actual<br>income</th><th class="num">% of<br>year</th><th class="num">% of plan<br>to date</th><th class="num">Projected<br>expenses</th><th class="num">Actual<br>expenses</th><th class="num">% of<br>year</th><th class="num">% of plan<br>to date</th></tr></thead>
+  <th scope="col"ead><tr><th scope="col">Fund</th><th scope="col" class="num">Projected<br>income</th><th scope="col" class="num">Actual<br>income</th><th scope="col" class="num">% of<br>year</th><th scope="col" class="num">% of plan<br>to date</th><th scope="col" class="num">Projected<br>expenses</th><th scope="col" class="num">Actual<br>expenses</th><th scope="col" class="num">% of<br>year</th><th scope="col" class="num">% of plan<br>to date</th></tr></thead>
   <tbody>{% for r in d.rows %}<tr><td>{{ r.dept.name }}</td>
     <td class="num">{{ r.proj_income|acct0 }}</td><td class="num">{{ r.income|acct0 }}</td>
     <td class="num">{% if r.pct_income != None %}{{ r.pct_income|floatformat:1 }}%{% else %}<span class="muted">n/a</span>{% endif %}</td>
@@ -46,7 +46,7 @@
 
 <h2>Opening and closing balances by fund</h2>
 <div class="scroll"><table id="reviewBalances">
-  <thead><tr><th>Fund</th><th class="num">Balance B/F</th><th class="num">Actual income</th><th class="num">Actual expenses</th><th class="num">Transfers (net)</th><th class="num">Closing balance</th><th class="num">Budgeted 31 Dec</th></tr></thead>
+  <th scope="col"ead><tr><th scope="col">Fund</th><th scope="col" class="num">Balance B/F</th><th scope="col" class="num">Actual income</th><th scope="col" class="num">Actual expenses</th><th scope="col" class="num">Transfers (net)</th><th scope="col" class="num">Closing balance</th><th scope="col" class="num">Budgeted 31 Dec</th></tr></thead>
   <tbody>{% for r in d.rows %}<tr><td>{{ r.dept.name }}</td><td class="num">{{ r.opening|acct0 }}</td><td class="num">{{ r.income|acct0 }}</td><td class="num">{{ r.expense|acct0 }}</td><td class="num">{{ r.transfers|acct0 }}</td><td class="num {% if r.closing < 0 %}neg{% endif %}">{{ r.closing|acct0 }}</td><td class="num muted">{{ r.budgeted_closing|acct0 }}</td></tr>{% endfor %}</tbody>
   <tfoot><tr><td>Total</td><td class="num">{{ t.opening|acct0 }}</td><td class="num">{{ t.income|acct0 }}</td><td class="num">{{ t.expense|acct0 }}</td><td class="num">{{ t.transfers|acct0 }}</td><td class="num">{{ t.closing|acct0 }}</td><td class="num">{{ t.budgeted_closing|acct0 }}</td></tr></tfoot>
 </table></div>
@@ -54,13 +54,13 @@
 
 {% for r in d.sub_accounts %}
 <h2>{{ r.dept.name }} by sub-account (for information)</h2>
-<table><thead><tr><th>Sub-account</th><th class="num">B/F</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Closing</th></tr></thead>
+<table><th scope="col"ead><tr><th scope="col">Sub-account</th><th scope="col" class="num">B/F</th><th scope="col" class="num">Income</th><th scope="col" class="num">Expenses</th><th scope="col" class="num">Closing</th></tr></thead>
   <tbody>{% for c in r.children %}<tr><td>{{ c.department.name }}</td><td class="num">{{ c.opening|acct0 }}</td><td class="num">{{ c.receipts|acct0 }}</td><td class="num">{{ c.expenses|acct0 }}</td><td class="num {% if c.closing < 0 %}neg{% endif %}">{{ c.closing|acct0 }}</td></tr>{% endfor %}</tbody></table>
 {% endfor %}
 
 {% if d.monthly %}
 <h2>{{ d.monthly.dept.name }}: month by month</h2>
-<table id="reviewMonthly"><thead><tr><th>Month</th><th class="num">Budgeted</th><th class="num">Actual</th><th class="num">Difference</th></tr></thead>
+<table id="reviewMonthly"><th scope="col"ead><tr><th scope="col">Month</th><th scope="col" class="num">Budgeted</th><th scope="col" class="num">Actual</th><th scope="col" class="num">Difference</th></tr></thead>
   <tbody>{% for m in d.monthly.rows %}<tr><td>{{ m.month }}</td><td class="num">{{ m.budget|acct0 }}</td><td class="num">{{ m.actual|acct0 }}</td><td class="num {% if m.diff < 0 %}neg{% endif %}">{{ m.diff|acct0 }}</td></tr>{% endfor %}</tbody>
   <tfoot><tr><td>Total</td><td class="num">{{ d.monthly.budget|acct0 }}</td><td class="num">{{ d.monthly.actual|acct0 }}</td><td class="num">{{ d.monthly.diff|acct0 }}</td></tr></tfoot></table>
 {% endif %}

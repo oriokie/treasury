@@ -1610,3 +1610,12 @@ table:is(.ledger,.table) tr.row-grand > td{
 .rc-skipped{margin-top:.7rem;padding-top:.5rem;border-top:1px dashed var(--line)}
 .rc-skip-h{text-transform:uppercase;letter-spacing:.08em;font-weight:700;margin-bottom:.3rem}
 .rc-skip-row{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.25rem 0;color:var(--muted)}
+
+/* Annual budget document tables (reports/budget_document.html and its partials) */
+.bdoc-t{width:100%;border-collapse:collapse;font-size:.84rem;font-variant-numeric:tabular-nums}
+.bdoc-t th{background:var(--forest);color:#fff;font-weight:600;padding:.35rem .45rem;text-align:left}
+.bdoc-t td{padding:.28rem .45rem;border-bottom:1px solid var(--line)}
+.bdoc-t .num{text-align:right;white-space:nowrap}
+.bdoc-t tfoot td{font-weight:700;border-top:2px solid var(--forest);border-bottom:0}
+.bdoc-t tr.grp td{background:var(--forest-tint);font-weight:700}
+.bdoc-t tr.sub td{font-weight:600;border-bottom:2px solid var(--line-strong)}

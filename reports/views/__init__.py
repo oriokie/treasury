@@ -52,4 +52,6 @@ from .treasurer_report import MonthlyTreasurerReportView, _monthly_report_contex
 from .engine import MetricsCatalogueView, EngineReportView, ComponentCatalogueView
 from .drilldown import DrillDownView
 from .narrative import _date, NarrativeSaveView, NarrativeAiView
-from .budget_docs import BudgetDocumentView, BudgetReviewView
+from .budget_docs import (BudgetDocumentView, BudgetReviewView, _year, _years,  # noqa: F401
+                          _is_treasurer, budget_document_context, _xl_sheet,
+                          budget_document_xlsx, budget_review_xlsx, _p)

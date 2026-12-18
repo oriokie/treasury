@@ -1,7 +1,7 @@
 {% load treasury_extras %}
 {% if groups %}
 <table class="bdoc-t">
-  <thead><tr><th>Line</th><th>When</th>{% if not income %}<th>Paid from</th>{% endif %}<th class="num">Amount</th></tr></thead>
+  <th scope="col"ead><tr><th scope="col">Line</th><th scope="col">When</th>{% if not income %}<th scope="col">Paid from</th>{% endif %}<th scope="col" class="num">Amount</th></tr></thead>
   <tbody>{% for g in groups %}
     <tr class="grp"><td colspan="{% if income %}3{% else %}4{% endif %}">{{ g.dept.name }}</td></tr>
     {% for it in g.lines %}<tr><td>{{ it.name }}{% if it.fund.id != g.dept.id %} <span class="muted u-xs">({{ it.fund.name }})</span>{% endif %}</td><td>{{ it.when }}</td>{% if not income %}<td>{% if it.source %}{{ it.source.name }}{% else %}<span class="muted">Own funds</span>{% endif %}</td>{% endif %}<td class="num">{{ it.amount|acct0 }}</td></tr>{% endfor %}

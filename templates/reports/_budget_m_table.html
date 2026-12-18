@@ -1,6 +1,6 @@
 {% load treasury_extras %}{% with tkey=kind|add:"_total" %}
 <div class="bdoc-scroll"><table class="bdoc-t">
-  <thead><tr><th>Fund</th>{% for m in months %}<th class="num">{{ m }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+  <th scope="col"ead><tr><th scope="col">Fund</th>{% for m in months %}<th scope="col" class="num">{{ m }}</th>{% endfor %}<th scope="col" class="num">Total</th></tr></thead>
   <tbody>{% for r in rows %}{% if r|get_item:tkey %}<tr><td>{{ r.dept.name }}</td>{% for v in r|get_item:kind %}<td class="num">{{ v|acct0 }}</td>{% endfor %}<td class="num"><b>{{ r|get_item:tkey|acct0 }}</b></td></tr>{% endif %}{% endfor %}</tbody>
   <tfoot><tr><td>Total</td>{% for v in totals|get_item:kind %}<td class="num">{{ v|acct0 }}</td>{% endfor %}<td class="num">{{ totals|get_item:tkey|acct0 }}</td></tr></tfoot>
 </table></div>{% endwith %}
