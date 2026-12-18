@@ -47,11 +47,15 @@ def orphan_journals():
     }
     orphans = []
     for source_type, model in lookups.items():
+        # .order_by(): the ids go into a set, so the model's default
+        # date/id ordering only cost a sort of every entry (here and below).
         ids = set(JournalEntry.objects.filter(source_type=source_type)
-                  .exclude(source_id=None).values_list("source_id", flat=True))
+                  .exclude(source_id=None).order_by()
+                  .values_list("source_id", flat=True))
         if not ids:
             continue
-        existing = set(model.objects.filter(pk__in=ids).values_list("pk", flat=True))
+        existing = set(model.objects.filter(pk__in=ids).order_by()
+                       .values_list("pk", flat=True))
         missing = ids - existing
         if missing:
             orphans.extend(
@@ -70,7 +74,7 @@ def missing_source_documents():
     from cashbook.models import Expense
     missing = {"transactions": [], "expenses": []}
     posted_txn_ids = set(JournalEntry.objects.filter(source_type="transaction")
-                         .values_list("source_id", flat=True))
+                         .order_by().values_list("source_id", flat=True))
     missing["transactions"] = list(
         Transaction.objects.filter(direction=Transaction.Direction.CREDIT, confirmed=True)
         # post_transaction() itself skips a reversed original or a reversal
@@ -81,7 +85,7 @@ def missing_source_documents():
         .exclude(is_reversed=True).exclude(is_reversal=True)
         .exclude(pk__in=posted_txn_ids).select_related("department")[:200])
     posted_exp_ids = set(JournalEntry.objects.filter(source_type="expense")
-                        .values_list("source_id", flat=True))
+                        .order_by().values_list("source_id", flat=True))
     missing["expenses"] = list(
         Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
         .exclude(pk__in=posted_exp_ids).select_related("department")[:200])

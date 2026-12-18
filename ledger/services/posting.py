@@ -136,7 +136,9 @@ def _acct(key):
 
 
 def chart_ready():
-    return Account.objects.filter(system_key="CASH").exists()
+    from core.perfcache import scoped_lookup
+    return scoped_lookup("ledger.chart_ready", lambda: Account.objects.filter(
+        system_key="CASH").exists())
 
 
 def _income_key_for(dept):

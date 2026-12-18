@@ -20,6 +20,7 @@ import re
 
 from django.db.models import Count, Sum
 
+from core.perfcache import scoped_lookup
 from giving.services.allocation import normalize_reference
 
 
@@ -57,13 +58,13 @@ def find_pledge_by_code(reference):
     s = codes_in_reference(reference)
     if not s:
         return None
-    pledges = list(
+    pledges = scoped_lookup("pledges.codes.pledges", lambda: list(
         Pledge.objects.filter(
             status__in=Pledge.RECOGNISED_STATUSES,
             match_code__gt="",
         ).select_related("campaign", "campaign__target_department", "member",
                          "member__dev_group")
-    )
+    ))
     return _first_code_hit(s, pledges)
 
 
@@ -73,12 +74,12 @@ def find_pledge_campaign_by_code(reference):
     s = codes_in_reference(reference)
     if not s:
         return None
-    camps = list(
+    camps = scoped_lookup("pledges.codes.campaigns", lambda: list(
         PledgeCampaign.objects.filter(
             status=PledgeCampaign.Status.ACTIVE,
             match_code__gt="",
         ).select_related("target_department")
-    )
+    ))
     return _first_code_hit(s, camps)
 
 
@@ -93,12 +94,12 @@ def find_campaign_item_by_reference(reference):
     s = codes_in_reference(reference)
     if not s or len(s) < 4:
         return None
-    items = list(
+    items = scoped_lookup("pledges.codes.items", lambda: list(
         PledgeCampaignItem.objects.filter(
             active=True,
             campaign__status=PledgeCampaign.Status.ACTIVE,
         ).select_related("campaign", "campaign__target_department")
-    )
+    ))
     ranked = sorted(
         ((_norm_code(it.name), it) for it in items),
         key=lambda pair: len(pair[0]),
@@ -116,10 +117,10 @@ def find_member_by_code(reference):
     s = codes_in_reference(reference)
     if not s:
         return None
-    members = list(
+    members = scoped_lookup("pledges.codes.members", lambda: list(
         Member.objects.filter(active=True, match_code__gt="")
         .select_related("dev_group")
-    )
+    ))
     return _first_code_hit(s, members)
 
 
@@ -129,12 +130,12 @@ def find_campaign_member_by_code(reference):
     s = codes_in_reference(reference)
     if not s:
         return None, None
-    members = list(
+    members = scoped_lookup("pledges.codes.campaign_members", lambda: list(
         CampaignMember.objects.filter(
             match_code__gt="",
             campaign__active=True,
         ).select_related("campaign", "campaign__department")
-    )
+    ))
     hit = _first_code_hit(s, members)
     if hit is None:
         return None, None
@@ -147,9 +148,9 @@ def find_dev_group_by_code(reference):
     s = codes_in_reference(reference)
     if not s:
         return None
-    groups = list(
+    groups = scoped_lookup("pledges.codes.dev_groups", lambda: list(
         DevelopmentGroup.objects.filter(active=True, match_code__gt="")
-    )
+    ))
     return _first_code_hit(s, groups)
 
 

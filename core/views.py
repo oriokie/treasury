@@ -54,9 +54,11 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         # expenses still awaiting a supporting document (item 3)
         from cashbook.views import missing_receipts_queryset
         from django.db.models import Sum as _Sum
-        _mr = missing_receipts_queryset(start, end)
-        ctx["missing_receipts_count"] = _mr.count()
-        ctx["missing_receipts_value"] = _mr.aggregate(s=_Sum("amount"))["s"] or 0
+        from django.db.models import Count as _Count
+        _mr = missing_receipts_queryset(start, end).aggregate(
+            n=_Count("pk"), s=_Sum("amount"))
+        ctx["missing_receipts_count"] = _mr["n"]
+        ctx["missing_receipts_value"] = _mr["s"] or 0
         from core.models import SiteConfig
         ctx["field_name"] = SiteConfig.get().field_name or "conference"
         ctx["by_group"] = rc.metric("giving_by_group", start, end)
@@ -127,14 +129,18 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             "to_remit": ctx["trust_outstanding"],
         }
 
-        ctx["queue_count"] = Transaction.objects.filter(
-            allocation_status=Transaction.Status.REVIEW).exclude(
-            direction=Transaction.Direction.DEBIT,
-            channel=Transaction.Channel.BANK).count()
-        ctx["debit_count"] = Transaction.objects.filter(
-            direction=Transaction.Direction.DEBIT,
-            channel=Transaction.Channel.BANK,
-            allocation_status=Transaction.Status.REVIEW).count()
+        # One read of the review rows answers both counts: bank debits go to
+        # the debit queue, everything else in REVIEW to the review queue
+        # (the same split the two separate COUNTs used to make).
+        from django.db.models import Count as _Count, Q as _Q
+        _bank_debit = _Q(direction=Transaction.Direction.DEBIT,
+                         channel=Transaction.Channel.BANK)
+        _review = Transaction.objects.filter(
+            allocation_status=Transaction.Status.REVIEW).aggregate(
+            queue=_Count("pk", filter=~_bank_debit),
+            debit=_Count("pk", filter=_bank_debit))
+        ctx["queue_count"] = _review["queue"]
+        ctx["debit_count"] = _review["debit"]
         ctx["pending_expenses"] = Expense.objects.filter(
             status=Expense.Status.PENDING).count()
         ctx["dup_count"] = PossibleDuplicate.objects.filter(resolved=False).count()

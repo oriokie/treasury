@@ -11,6 +11,7 @@ from django.db import transaction as db_tx
 from django.db.models import Q
 from django.utils import timezone
 
+from core.perfcache import clear_lookups, lookup_scope
 from core.utils import sabbath_week_of
 from departments.models import Department
 from giving.models import Transaction, SplitFund
@@ -333,6 +334,26 @@ def pick_reversal_counterpart(incoming, earlier_rows):
 
 def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_account=None,
                force_sabbath=None):
+    """Import a statement file. See `_run_import` for what happens to each line.
+
+    The work runs inside three batch-scoped memos, so the small reference tables
+    every line consults are read once per file rather than once per line. Each
+    one sees changes made during the import (see core.perfcache.lookup_scope),
+    and they open the same way whether the import runs from the upload page or
+    from the background job runner, which has no request around it:
+      * SiteConfig.get() — the request memo the middleware opens for a page;
+      * ledger system accounts — posting.account_cache();
+      * pledge codes, scheme rules, closed Sabbaths — perfcache.lookup_scope().
+    """
+    from core.models import siteconfig_scope
+    from ledger.services.posting import account_cache
+    with siteconfig_scope(), account_cache(), lookup_scope():
+        return _run_import(import_obj, path_or_bytes, filename,
+                           bank_account=bank_account, force_sabbath=force_sabbath)
+
+
+def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
+                force_sabbath=None):
     import_obj.status = StatementImport.Status.PROCESSING
     import_obj.save(update_fields=["status"])
 
@@ -766,6 +787,9 @@ def run_import(import_obj: StatementImport, path_or_bytes, filename, bank_accoun
                 else:
                     imported += 1
         except Exception as exc:  # noqa: BLE001
+            # The line's transaction rolled back. Anything the batch lookup
+            # memo learned inside it may name rows that no longer exist.
+            clear_lookups()
             failed += 1
             row_errors.append(f"{core_ref or receipt or row.get('date')}: "
                               f"{type(exc).__name__}: {str(exc)[:120]}")

@@ -351,7 +351,10 @@ def detect_scheme(reference, fund=None):
     """
     norm = normalise(reference)
     best = None
-    for rule in ContributionRule.objects.filter(active=True).select_related("scheme"):
+    from core.perfcache import scoped_lookup
+    rules = scoped_lookup("benevolent.contribution_rules", lambda: list(
+        ContributionRule.objects.filter(active=True).select_related("scheme")))
+    for rule in rules:
         if rule.matches(norm):
             if best is None or rule.priority > best.priority:
                 best = rule
@@ -361,8 +364,9 @@ def detect_scheme(reference, fund=None):
             f"'{best.pattern}' → {best.scheme.code}")
 
     if fund is not None:
-        schemes = list(BenevolentScheme.objects.filter(fund=fund).exclude(
-            status=BenevolentScheme.Status.DRAFT))
+        schemes = scoped_lookup(f"benevolent.schemes_for_fund.{fund.pk}", lambda: list(
+            BenevolentScheme.objects.filter(fund=fund).exclude(
+                status=BenevolentScheme.Status.DRAFT)))
         if len(schemes) == 1:
             return schemes[0], "", Signal(
                 "sole_scheme", "The fund belongs to exactly one scheme",

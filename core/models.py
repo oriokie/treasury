@@ -9,11 +9,30 @@ from simple_history.models import HistoricalRecords
 from core.fields import EncryptedCharField
 
 
+import contextlib
 import threading
 
 #: request-scoped memo for SiteConfig.get() — see SiteConfig.get docstring and
 #: core.middleware.SiteConfigCacheMiddleware (recommendation #2, Option A)
 _siteconfig_local = threading.local()
+
+
+@contextlib.contextmanager
+def siteconfig_scope():
+    """Memoise SiteConfig.get() for the block, exactly as
+    SiteConfigCacheMiddleware does for a request. For batch work that runs
+    without a request around it (the background job runner); inside a request
+    it changes nothing, because the middleware's scope is already open."""
+    if getattr(_siteconfig_local, "scope_open", False):
+        yield
+        return
+    _siteconfig_local.scope_open = True
+    _siteconfig_local.obj = None
+    try:
+        yield
+    finally:
+        _siteconfig_local.scope_open = False
+        _siteconfig_local.obj = None
 
 
 class SiteConfig(models.Model):
@@ -954,8 +973,13 @@ def next_open_sabbath(natural):
     import datetime as _dt
     if not natural:
         return natural
-    closed = set(SabbathClose.objects.filter(sabbath__gte=natural)
-                 .values_list("sabbath", flat=True))
+    # Every closed Sabbath, filtered here rather than in SQL: the walk below
+    # only ever tests dates on or after `natural`, so the answer is the same,
+    # and a batch (an import) reads the table once instead of once per line.
+    from core.perfcache import scoped_lookup
+    closed = {d for d in scoped_lookup("core.closed_sabbaths", lambda: set(
+                  SabbathClose.objects.values_list("sabbath", flat=True)))
+              if d >= natural}
     s = natural
     # bounded walk (a year of Sabbaths) so a misconfiguration can't loop forever
     for _ in range(54):

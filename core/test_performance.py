@@ -37,7 +37,7 @@ class QueryCeilingTests(TestCase):
                                           category="TRUST")
         funds.append(trust)
         members = [Member.objects.create(name=f"Perf Member {i}",
-                                         phone=f"25470000{i:05d}") for i in range(60)]
+                                         phone=f"2547000{i:05d}") for i in range(60)]
         base = dt.date.today() - dt.timedelta(days=120)
         # ~90 transactions across funds/members; an N+1 over rows would explode
         for i in range(90):
@@ -76,10 +76,10 @@ class QueryCeilingTests(TestCase):
         self._ceiling("/members/", 25)
 
     def test_dashboard_bounded(self):
-        self._ceiling("/", 90)
+        self._ceiling("/", 80)
 
     def test_executive_bounded(self):
-        self._ceiling("/executive/", 320)
+        self._ceiling("/executive/", 120)
 
     def test_controls_bounded(self):
         self._ceiling("/controls/", 90)
@@ -123,3 +123,23 @@ class CacheOffByDefaultTests(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             balances.department_summary()
         self.assertGreater(len(ctx.captured_queries), 0)
+
+
+class OfficeUserQueryCeilingTests(QueryCeilingTests):
+    """The same ceilings for a treasurer who is NOT a superuser and whose
+    access comes from a Profile. A superuser holds every right without
+    reading anything, so the ceilings above could never see a per-row rights
+    check (the envelope ledger made ~1,500 queries for a real office user while
+    these tests saw 21). Every test above runs again as this user."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from accounts.models import Profile
+        from core.rights import RIGHT_KEYS
+        cls.u = User.objects.create_user("perf_office", password="x")
+        cls.u.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
+        Profile.objects.create(name="Perf office", rights=list(RIGHT_KEYS)).users.add(cls.u)
+
+    def test_envelope_ledger_bounded(self):
+        self._ceiling("/envelopes/ledger/", 40)
