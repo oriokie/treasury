@@ -269,8 +269,11 @@ def approve(p, user, note=""):
         from .models import BudgetIncomeLine
         budget.income_lines.all().delete()
         BudgetIncomeLine.objects.bulk_create([
-            BudgetIncomeLine(budget=budget, name=ln.name, amount=ln.amount,
-                             note=ln.note, monthly=list(ln.monthly or []))
+            BudgetIncomeLine(budget=budget, name=ln.name, amount=ln.amount, note=ln.note,
+                             # income lines have no quarter field, so a quarter
+                             # chosen on the proposal is written out as months
+                             monthly=([str(v) for v in ln.month_amounts()]
+                                      if (ln.is_phased or ln.quarter) else []))
             for ln in income])
     budget.amount = p.total
     budget.note = f"From budget proposal v{p.version}"[:200]

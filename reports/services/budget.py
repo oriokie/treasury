@@ -171,7 +171,7 @@ def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None,
             income_budget = Decimal(0)
         actual = actuals.get(dept.id, Decimal(0))
         income_actual = receipts.get(dept.id, Decimal(0))
-        if budget_period == 0 and actual == 0 and income_budget == 0:
+        if budget_period == 0 and actual == 0 and income_budget == 0 and income_actual == 0:
             continue
         variance = budget_period - actual
         pct = (variance / budget_period * 100) if budget_period else None

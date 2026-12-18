@@ -97,6 +97,35 @@ from django.shortcuts import render, redirect
 from django.views import View
 
 
+def _plan_totals(budget):
+    """(projected income, planned expenses) for one fund's budget. Expenses are
+    the breakdown lines, or the headline figure when there are none."""
+    budget.refresh_from_db(fields=["amount"])
+    return (Decimal(budget.income_total or 0),
+            Decimal(budget.lines_total or budget.amount or 0))
+
+
+def _approved_year(year):
+    from .models import BudgetYear
+    return BudgetYear.objects.filter(year=year, status=BudgetYear.Status.APPROVED).first()
+
+
+def _record_import_revisions(request, year, befores, reason, label):
+    """After an import into an approved year, list each fund whose figures
+    changed as a revision, with the reason given."""
+    from .models import Budget, BudgetRevision
+    for bid, before in befores.items():
+        b = Budget.objects.select_related("department").get(pk=bid)
+        after = _plan_totals(b)
+        if after != before:
+            BudgetRevision.objects.create(
+                year=year, department=b.department, reason=reason[:300],
+                change=f"{label}: income {before[0]:,.2f} \u2192 {after[0]:,.2f}, "
+                       f"expenses {before[1]:,.2f} \u2192 {after[1]:,.2f}"[:300],
+                income_delta=after[0] - before[0], expense_delta=after[1] - before[1],
+                created_by=request.user if request.user.is_authenticated else None)
+
+
 def months_from_post(post, prefix=""):
     """Read when a budget line's money falls from the add/edit form.
 
@@ -282,7 +311,7 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
             messages.error(request, f"The {year} budget has been approved by the board. "
                                     "Say why it is changing, so the revision is on record.")
             return redirect(back)
-        before = (budget.income_total, budget.lines_total)
+        before = _plan_totals(budget)
         change = ""
         kind = request.POST.get("kind") or "expense"
         if action == "add":
@@ -345,12 +374,16 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
                                           f"Adjust the amounts as needed.")
             else:
                 messages.info(request, f"No {year - 1} breakdown to copy from.")
-        # keep the headline Budget amount in step with the breakdown
-        budget.amount = budget.lines_total
-        budget.save(update_fields=["amount"])
+        # Keep the headline Budget amount in step with the expense breakdown —
+        # but only when expenses changed: a budget held as a headline figure
+        # alone must not drop to zero because an income line was added.
+        if kind != "income" or action == "copy_prior":
+            if budget.lines.exists() or action in ("delete", "edit"):
+                budget.amount = budget.lines_total
+                budget.save(update_fields=["amount"])
         if change and by and by.is_approved:
             from .models import BudgetRevision
-            after = (budget.income_total, budget.lines_total)
+            after = _plan_totals(budget)
             BudgetRevision.objects.create(
                 year=year, department=dept, change=change[:300], reason=reason[:300],
                 income_delta=after[0] - before[0], expense_delta=after[1] - before[1],
@@ -623,6 +656,7 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
         unmatched = [p for p in plan if not p["match_id"]]
         return render(request, self.template_name, {
             "stage": "review", "year": year, "plan": plan,
+            "year_approved": bool(_approved_year(year)),
             "candidates": candidates, "matched_count": len(matched),
             "unmatched_count": len(unmatched),
             "fund_types": Department.FundType.choices,
@@ -639,6 +673,14 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
         year = data["year"]
         plan = data["rows"]
         created_funds = budgets_written = lines_written = skipped = 0
+        reason = (request.POST.get("reason") or "").strip()
+        if _approved_year(year) and not reason:
+            messages.error(request, f"The {year} budget has been approved by the board. "
+                                    "Give a reason for this import so the changes are "
+                                    "recorded as revisions.")
+            return redirect("bulk_fund_import")
+        befores = {}
+        touched_ids = set()
 
         for i, p in enumerate(plan):
             choice = request.POST.get(f"map_{i}", "")
@@ -666,11 +708,15 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
                 skipped += 1
                 continue
 
+            prev = Budget.objects.filter(year=year, department=dept).first()
+            if prev is not None and prev.pk not in befores:
+                befores[prev.pk] = _plan_totals(prev)
             # write the year budget (projected expenses is the planned spend)
-            amount = Decimal(str(p["pexp"] or p["pinc"] or 0))
+            amount = Decimal(str(p["pexp"] or 0))
             budget, _ = Budget.objects.update_or_create(
                 year=year, department=dept,
                 defaults={"amount": amount, "note": "Imported from budget workbook"})
+            touched_ids.add(budget.pk)
             budgets_written += 1
 
             # projected income: one line, by month when the workbook has them
@@ -696,6 +742,10 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
                 budget.amount = budget.lines_total
                 budget.save(update_fields=["amount"])
 
+        if _approved_year(year):
+            for bid in touched_ids - set(befores):
+                befores[bid] = (Decimal(0), Decimal(0))
+            _record_import_revisions(request, year, befores, reason, "Budget workbook import")
         request.session.pop("bulk_fund_plan", None)
         parts = [f"{budgets_written} budget(s) written for {year}"]
         if created_funds:
@@ -994,6 +1044,7 @@ def _bulk_parse_line_items(view, request, ws, year):
     total = sum(l["amount"] for l in lines if l["kind"] == "expense")
     return render(request, "departments/bulk_import.html", {
         "stage": "review_lines", "year": year, "lines": lines,
+        "year_approved": bool(_approved_year(year)),
         "candidates": candidates, "line_total": total, "income_total": income_total,
         "unmatched_depts": unmatched_depts, "unmatched_srcs": unmatched_srcs,
         "fund_types": Department.FundType.choices,
@@ -1026,9 +1077,18 @@ def _bulk_apply_line_items(view, request):
         return None
 
     from .models import Budget, BudgetLine, BudgetIncomeLine
+    reason = (request.POST.get("reason") or "").strip()
+    approved = _approved_year(year)
+    if approved and not reason:
+        messages.error(request, f"The {year} budget has been approved by the board. "
+                                "Give a reason for this import so the changes are "
+                                "recorded as revisions.")
+        return redirect("bulk_fund_import")
+    befores = {}
     written = skipped = created = 0
     touched_budgets = set()
     cleared = set()
+    expense_touched = set()
     for i, l in enumerate(lines):
         dept = resolve("dept", i, l["dept_id"], l["dept_name"])
         if not dept:
@@ -1042,7 +1102,11 @@ def _bulk_apply_line_items(view, request):
         budget, _ = Budget.objects.get_or_create(
             year=year, department=dept,
             defaults={"note": "From budget template"})
+        if budget.pk not in touched_budgets:
+            befores[budget.pk] = _plan_totals(budget)
         touched_budgets.add(budget.pk)
+        if kind == "expense":
+            expense_touched.add(budget.pk)
         if (budget.pk, kind) not in cleared:
             # a clean re-import: replace this fund's lines of this type
             (budget.income_lines if kind == "income" else budget.lines).all().delete()
@@ -1060,10 +1124,14 @@ def _bulk_apply_line_items(view, request):
         written += 1
 
     # recompute each touched budget's headline to the sum of its lines
-    for bid in touched_budgets:
+    # (only where expense lines were imported: an income-only import must not
+    # zero a headline expense figure)
+    for bid in expense_touched:
         b = Budget.objects.get(pk=bid)
         b.amount = b.lines_total
         b.save(update_fields=["amount"])
+    if approved:
+        _record_import_revisions(request, year, befores, reason, "Budget template import")
 
     request.session.pop("bulk_line_plan", None)
     messages.success(request,

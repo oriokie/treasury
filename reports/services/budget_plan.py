@@ -290,15 +290,15 @@ def _pct(a, b):
     return (Decimal(a) / Decimal(b) * 100) if b else None
 
 
-def _receipts_by_top_month(year, upto_month, top):
-    """{top_id: [12 monthly receipts]} for January..``upto_month``."""
+def _receipts_by_top_month(year, as_at, top):
+    """{top_id: [12 monthly receipts]} from January to ``as_at`` (the last
+    month is cut off at ``as_at``, as every other figure in the review is)."""
     import calendar
     from reports.services.balances import receipts_by_department
     out = defaultdict(_z12)
-    for m in range(1, upto_month + 1):
-        last = calendar.monthrange(year, m)[1]
-        for did, v in receipts_by_department(dt.date(year, m, 1),
-                                             dt.date(year, m, last)).items():
+    for m in range(1, as_at.month + 1):
+        last = min(dt.date(year, m, calendar.monthrange(year, m)[1]), as_at)
+        for did, v in receipts_by_department(dt.date(year, m, 1), last).items():
             out[top.get(did, did)][m - 1] += v or ZERO
     return out
 
@@ -386,7 +386,7 @@ def budget_review(year, as_at=None, fund_id=None):
         pick = next((r for r in rows if r["is_trust"] and r["proj_income"]), None)
     monthly = None
     if pick is not None:
-        rec = _receipts_by_top_month(year, m_to, top).get(pick["dept"].id, _z12())
+        rec = _receipts_by_top_month(year, as_at, top).get(pick["dept"].id, _z12())
         pm = planned.get(pick["dept"].id)
         inc_m = pm["income"] if pm else _z12()
         mrows = [{"month": MONTHS_SHORT[i], "budget": inc_m[i], "actual": rec[i],

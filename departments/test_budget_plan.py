@@ -478,3 +478,73 @@ class ProposalIncomeTests(PlanFixture):
         self.assertEqual((inc.name, inc.when_label), ("Registration", "Jan"))
         self.assertEqual(BudgetLine.objects.get(name="Retreat").when_label, "Apr")
         self.assertEqual(BudgetLine.objects.get(name="Sabbaths").quarter, "Q3")
+
+
+class ReviewFixTests(PlanFixture):
+    """Findings from the automated review of PR 96."""
+
+    def test_adding_income_keeps_a_headline_expense_budget(self):
+        self.yb.amount = D("120000")
+        self.yb.save()
+        self.client.post(reverse("budget_lines", args=[self.youth.id]),
+                         {"year": Y, "action": "add", "kind": "income", "name": "Gift",
+                          "schedule": "once", "month": 2, "amount": "500"})
+        self.yb.refresh_from_db()
+        self.assertEqual(self.yb.amount, D("120000"))
+
+    def test_review_month_table_stops_at_the_as_at_date(self):
+        from reports.services.budget_plan import budget_review
+        self.income(self.tb, "Tithe", [D(100)] * 12)
+        for day, amt in ((5, 10), (25, 1000)):
+            Transaction.objects.create(date=dt.date(Y, 3, day), channel="CASH",
+                                       direction="CREDIT", amount=D(amt),
+                                       department=self.trust, allocation_status="MANUAL",
+                                       confirmed=True)
+        d = budget_review(Y, dt.date(Y, 3, 10))
+        self.assertEqual(d["monthly"]["rows"][2]["actual"], D(10))
+
+    def test_budget_vs_actual_keeps_unplanned_receipts(self):
+        from reports.services import budget as bs
+        Transaction.objects.create(date=dt.date(Y, 4, 5), channel="CASH", direction="CREDIT",
+                                   amount=D(700), department=self.youth,
+                                   allocation_status="MANUAL", confirmed=True)
+        d = bs.budget_vs_actual(Y, "MONTH", month=4)
+        row = next(r for r in d["rows"] if r["department"] == self.youth)
+        self.assertEqual(row["income_actual"], D(700))
+        self.assertEqual(d["totals"]["income_actual"], D(700))
+
+    def test_import_into_an_approved_year_needs_a_reason_and_is_recorded(self):
+        import io
+        import openpyxl
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        BudgetYear.objects.create(year=Y, status="APPROVED")
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Budget lines"
+        ws.append(["Department", "Type", "Line item", "Amount"])
+        ws.append(["Youth", "Income", "Gift", 1200])
+        buf = io.BytesIO()
+        wb.save(buf)
+        up = lambda: self.client.post(reverse("bulk_fund_import"), {  # noqa: E731
+            "file": SimpleUploadedFile("t.xlsx", buf.getvalue()), "year": Y})
+        up()
+        self.client.post(reverse("bulk_fund_import"), {"apply_lines": "1"})
+        self.assertFalse(BudgetIncomeLine.objects.filter(name="Gift").exists())
+        up()
+        self.client.post(reverse("bulk_fund_import"), {"apply_lines": "1", "reason": "Fundraiser"})
+        self.assertTrue(BudgetIncomeLine.objects.filter(name="Gift").exists())
+        rev = BudgetRevision.objects.get(year=Y)
+        self.assertEqual((rev.reason, rev.income_delta), ("Fundraiser", D(1200)))
+
+    def test_quarterly_income_in_a_proposal_keeps_its_quarter(self):
+        from departments import budget_proposals as svc
+        from departments.models import BudgetProposal, BudgetProposalLine
+        p = BudgetProposal.objects.create(department=self.youth, year=Y,
+                                          created_by=self.tr, status="SUBMITTED")
+        BudgetProposalLine.objects.create(proposal=p, kind="INCOME", name="Camp fees",
+                                          amount=D(300), quarter="Q3")
+        other = User.objects.create_user("bpl_tr3", password="x")
+        svc.approve(p, other)
+        inc = BudgetIncomeLine.objects.get(name="Camp fees")
+        self.assertEqual(inc.month_amounts()[6:9], [D(100)] * 3)
+        self.assertEqual(sum(inc.month_amounts()[:6]), 0)

@@ -31,6 +31,8 @@
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="apply" value="1">
+  {% if year_approved %}<div class="alert alert-info u-mb">The {{ year }} budget has been approved by the board. Importing changes it, so give a reason; each fund that changes is listed as a revision.
+    <input name="reason" class="field u-mt-xs" required placeholder="Reason for the change" aria-label="Reason for the change"></div>{% endif %}
   <div class="ws-summary">
     <div class="ws-metric is-primary"><span class="wm-l">Funds in file</span><span class="wm-v">{{ plan|length }}</span><span class="wm-sub">budget year {{ year }}</span></div>
     <div class="ws-metric is-positive"><span class="wm-l">Auto-matched</span><span class="wm-v">{{ matched_count }}</span></div>
@@ -103,6 +105,8 @@ document.querySelectorAll(".map-select").forEach(function(s){
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="apply_lines" value="1">
+  {% if year_approved %}<div class="alert alert-info u-mb">The {{ year }} budget has been approved by the board. Importing changes it, so give a reason; each fund that changes is listed as a revision.
+    <input name="reason" class="field u-mt-xs" required placeholder="Reason for the change" aria-label="Reason for the change"></div>{% endif %}
   <div class="ws-summary">
     <div class="ws-metric is-primary"><span class="wm-l">Budget lines</span><span class="wm-v">{{ lines|length }}</span><span class="wm-sub">year {{ year }}</span></div>
     {% if income_total %}<div class="ws-metric is-positive"><span class="wm-l">Projected income</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ income_total|floatformat:0 }}</span></div>{% endif %}
