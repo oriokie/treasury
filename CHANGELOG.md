@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.47
+
+Automated patch release covering: Budget template: main funds only in the instructions, and a 'Where funds budget' sheet; Budget: keep planned totals when moving lines, start next year per main fund, refuse budget loops; Budget: main funds only, optional 'Budget under' fund, next year's estimates report.
+
 ## 3.56.46
 
 Automated patch release covering: Budget: fix reviewer findings (headline on income edits, review month cap, income-only funds, import approval controls, quarterly proposal income); Budget pages: follow the repo's table, CSS, permission and query-count rules; Budget pages: dashes for zero in printed tables, chart captions, tidier headers, links from the reports index; Budget: projected income and monthly amounts, budget document, approval with revisions, budget review.
