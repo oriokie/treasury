@@ -716,3 +716,38 @@ class EstimatesTests(PlanFixture):
         BudgetYear.objects.create(year=Y + 1, status="APPROVED")
         self.client.post(reverse("report_budget_estimates"), {"year": Y, "action": "start_next"})
         self.assertFalse(Budget.objects.filter(year=Y + 1, department=self.youth).exists())
+
+
+class Pr97ReviewTests(MainFundsOnlyTests):
+    """Findings from the automated review of PR 97."""
+
+    def test_adopt_keeps_headline_plans_on_both_sides(self):
+        self.yb.amount = D(1000)
+        self.yb.save()
+        pb = Budget.objects.create(year=Y, department=self.potluck, amount=D(600))
+        self.income(pb, "Sales", self.m(mar=200))
+        self.client.post(reverse("budget_lines", args=[self.youth.id]),
+                         {"year": Y, "action": "adopt_folded"})
+        self.yb.refresh_from_db()
+        self.assertEqual(self.yb.lines_total, D(1600))
+        self.assertEqual(self.yb.amount, D(1600))
+        self.assertEqual(self.yb.income_total, D(200))
+
+    def test_start_next_year_checks_the_whole_main_fund(self):
+        from reports.services.budget_estimates import start_next_year
+        self.expense(Budget.objects.create(year=Y, department=self.potluck), "Food", self.m(mar=500))
+        self.expense(self.yb, "Camp", self.m(dec=900))
+        start_next_year(Y)
+        nb = Budget.objects.get(year=Y + 1, department=self.youth)
+        self.assertEqual(sorted(nb.lines.values_list("name", flat=True)), ["Camp", "Food"])
+        self.assertFalse(Budget.objects.filter(year=Y + 1, department=self.potluck).exists())
+        start_next_year(Y)
+        self.assertEqual(nb.lines.count(), 2)
+
+    def test_fund_with_funds_budgeted_under_it_cannot_become_a_sub_account(self):
+        from departments.forms import DepartmentForm
+        f = DepartmentForm(data={"name": "Youth", "parent": self.mg.id, "fund_type": "LOCAL",
+                                 "category": "MINISTRY", "opening_balance": "33316",
+                                 "show_in_expenses": "on"}, instance=self.youth)
+        self.assertFalse(f.is_valid())
+        self.assertIn("parent", f.errors)

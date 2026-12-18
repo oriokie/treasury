@@ -424,20 +424,24 @@ class BudgetLinesView(TreasurerRequiredMixin, View):
             # bring lines planned on sub-accounts / funds budgeted here onto
             # this fund's own budget. Totals don't change, so no revision.
             from .models import spread_evenly
+
+            def headline_as_line(b, name):
+                # a planned total with no expense lines must survive the move
+                if b.amount and not b.lines.exists():
+                    BudgetLine.objects.create(budget=budget, name=name, amount=b.amount,
+                        monthly=[str(v) for v in spread_evenly(b.amount)])
+                    return 1
+                return 0
+
             members = _budget_members(dept)
-            n = 0
+            n = headline_as_line(budget, f"{dept.name} (planned total)")
             for b in Budget.objects.filter(year=year, department_id__in=members
                                            ).exclude(pk=budget.pk):
-                moved = b.lines.update(budget=budget) + b.income_lines.update(budget=budget)
-                if not moved and b.amount:
-                    BudgetLine.objects.create(budget=budget,
-                        name=f"{b.department.name} (planned total)", amount=b.amount,
-                        monthly=[str(v) for v in spread_evenly(b.amount)])
-                    moved = 1
+                n += headline_as_line(b, f"{b.department.name} (planned total)")
+                n += b.lines.update(budget=budget) + b.income_lines.update(budget=budget)
                 if b.amount:
                     b.amount = Decimal(0)
                     b.save(update_fields=["amount"])
-                n += moved
             kind = "expense"
             messages.success(request, f"Moved {n} line(s) onto {dept.name}'s budget.")
         # Keep the headline Budget amount in step with the expense breakdown —

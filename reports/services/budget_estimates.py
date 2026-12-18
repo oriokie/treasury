@@ -153,19 +153,31 @@ def _flags(b_inc, b_exp, o_inc, o_exp, bf_next, s_inc, s_exp):
 
 
 def start_next_year(year, user=None):
-    """Copy ``year``'s lines into ``year + 1`` for every fund that has no
-    lines there yet. Months are kept; amounts are this year's (the committee
-    adjusts them). Returns (funds_started, lines_copied)."""
-    from departments.models import BudgetIncomeLine, BudgetLine
-    funds = lines = 0
+    """Copy ``year``'s lines into ``year + 1`` for every main fund that has no
+    lines there yet. Lines planned on a sub-account or a fund budgeted under
+    the main fund are counted with it and copied onto the main fund. Months
+    are kept; amounts are this year's (the committee adjusts them). Returns
+    (funds_started, lines_copied)."""
+    from collections import defaultdict
+    from departments.models import (BudgetIncomeLine, BudgetLine, Department,
+                                    budget_owner_map)
+    owner = budget_owner_map()
+    started = set()
+    for b in Budget.objects.filter(year=year + 1).prefetch_related("lines", "income_lines"):
+        if b.lines.all() or b.income_lines.all():
+            started.add(owner.get(b.department_id, b.department_id))
+    groups = defaultdict(list)
     for b in (Budget.objects.filter(year=year).select_related("department")
               .prefetch_related("lines", "income_lines")):
-        src_lines, src_inc = list(b.lines.all()), list(b.income_lines.all())
-        if not (src_lines or src_inc):
+        groups[owner.get(b.department_id, b.department_id)].append(b)
+    funds = lines = 0
+    for home_id, budgets in groups.items():
+        src_lines = [ln for b in budgets for ln in b.lines.all()]
+        src_inc = [ln for b in budgets for ln in b.income_lines.all()]
+        if home_id in started or not (src_lines or src_inc):
             continue
-        nb, _ = Budget.objects.get_or_create(year=year + 1, department=b.department)
-        if nb.lines.exists() or nb.income_lines.exists():
-            continue
+        nb, _ = Budget.objects.get_or_create(year=year + 1,
+                                             department=Department.objects.get(pk=home_id))
         for ln in src_lines:
             BudgetLine.objects.create(budget=nb, name=ln.name, category=ln.category,
                                       amount=ln.amount, source_fund=ln.source_fund,

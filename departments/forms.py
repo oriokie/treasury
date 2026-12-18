@@ -71,6 +71,11 @@ class DepartmentForm(StyledFormMixin, forms.ModelForm):
     def clean(self):
         data = super().clean()
         under = data.get("budget_under")
+        if data.get("parent") and self.instance.pk and self.instance.budgeted_funds.exists():
+            names = ", ".join(self.instance.budgeted_funds.values_list("name", flat=True)[:3])
+            self.add_error("parent",
+                f"Other funds are budgeted under this one ({names}). Move them to "
+                f"another fund before making this a sub-account.")
         if under is not None:
             if data.get("parent"):
                 self.add_error("budget_under",
