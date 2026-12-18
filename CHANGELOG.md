@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.45
+
+Automated patch release covering: Send fund leaders' pledge review notices to the leader approval page; Send notifications by role instead of to every office user.
+
 ## 3.56.44
 
 Automated patch release covering: Recurring: record a transfer paid without a reference, hold high-value instalments for two approvals, and raise an instalment again when its skip is undone; Recurring expenses: cheque numbers on payment, no paying anybody twice, move or skip an instalment, a page per schedule, filters, export, and cards on phones.
