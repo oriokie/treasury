@@ -1091,50 +1091,195 @@ class TransferReverseView(TreasurerRequiredMixin, View):
 
 
 # ===================== Recurring (scheduled) expenses =====================
+def _recurring_status(s, unsettled, today):
+    """Active / Paused / Ended — a schedule past its end date with nothing left
+    to pay is finished, not merely active with no next date."""
+    if s.end_date and s.end_date < today and not unsettled:
+        return "ended"
+    return "active" if s.active else "paused"
+
+
+def _bank_accounts():
+    from statements.models import BankAccount
+    return list(BankAccount.objects.filter(active=True).order_by("-is_default", "name"))
+
+
+def _post_date(raw, default):
+    try:
+        return dt.date.fromisoformat(raw) if raw else default
+    except ValueError:
+        return None
+
+
+def _post_bank(raw):
+    if (raw or "").isdigit():
+        from statements.models import BankAccount
+        return BankAccount.objects.filter(pk=raw, active=True).first()
+    return None
+
+
+def _back(request, default="recurring_list"):
+    """Return to the page the action was taken from: the list or a schedule."""
+    from django.utils.http import url_has_allowed_host_and_scheme
+    nxt = request.POST.get("next") or ""
+    if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}):
+        return redirect(nxt)
+    return redirect(default)
+
+
+# A monthly-equivalent of each cadence, so the page can answer "what do these
+# schedules cost us a month" (a Sabbath payment recurs ~52 times a year, a
+# quarter is a third of a month's worth, and so on).
+_PER_MONTH = {
+    "SABBATH": Decimal(52) / Decimal(12),
+    "MONTHLY": Decimal(1),
+    "QUARTERLY": Decimal(1) / Decimal(3),
+    "YEARLY": Decimal(1) / Decimal(12),
+}
+
+
 class RecurringListView(ReadAccessMixin, ListView):
     template_name = "cashbook/recurring_list.html"
     context_object_name = "schedules"
 
     def get_queryset(self):
+        from django.db.models import Count, Q
         from .models import RecurringExpense
-        return RecurringExpense.objects.select_related("department").all()
+        year_start = dt.date.today().replace(month=1, day=1)
+        paid = Q(generated__status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+        return (RecurringExpense.objects
+                .select_related("department", "vendor")
+                .annotate(paid_ytd=Sum("generated__amount",
+                                       filter=paid & Q(generated__date__gte=year_start)),
+                          paid_count=Count("generated", filter=paid))
+                .all())
+
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("export") in ("csv", "xlsx"):
+            return self._export(request)
+        return super().get(request, *args, **kwargs)
+
+    def _export(self, request):
+        from reports.exports import csv_response, xlsx_response
+        from core.models import SiteConfig
+        ctx = self.get_context_data(object_list=self.get_queryset())
+        header = ["Description", "Fund", "Category", "Frequency", "Day", "Amount",
+                  "Monthly equivalent", "Claimant", "Paid to", "Method", "Start",
+                  "End", "Next due", "Overdue instalments", "Paid this year", "Status"]
+        rows = []
+        for r in ctx["rows"]:
+            s = r["s"]
+            rows.append([s.description, s.department.name, s.get_category_display(),
+                         s.get_frequency_display(),
+                         "" if s.frequency == "SABBATH" else s.day_of_month,
+                         s.amount, round(r["per_month"], 2), s.claimant,
+                         r["paid_to"], s.get_method_display(),
+                         s.start_date.isoformat(),
+                         s.end_date.isoformat() if s.end_date else "",
+                         r["next"].isoformat() if r["next"] else "",
+                         len(r["overdue"]), s.paid_ytd or 0, r["status"].title()])
+        fn = f"recurring_expenses_{dt.date.today()}"
+        if request.GET.get("export") == "xlsx":
+            return xlsx_response(fn + ".xlsx", header, rows,
+                                 title="Recurring expenses",
+                                 church=SiteConfig.get().church_name)
+        return csv_response(fn + ".csv", header, rows)
 
     def get_context_data(self, **kwargs):
-        from decimal import Decimal
-        from .services.recurring import next_due, upcoming_instalments
+        from .services.recurring import plan, possible_duplicates
         ctx = super().get_context_data(**kwargs)
         today = dt.date.today()
-        # `upcoming` excludes instalments already settled — including any paid
-        # ahead of time — so the same period cannot be offered for payment twice.
         rows = []
         for s in ctx["schedules"]:
-            nxt = next_due(s) if s.active else None
-            rows.append({"s": s, "next": nxt,
-                         "upcoming": upcoming_instalments(s, 3) if s.active else [],
-                         # Due now: the next instalment's date has arrived or
-                         # passed, so "Generate due" would create it today. This
-                         # is what the treasurer scans the list for.
-                         "due_now": bool(nxt and nxt <= today)})
+            # Unsettled instalments, soonest first — overdue ones included, and
+            # any already paid (early, by hand and linked, or generated) left
+            # out, so the same period is never offered for payment twice.
+            unsettled = plan(s, 8) if s.active else []
+            overdue = [p for p in unsettled if p["date"] <= today]
+            status = _recurring_status(s, unsettled, today)
+            # Held back by "Generate due": looks as if it was paid by hand.
+            held = []
+            for p in overdue[:3]:
+                m = possible_duplicates(s, p["key"]).first()
+                if m:
+                    held.append({"date": p["date"], "match": m})
+            rows.append({
+                "s": s, "status": status,
+                "next": unsettled[0]["date"] if unsettled else None,
+                "next_plan": unsettled[0] if unsettled else None,
+                "upcoming": unsettled[:6],
+                "overdue": overdue,
+                "due_now": bool(overdue),
+                "held": held,
+                "per_month": s.amount * _PER_MONTH.get(s.frequency, Decimal(1)),
+                "paid_to": (s.vendor.name if s.vendor else "") or s.payee or s.claimant,
+            })
+        # Due first, then the rest by next date; paused and ended at the bottom.
+        order = {"active": 0, "paused": 1, "ended": 2}
+        rows.sort(key=lambda r: (order[r["status"]], not r["due_now"],
+                                 r["next"] or dt.date.max, r["s"].description.lower()))
         ctx["rows"] = rows
-
-        # A monthly-equivalent view of the standing commitment, so the page can
-        # answer "what do these schedules cost us a month" at a glance. Each
-        # cadence is converted to a per-month figure (a Sabbath payment recurs
-        # ~52 times a year, a quarter is a third of a month's worth, and so on).
-        per_month = {
-            "SABBATH": Decimal(52) / Decimal(12),
-            "MONTHLY": Decimal(1),
-            "QUARTERLY": Decimal(1) / Decimal(3),
-            "YEARLY": Decimal(1) / Decimal(12),
-        }
-        active = [r for r in rows if r["s"].active]
+        active = [r for r in rows if r["status"] == "active"]
         ctx["active_count"] = len(active)
-        ctx["paused_count"] = len(rows) - len(active)
+        ctx["paused_count"] = sum(1 for r in rows if r["status"] == "paused")
+        ctx["ended_count"] = sum(1 for r in rows if r["status"] == "ended")
         ctx["due_now_count"] = sum(1 for r in active if r["due_now"])
-        ctx["monthly_commitment"] = sum(
-            (r["s"].amount * per_month.get(r["s"].frequency, Decimal(1))
-             for r in active), Decimal(0))
+        ctx["due_now_amount"] = sum((r["s"].amount * len(r["overdue"]) for r in active),
+                                    Decimal(0))
+        ctx["held_count"] = sum(len(r["held"]) for r in rows)
+        ctx["monthly_commitment"] = sum((r["per_month"] for r in active), Decimal(0))
+        ctx["paid_ytd"] = sum((r["s"].paid_ytd or Decimal(0) for r in rows), Decimal(0))
+        ctx["year"] = today.year
+        ctx["today"] = today
+        ctx["funds"] = sorted({r["s"].department.name for r in rows})
+        ctx["methods"] = Expense.Method.choices
+        ctx["bank_accounts"] = _bank_accounts()
         return ctx
+
+
+class RecurringDetailView(ReadAccessMixin, View):
+    """One schedule: what is due, what was paid and how, what is still waiting
+    for the money to go out, and any instalment that looks already paid."""
+    template_name = "cashbook/recurring_detail.html"
+
+    def get(self, request, pk):
+        from .models import RecurringExpense, PaymentInstrument
+        from .services.recurring import (plan, possible_duplicates,
+                                         awaiting_payment, skipped_instalments)
+        s = get_object_or_404(RecurringExpense.objects.select_related(
+            "department", "vendor", "budget_line", "created_by"), pk=pk)
+        today = dt.date.today()
+        unsettled = plan(s, 8) if s.active else []
+        upcoming = []
+        for p in unsettled:
+            upcoming.append(dict(p, overdue=p["date"] <= today,
+                                 matches=list(possible_duplicates(s, p["key"])[:3])))
+        history = list(Expense.objects.filter(recurring=s)
+                       .select_related("approved_by")
+                       .prefetch_related("payments")
+                       .order_by("-recurring_due_date", "-date", "-id"))
+        for e in history:
+            e.live_payment = next((p for p in e.payments.all()
+                                   if p.status not in PaymentInstrument.TERMINAL_STATES), None)
+            e.paid_early = bool(e.recurring_due_date and e.date < e.recurring_due_date)
+        year_start = today.replace(month=1, day=1)
+        counted = [e for e in history
+                   if e.status in (Expense.Status.APPROVED, Expense.Status.PAID)]
+        ctx = {
+            "s": s, "status": _recurring_status(s, unsettled, today),
+            "upcoming": upcoming, "history": history,
+            "skipped": skipped_instalments(s),
+            "awaiting": awaiting_payment(s),
+            "paid_total": sum((e.amount for e in counted), Decimal(0)),
+            "paid_ytd": sum((e.amount for e in counted if e.date >= year_start), Decimal(0)),
+            "paid_count": len(counted),
+            "per_month": s.amount * _PER_MONTH.get(s.frequency, Decimal(1)),
+            "paid_to": (s.vendor.name if s.vendor else "") or s.payee or s.claimant,
+            "methods": Expense.Method.choices,
+            "bank_accounts": _bank_accounts(),
+            "today": today, "year": today.year,
+        }
+        return render(request, self.template_name, ctx)
 
 
 class RecurringCreate(DataEntryRequiredMixin, CreateView):
@@ -1143,6 +1288,30 @@ class RecurringCreate(DataEntryRequiredMixin, CreateView):
     form_class = RecurringExpenseForm
     template_name = "cashbook/recurring_form.html"
     success_url = reverse_lazy("recurring_list")
+
+    def get_initial(self):
+        """?copy=<pk> starts a new schedule from an existing one — a second
+        caretaker on the same terms, or next year's rent at a new amount."""
+        from .models import RecurringExpense
+        initial = super().get_initial()
+        src = self.request.GET.get("copy") or ""
+        if src.isdigit():
+            s = RecurringExpense.objects.filter(pk=src).first()
+            if s:
+                for f in RecurringExpenseForm.Meta.fields:
+                    v = getattr(s, f + "_id", None) if f in (
+                        "department", "vendor", "budget_line") else getattr(s, f)
+                    initial[f] = v
+                initial["description"] = f"{s.description} (copy)"[:200]
+                initial["start_date"] = dt.date.today()
+                initial["end_date"] = None
+                initial["active"] = True
+        return initial
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx["copying"] = bool((self.request.GET.get("copy") or "").isdigit())
+        return ctx
 
     def form_valid(self, form):
         form.instance.created_by = self.request.user
@@ -1156,7 +1325,11 @@ class RecurringUpdate(DataEntryRequiredMixin, UpdateView):
     model = RecurringExpense
     form_class = RecurringExpenseForm
     template_name = "cashbook/recurring_form.html"
-    success_url = reverse_lazy("recurring_list")
+
+    def get_success_url(self):
+        messages.success(self.request, "Schedule updated. Instalments already "
+                                       "raised keep their old details.")
+        return reverse_lazy("recurring_detail", args=[self.object.pk])
 
 
 class RecurringToggle(DataEntryRequiredMixin, View):
@@ -1166,7 +1339,7 @@ class RecurringToggle(DataEntryRequiredMixin, View):
         s.active = not s.active
         s.save(update_fields=["active"])
         messages.success(request, f"“{s.description}” is now {'active' if s.active else 'paused'}.")
-        return redirect("recurring_list")
+        return _back(request)
 
 
 class RecurringDelete(DataEntryRequiredMixin, View):
@@ -1183,35 +1356,144 @@ class RecurringDelete(DataEntryRequiredMixin, View):
 
 
 class RecurringPayEarly(DataEntryRequiredMixin, View):
-    """Settle a scheduled instalment before its due date.
+    """Pay one instalment of a schedule now — ahead of its due date, on it, or
+    after it.
 
-    The expense is dated today, because that is when the money leaves and fund
-    balances are kept on a cash basis; it records the instalment it settles
-    separately, so the schedule will not raise the same charge again when the
-    due date comes round.
+    The expense is dated the day the money leaves, because fund balances are
+    kept on a cash basis; it records the instalment it settles separately, so
+    the schedule will not raise the same charge again when the due date comes
+    round. A cheque payment must carry its number; and an instalment that looks
+    as if it was already paid by hand is refused until the treasurer says it is
+    a separate payment, or links the earlier one instead.
     """
     def post(self, request, pk):
-        from .services.recurring import pay_early
+        from .services.recurring import record_payment, PossibleDuplicate
         from .models import RecurringExpense
-        import datetime as _dt
         sched = get_object_or_404(RecurringExpense, pk=pk)
         raw = request.POST.get("due_date") or ""
         try:
-            due = _dt.date.fromisoformat(raw)
+            due = dt.date.fromisoformat(raw)
         except ValueError:
             messages.error(request, "Pick which instalment is being paid.")
-            return redirect("recurring_list")
+            return _back(request)
+        on = _post_date(request.POST.get("pay_date"), dt.date.today())
+        if on is None:
+            messages.error(request, "Enter a valid payment date.")
+            return _back(request)
         try:
-            exp = pay_early(sched, due, on=_dt.date.today(), user=request.user)
+            exp, inst = record_payment(
+                sched, due, on=on, user=request.user,
+                method=request.POST.get("method") or None,
+                reference=request.POST.get("reference") or "",
+                bank_account=_post_bank(request.POST.get("bank_account")),
+                allow_duplicate=bool(request.POST.get("confirm_duplicate")))
+        except PossibleDuplicate as err:
+            messages.warning(request, str(err))
+            return redirect("recurring_detail", pk=sched.pk)
         except ValueError as err:
             messages.error(request, str(err))
-            return redirect("recurring_list")
+            return _back(request)
+        when = "early" if on < due else ("late" if on > due else "on the day")
+        how = ""
+        if inst:
+            how = (f" {inst.get_method_display()} {inst.instrument_number or ''}".rstrip()
+                   + (" issued." if inst.status == "ISSUED"
+                      else " saved as a draft — issue it once the expense is approved."))
         messages.success(
             request,
-            f"Paid early: {sched.description} for {due:%d %b %Y}, recorded today. "
-            + ("Awaiting approval." if exp.status == Expense.Status.PENDING
-               else "Approved."))
-        return redirect("recurring_list")
+            f"Paid {when}: {sched.description} for {due:%d %b %Y}, recorded "
+            f"{on:%d %b %Y}. "
+            + {"PENDING": "Awaiting approval.", "APPROVED": "Approved.",
+               "PAID": "Marked paid."}.get(exp.status, "") + how)
+        return _back(request)
+
+
+class RecurringPayInstalment(DataEntryRequiredMixin, View):
+    """Pay an instalment "Generate due" already raised: issue the cheque (with
+    its number), the transfer or the M-Pesa payment, or mark cash handed over."""
+    def post(self, request, pk):
+        from .services.recurring import pay_instalment
+        exp = get_object_or_404(Expense, pk=pk, recurring__isnull=False)
+        on = _post_date(request.POST.get("pay_date"), dt.date.today())
+        if on is None:
+            messages.error(request, "Enter a valid payment date.")
+            return _back(request)
+        try:
+            inst = pay_instalment(
+                exp, method=request.POST.get("method") or None,
+                reference=request.POST.get("reference") or "", on=on,
+                user=request.user,
+                bank_account=_post_bank(request.POST.get("bank_account")))
+        except ValueError as err:
+            messages.error(request, str(err))
+            return _back(request)
+        due = exp.recurring_due_date or exp.date
+        if inst:
+            messages.success(request, f"{inst.get_method_display()} "
+                             f"{inst.instrument_number or ''} issued for "
+                             f"{exp.description}, {due:%d %b %Y}.")
+        else:
+            messages.success(request, f"{exp.description} for {due:%d %b %Y} marked paid.")
+        return _back(request)
+
+
+class RecurringLinkExisting(DataEntryRequiredMixin, View):
+    """"That was this instalment": tie a payment recorded by hand to the
+    schedule, so the period is not paid again."""
+    def post(self, request, pk):
+        from .services.recurring import link_existing
+        from .models import RecurringExpense
+        sched = get_object_or_404(RecurringExpense, pk=pk)
+        exp = get_object_or_404(Expense, pk=request.POST.get("expense") or 0)
+        try:
+            due = dt.date.fromisoformat(request.POST.get("due_date") or "")
+            link_existing(sched, due, exp)
+        except ValueError as err:
+            messages.error(request, str(err) if "isoformat" not in str(err)
+                           else "Pick which instalment it settles.")
+            return _back(request)
+        messages.success(request, f"Linked: the {exp.date:%d %b %Y} payment now settles "
+                                  f"the {due:%d %b %Y} instalment of {sched.description}. "
+                                  f"It will not be paid again.")
+        return _back(request)
+
+
+class RecurringAdjustInstalment(DataEntryRequiredMixin, View):
+    """Move one instalment to another date, skip it, or undo that."""
+    def post(self, request, pk):
+        from .services.recurring import adjust_instalment
+        from .models import RecurringExpense
+        sched = get_object_or_404(RecurringExpense, pk=pk)
+        try:
+            due = dt.date.fromisoformat(request.POST.get("due_date") or "")
+        except ValueError:
+            messages.error(request, "Pick which instalment to change.")
+            return _back(request)
+        action = request.POST.get("action") or ""
+        moved_to = None
+        if action == "move":
+            moved_to = _post_date(request.POST.get("moved_to"), None)
+            if moved_to is None:
+                messages.error(request, "Enter the new date.")
+                return _back(request)
+        try:
+            adj = adjust_instalment(sched, due, action=action, moved_to=moved_to,
+                                    reason=request.POST.get("reason") or "",
+                                    user=request.user)
+        except ValueError as err:
+            messages.error(request, str(err))
+            return _back(request)
+        if action == "skip":
+            messages.success(request, f"Skipped the {due:%d %b %Y} instalment of "
+                                      f"{sched.description}. Nothing will be raised or "
+                                      f"paid for it.")
+        elif adj is not None:
+            messages.success(request, f"The {due:%d %b %Y} instalment of {sched.description} "
+                                      f"now falls due on {adj.moved_to:%d %b %Y}.")
+        else:
+            messages.success(request, f"The {due:%d %b %Y} instalment of {sched.description} "
+                                      f"is back on its usual date.")
+        return _back(request)
 
 
 class RecurringGenerate(DataEntryRequiredMixin, View):
@@ -1219,17 +1501,33 @@ class RecurringGenerate(DataEntryRequiredMixin, View):
         from .services.recurring import generate_due, generate_schedule
         from .models import RecurringExpense
         pk = request.POST.get("schedule")
+        held = []
         if pk:
             s = get_object_or_404(RecurringExpense, pk=pk)
-            n = generate_schedule(s, user=request.user)
+            force = ()
+            raw = request.POST.get("force_date") or ""
+            if raw:
+                try:
+                    force = (dt.date.fromisoformat(raw),)
+                except ValueError:
+                    pass
+            n = generate_schedule(s, user=request.user, held=held, force_dates=force)
         else:
-            n = generate_due(user=request.user)
+            n = generate_due(user=request.user, held=held)
         if n:
             messages.success(request, f"Generated {n} expense entr{'y' if n == 1 else 'ies'} "
                                       f"from the recurring schedule(s), up to today.")
-        else:
+        elif not held:
             messages.info(request, "Nothing due — all recurring expenses are already up to date.")
-        return redirect("recurring_list")
+        if held:
+            names = ", ".join(sorted({h[0].description for h in held}))[:200]
+            messages.warning(
+                request,
+                f"Held back {len(held)} instalment{'' if len(held) == 1 else 's'} that "
+                f"look{'s' if len(held) == 1 else ''} already paid by hand ({names}). "
+                f"Open the schedule to link the earlier payment, or create it anyway "
+                f"if it was a different payment.")
+        return _back(request)
 
 
 # ============================ Petty cash ============================

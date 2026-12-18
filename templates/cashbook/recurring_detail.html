@@ -1,0 +1,148 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}{{ s.description }} · Recurring expenses · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head rc-head">
+  <div>
+    <div class="eyebrow"><a href="{% url 'recurring_list' %}">Recurring expenses</a></div>
+    <h1>{{ s.description }}
+      {% if status == 'active' %}<span class="pill pill-green">Active</span>{% elif status == 'paused' %}<span class="pill pill-grey">Paused</span>{% else %}<span class="pill pill-grey">Ended</span>{% endif %}</h1>
+    <div class="sub">{{ CURRENCY }} {{ s.amount|money }} · {{ s.get_frequency_display|lower }}{% if s.frequency != 'SABBATH' %} on day {{ s.day_of_month }}{% endif %} · {{ s.department.name }}{% if paid_to %} · paid to {{ paid_to }}{% endif %}</div>
+  </div>
+  {% if can_enter_data %}<div class="btn-row no-print rc-head-actions">
+    {% if upcoming %}<button type="button" class="btn" data-pay data-action="{% url 'recurring_pay_early' s.id %}"
+      data-title="Pay {{ s.description }}" data-sub="{{ s.department.name }} · {{ s.get_frequency_display }}"
+      data-amount="{{ CURRENCY }} {{ s.amount|money }}" data-method="{{ s.method }}" data-petty="{% if s.paid_from_petty_cash %}1{% endif %}"
+      data-dates="{% for u in upcoming %}{{ u.key|date:'Y-m-d' }}|{{ u.date|date:'D d M Y' }}{% if u.moved %} (moved){% endif %}{% if u.overdue %} (due){% endif %}{% if not forloop.last %},{% endif %}{% endfor %}">Pay instalment</button>{% endif %}
+    <a class="btn btn-ghost" href="{% url 'recurring_edit' s.id %}">Edit</a>
+    <details class="dd">
+      <summary class="btn btn-ghost" aria-label="More actions">More ▾</summary>
+      <div class="dd-menu dd-right">
+        <form method="post" action="{% url 'recurring_generate' %}">{% csrf_token %}<input type="hidden" name="schedule" value="{{ s.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="dd-item-btn">⟳ Generate due for this</button></form>
+        <a href="{% url 'recurring_create' %}?copy={{ s.id }}">Copy as new schedule</a>
+        {% if status != 'ended' %}<form method="post" action="{% url 'recurring_toggle' s.id %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="dd-item-btn">{% if s.active %}Pause{% else %}Resume{% endif %}</button></form>{% endif %}
+        <form method="post" action="{% url 'recurring_delete' s.id %}" onsubmit="return confirm('Delete this recurring schedule? Expenses it already created remain in the ledger.');">{% csrf_token %}<button class="dd-item-btn dd-item-danger">Delete schedule</button></form>
+      </div>
+    </details>
+  </div>{% endif %}
+</div>
+
+<div class="rc-stats">
+  <div class="stat{% if upcoming and upcoming.0.overdue %} warn{% endif %}"><div class="lbl">Next due</div>
+    <div class="val">{% if upcoming %}{{ upcoming.0.date|date:"d M Y" }}{% else %}—{% endif %}</div>
+    <div class="foot">{% if upcoming and upcoming.0.overdue %}Due now{% elif upcoming %}{{ upcoming.0.date|timeuntil }} away{% elif status == 'paused' %}Paused{% else %}Nothing left to pay{% endif %}</div></div>
+  <div class="stat brass"><div class="lbl">Paid in {{ year }}</div>
+    <div class="val"><span class="ksh">{{ CURRENCY }}</span>{{ paid_ytd|money }}</div>
+    <div class="foot">Approved and paid</div></div>
+  <div class="stat accent"><div class="lbl">Paid in total</div>
+    <div class="val"><span class="ksh">{{ CURRENCY }}</span>{{ paid_total|money }}</div>
+    <div class="foot">{{ paid_count }} instalment{{ paid_count|pluralize }}</div></div>
+  <div class="stat"><div class="lbl">Per month</div>
+    <div class="val"><span class="ksh">{{ CURRENCY }}</span>{{ per_month|money }}</div>
+    <div class="foot">Monthly equivalent</div></div>
+</div>
+
+<div id="dups"></div>
+{% for u in upcoming %}{% if u.matches %}
+<div class="card u-mb rc-attention"><div class="hd">Already paid? · instalment due {{ u.date|date:"d M Y" }}</div><div class="bd">
+  <p class="muted u-mt-0 u-xs">A payment to the same person for the same amount was recorded by hand close to this due date. If it was this instalment, link it and the schedule will not pay it again.</p>
+  {% for m in u.matches %}
+  <div class="rc-att-row">
+    <div><a class="link" href="{% url 'expense_detail' m.id %}"><b>{{ CURRENCY }} {{ m.amount|money }}</b> paid {{ m.date|date:"d M Y" }}</a>
+      <div class="u-xs muted">{{ m.payee|default:m.claimant|default:m.description }} · {{ m.department.name }} · {{ m.get_method_display }}{% if m.voucher_no %} · voucher {{ m.voucher_no }}{% endif %} · {{ m.get_status_display }}</div></div>
+    {% if can_enter_data %}<div class="btn-row">
+      <form method="post" action="{% url 'recurring_link' s.id %}" class="u-inline">{% csrf_token %}
+        <input type="hidden" name="expense" value="{{ m.id }}"><input type="hidden" name="due_date" value="{{ u.key|date:'Y-m-d' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-sm">Same payment — link it</button></form>
+      {% if forloop.last %}
+      {% if u.overdue %}
+      <form method="post" action="{% url 'recurring_generate' %}" class="u-inline" onsubmit="return confirm('Create this instalment anyway? Only do this if the earlier payment was for something else.');">{% csrf_token %}
+        <input type="hidden" name="schedule" value="{{ s.id }}"><input type="hidden" name="force_date" value="{{ u.key|date:'Y-m-d' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="btn btn-sm btn-ghost">Different payment — create it</button></form>
+      {% else %}
+      <button type="button" class="btn btn-sm btn-ghost" data-pay data-dup="1" data-date="{{ u.key|date:'Y-m-d' }}" data-action="{% url 'recurring_pay_early' s.id %}"
+        data-title="Pay {{ s.description }}" data-sub="Instalment due {{ u.date|date:'d M Y' }}" data-amount="{{ CURRENCY }} {{ s.amount|money }}" data-method="{{ s.method }}" data-petty="{% if s.paid_from_petty_cash %}1{% endif %}">Different payment — pay it</button>
+      {% endif %}{% endif %}
+    </div>{% endif %}
+  </div>{% endfor %}
+</div></div>
+{% endif %}{% endfor %}
+
+{% if awaiting %}
+<div class="card u-mb rc-attention" id="awaiting"><div class="hd">Raised, waiting for the money to go out <span class="pill pill-amber">{{ awaiting|length }}</span></div><div class="bd">
+  {% for e in awaiting %}
+  <div class="rc-att-row">
+    <div><b>Instalment due {{ e.recurring_due_date|default:e.date|date:"d M Y" }}</b> <span class="muted">· {{ CURRENCY }} {{ e.amount|money }} · {{ e.get_method_display }}</span>
+      <div class="u-xs muted">{% if e.status == 'PENDING' %}Waiting for approval{% else %}Approved — no {% if e.method == 'CASH' %}cash handed over{% else %}payment issued{% endif %} yet{% endif %}</div></div>
+    {% if can_enter_data %}<div class="btn-row">
+      {% if e.status == 'APPROVED' %}
+      <button type="button" class="btn btn-sm" data-pay data-date="{{ e.recurring_due_date|default:e.date|date:'Y-m-d' }}" data-action="{% url 'recurring_pay_instalment' e.id %}"
+        data-title="Pay {{ s.description }}" data-sub="Instalment due {{ e.recurring_due_date|default:e.date|date:'d M Y' }}" data-amount="{{ CURRENCY }} {{ e.amount|money }}" data-method="{{ e.method }}">{% if e.method == 'CHEQUE' %}Write cheque{% else %}Pay{% endif %}</button>
+      {% endif %}
+      <a class="btn btn-sm btn-ghost" href="{% url 'expense_detail' e.id %}">{% if e.status == 'PENDING' %}Review &amp; approve{% else %}Open{% endif %}</a>
+    </div>{% endif %}
+  </div>{% endfor %}
+</div></div>
+{% endif %}
+
+<div class="rc-grid">
+  <div class="card u-mb"><div class="hd">Payment history <span class="muted u-xs">{{ history|length }} instalment{{ history|length|pluralize }}</span></div><div class="bd rc-list">
+  {% if history %}
+  <table class="ledger compact rc-hist">
+    <thead><tr><th scope="col">Instalment</th><th scope="col">Paid on</th><th scope="col">How</th><th scope="col" class="num">Amount</th><th scope="col">Status</th></tr></thead>
+    <tbody>{% for e in history %}
+    <tr>
+      <td class="h-due"><a class="link" href="{% url 'expense_detail' e.id %}">{{ e.recurring_due_date|default:e.date|date:"d M Y" }}</a></td>
+      <td class="h-paid">{{ e.date|date:"d M Y" }}{% if e.paid_early %} <span class="pill pill-blue" title="Paid before the instalment fell due">early</span>{% endif %}</td>
+      <td class="h-how">{% if e.paid_from_petty_cash %}Petty cash{% else %}{{ e.get_method_display }}{% endif %}{% if e.live_payment %} · <span class="mono">{{ e.live_payment.instrument_number|default:"draft" }}</span>{% endif %}</td>
+      <td class="num mono h-amt">{{ e.amount|money }}</td>
+      <td class="h-status"><span class="pill {% if e.status == 'PAID' %}pill-green{% elif e.status == 'APPROVED' %}pill-blue{% elif e.status == 'REJECTED' %}pill-red{% else %}pill-amber{% endif %}">{{ e.get_status_display }}</span></td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted rc-none">Nothing paid yet. Use <b>Pay instalment</b>, or <b>Generate due</b> once an instalment falls due.</p>{% endif %}
+  </div></div>
+
+  <div>
+    <div class="card u-mb"><div class="hd">Coming up</div><div class="bd">
+      {% if upcoming %}<ul class="rc-up">{% for u in upcoming %}
+        <li><span><span class="mono">{{ u.date|date:"D d M Y" }}</span>{% if u.overdue %} <span class="pill pill-amber">due</span>{% endif %}{% if u.matches %} <span class="pill pill-red">check</span>{% endif %}
+            {% if u.moved %}<div class="muted u-xs">Moved from {{ u.key|date:"d M Y" }}{% if u.reason %} · {{ u.reason }}{% endif %}</div>{% endif %}</span>
+          {% if can_enter_data %}<span class="rc-up-act">
+            {% if not u.matches %}<button type="button" class="btn btn-xs btn-ghost" data-pay data-date="{{ u.key|date:'Y-m-d' }}" data-action="{% url 'recurring_pay_early' s.id %}"
+              data-title="Pay {{ s.description }}" data-sub="Instalment due {{ u.date|date:'d M Y' }}" data-amount="{{ CURRENCY }} {{ s.amount|money }}" data-method="{{ s.method }}" data-petty="{% if s.paid_from_petty_cash %}1{% endif %}">{% if u.overdue %}Pay{% else %}Pay early{% endif %}</button>{% endif %}
+            <details class="dd rc-menu">
+              <summary title="Change this instalment" aria-label="Change the {{ u.date|date:'d M Y' }} instalment">⋮</summary>
+              <div class="dd-menu dd-right">
+                <button type="button" class="dd-item-btn" data-adjust data-action="{% url 'recurring_adjust' s.id %}" data-key="{{ u.key|date:'Y-m-d' }}" data-current="{{ u.date|date:'Y-m-d' }}" data-label="Instalment due {{ u.date|date:'d M Y' }}">Change date…</button>
+                <form method="post" action="{% url 'recurring_adjust' s.id %}" onsubmit="return confirm('Skip the {{ u.date|date:"d M Y" }} instalment? Nothing will be raised or paid for it.');">{% csrf_token %}<input type="hidden" name="action" value="skip"><input type="hidden" name="due_date" value="{{ u.key|date:'Y-m-d' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="dd-item-btn">Skip this instalment</button></form>
+                {% if u.moved %}<form method="post" action="{% url 'recurring_adjust' s.id %}">{% csrf_token %}<input type="hidden" name="action" value="restore"><input type="hidden" name="due_date" value="{{ u.key|date:'Y-m-d' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="dd-item-btn">Back to {{ u.key|date:"d M" }}</button></form>{% endif %}
+              </div>
+            </details></span>{% endif %}</li>
+      {% endfor %}</ul>
+      {% else %}<p class="muted u-m-0">{% if status == 'paused' %}Paused — resume it to see the coming instalments.{% else %}No more instalments.{% endif %}</p>{% endif %}
+      {% if skipped %}<div class="rc-skipped"><div class="muted u-xs rc-skip-h">Skipped</div>
+        {% for k in skipped %}<div class="rc-skip-row"><span><s class="mono">{{ k.due_date|date:"D d M Y" }}</s>{% if k.reason %} <span class="muted u-xs">· {{ k.reason }}</span>{% endif %}</span>
+          {% if can_enter_data %}<form method="post" action="{% url 'recurring_adjust' s.id %}" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="restore"><input type="hidden" name="due_date" value="{{ k.due_date|date:'Y-m-d' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="link">Undo</button></form>{% endif %}</div>{% endfor %}
+      </div>{% endif %}
+    </div></div>
+
+    <div class="card u-mb"><div class="hd">Schedule</div><div class="bd">
+      <dl class="rc-kv">
+        <dt>Fund charged</dt><dd>{{ s.department.name }}</dd>
+        <dt>Category</dt><dd>{{ s.get_category_display }} · {{ s.get_expenditure_type_display }}</dd>
+        <dt>Amount</dt><dd class="mono">{{ CURRENCY }} {{ s.amount|money }}</dd>
+        <dt>How often</dt><dd>{{ s.get_frequency_display }}{% if s.frequency != 'SABBATH' %}, day {{ s.day_of_month }}{% endif %}</dd>
+        <dt>Runs</dt><dd>{{ s.start_date|date:"d M Y" }} → {% if s.end_date %}{{ s.end_date|date:"d M Y" }}{% else %}no end date{% endif %}</dd>
+        {% if s.claimant %}<dt>Claimant</dt><dd>{{ s.claimant }}</dd>{% endif %}
+        {% if s.vendor %}<dt>Supplier</dt><dd>{{ s.vendor.name }}</dd>{% endif %}
+        {% if s.payee %}<dt>Payee</dt><dd>{{ s.payee }}</dd>{% endif %}
+        <dt>Paid by</dt><dd>{% if s.paid_from_petty_cash %}Petty cash{% else %}{{ s.get_method_display }}{% endif %}{% if s.method == 'CHEQUE' and not s.paid_from_petty_cash %} <span class="muted u-xs">· cheque number asked at payment</span>{% endif %}</dd>
+        {% if s.voucher_no %}<dt>Reference</dt><dd class="mono">{{ s.voucher_no }}</dd>{% endif %}
+        {% if s.budget_line %}<dt>Budget line</dt><dd>{{ s.budget_line }}</dd>{% endif %}
+        <dt>Set up by</dt><dd>{{ s.created_by.get_full_name|default:s.created_by.username }} · {{ s.created_at|date:"d M Y" }}</dd>
+      </dl>
+    </div></div>
+  </div>
+</div>
+
+{% if can_enter_data %}{% include 'cashbook/_recurring_pay_dialog.html' %}{% endif %}
+{% endblock %}

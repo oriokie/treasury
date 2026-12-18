@@ -9,14 +9,17 @@
 <div class="rpt-mast">
   <div>
     <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
-    <h1>{% if object %}Edit recurring expense{% else %}New recurring expense{% endif %}</h1>
+    <h1>{% if object %}Edit recurring expense{% elif copying %}Copy recurring expense{% else %}New recurring expense{% endif %}</h1>
     <div class="desc">A predetermined payment on a fixed cadence. Each due date creates a real expense that goes through approval like any other.</div>
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
 <form method="post" class="xf-shell">{% csrf_token %}
 <div class="card form-card xf-main"><div class="bd">
-    {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+    {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>
+      {% if form.duplicate_of %}<div class="check-row u-mt-sm rc-dup"><input type="checkbox" name="confirm_duplicate" value="on" id="id_confirm_duplicate"> <label for="id_confirm_duplicate" class="u-m-0">Save it anyway — this is a separate payment</label>
+        · <a class="link" href="{% url 'recurring_detail' form.duplicate_of.pk %}" target="_blank" rel="noopener">see “{{ form.duplicate_of.description }}”</a></div>{% endif %}
+    {% endif %}
 
     <div class="form-grid">
       {% for f in form %}{% if f.name|in_names:'department budget_line' %}
@@ -32,8 +35,8 @@
     <div class="xf-group"><div class="xf-group-h"><span class="xf-n">1</span> How much, and how often</div>
       <div class="form-grid xf-grid-2">
       {% for f in form %}{% if f.name|in_names:'amount frequency day_of_month start_date end_date' %}
-        <div class="form-row{% if f.name == 'amount' %} xf-amount{% endif %}">
-          <label for="{{ f.id_for_label }}">{{ f.label }}{% if f.name == 'day_of_month' %} <span class="muted u-xs">(monthly only)</span>{% elif f.name == 'end_date' %} <span class="muted u-xs">(optional)</span>{% endif %}</label>{{ f }}
+        <div class="form-row{% if f.name == 'amount' %} xf-amount{% endif %}"{% if f.name == 'day_of_month' %} id="domRow"{% endif %}>
+          <label for="{{ f.id_for_label }}">{{ f.label }}{% if f.name == 'day_of_month' %} <span class="muted u-xs">(not for weekly)</span>{% elif f.name == 'end_date' %} <span class="muted u-xs">(optional)</span>{% endif %}</label>{{ f }}
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
           {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
         </div>
@@ -109,7 +112,7 @@
       and no due date is ever created twice.</div>
     <div class="btn-row xf-actions">
       <button class="btn">Save schedule</button>
-      <a class="btn btn-ghost" href="{% url 'recurring_list' %}">Cancel</a>
+      <a class="btn btn-ghost" href="{% if object %}{% url 'recurring_detail' object.pk %}{% else %}{% url 'recurring_list' %}{% endif %}">Cancel</a>
     </div>
   </div></div>
 </aside>
@@ -162,6 +165,18 @@
     set("sumFreq", freq && freq.selectedIndex>=0 ? freq.options[freq.selectedIndex].text : "");
     set("sumPayee", opt(vendor) || (payee && payee.value.trim()) || (cl && cl.value.trim()));
   }
+  // A weekly (Sabbath) schedule falls on Saturdays; the day of the month means
+  // nothing to it. Petty cash is cash, so the method is fixed.
+  const dom=document.getElementById("domRow"), petty=document.getElementById("id_paid_from_petty_cash"),
+        meth=document.getElementById("id_method");
+  function shape(){
+    if(dom && freq) dom.style.display = freq.value==="SABBATH" ? "none" : "";
+    if(petty && meth){ if(petty.checked){ meth.value="CASH"; } meth.disabled=false;
+      [...meth.options].forEach(o=>o.disabled = petty.checked && o.value!=="CASH"); }
+  }
+  if(freq) freq.addEventListener("change",shape);
+  if(petty) petty.addEventListener("change",shape);
+  shape();
   ["input","change"].forEach(ev=>document.addEventListener(ev,sync,true));
   sync();
 })();
