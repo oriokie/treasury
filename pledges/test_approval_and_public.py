@@ -225,6 +225,22 @@ class PublicFormTests(_Two):
         self.assertEqual(p.campaign, self.c_mine)
         self.assertEqual(p.status, Pledge.Status.DRAFT)
 
+    def test_review_notice_reaches_the_fund_leader_on_a_page_they_can_open(self):
+        from core.models import Notification
+        self._post(reverse("public_pledge_campaign", args=[self.c_mine.pk]))
+        lead = Notification.objects.get(kind="pledge", recipient=self.leader)
+        tr = Notification.objects.get(kind="pledge", recipient=self.treasurer)
+        self.assertEqual(lead.link, reverse("leader_pledge_approvals"))
+        self.assertEqual(tr.link, "/pledges/list/?status=DRAFT")
+        self.client.force_login(self.leader)
+        self.assertEqual(self.client.get(lead.link).status_code, 200)
+
+    def test_review_notice_skips_a_leader_of_another_fund(self):
+        from core.models import Notification
+        self._post(reverse("public_pledge_campaign", args=[self.c_theirs.pk]))
+        self.assertFalse(Notification.objects.filter(
+            kind="pledge", recipient=self.leader).exists())
+
     def test_a_posted_campaign_cannot_redirect_the_pledge(self):
         """The URL is the campaign; a field claiming otherwise is ignored."""
         self._post(reverse("public_pledge_campaign", args=[self.c_mine.pk]),

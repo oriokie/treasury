@@ -1132,10 +1132,20 @@ class PublicPledgeView(View):
                                  "accepted automatically.",
                        link=f"/pledges/{pledge.pk}/")
             else:
-                notify("pledge", f"New member pledge submitted by {name} "
-                                 f"(KES {amount:,.0f} to {campaign.name}) — "
-                                 "review needed.",
-                       link="/pledges/list/?status=DRAFT")
+                from django.urls import reverse as _rev
+                from core.roles import can_approve
+                from pledges.services.approval import may_approve
+                # whoever may approve this pledge: the treasurers, and the
+                # leaders of the fund it was made to. Each is sent to the
+                # approval page they can open (leaders can't reach the office
+                # pledge list).
+                msg = (f"New member pledge submitted by {name} "
+                       f"(KES {amount:,.0f} to {campaign.name}) — review needed.")
+                notify("pledge", msg, link="/pledges/list/?status=DRAFT",
+                       audience=can_approve)
+                notify("pledge", msg, link=_rev("leader_pledge_approvals"),
+                       audience=lambda u: (not can_approve(u)
+                                           and may_approve(u, pledge)))
         except Exception:
             from core.utils import log_exception as _lx; _lx('pledges/views.py')
             pass

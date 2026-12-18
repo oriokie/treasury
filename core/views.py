@@ -1417,19 +1417,14 @@ class NotificationListView(LoginRequiredMixin, View):
     template_name = "notifications.html"
 
     def get(self, request):
-        from django.db.models import Q
-        from core.models import Notification
+        from core.services.notifications import visible_to
         # only unread are shown — marking read makes them disappear from here
-        qs = Notification.objects.filter(
-            Q(recipient=request.user) | Q(recipient__isnull=True),
-            read=False).order_by("-created_at")[:100]
+        qs = visible_to(request.user).filter(read=False).order_by("-created_at")[:100]
         return render(request, self.template_name, {"notifications": qs})
 
     def post(self, request):
-        from django.db.models import Q
-        from core.models import Notification
-        base = Notification.objects.filter(
-            Q(recipient=request.user) | Q(recipient__isnull=True), read=False)
+        from core.services.notifications import visible_to
+        base = visible_to(request.user).filter(read=False)
         one = request.POST.get("id")
         if one:
             base.filter(pk=one).update(read=True)

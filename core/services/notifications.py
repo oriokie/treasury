@@ -1,27 +1,114 @@
-"""Lightweight in-app notifications (with optional email) for treasurers."""
+"""Lightweight in-app notifications (with optional email) for office staff.
+
+Who hears about what is decided by ROLE. Each kind of notice names the same
+permission check that guards the page where the notice is acted on, so the
+bell only ever tells a person about something they can actually do:
+
+  * an expense, claim or budget proposal awaiting approval, a contribution
+    link that failed, an error alert  -> whoever may approve (treasurers)
+  * an advance line deleted           -> whoever manages staff advances
+  * a benevolent case event           -> the benevolent officer for that step
+  * a member pledge needing review    -> whoever may approve THAT pledge
+                                         (treasurers, and the leaders of the
+                                         fund it was made to)
+
+Because those checks honour assigned profiles as well as role groups
+(core.roles / core.rights), a church that hands advances or benevolent work
+to someone through a profile gets the notices routed to them too.
+
+A notice is never broadcast. An earlier version wrote one row with no
+recipient whenever nobody matched (typically when the only treasurer was a
+superuser outside the Treasurer group), and a row with no recipient showed on
+every office user's bell: leaders, elders, auditors and assistants all saw
+approvals, pledges and benevolent cases that were not theirs.
+"""
+import logging
+
 from django.contrib.auth.models import User
+from django.db.models import Q
 
+from core import roles
 from core.models import Notification, SiteConfig
-from core.roles import TREASURER
+
+log = logging.getLogger(__name__)
 
 
-def _treasurers():
-    return User.objects.filter(groups__name=TREASURER, is_active=True).distinct()
+# kind -> name of the core.roles check a user must pass to receive it.
+# Kinds not listed go to whoever may approve (the treasurers), which is where
+# every notice was meant to go before.
+KIND_AUDIENCE = {
+    "APPROVAL": "can_approve",
+    "REMITTANCE": "can_approve",
+    "BUDGET": "can_approve",
+    "GENERAL": "can_approve",
+    "ERROR": "can_approve",
+    "pledge": "can_approve",
+    "advance_line_deleted": "can_manage_advances",
+    # benevolent staff notices (benevolent.services.cases._notify)
+    "BENEVOLENT_CASE_SUBMITTED": "can_manage_benevolent_cases",
+    "BENEVOLENT_COMMITTEE_PENDING": "can_approve_benevolent",
+    "BENEVOLENT_CASE_APPROVED": "can_manage_benevolent_cases",
+    "BENEVOLENT_CASE_REJECTED": "can_manage_benevolent_cases",
+    "BENEVOLENT_PAYOUT_RAISED": "can_approve",
+    "BENEVOLENT_FUNDING_TARGET_REACHED": "can_manage_benevolent_finance",
+}
+DEFAULT_AUDIENCE = "can_approve"
 
 
-def notify(kind, message, link="", recipients=None, email=None):
-    """Create a notification for each recipient (default: all treasurers) and,
-    if enabled, send an email too. Never raises into the caller."""
+def audience_for(kind):
+    return getattr(roles, KIND_AUDIENCE.get(kind, DEFAULT_AUDIENCE))
+
+
+def office_users():
+    """Active users who work in the church office (or are superusers). A
+    portal member never receives an office notice, whatever a profile says."""
+    qs = (User.objects.filter(is_active=True)
+          .prefetch_related("groups", "profiles").order_by("pk"))
+    return [u for u in qs
+            if u.is_superuser or roles.OFFICE_ROLES & roles.user_roles(u)]
+
+
+def notify(kind, message, link="", recipients=None, email=None, audience=None,
+           exclude=None):
+    """Create a notification for each recipient and, if enabled, send an email
+    too.
+
+    Without explicit `recipients` the notice goes to every office user who
+    passes `audience` (a callable taking a user), or by default the check that
+    `kind` maps to in KIND_AUDIENCE. `exclude` drops one user, such as the
+    person whose own action raised it. When nobody qualifies nothing is
+    written: a notice is never shown to everyone. Never raises into the caller.
+    """
     try:
-        users = list(recipients) if recipients is not None else list(_treasurers())
-        objs = [Notification(recipient=u, kind=kind, message=message[:255], link=link)
-                for u in users] or [Notification(kind=kind, message=message[:255], link=link)]
-        Notification.objects.bulk_create(objs)
+        if recipients is not None:
+            users = [u for u in recipients if u is not None]
+        else:
+            check = audience or audience_for(kind)
+            skip = getattr(exclude, "pk", exclude)
+            users = [u for u in office_users() if u.pk != skip and check(u)]
+        if not users:
+            log.info("notification %s had no one to go to: %s", kind, message[:80])
+            return
+        Notification.objects.bulk_create(
+            [Notification(recipient=u, kind=kind, message=message[:255], link=link)
+             for u in users])
         cfg = SiteConfig.get()
         if (email if email is not None else cfg.notify_email_enabled):
             _email(users, message)
     except Exception:
-        pass
+        log.exception("could not create notification %s", kind)
+
+
+def visible_to(user):
+    """The notifications `user` may see: their own, plus any old broadcast row
+    (recipient left empty by earlier versions) only if they are a treasurer,
+    which is who those rows were meant for."""
+    if not getattr(user, "is_authenticated", False):
+        return Notification.objects.none()
+    q = Q(recipient=user)
+    if roles.can_approve(user):
+        q |= Q(recipient__isnull=True)
+    return Notification.objects.filter(q)
 
 
 def tell_user(user, message, link="", phone="", kind="REQUEST"):
@@ -81,6 +168,4 @@ def alert_admins_error(summary, detail=""):
 def unread_count(user):
     if not getattr(user, "is_authenticated", False):
         return 0
-    from django.db.models import Q
-    return Notification.objects.filter(
-        Q(recipient=user) | Q(recipient__isnull=True), read=False).count()
+    return visible_to(user).filter(read=False).count()
