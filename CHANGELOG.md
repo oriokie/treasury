@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.44
+
+Automated patch release covering: Recurring: record a transfer paid without a reference, hold high-value instalments for two approvals, and raise an instalment again when its skip is undone; Recurring expenses: cheque numbers on payment, no paying anybody twice, move or skip an instalment, a page per schedule, filters, export, and cards on phones.
+
 ## 3.56.43
 
 Automated patch release covering: My requests: work the summary out over every request, and count payments in the year they were paid; Merge the two 0078 core migrations so the update can apply them; My requests: summary of where each request stands, returned requests up top with the treasurer's note, filters, a cleaner grouped form, and cards on phones.
