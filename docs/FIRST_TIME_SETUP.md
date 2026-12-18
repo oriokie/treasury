@@ -30,7 +30,7 @@ not have to configure each one.
 
 ## 3. Founding balances — the one-way door
 
-**Funds → each fund → Founding balance**, or **Budget** for all of them at once.
+**Funds → each fund → Edit → Founding balance**. (The Budget page no longer shows founding balances: they are a one-time setup figure, not part of a year's budget.)
 
 This is what each fund held **on the day you start using this system**. It is a
 **one-time figure, not a yearly one**.

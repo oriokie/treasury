@@ -97,9 +97,84 @@ from django.shortcuts import render, redirect
 from django.views import View
 
 
+def _plan_totals(budget):
+    """(projected income, planned expenses) for one fund's budget. Expenses are
+    the breakdown lines, or the headline figure when there are none."""
+    budget.refresh_from_db(fields=["amount"])
+    return (Decimal(budget.income_total or 0),
+            Decimal(budget.lines_total or budget.amount or 0))
+
+
+def _approved_year(year):
+    from .models import BudgetYear
+    return BudgetYear.objects.filter(year=year, status=BudgetYear.Status.APPROVED).first()
+
+
+def _record_import_revisions(request, year, befores, reason, label):
+    """After an import into an approved year, list each fund whose figures
+    changed as a revision, with the reason given."""
+    from .models import Budget, BudgetRevision
+    for bid, before in befores.items():
+        b = Budget.objects.select_related("department").get(pk=bid)
+        after = _plan_totals(b)
+        if after != before:
+            BudgetRevision.objects.create(
+                year=year, department=b.department, reason=reason[:300],
+                change=f"{label}: income {before[0]:,.2f} \u2192 {after[0]:,.2f}, "
+                       f"expenses {before[1]:,.2f} \u2192 {after[1]:,.2f}"[:300],
+                income_delta=after[0] - before[0], expense_delta=after[1] - before[1],
+                created_by=request.user if request.user.is_authenticated else None)
+
+
+def months_from_post(post, prefix=""):
+    """Read when a budget line's money falls from the add/edit form.
+
+    ``schedule`` is one of: ``once`` (the whole amount in ``month``),
+    ``monthly`` (the amount in every month), ``quarterly`` (the amount four
+    times, starting in ``month``), ``spread`` (the amount shared over the
+    year) or ``custom`` (twelve amounts ``m1``..``m12``). Returns twelve
+    Decimals, January first.
+    """
+    from .models import spread_evenly
+
+    def dec(v):
+        try:
+            return Decimal(str(v).replace(",", "").strip() or "0")
+        except (InvalidOperation, AttributeError):
+            return Decimal(0)
+
+    sched = (post.get(prefix + "schedule") or "spread").lower()
+    amount = dec(post.get(prefix + "amount"))
+    try:
+        month = min(max(int(post.get(prefix + "month") or 1), 1), 12) - 1
+    except (TypeError, ValueError):
+        month = 0
+    months = [Decimal(0)] * 12
+    if sched == "once":
+        months[month] = amount
+    elif sched == "monthly":
+        months = [amount] * 12
+    elif sched == "quarterly":
+        for k in range(4):
+            months[(month % 3) + 3 * k] = amount
+    elif sched == "custom":
+        months = [dec(post.get(f"{prefix}m{i}")) for i in range(1, 13)]
+    else:
+        months = spread_evenly(amount)
+    return months
+
+
 class BudgetView(TreasurerRequiredMixin, View):
-    """Annual budgeting: set each fund's annual budget and brought-forward
-    opening balance in one place (kept off the structural Funds page)."""
+    """Annual budgeting: each fund's plan for the year at a glance — brought
+    forward, projected income, projected expenses and the balance it is
+    expected to close on — with a link to each fund's breakdown.
+
+    The founding balance is not shown here. It is a one-time setup figure (what
+    a fund held on the day the church started using this system), not part of
+    a year's budget, and it lives on the fund's own edit form. The B/F column
+    here is the DERIVED opening for the year: founding + every movement before
+    1 January, the same figure every report brings forward.
+    """
     template_name = "departments/budget.html"
 
     def _ordered(self):
@@ -116,173 +191,297 @@ class BudgetView(TreasurerRequiredMixin, View):
         return rows
 
     def get(self, request):
-        from core.models import YearEndClose
-        from reports.services.balances import brought_forward_map
-        from .models import Budget
+        from reports.services.budget_plan import fund_plan
+        from .models import BudgetYear
 
-        year = int(request.GET.get("year") or _dt.date.today().year)
-        budget_objs = {b.department_id: b for b in
-                       Budget.objects.filter(year=year).prefetch_related("lines")}
+        try:
+            year = int(request.GET.get("year") or _dt.date.today().year)
+        except (TypeError, ValueError):
+            year = _dt.date.today().year
+        plan = fund_plan(year, consolidated=False)
+        by_id = {r["dept"].id: r for r in plan["rows"]}
         rows = self._ordered()
-
-        # `opening_balance` is the FOUNDING figure — the brought-forward balance
-        # on the day the church started using this system — and it is NOT
-        # year-scoped. Every later year's opening is DERIVED: founding + all
-        # movement before that year (see reports.services.balances
-        # .brought_forward_map, which is where every balance in the app comes
-        # from). Nothing carries a new value into it at year end, and nothing
-        # should: it is the foundation the whole history is computed from.
-        #
-        # So the budget page was showing, and letting a treasurer EDIT, a
-        # foundation figure while labelling it "opening balance for <year>".
-        # Changing it in July 2026 did not set July's opening — it silently
-        # rewrote the balance of every fund in every year the church has ever
-        # recorded, backwards. That is the distortion Edwin saw.
-        #
-        # Two changes. First, show the DERIVED opening for the selected year
-        # alongside it — that is the number a treasurer actually came here for.
-        # Second, freeze the founding figure once a year has been formally
-        # closed: a close is the church declaring that history final, and
-        # editing its foundation afterwards would rewrite an audited past.
-        opening_for_year = brought_forward_map(
-            [r["d"].id for r in rows], _dt.date(year, 1, 1))
-        founding_locked = YearEndClose.objects.exists()
-        last_close = YearEndClose.objects.order_by("-year").first()
-
+        zero = Decimal(0)
+        any_support = False
         for r in rows:
-            b = budget_objs.get(r["d"].id)
-            if b is not None:
-                lt = b.lines_total
-                r["budget"] = lt if lt else b.amount
-                r["from_lines"] = bool(lt)
-            else:
-                r["budget"] = None
-                r["from_lines"] = False
-            r["opening_derived"] = opening_for_year.get(r["d"].id, Decimal(0))
-        return render(request, self.template_name,
-                      {"rows": rows, "year": year,
-                       "founding_locked": founding_locked,
-                       "last_close": last_close,
-                       "years": range(_dt.date.today().year + 1, _dt.date.today().year - 5, -1)})
-
-    def post(self, request):
-        from core.models import YearEndClose
-        from .models import Budget
-        year = int(request.POST.get("year") or _dt.date.today().year)
-        # Once a year has been closed, the founding balance is the foundation of
-        # an audited history and may not be edited — see get() above.
-        founding_locked = YearEndClose.objects.exists()
-        n = 0
-        openings_changed = 0
-        for d in Department.objects.filter(active=True):
-            b = request.POST.get(f"budget_{d.id}")
-            o = request.POST.get(f"opening_{d.id}")
-            changed = False
-            if b is not None:
-                try:
-                    amt = Decimal(b) if b.strip() else None
-                    if amt is None:
-                        Budget.objects.filter(year=year, department=d).delete()
-                    else:
-                        Budget.objects.update_or_create(
-                            year=year, department=d, defaults={"amount": amt})
-                    n += 1
-                except (InvalidOperation, AttributeError):
-                    pass
-            if o is not None and not founding_locked:
-                try:
-                    new_val = Decimal(o) if o.strip() else Decimal(0)
-                    if new_val != (d.opening_balance or Decimal(0)):
-                        d.opening_balance = new_val
-                        changed = True
-                        openings_changed += 1
-                except (InvalidOperation, AttributeError):
-                    pass
-            if changed:
-                d.save(update_fields=["opening_balance"])
-
-        msg = f"Saved {n} budget figure(s) for {year}."
-        if founding_locked:
-            msg += (" Founding balances were NOT changed: a year has been closed, so "
-                    "the history they underpin is final.")
-        elif openings_changed:
-            msg += (f" {openings_changed} FOUNDING balance(s) changed — this is the "
-                    f"brought-forward figure from before the church started using this "
-                    f"system, not an opening for {year}, so it shifts every fund balance "
-                    f"in every period. Only correct it during first-time setup.")
-        messages.success(request, msg)
-        return redirect(f"{reverse_lazy('budget')}?year={year}")
+            p = by_id.get(r["d"].id)
+            r["opening_derived"] = p["bf"] if p else zero
+            r["income"] = p["income_total"] if p else zero
+            r["budget"] = p["expense_total"] if p else zero
+            r["support"] = p["net_support"] if p else zero
+            r["balance"] = p["balance"] if p else r["opening_derived"]
+            r["has_plan"] = bool(p and p["has_budget"])
+            any_support = any_support or bool(r["support"])
+        totals = {
+            "bf": sum((r["opening_derived"] for r in rows), zero),
+            "income": sum((r["income"] for r in rows), zero),
+            "budget": sum((r["budget"] for r in rows), zero),
+            "support": sum((r["support"] for r in rows), zero),
+            "balance": sum((r["balance"] for r in rows), zero),
+        }
+        negatives = [r for r in rows if r["has_plan"] and r["balance"] < 0]
+        by = BudgetYear.objects.filter(year=year).first()
+        return render(request, self.template_name, {
+            "rows": rows, "year": year, "totals": totals,
+            "any_support": any_support, "negatives": negatives,
+            "budget_year": by,
+            "years": range(_dt.date.today().year + 1, _dt.date.today().year - 5, -1)})
 
 
 class BudgetLinesView(TreasurerRequiredMixin, View):
-    """Manage the breakdown lines for one fund's annual budget."""
+    """Manage one fund's annual budget: its projected income lines and its
+    planned expense lines, each with the months the money falls in."""
     template_name = "departments/budget_lines.html"
 
     def get(self, request, pk):
-        from .models import Budget, BudgetLine, lcb_fund
+        from .models import Budget, BudgetLine, BudgetYear, MONTHS_SHORT, lcb_fund
         from cashbook.models import Expense
         from django.shortcuts import get_object_or_404
+        from reports.services.balances import brought_forward_map
         dept = get_object_or_404(Department, pk=pk)
-        year = int(request.GET.get("year") or _dt.date.today().year)
+        try:
+            year = int(request.GET.get("year") or _dt.date.today().year)
+        except (TypeError, ValueError):
+            year = _dt.date.today().year
         budget, _ = Budget.objects.get_or_create(year=year, department=dept)
         lcb = lcb_fund()
         other_funds = Department.objects.filter(active=True).exclude(pk=dept.id)
         if lcb:
             other_funds = other_funds.exclude(pk=lcb.id)
         prior = Budget.objects.filter(year=year - 1, department=dept).first()
+        lines = list(budget.lines.select_related("source_fund").all())
+        income_lines = list(budget.income_lines.all())
+        zero = Decimal(0)
+
+        def month_totals(items):
+            t = [zero] * 12
+            for ln in items:
+                t = [a + b for a, b in zip(t, ln.month_amounts())]
+            return t
+
+        inc_m = month_totals(income_lines)
+        exp_m = month_totals(lines)
+        bf = brought_forward_map([dept.id], _dt.date(year, 1, 1)).get(dept.id, zero)
+        # support this fund gives to other funds' lines (they spend, it pays)
+        from .models import BudgetLine as _BL
+        support_out = sum((ln.amount for ln in _BL.objects.filter(
+            budget__year=year, source_fund=dept).exclude(budget__department=dept)), zero)
+        support_in = sum((ln.amount for ln in lines
+                          if ln.source_fund_id and ln.source_fund_id != dept.id), zero)
+        income_total = sum(inc_m, zero)
+        expense_total = sum(exp_m, zero)
+        by = BudgetYear.objects.filter(year=year).first()
         return render(request, self.template_name, {
             "dept": dept, "year": year, "budget": budget,
-            "lines": budget.lines.select_related("source_fund").all(),
+            "lines": lines, "income_lines": income_lines,
             "categories": Expense.Category.choices,
             "quarters": BudgetLine._meta.get_field("quarter").choices,
             "lcb": lcb, "other_funds": other_funds.order_by("name"),
             "prior_year": year - 1,
             "prior_total": (prior.lines_total if prior else None),
-            "prior_has_lines": bool(prior and prior.lines.exists()),
+            "prior_income_total": (prior.income_total if prior else None),
+            "prior_has_lines": bool(prior and (prior.lines.exists()
+                                               or prior.income_lines.exists())),
+            "months": MONTHS_SHORT,
+            "month_rows": [{"m": MONTHS_SHORT[i], "inc": inc_m[i], "exp": exp_m[i]}
+                           for i in range(12)],
+            "income_total": income_total, "expense_total": expense_total,
+            "bf": bf, "support_in": support_in, "support_out": support_out,
+            "balance": bf + income_total - expense_total + support_in - support_out,
+            "budget_year": by,
+            "needs_reason": bool(by and by.is_approved),
             "years": range(_dt.date.today().year + 1, _dt.date.today().year - 5, -1),
         })
 
     def post(self, request, pk):
-        from .models import Budget, BudgetLine
+        from .models import Budget, BudgetLine, BudgetIncomeLine, BudgetYear
         from django.shortcuts import get_object_or_404
         dept = get_object_or_404(Department, pk=pk)
-        year = int(request.POST.get("year") or _dt.date.today().year)
+        try:
+            year = int(request.POST.get("year") or _dt.date.today().year)
+        except (TypeError, ValueError):
+            year = _dt.date.today().year
+        back = f"{reverse_lazy('budget_lines', args=[dept.id])}?year={year}"
         budget, _ = Budget.objects.get_or_create(year=year, department=dept)
         action = request.POST.get("action")
+        by = BudgetYear.objects.filter(year=year).first()
+        reason = (request.POST.get("reason") or "").strip()
+        if by and by.is_approved and action in ("add", "delete", "edit", "copy_prior") \
+                and not reason:
+            messages.error(request, f"The {year} budget has been approved by the board. "
+                                    "Say why it is changing, so the revision is on record.")
+            return redirect(back)
+        before = _plan_totals(budget)
+        change = ""
+        kind = request.POST.get("kind") or "expense"
         if action == "add":
             name = (request.POST.get("name") or "").strip()
-            if name:
-                try:
-                    amt = Decimal(request.POST.get("amount") or "0")
-                except InvalidOperation:
-                    amt = Decimal(0)
+            months = months_from_post(request.POST)
+            if not name:
+                messages.error(request, "Give the line a name.")
+                return redirect(back)
+            if not any(months):
+                messages.error(request, "Enter an amount for the line.")
+                return redirect(back)
+            if kind == "income":
+                ln = BudgetIncomeLine(budget=budget, name=name,
+                                      note=(request.POST.get("note") or "")[:200])
+            else:
                 src_id = request.POST.get("source_fund") or None
                 source = Department.objects.filter(pk=src_id).first() if src_id else None
-                BudgetLine.objects.create(budget=budget, name=name,
-                                          category=request.POST.get("category", ""),
-                                          quarter=request.POST.get("quarter", ""),
-                                          amount=amt, source_fund=source)
-                messages.success(request, f"Added budget line \u201c{name}\u201d.")
+                ln = BudgetLine(budget=budget, name=name,
+                                category=request.POST.get("category", ""),
+                                source_fund=source)
+            ln.set_months(months)
+            ln.save()
+            change = f"Added {kind} line \u201c{name}\u201d ({ln.amount:,.2f})"
+            messages.success(request, f"Added {kind} line \u201c{name}\u201d.")
+        elif action == "edit":
+            model = BudgetIncomeLine if kind == "income" else BudgetLine
+            ln = model.objects.filter(pk=request.POST.get("line"), budget=budget).first()
+            if ln:
+                old = ln.amount
+                ln.set_months(months_from_post(request.POST))
+                name = (request.POST.get("name") or "").strip()
+                if name:
+                    ln.name = name[:120]
+                ln.save()
+                change = (f"Changed {kind} line \u201c{ln.name}\u201d from "
+                          f"{old:,.2f} to {ln.amount:,.2f}")
+                messages.success(request, f"Updated \u201c{ln.name}\u201d.")
         elif action == "delete":
-            BudgetLine.objects.filter(pk=request.POST.get("line"), budget=budget).delete()
-            messages.success(request, "Budget line removed.")
+            model = BudgetIncomeLine if kind == "income" else BudgetLine
+            ln = model.objects.filter(pk=request.POST.get("line"), budget=budget).first()
+            if ln:
+                change = f"Removed {kind} line \u201c{ln.name}\u201d ({ln.amount:,.2f})"
+                ln.delete()
+                messages.success(request, "Budget line removed.")
         elif action == "copy_prior":
             prior = Budget.objects.filter(year=year - 1, department=dept).first()
-            if prior and prior.lines.exists():
+            if prior and (prior.lines.exists() or prior.income_lines.exists()):
                 n = 0
                 for ln in prior.lines.all():
                     BudgetLine.objects.create(budget=budget, name=ln.name,
                         category=ln.category, amount=ln.amount, source_fund=ln.source_fund,
-                        quarter=ln.quarter)
+                        quarter=ln.quarter, monthly=list(ln.monthly or []))
                     n += 1
+                for ln in prior.income_lines.all():
+                    BudgetIncomeLine.objects.create(budget=budget, name=ln.name,
+                        amount=ln.amount, note=ln.note, monthly=list(ln.monthly or []))
+                    n += 1
+                change = f"Copied {n} line(s) from {year - 1}"
                 messages.success(request, f"Copied {n} line(s) from {year - 1}. "
                                           f"Adjust the amounts as needed.")
             else:
                 messages.info(request, f"No {year - 1} breakdown to copy from.")
-        # keep the headline Budget amount in step with the breakdown
-        budget.amount = budget.lines_total
-        budget.save(update_fields=["amount"])
-        return redirect(f"{reverse_lazy('budget_lines', args=[dept.id])}?year={year}")
+        # Keep the headline Budget amount in step with the expense breakdown —
+        # but only when expenses changed: a budget held as a headline figure
+        # alone must not drop to zero because an income line was added.
+        if kind != "income" or action == "copy_prior":
+            if budget.lines.exists() or action in ("delete", "edit"):
+                budget.amount = budget.lines_total
+                budget.save(update_fields=["amount"])
+        if change and by and by.is_approved:
+            from .models import BudgetRevision
+            after = _plan_totals(budget)
+            BudgetRevision.objects.create(
+                year=year, department=dept, change=change[:300], reason=reason[:300],
+                income_delta=after[0] - before[0], expense_delta=after[1] - before[1],
+                created_by=request.user if request.user.is_authenticated else None)
+        return redirect(back)
+
+
+DEFAULT_BUDGET_TEXT = {
+    "introduction": ("A budget sets the church's financial targets and guidelines for the year. "
+                     "It guides how money is raised and spent, and lets the board measure "
+                     "progress during the year."),
+    "objectives": "\n".join([
+        "Allocate resources in a structured way, in line with the church's goals",
+        "Forecast income and expenses for each fund",
+        "Predict cash flows month by month",
+        "Strengthen financial control and accountability",
+        "Measure performance against the plan during the year"]),
+    "funding_sources": "\n".join([
+        "Tithes and offerings", "Local Church Budget offering", "Special collections",
+        "Departmental funds", "Donations", "Resource mobilization"]),
+    "closing_note": ("The church board will review performance against this budget at "
+                     "regular intervals during the year."),
+}
+
+
+class BudgetYearView(TreasurerRequiredMixin, View):
+    """One year's budget as a document: its introduction, objectives, sources
+    of funding and committee; the checks to clear before approval; board
+    approval; and the revisions made since."""
+    template_name = "departments/budget_year.html"
+    TEXT_FIELDS = ("introduction", "objectives", "funding_sources", "committee",
+                   "closing_note")
+
+    def _get(self, year):
+        from .models import BudgetYear
+        by = BudgetYear.objects.filter(year=year).first()
+        if by is None:
+            prior = BudgetYear.objects.filter(year__lt=year).order_by("-year").first()
+            by = BudgetYear(year=year)
+            for f in self.TEXT_FIELDS:
+                setattr(by, f, getattr(prior, f, "") if prior else DEFAULT_BUDGET_TEXT.get(f, ""))
+        return by
+
+    def get(self, request, year):
+        from .models import BudgetRevision
+        from reports.services.budget_plan import fund_plan, plan_checks
+        by = self._get(year)
+        plan = fund_plan(year)
+        revisions = list(BudgetRevision.objects.filter(year=year)
+                         .select_related("department", "created_by"))
+        zero = Decimal(0)
+        approved = (by.baseline or {}).get("totals", {})
+        return render(request, self.template_name, {
+            "by": by, "year": year, "plan": plan, "checks": plan_checks(year, plan),
+            "revisions": revisions,
+            "rev_income": sum((r.income_delta for r in revisions), zero),
+            "rev_expense": sum((r.expense_delta for r in revisions), zero),
+            "approved_income": Decimal(approved["income"]) if approved.get("income") else None,
+            "approved_expense": Decimal(approved["expense"]) if approved.get("expense") else None,
+            "today": _dt.date.today(),
+        })
+
+    def post(self, request, year):
+        from reports.services.budget_plan import fund_plan, baseline_snapshot
+        by = self._get(year)
+        action = request.POST.get("action") or "save"
+        back = redirect("budget_year", year=year)
+        if action == "save":
+            for f in self.TEXT_FIELDS:
+                if f in request.POST:
+                    setattr(by, f, request.POST.get(f, "").strip())
+            by.save()
+            messages.success(request, f"Saved the {year} budget text.")
+        elif action == "approve":
+            if by.is_approved:
+                messages.info(request, f"The {year} budget is already approved.")
+                return back
+            try:
+                by.approved_on = _dt.date.fromisoformat(request.POST.get("approved_on") or "")
+            except ValueError:
+                by.approved_on = _dt.date.today()
+            by.approval_ref = (request.POST.get("approval_ref") or "").strip()[:120]
+            by.approved_by = request.user
+            by.status = by.Status.APPROVED
+            by.baseline = baseline_snapshot(fund_plan(year))
+            by.save()
+            messages.success(request, f"The {year} budget is marked as approved by the board. "
+                                      "Its figures are kept as the approved baseline; later "
+                                      "changes will ask for a reason.")
+        elif action == "reopen":
+            if not request.POST.get("confirm"):
+                messages.error(request, "Tick the box to confirm reopening the budget as a draft.")
+                return back
+            by.status = by.Status.DRAFT
+            by.save()
+            messages.success(request, f"The {year} budget is a draft again. The approved figures "
+                                      "are kept until it is approved again.")
+        return back
 
 
 # ---------------------------------------------------------------------------
@@ -401,11 +600,14 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
         # PROJECTED EXPENSES headline. Fall back to the first block if there's
         # only one.
         month_start = None
+        income_month_start = None
         for r in rows[:5]:
             cells = [str(c).strip().upper() if c is not None else "" for c in r]
             jans = [j for j, v in enumerate(cells) if v == "JAN"]
             if jans:
                 month_start = jans[1] if len(jans) > 1 else jans[0]
+                # the first block is projected INCOME when there are two
+                income_month_start = jans[0] if len(jans) > 1 else None
                 break
 
         depts = list(Department.objects.all())
@@ -433,11 +635,14 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
             if month_start is not None:
                 for k in range(12):
                     months.append(num(month_start + k))
+            inc_months = []
+            if income_month_start is not None:
+                inc_months = [num(income_month_start + k) for k in range(12)]
             dept, score = _match_department(name, depts)
             plan.append({
                 "name": name,
                 "bf": bf, "pinc": pinc, "pexp": pexp,
-                "months": months,
+                "months": months, "inc_months": inc_months,
                 "match_id": dept.id if dept else None,
                 "match_name": dept.name if dept else None,
                 "score": score,
@@ -451,6 +656,7 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
         unmatched = [p for p in plan if not p["match_id"]]
         return render(request, self.template_name, {
             "stage": "review", "year": year, "plan": plan,
+            "year_approved": bool(_approved_year(year)),
             "candidates": candidates, "matched_count": len(matched),
             "unmatched_count": len(unmatched),
             "fund_types": Department.FundType.choices,
@@ -467,6 +673,14 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
         year = data["year"]
         plan = data["rows"]
         created_funds = budgets_written = lines_written = skipped = 0
+        reason = (request.POST.get("reason") or "").strip()
+        if _approved_year(year) and not reason:
+            messages.error(request, f"The {year} budget has been approved by the board. "
+                                    "Give a reason for this import so the changes are "
+                                    "recorded as revisions.")
+            return redirect("bulk_fund_import")
+        befores = {}
+        touched_ids = set()
 
         for i, p in enumerate(plan):
             choice = request.POST.get(f"map_{i}", "")
@@ -494,32 +708,50 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
                 skipped += 1
                 continue
 
+            prev = Budget.objects.filter(year=year, department=dept).first()
+            if prev is not None and prev.pk not in befores:
+                befores[prev.pk] = _plan_totals(prev)
             # write the year budget (projected expenses is the planned spend)
-            amount = Decimal(str(p["pexp"] or p["pinc"] or 0))
+            amount = Decimal(str(p["pexp"] or 0))
             budget, _ = Budget.objects.update_or_create(
                 year=year, department=dept,
                 defaults={"amount": amount, "note": "Imported from budget workbook"})
+            touched_ids.add(budget.pk)
             budgets_written += 1
 
-            # optional monthly breakdown lines (only if the user asked for it)
-            if request.POST.get("with_months") and p.get("months"):
+            # projected income: one line, by month when the workbook has them
+            from .models import BudgetIncomeLine
+            with_months = bool(request.POST.get("with_months"))
+            if p.get("pinc"):
+                budget.income_lines.filter(name="Projected income (imported)").delete()
+                inc = BudgetIncomeLine(budget=budget, name="Projected income (imported)")
+                if with_months and any(p.get("inc_months") or []):
+                    inc.set_months([Decimal(str(v)) for v in p["inc_months"]])
+                else:
+                    inc.amount = Decimal(str(p["pinc"]))
+                inc.save()
+                lines_written += 1
+            # planned expenses by month (only if the user asked for it)
+            if with_months and any(p.get("months") or []):
                 budget.lines.filter(name__startswith="Budget — ").delete()
-                for mi, mval in enumerate(p["months"]):
-                    if mval:
-                        BudgetLine.objects.create(
-                            budget=budget,
-                            name=f"Budget — {self.MONTHS[mi]}",
-                            amount=Decimal(str(mval)))
-                        lines_written += 1
+                budget.lines.filter(name="Projected expenses (imported)").delete()
+                ln = BudgetLine(budget=budget, name="Projected expenses (imported)")
+                ln.set_months([Decimal(str(v)) for v in p["months"]])
+                ln.save()
+                lines_written += 1
                 budget.amount = budget.lines_total
                 budget.save(update_fields=["amount"])
 
+        if _approved_year(year):
+            for bid in touched_ids - set(befores):
+                befores[bid] = (Decimal(0), Decimal(0))
+            _record_import_revisions(request, year, befores, reason, "Budget workbook import")
         request.session.pop("bulk_fund_plan", None)
         parts = [f"{budgets_written} budget(s) written for {year}"]
         if created_funds:
             parts.append(f"{created_funds} new fund(s) created")
         if lines_written:
-            parts.append(f"{lines_written} monthly line(s)")
+            parts.append(f"{lines_written} income/expense line(s)")
         if skipped:
             parts.append(f"{skipped} row(s) skipped")
         messages.success(request, ", ".join(parts) + ".")
@@ -530,22 +762,26 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
 # Budget template download + line-item budget import (item 1)
 # ---------------------------------------------------------------------------
 class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
-    """Download a ready-to-fill budget template (one sheet of line items). The
-    treasurer fills in a row per planned expense line for each department, says
-    where the money comes from (the funding department — blank means the
-    department's own funds), then re-imports it on the bulk-import screen.
+    """Download a ready-to-fill budget template: one row per budget line, each
+    saying which fund it belongs to, whether it is projected INCOME or a
+    planned EXPENSE, where an expense is paid from, and the amount in each
+    month. Re-import it on the bulk-import screen.
 
-    The per-department budget total is the sum of its line items, and a line's
-    funding source is recorded so reports can show how much of each fund's plan
-    is financed by the LCB, by another fund, or from its own balance.
+    When the year already has lines they are written out, so the template can
+    be used to edit a budget in Excel and load it back.
     """
+
+    MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+              "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
     def get(self, request):
         import io
         import openpyxl
         from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.utils import get_column_letter
         from openpyxl.worksheet.datavalidation import DataValidation
         from cashbook.models import Expense
+        from .models import BudgetIncomeLine
         try:
             year = int(request.GET.get("year") or _dt.date.today().year)
         except (TypeError, ValueError):
@@ -554,89 +790,112 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
         depts = list(Department.objects.filter(active=True, selectable=True)
                      .order_by("name"))
         cats = [lbl for _, lbl in Expense.Category.choices]
+        cat_label = dict(Expense.Category.choices)
 
         wb = openpyxl.Workbook()
         ws = wb.active; ws.title = "Budget lines"
-        head = ["Department", "Line item", "Category", "Amount", "Funded by"]
+        head = (["Department", "Type", "Line item", "Category", "Funded by"]
+                + self.MONTHS + ["Total"])
         ws.append(head)
         for c in range(1, len(head) + 1):
             cell = ws.cell(1, c)
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="1F5F4F")
             cell.alignment = Alignment(horizontal="center")
-        # Pre-fill one row per existing fund so the treasurer just enters amounts
-        # against funds already in the system (rather than typing fund names).
-        # If a fund already has a budget for the year, show its current total as a
-        # starting point. Funds with no budget get a blank amount to fill in.
-        from .models import Budget
-        existing_budgets = {b.department_id: b.amount for b in
-                            Budget.objects.filter(year=year)}
-        if depts:
-            for d in depts:
-                amt = existing_budgets.get(d.id)
-                ws.append([d.name, "", "", (float(amt) if amt else None), ""])
-        else:
-            # no funds yet — fall back to worked examples
-            ws.append(["YOUTH", "Youth camp transport", "Transport", 20000, ""])
-            ws.append(["YOUTH", "PA system hire", "Materials / supplies", 15000,
-                       "LCB – Local Church Budget"])
-            ws.append(["CHILDREN MINISTRY", "VBS materials", "Materials / supplies",
-                       8000, "YOUTH"])
+        first_m, last_m = 6, 17          # F..Q hold Jan..Dec
+        total_col = 18
 
-        # reference lists for the dropdowns
+        def add_row(values):
+            ws.append(values)
+            r = ws.max_row
+            ws.cell(r, total_col, f"=SUM({get_column_letter(first_m)}{r}:"
+                                  f"{get_column_letter(last_m)}{r})")
+
+        existing = []
+        for ln in (BudgetIncomeLine.objects.filter(budget__year=year)
+                   .select_related("budget__department")
+                   .order_by("budget__department__name", "name")):
+            existing.append([ln.budget.department.name, "Income", ln.name, "", ""]
+                            + [float(v) or None for v in ln.month_amounts()])
+        for ln in (BudgetLine.objects.filter(budget__year=year)
+                   .select_related("budget__department", "source_fund")
+                   .order_by("budget__department__name", "name")):
+            existing.append([ln.budget.department.name, "Expense", ln.name,
+                             cat_label.get(ln.category, ""),
+                             ln.source_fund.name if ln.source_fund_id else ""]
+                            + [float(v) or None for v in ln.month_amounts()])
+        if existing:
+            for row in existing:
+                add_row(row)
+        elif depts:
+            # one income and one expense row per fund to start from
+            for d in depts:
+                add_row([d.name, "Income", "", "", ""] + [None] * 12)
+                add_row([d.name, "Expense", "", "", ""] + [None] * 12)
+        else:
+            add_row(["YOUTH", "Income", "Registration", "", "", 24000] + [None] * 11)
+            add_row(["YOUTH", "Expense", "Youth camp transport", "Transport", "",
+                     None, None, None, 20000] + [None] * 8)
+            add_row(["YOUTH", "Expense", "PA system hire", "Materials / supplies",
+                     "LCB – Local Church Budget"] + [1250] * 12)
+
         ref = wb.create_sheet("Lists")
         ref["A1"] = "Departments"; ref["A1"].font = Font(bold=True)
         for i, d in enumerate(depts, start=2):
             ref.cell(i, 1, d.name)
         ref["B1"] = "Funded by (blank = own funds)"; ref["B1"].font = Font(bold=True)
-        ref.cell(2, 2, "")           # own funds (blank)
+        ref.cell(2, 2, "")
         for i, d in enumerate(depts, start=3):
             ref.cell(i, 2, d.name)
         ref["C1"] = "Categories"; ref["C1"].font = Font(bold=True)
         for i, c in enumerate(cats, start=2):
             ref.cell(i, 3, c)
+        ref["D1"] = "Type"; ref["D1"].font = Font(bold=True)
+        ref["D2"] = "Income"; ref["D3"] = "Expense"
 
-        nrows = max(len(depts) + 5, 200)
+        nrows = max(ws.max_row + 50, 300)
         dv_dept = DataValidation(type="list",
-            formula1=f"=Lists!$A$2:$A${len(depts) + 1}", allow_blank=False)
+            formula1=f"=Lists!$A$2:$A${max(len(depts), 1) + 1}", allow_blank=False)
+        dv_type = DataValidation(type="list", formula1="=Lists!$D$2:$D$3", allow_blank=False)
         dv_cat = DataValidation(type="list",
             formula1=f"=Lists!$C$2:$C${len(cats) + 1}", allow_blank=True)
         dv_src = DataValidation(type="list",
-            formula1=f"=Lists!$B$2:$B${len(depts) + 2}", allow_blank=True)
-        ws.add_data_validation(dv_dept); ws.add_data_validation(dv_cat)
-        ws.add_data_validation(dv_src)
-        dv_dept.add(f"A2:A{nrows}"); dv_cat.add(f"C2:C{nrows}")
-        dv_src.add(f"E2:E{nrows}")
+            formula1=f"=Lists!$B$2:$B${max(len(depts), 1) + 2}", allow_blank=True)
+        for dv, rng in ((dv_dept, "A"), (dv_type, "B"), (dv_cat, "D"), (dv_src, "E")):
+            ws.add_data_validation(dv)
+            dv.add(f"{rng}2:{rng}{nrows}")
 
-        ws.column_dimensions["A"].width = 28
-        ws.column_dimensions["B"].width = 32
-        ws.column_dimensions["C"].width = 22
-        ws.column_dimensions["D"].width = 14
-        ws.column_dimensions["E"].width = 28
-        # a short instructions block below the lists
-        ref["A1"].comment = None
+        widths = {"A": 28, "B": 10, "C": 32, "D": 22, "E": 26}
+        for col, w in widths.items():
+            ws.column_dimensions[col].width = w
+        for c in range(first_m, total_col + 1):
+            ws.column_dimensions[get_column_letter(c)].width = 11
+        ws.freeze_panes = "C2"
+
         info = wb.create_sheet("How to fill this in")
         for i, line in enumerate([
             f"Budget template for {year}",
             "",
-            "One row per planned spending line.",
+            "One row per budget line: what a fund expects to RECEIVE, or plans to SPEND.",
             "  • Department — the fund the line belongs to (pick from the list).",
-            "  • Line item — a short description, e.g. 'Camp transport'.",
-            "  • Category — optional; lets reports compare plan vs actual by category.",
-            "  • Amount — the planned amount for the year.",
-            "  • Funded by — where the money comes from. Leave BLANK if the",
-            "      department pays from its own funds; otherwise pick the fund that",
-            "      finances it (often the Local Church Budget, or another department).",
+            "  • Type — Income (projected income) or Expense (planned spending).",
+            "  • Line item — a short description, e.g. 'Registration' or 'Camp transport'.",
+            "  • Category — optional, expenses only; lets reports compare plan vs actual.",
+            "  • Funded by — expenses only. Leave BLANK if the department pays from its",
+            "      own funds; otherwise pick the fund that pays (often the Local Church",
+            "      Budget). That fund's projected balance then carries the cost.",
+            "  • Jan … Dec — the amount in each month the money is expected.",
+            "      Wages of 47,100 a month: type 47,100 under every month.",
+            "      Instead of months you may use a single 'Amount' column (spread over",
+            "      the year) or 'Amount' plus a 'Month' column (all in that month).",
             "",
-            "The department's budget total is the sum of its line items.",
-            "A line funded by another department still counts in this department's",
-            "plan, and is also recorded against the funding department so reports",
-            "can show who finances whom.",
+            "Rows for the same fund, type and line in different months are joined into one line.",
+            "Importing replaces the lines of each fund and type that appear in the file.",
             "",
-            "When done, go to Budgets → Bulk import and upload this file.",
+            "When done, go to Budget → Bulk import and upload this file.",
         ], start=1):
             info.cell(i, 1, line)
-        info.column_dimensions["A"].width = 76
+        info.column_dimensions["A"].width = 86
 
         buf = io.BytesIO(); wb.save(buf)
         from django.http import HttpResponse
@@ -652,10 +911,28 @@ def _li_match(name, depts):
     return _match_department(name, depts)
 
 
+_MONTH_KEYS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"])}
+
+
+def _month_index(v):
+    """0-11 for a month written as 'Jan', 'JANUARY', 1 or 'Sept'; else None."""
+    if v is None:
+        return None
+    if isinstance(v, (int, float)) and 1 <= int(v) <= 12:
+        return int(v) - 1
+    if isinstance(v, (_dt.date, _dt.datetime)):
+        return v.month - 1
+    t = str(v).strip().lower()[:3]
+    return _MONTH_KEYS.get(t)
+
+
 def _bulk_parse_line_items(view, request, ws, year):
-    """Parse the line-item budget template. Each row is a planned budget line for
-    a department, with an optional funding source. Build a review plan grouped by
-    department, flagging any department or funding source we can't match."""
+    """Parse the budget template. Each row is an income or expense line for a
+    fund: with twelve month columns, an Amount and a Month, or an Amount alone
+    (spread over the year). Rows for the same fund, type, line, category and
+    source whose months don't overlap are joined into one line; rows that land
+    in the same month stay separate, so a duplicate is visible, not summed."""
     from cashbook.models import Expense
     rows = list(ws.iter_rows(values_only=True))
     if not rows:
@@ -667,67 +944,108 @@ def _bulk_parse_line_items(view, request, ws, year):
             if n in header:
                 return header.index(n)
         return None
-    c_dept = col("department")
-    c_item = col("line item", "line", "description")
+    c_dept = col("department", "fund")
+    c_type = col("type", "kind")
+    c_item = col("line item", "line", "description", "narration")
     c_cat = col("category")
     c_amt = col("amount")
     c_src = col("funded by", "source", "funding source")
-    if c_dept is None or c_amt is None:
-        messages.error(request, "Couldn't find the Department and Amount columns — "
-                                "please use the downloaded template.")
+    c_month = col("month")
+    month_cols = {}
+    for j, h in enumerate(header):
+        mi = _month_index(h) if h and h[:3] in _MONTH_KEYS and len(h) <= 9 else None
+        if mi is not None and j != c_month:
+            month_cols[mi] = j
+    if c_dept is None or (c_amt is None and len(month_cols) < 12):
+        messages.error(request, "Couldn't find the Department column and either an Amount "
+                                "column or Jan to Dec columns. Please use the downloaded "
+                                "template.")
         return redirect("bulk_fund_import")
 
     depts = list(Department.objects.all())
     cat_by_label = {lbl.lower(): code for code, lbl in Expense.Category.choices}
     cat_by_code = {code.upper(): code for code, _ in Expense.Category.choices}
 
-    lines = []
-    for r in rows[1:]:
-        if c_dept >= len(r) or not r[c_dept] or not str(r[c_dept]).strip():
-            continue
-        dname = str(r[c_dept]).strip()
+    def num(r, j):
+        if j is None or j >= len(r) or r[j] in (None, ""):
+            return 0.0
         try:
-            amt = float(r[c_amt]) if c_amt < len(r) and r[c_amt] not in (None, "") else 0.0
+            return float(str(r[j]).replace(",", ""))
         except (TypeError, ValueError):
-            amt = 0.0
-        if amt == 0:
+            return 0.0
+
+    def text(r, j):
+        return str(r[j]).strip() if j is not None and j < len(r) and r[j] else ""
+
+    lines = []
+    merged = {}
+    for r in rows[1:]:
+        dname = text(r, c_dept)
+        if not dname:
             continue
-        item = (str(r[c_item]).strip() if c_item is not None and c_item < len(r)
-                and r[c_item] else "Budget line")
-        raw_cat = (str(r[c_cat]).strip() if c_cat is not None and c_cat < len(r)
-                   and r[c_cat] else "")
+        kind = "income" if text(r, c_type).lower().startswith("inc") else "expense"
+        if len(month_cols) == 12:
+            months = [num(r, month_cols[i]) for i in range(12)]
+            phased = True
+        else:
+            amt = num(r, c_amt)
+            mi = _month_index(r[c_month]) if c_month is not None and c_month < len(r) else None
+            if mi is not None:
+                months = [0.0] * 12
+                months[mi] = amt
+                phased = True
+            else:
+                months = None
+                phased = False
+                if amt == 0:
+                    continue
+        if phased and not any(months):
+            continue
+        item = text(r, c_item) or ("Projected income" if kind == "income" else "Budget line")
+        raw_cat = text(r, c_cat) if kind == "expense" else ""
         cat_code = cat_by_code.get(raw_cat.upper()) or cat_by_label.get(raw_cat.lower()) or ""
-        raw_src = (str(r[c_src]).strip() if c_src is not None and c_src < len(r)
-                   and r[c_src] else "")
+        raw_src = text(r, c_src) if kind == "expense" else ""
+        key = (dname.upper(), kind, item.lower(), cat_code, raw_src.upper())
+        if phased and key in merged:
+            prev = merged[key]
+            if not any(a and b for a, b in zip(prev["months"], months)):
+                prev["months"] = [a + b for a, b in zip(prev["months"], months)]
+                prev["amount"] = sum(prev["months"])
+                continue
         dept, dscore = _match_department(dname, depts)
         if raw_src:
             src, sscore = _match_department(raw_src, depts)
         else:
             src, sscore = None, 1.0   # blank = own funds
-        lines.append({
+        line = {
             "dept_name": dname, "dept_id": dept.id if dept else None,
-            "dept_match": dept.name if dept else None,
-            "item": item, "amount": amt, "category": cat_code,
+            "dept_match": dept.name if dept else None, "kind": kind,
+            "item": item, "category": cat_code,
+            "months": months, "amount": sum(months) if phased else num(r, c_amt),
             "src_name": raw_src, "src_id": src.id if src else None,
             "src_match": src.name if src else None,
             "src_blank": not raw_src,
-        })
+        }
+        lines.append(line)
+        if phased and key not in merged:
+            merged[key] = line
 
     if not lines:
         messages.error(request, "No budget lines with an amount were found.")
         return redirect("bulk_fund_import")
 
-    # group by department for a clean review, and gather any unmatched names
     unmatched_depts = sorted({l["dept_name"] for l in lines if not l["dept_id"]})
     unmatched_srcs = sorted({l["src_name"] for l in lines
                              if l["src_name"] and not l["src_id"]})
     request.session["bulk_line_plan"] = {"year": year, "lines": lines}
     candidates = [{"id": d.id, "name": str(d)} for d in
                   sorted(depts, key=lambda x: str(x))]
-    total = sum(l["amount"] for l in lines)
+    income_total = sum(l["amount"] for l in lines if l["kind"] == "income")
+    total = sum(l["amount"] for l in lines if l["kind"] == "expense")
     return render(request, "departments/bulk_import.html", {
         "stage": "review_lines", "year": year, "lines": lines,
-        "candidates": candidates, "line_total": total,
+        "year_approved": bool(_approved_year(year)),
+        "candidates": candidates, "line_total": total, "income_total": income_total,
         "unmatched_depts": unmatched_depts, "unmatched_srcs": unmatched_srcs,
         "fund_types": Department.FundType.choices,
         "categories": Department.Category.choices,
@@ -758,15 +1076,26 @@ def _bulk_apply_line_items(view, request):
             return Department.objects.filter(pk=fallback_id).first()
         return None
 
-    from .models import Budget, BudgetLine
+    from .models import Budget, BudgetLine, BudgetIncomeLine
+    reason = (request.POST.get("reason") or "").strip()
+    approved = _approved_year(year)
+    if approved and not reason:
+        messages.error(request, f"The {year} budget has been approved by the board. "
+                                "Give a reason for this import so the changes are "
+                                "recorded as revisions.")
+        return redirect("bulk_fund_import")
+    befores = {}
     written = skipped = created = 0
     touched_budgets = set()
+    cleared = set()
+    expense_touched = set()
     for i, l in enumerate(lines):
         dept = resolve("dept", i, l["dept_id"], l["dept_name"])
         if not dept:
             skipped += 1
             continue
-        if l["src_blank"]:
+        kind = l.get("kind", "expense")
+        if l["src_blank"] or kind == "income":
             src = None
         else:
             src = resolve("src", i, l["src_id"], l["src_name"])
@@ -774,19 +1103,35 @@ def _bulk_apply_line_items(view, request):
             year=year, department=dept,
             defaults={"note": "From budget template"})
         if budget.pk not in touched_budgets:
-            # clear previous template lines for a clean re-import per department
-            budget.lines.all().delete()
-            touched_budgets.add(budget.pk)
-        BudgetLine.objects.create(budget=budget, name=l["item"][:120],
-            category=l["category"], amount=Decimal(str(l["amount"])),
-            source_fund=src)
+            befores[budget.pk] = _plan_totals(budget)
+        touched_budgets.add(budget.pk)
+        if kind == "expense":
+            expense_touched.add(budget.pk)
+        if (budget.pk, kind) not in cleared:
+            # a clean re-import: replace this fund's lines of this type
+            (budget.income_lines if kind == "income" else budget.lines).all().delete()
+            cleared.add((budget.pk, kind))
+        if kind == "income":
+            ln = BudgetIncomeLine(budget=budget, name=l["item"][:120])
+        else:
+            ln = BudgetLine(budget=budget, name=l["item"][:120],
+                            category=l["category"], source_fund=src)
+        if l.get("months"):
+            ln.set_months([Decimal(str(v)) for v in l["months"]])
+        else:
+            ln.amount = Decimal(str(l["amount"]))
+        ln.save()
         written += 1
 
     # recompute each touched budget's headline to the sum of its lines
-    for bid in touched_budgets:
+    # (only where expense lines were imported: an income-only import must not
+    # zero a headline expense figure)
+    for bid in expense_touched:
         b = Budget.objects.get(pk=bid)
         b.amount = b.lines_total
         b.save(update_fields=["amount"])
+    if approved:
+        _record_import_revisions(request, year, befores, reason, "Budget template import")
 
     request.session.pop("bulk_line_plan", None)
     messages.success(request,

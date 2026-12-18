@@ -1,0 +1,11 @@
+{% load treasury_extras %}<details class="u-inline"><summary class="link">Edit</summary>
+  <form method="post" class="u-mt-sm" data-budget-line style="min-width:min(560px,80vw)">{% csrf_token %}
+    <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="line" value="{{ ln.id }}"><input type="hidden" name="schedule" value="custom">
+    <div class="form-row u-m-0"><label>Name</label><input name="name" class="field" value="{{ ln.name }}"></div>
+    <div class="bl-months u-mt-sm">{% for v in ln.month_amounts %}<div><label>{{ months|index:forloop.counter0 }}</label><input name="m{{ forloop.counter }}" value="{{ v|floatformat:'-2' }}" class="field mono u-right" inputmode="decimal"></div>{% endfor %}</div>
+    <div class="u-row u-mt-sm">
+      {% if needs_reason %}<input name="reason" class="field u-grow" placeholder="Reason for the change" required aria-label="Reason for the change">{% endif %}
+      <button name="action" value="edit" class="btn btn-sm">Save</button>
+      <button name="action" value="delete" class="btn btn-sm btn-ghost link-danger" onclick="return confirm('Remove this line?');">Delete line</button></div>
+  </form></details>

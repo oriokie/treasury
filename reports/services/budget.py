@@ -123,21 +123,55 @@ def _actuals_by_top_department(start, end):
     return agg
 
 
-def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None):
-    """Per top-level fund: budget (prorated to the period), actual, variance, %.
-    Only funds that can hold expenses (non-trust) and have a budget or spend."""
+def _receipts_by_top_department(start, end, parent_of=None):
+    from reports.services.balances import receipts_by_department
+    if parent_of is None:
+        parent_of = {d.id: (d.parent_id or d.id) for d in Department.objects.all()}
+    agg = {}
+    for did, v in receipts_by_department(start, end).items():
+        top = parent_of.get(did, did)
+        agg[top] = agg.get(top, Decimal(0)) + (v or Decimal(0))
+    return agg
+
+
+def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None,
+                     include_trust=False):
+    """Per top-level fund: budget for the period, actual, variance, %.
+
+    The period's budget follows the months each budget line is planned in
+    (an August camp meeting counts in August, not 1/12 in every month). Lines
+    entered without months are spread evenly, exactly as before, and a fund
+    with only a legacy headline figure is pro-rated by the period's share of
+    the year. Each row also carries the period's projected income and actual
+    receipts (``income_budget``, ``income_actual``).
+
+    Trust funds are left out unless ``include_trust`` — callers that measure
+    operating spending against budget never wanted remittances in it."""
+    from reports.services.budget_plan import fund_plan
     start, end, frac, label = period_range(year, period, month, quarter)
+    m0, m1 = start.month - 1, end.month
     actuals = _actuals_by_top_department(start, end)
-    top_depts = list(Department.objects.filter(active=True, parent__isnull=True,
-                                                is_trust=False))
+    receipts = _receipts_by_top_department(start, end)
+    qs = Department.objects.filter(active=True, parent__isnull=True)
+    if not include_trust:
+        qs = qs.filter(is_trust=False)
+    top_depts = list(qs)
     annual_by_dept = budget_amounts_bulk(year, top_depts)
+    planned = {r["dept"].id: r for r in fund_plan(year, with_bf=False, sort=False)["rows"]}
     rows = []
-    tot_b = tot_a = Decimal(0)
+    tot_b = tot_a = tot_ib = tot_ia = Decimal(0)
     for dept in top_depts:
-        annual = annual_by_dept.get(dept.id, Decimal(0))
-        budget_period = (annual * frac).quantize(Decimal("0.01"))
+        p = planned.get(dept.id)
+        if p is not None and p["has_budget"]:
+            budget_period = sum(p["expense"][m0:m1], Decimal(0)).quantize(Decimal("0.01"))
+            income_budget = sum(p["income"][m0:m1], Decimal(0)).quantize(Decimal("0.01"))
+        else:
+            annual = annual_by_dept.get(dept.id, Decimal(0))
+            budget_period = (annual * frac).quantize(Decimal("0.01"))
+            income_budget = Decimal(0)
         actual = actuals.get(dept.id, Decimal(0))
-        if budget_period == 0 and actual == 0:
+        income_actual = receipts.get(dept.id, Decimal(0))
+        if budget_period == 0 and actual == 0 and income_budget == 0 and income_actual == 0:
             continue
         variance = budget_period - actual
         pct = (variance / budget_period * 100) if budget_period else None
@@ -145,13 +179,19 @@ def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None):
             "department": dept, "budget": budget_period, "actual": actual,
             "variance": variance, "variance_pct": pct,
             "over": variance < 0,
+            "income_budget": income_budget, "income_actual": income_actual,
+            "income_pct": (income_actual / income_budget * 100) if income_budget else None,
         })
         tot_b += budget_period
         tot_a += actual
+        tot_ib += income_budget
+        tot_ia += income_actual
     rows.sort(key=lambda r: r["actual"], reverse=True)
     tot_var = tot_b - tot_a
     totals = {"budget": tot_b, "actual": tot_a, "variance": tot_var,
-              "variance_pct": (tot_var / tot_b * 100) if tot_b else None}
+              "variance_pct": (tot_var / tot_b * 100) if tot_b else None,
+              "income_budget": tot_ib, "income_actual": tot_ia,
+              "income_pct": (tot_ia / tot_ib * 100) if tot_ib else None}
     return {"rows": rows, "totals": totals, "label": label,
             "start": start, "end": end, "period": (period or "ANNUAL").upper()}
 

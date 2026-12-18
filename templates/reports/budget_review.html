@@ -1,0 +1,52 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}Budget review {{ year }} · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head no-print"><div><div class="eyebrow">Annual budget</div><h1>Budget review {{ year }}</h1>
+<div class="sub">Projected against actual income and expenses by fund, as at any date</div></div>
+<form method="get" class="u-inline-flex">
+  <select name="year" class="field--select" aria-label="Budget year" onchange="this.form.as_at.value='';this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+  <label class="u-row-sm">As at <input type="date" name="as_at" class="field" value="{{ d.as_at|date:'Y-m-d' }}" onchange="this.form.submit()"></label>
+  {% if d.fund_choices %}<select name="fund" class="field--select" aria-label="Fund shown month by month" onchange="this.form.submit()">{% for f in d.fund_choices %}<option value="{{ f.id }}" {% if d.monthly and d.monthly.dept.id == f.id %}selected{% endif %}>Month by month: {{ f.name }}</option>{% endfor %}</select>{% endif %}
+  <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}&export=xlsx">⬇ Excel</a>
+  <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}&export=word">⬇ Word</a>
+  <button type="button" class="btn btn-sm" onclick="window.print()">⎙ Print / PDF</button></form></div>
+
+<article class="brev">
+{% include "reports/budget_review_body.html" %}
+</article>
+
+{% if can_edit %}
+<div class="card u-mt no-print" id="reviewNotesForm"><div class="hd">Your notes for this review</div><div class="bd">
+  <form method="post">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="as_at" value="{{ d.as_at|date:'Y-m-d' }}">
+    <div class="form-row"><label for="rv-notes">Further observations <span class="muted">(added under the key takeaways; one per line)</span></label><textarea id="rv-notes" name="review_notes" class="field" rows="4">{{ d.budget_year.review_notes }}</textarea></div>
+    <div class="form-row"><label for="rv-rec">Recommendations <span class="muted">(one per line)</span></label><textarea id="rv-rec" name="recommendations" class="field" rows="5">{{ d.budget_year.recommendations }}</textarea></div>
+    <button class="btn">Save notes</button></form></div></div>
+{% endif %}
+
+<style>
+.brev{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:1.6rem 1.8rem;max-width:1200px}
+.brev h1{font-size:1.7rem;margin:.1rem 0}
+.brev .church{letter-spacing:.08em;font-weight:800;color:var(--forest)}
+.brev h2{font-size:1.1rem;color:var(--forest);border-bottom:2px solid var(--forest);padding-bottom:.25rem;margin:1.5rem 0 .6rem}
+.brev table{width:100%;border-collapse:collapse;font-size:.84rem;font-variant-numeric:tabular-nums}
+.brev th{background:var(--forest);color:#fff;font-weight:600;padding:.35rem .45rem;text-align:left}
+.brev td{padding:.28rem .45rem;border-bottom:1px solid var(--line)}
+.brev .num{text-align:right;white-space:nowrap}
+.brev tfoot td{font-weight:700;border-top:2px solid var(--forest);border-bottom:0}
+.brev .neg{color:var(--danger);font-weight:600}
+.brev .muted{color:var(--muted,#6b746f)}
+.brev .rv-note{font-size:.8rem;color:var(--muted,#6b746f)}
+.brev .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin:1rem 0}
+.brev .kpis div{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem}
+.brev .kpis span{display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#6b746f)}
+.brev .kpis b{display:block;font-size:1.35rem}
+.brev .kpis small{color:var(--muted,#6b746f)}
+.brev .scroll{overflow-x:auto}
+.brev table.rv-wide{font-size:.78rem}.brev table.rv-wide td:first-child{min-width:150px}
+.page-head form .btn{white-space:nowrap}.page-head form select{width:auto}
+.brev ul.take li{margin:.25rem 0}
+@media (max-width:720px){.brev{padding:1rem}.brev .kpis{grid-template-columns:1fr 1fr}}
+@media print{.no-print,nav,header,.sidebar,.topbar{display:none!important}.brev{border:0;padding:0}
+  .brev th{-webkit-print-color-adjust:exact;print-color-adjust:exact}.brev tr{break-inside:avoid}.brev h2{break-after:avoid}}
+</style>
+{% endblock %}

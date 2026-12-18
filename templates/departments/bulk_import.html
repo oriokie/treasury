@@ -31,6 +31,8 @@
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="apply" value="1">
+  {% if year_approved %}<div class="alert alert-info u-mb">The {{ year }} budget has been approved by the board. Importing changes it, so give a reason; each fund that changes is listed as a revision.
+    <input name="reason" class="field u-mt-xs" required placeholder="Reason for the change" aria-label="Reason for the change"></div>{% endif %}
   <div class="ws-summary">
     <div class="ws-metric is-primary"><span class="wm-l">Funds in file</span><span class="wm-v">{{ plan|length }}</span><span class="wm-sub">budget year {{ year }}</span></div>
     <div class="ws-metric is-positive"><span class="wm-l">Auto-matched</span><span class="wm-v">{{ matched_count }}</span></div>
@@ -103,9 +105,12 @@ document.querySelectorAll(".map-select").forEach(function(s){
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="apply_lines" value="1">
+  {% if year_approved %}<div class="alert alert-info u-mb">The {{ year }} budget has been approved by the board. Importing changes it, so give a reason; each fund that changes is listed as a revision.
+    <input name="reason" class="field u-mt-xs" required placeholder="Reason for the change" aria-label="Reason for the change"></div>{% endif %}
   <div class="ws-summary">
     <div class="ws-metric is-primary"><span class="wm-l">Budget lines</span><span class="wm-v">{{ lines|length }}</span><span class="wm-sub">year {{ year }}</span></div>
-    <div class="ws-metric is-positive"><span class="wm-l">Total planned</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ line_total|floatformat:0 }}</span></div>
+    {% if income_total %}<div class="ws-metric is-positive"><span class="wm-l">Projected income</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ income_total|floatformat:0 }}</span></div>{% endif %}
+    <div class="ws-metric is-positive"><span class="wm-l">Planned expenses</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ line_total|floatformat:0 }}</span></div>
     <div class="ws-metric {% if unmatched_depts or unmatched_srcs %}is-warn{% endif %}"><span class="wm-l">Names to check</span><span class="wm-v">{{ unmatched_depts|length|add:unmatched_srcs|length }}</span></div>
   </div>
 
@@ -120,7 +125,7 @@ document.querySelectorAll(".map-select").forEach(function(s){
 
   <div class="ws-table">
   <table class="ledger compact">
-    <thead><tr><th scope="col">Department</th><th scope="col">Line item</th><th scope="col">Category</th><th scope="col" class="num">Amount</th><th scope="col">Funded by</th></tr></thead>
+    <thead><tr><th scope="col">Department</th><th scope="col">Type</th><th scope="col">Line item</th><th scope="col">Category</th><th scope="col" class="num">Amount</th><th scope="col">Funded by</th></tr></thead>
     <tbody>
     {% for l in lines %}
     <tr class="{% if not l.dept_id or l.src_name and not l.src_id %}row-warn{% endif %}">
@@ -135,11 +140,13 @@ document.querySelectorAll(".map-select").forEach(function(s){
           </select>
         {% endif %}
       </td>
+      <td>{% if l.kind == "income" %}<span class="pill pill-green">Income</span>{% else %}<span class="pill pill-grey">Expense</span>{% endif %}</td>
       <td>{{ l.item }}</td>
       <td class="muted">{% if l.category %}{{ l.category }}{% else %}—{% endif %}</td>
       <td class="num mono">{{ l.amount|floatformat:0 }}</td>
       <td>
-        {% if l.src_blank %}<span class="muted">own funds</span>
+        {% if l.kind == "income" %}<span class="muted">—</span>
+        {% elif l.src_blank %}<span class="muted">own funds</span>
         {% elif l.src_id %}{{ l.src_match }}
         {% else %}
           <strong class="text-danger">{{ l.src_name }}</strong>

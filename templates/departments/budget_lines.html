@@ -1,49 +1,107 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
-{% block title %}Budget lines · {{ dept.name }} · {{ SITE_NAME }}{% endblock %}
+{% block title %}Budget · {{ dept.name }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>{{ dept.name }} — budget breakdown {{ year }}</h1>
-<div class="sub">Annual budget {{ budget.lines_total|money }} (sum of lines below){% if prior_total != None %} · {{ prior_year }}: {{ prior_total|money }}{% endif %}</div></div>
-<a class="btn btn-ghost btn-sm" href="{% url 'budget' %}?year={{ year }}">Back to budgeting</a></div>
+<div class="page-head"><div><div class="eyebrow">Annual budget {{ year }}</div><h1>{{ dept.name }}</h1>
+<div class="sub">Projected income {{ income_total|money }} · projected expenses {{ expense_total|money }}{% if prior_total != None %} · {{ prior_year }} expenses: {{ prior_total|money }}{% endif %}</div></div>
+<div class="u-inline-flex">
+  <form method="get" class="u-inline"><select name="year" class="field--select" onchange="this.form.submit()" aria-label="Budget year">
+    {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></form>
+  <a class="btn btn-ghost btn-sm" href="{% url 'budget' %}?year={{ year }}">Back to budget</a></div></div>
 
-{% if not lines and prior_has_lines %}
-<div class="info-panel">No lines yet for {{ year }}. You can start from last year's plan.
-  <form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
-    <button name="action" value="copy_prior" class="btn btn-sm btn-brass u-ml-sm">Copy {{ prior_year }} breakdown</button></form></div>
+{% if needs_reason %}
+<div class="alert alert-info u-mb" id="approvedNotice"><strong>The board approved the {{ year }} budget{% if budget_year.approved_on %} on {{ budget_year.approved_on|date:"j M Y" }}{% endif %}.</strong>
+  You can still change it, but each change asks for a reason and is listed as a revision beside the approved figures.</div>
 {% endif %}
 
-<div class="card"><div class="bd">
+<div class="kpi-grid u-mb">
+  <div class="stat"><div class="lbl">B/F 1 Jan {{ year }}</div><div class="val mono">{{ bf|money }}</div></div>
+  <div class="stat"><div class="lbl">Projected income</div><div class="val mono">{{ income_total|money }}</div></div>
+  <div class="stat"><div class="lbl">Projected expenses</div><div class="val mono">{{ expense_total|money }}</div></div>
+  {% if support_in or support_out %}<div class="stat"><div class="lbl">Support from / to other funds</div><div class="val mono">{{ support_in|money }} / {{ support_out|money }}</div></div>{% endif %}
+  <div class="stat"><div class="lbl">Projected balance 31 Dec</div><div class="val mono" id="projectedBalance" {% if balance < 0 %}style="color:var(--danger)"{% endif %}>{{ balance|money }}</div></div>
+</div>
+
+{% if not lines and not income_lines and prior_has_lines %}
+<div class="info-panel">No lines yet for {{ year }}. You can start from last year's plan.
+  <form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
+    {% if needs_reason %}<input name="reason" class="field" placeholder="Reason for the change" required>{% endif %}
+    <button name="action" value="copy_prior" class="btn btn-sm btn-brass u-ml-sm">Copy {{ prior_year }} income and expenses</button></form></div>
+{% endif %}
+
+
+{# ---------- Income ---------- #}
+<div class="card u-mb" id="incomeSection"><div class="hd">Projected income</div><div class="bd">
   <table class="ledger compact">
-    <thead><tr><th scope="col">Line</th><th scope="col">Category</th><th scope="col">Quarter</th><th scope="col">Source of funds</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
+    <thead><tr><th scope="col">Line</th><th scope="col">When</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {% for ln in income_lines %}
+      <tr><td>{{ ln.name }}{% if ln.note %} <span class="muted u-xs">{{ ln.note }}</span>{% endif %}</td>
+        <td><span class="pill pill-grey">{{ ln.when_label }}</span></td>
+        <td class="num mono">{{ ln.amount|money }}</td>
+        <td class="u-nowrap">{% include "departments/_budget_line_edit.html" with ln=ln kind="income" %}</td></tr>
+    {% empty %}<tr><td colspan="4" class="empty">No income lines yet. Add what this fund expects to receive, and when.</td></tr>{% endfor %}
+    </tbody>
+    {% if income_lines %}<tfoot><tr><td colspan="2"><strong>Total income</strong></td><td class="num mono"><strong>{{ income_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
+  </table>
+  {% include "departments/_budget_line_add.html" with kind="income" %}
+</div></div>
+
+{# ---------- Expenses ---------- #}
+<div class="card u-mb" id="expenseSection"><div class="hd">Projected expenses</div><div class="bd">
+  <table class="ledger compact">
+    <thead><tr><th scope="col">Line</th><th scope="col">Category</th><th scope="col">When</th><th scope="col">Source of funds</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
     <tbody>
     {% for ln in lines %}
       <tr><td>{{ ln.name }}</td><td class="muted">{{ ln.get_category_display|default:ln.category|default:"—" }}</td>
-        <td>{% if ln.quarter %}<span class="pill pill-grey">{{ ln.quarter }}</span>{% else %}<span class="muted">Year</span>{% endif %}</td>
+        <td><span class="pill pill-grey">{{ ln.when_label }}</span></td>
         <td>{% if ln.source_kind == 'LCB' %}<span class="pill pill-brass">{{ ln.source_fund.name }}</span>
             {% elif ln.source_kind == 'OTHER' %}<span class="pill pill-blue">{{ ln.source_fund.name }}</span>
             {% else %}<span class="muted">{{ dept.name }} (own funds)</span>{% endif %}</td>
         <td class="num mono">{{ ln.amount|money }}</td>
-        <td><form method="post" class="u-inline" onsubmit="return confirm('Remove this line?');">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="line" value="{{ ln.id }}"><button name="action" value="delete" class="link link-danger">Delete</button></form></td></tr>
-    {% empty %}<tr><td colspan="6" class="empty">No breakdown lines yet.</td></tr>{% endfor %}
+        <td class="u-nowrap">{% include "departments/_budget_line_edit.html" with ln=ln kind="expense" %}</td></tr>
+    {% empty %}<tr><td colspan="6" class="empty">No expense lines yet.</td></tr>{% endfor %}
     </tbody>
-    {% if lines %}<tfoot><tr><td colspan="4"><strong>Total</strong></td><td class="num mono"><strong>{{ budget.lines_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
+    {% if lines %}<tfoot><tr><td colspan="4"><strong>Total expenses</strong></td><td class="num mono"><strong>{{ expense_total|money }}</strong></td><td></td></tr></tfoot>{% endif %}
   </table>
-
-  <form method="post" class="u-mt">{% csrf_token %}
-    <input type="hidden" name="year" value="{{ year }}">
-    <div class="form-grid" style="display:grid;grid-template-columns:1.4fr 1fr 1.4fr .8fr auto;gap:.6rem;align-items:end">
-      <div class="form-row u-m-0"><label>Line name</label><input name="name" class="field" placeholder="e.g. Choir uniforms"></div>
-      <div class="form-row u-m-0"><label>Category</label><select name="category" class="field--select"><option value="">— none —</option>{% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
-      <div class="form-row u-m-0"><label>Quarter</label><select name="quarter" class="field--select"><option value="">Whole year</option>{% for v,l in quarters %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
-      <div class="form-row u-m-0"><label>Source of funds</label>
-        <select name="source_fund" class="field--select">
-          <option value="">{{ dept.name }} (own funds)</option>
-          {% if lcb and lcb.id != dept.id %}<option value="{{ lcb.id }}">Local Church Budget (LCB)</option>{% endif %}
-          {% for f in other_funds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
-        </select></div>
-      <div class="form-row u-m-0"><label>Amount</label><input name="amount" class="field mono u-right"></div>
-      <button name="action" value="add" class="btn">Add line</button>
-    </div>
-    <p class="help">Leave “Source of funds” as the department's own funds, or charge a line to the Local Church Budget or another fund. The board report summarises how much each source (especially LCB) will incur.</p>
-  </form>
+  {% include "departments/_budget_line_add.html" with kind="expense" %}
+  <p class="help">Leave “Source of funds” as the department's own funds, or charge a line to the Local Church Budget or another fund. That fund's projected balance then carries the cost.</p>
 </div></div>
+
+{# ---------- Month by month ---------- #}
+<div class="card u-mb" id="monthSection"><div class="hd">Month by month</div><div class="bd u-pad-cell">
+  <div class="table-wrap"><table class="ledger compact">
+    <thead><tr><th scope="col"></th>{% for m in month_rows %}<th scope="col" class="num">{{ m.m }}</th>{% endfor %}<th scope="col" class="num">Total</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Income</th>{% for m in month_rows %}<td class="num mono">{% if m.inc %}{{ m.inc|money:0 }}{% else %}<span class="muted">–</span>{% endif %}</td>{% endfor %}<td class="num mono"><strong>{{ income_total|money:0 }}</strong></td></tr>
+      <tr><th scope="row">Expenses</th>{% for m in month_rows %}<td class="num mono">{% if m.exp %}{{ m.exp|money:0 }}{% else %}<span class="muted">–</span>{% endif %}</td>{% endfor %}<td class="num mono"><strong>{{ expense_total|money:0 }}</strong></td></tr>
+    </tbody>
+  </table></div>
+  <p class="help">Lines without months are spread evenly over the year (or over their quarter).</p>
+</div></div>
+
+<script>
+(function(){
+  function sync(form){
+    var s = form.querySelector('[name=schedule]'); if(!s) return;
+    var v = s.value;
+    form.querySelectorAll('[data-when]').forEach(function(el){
+      var show = el.getAttribute('data-when').split(' ').indexOf(v) >= 0;
+      el.style.display = show ? '' : 'none';
+      el.querySelectorAll('input,select').forEach(function(i){ i.disabled = !show; });
+    });
+    var lbl = form.querySelector('[data-amount-label]');
+    if(lbl){ lbl.textContent = v === 'monthly' ? 'Amount each month' : v === 'quarterly' ? 'Amount each quarter' : 'Amount'; }
+  }
+  document.querySelectorAll('form[data-budget-line]').forEach(function(f){
+    var s = f.querySelector('[name=schedule]');
+    if(s){ s.addEventListener('change', function(){ sync(f); }); sync(f); }
+  });
+})();
+</script>
+<style>.page-head form .btn,.page-head .btn{white-space:nowrap}.page-head select{width:auto;min-width:6.5rem}
+.ledger.compact td,.ledger.compact th{padding:.32rem .55rem;font-size:.88rem}
+.bl-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.6rem;align-items:end}
+.bl-months{display:grid;grid-template-columns:repeat(6,minmax(80px,1fr));gap:.4rem}
+.bl-months label{font-size:.75rem}
+@media (max-width:640px){.bl-months{grid-template-columns:repeat(3,1fr)}}</style>
 {% endblock %}

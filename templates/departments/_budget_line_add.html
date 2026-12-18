@@ -1,0 +1,33 @@
+{% load treasury_extras %}<form method="post" class="u-mt" data-budget-line id="add-{{ kind }}-form">{% csrf_token %}
+  <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="kind" value="{{ kind }}">
+  <div class="bl-grid">
+    <div class="form-row u-m-0"><label for="add-{{ kind }}-name">{% if kind == "income" %}Income line{% else %}Expense line{% endif %}</label>
+      <input id="add-{{ kind }}-name" name="name" class="field" placeholder="{% if kind == 'income' %}e.g. Registration{% else %}e.g. Camp out{% endif %}"></div>
+    {% if kind == "expense" %}
+    <div class="form-row u-m-0"><label for="add-{{ kind }}-cat">Category</label><select id="add-{{ kind }}-cat" name="category" class="field--select"><option value="">— none —</option>{% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="form-row u-m-0"><label for="add-{{ kind }}-src">Source of funds</label>
+      <select id="add-{{ kind }}-src" name="source_fund" class="field--select">
+        <option value="">{{ dept.name }} (own funds)</option>
+        {% if lcb and lcb.id != dept.id %}<option value="{{ lcb.id }}">Local Church Budget (LCB)</option>{% endif %}
+        {% for f in other_funds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
+      </select></div>
+    {% else %}
+    <div class="form-row u-m-0"><label for="add-{{ kind }}-note">Note <span class="muted">(optional)</span></label><input id="add-{{ kind }}-note" name="note" class="field"></div>
+    {% endif %}
+    <div class="form-row u-m-0"><label for="add-{{ kind }}-sched">When</label>
+      <select id="add-{{ kind }}-sched" name="schedule" class="field--select">
+        <option value="once">One month</option>
+        <option value="monthly">Every month</option>
+        <option value="quarterly">Every quarter</option>
+        <option value="spread">Spread over the year</option>
+        <option value="custom">Different each month…</option>
+      </select></div>
+    <div class="form-row u-m-0" data-when="once quarterly"><label for="add-{{ kind }}-month">Month</label>
+      <select id="add-{{ kind }}-month" name="month" class="field--select">{% for m in months %}<option value="{{ forloop.counter }}">{{ m }}</option>{% endfor %}</select></div>
+    <div class="form-row u-m-0" data-when="once monthly quarterly spread"><label for="add-{{ kind }}-amt" data-amount-label>Amount</label><input id="add-{{ kind }}-amt" name="amount" class="field mono u-right" inputmode="decimal"></div>
+  </div>
+  <div class="bl-months u-mt-sm" data-when="custom">{% for m in months %}<div><label for="add-{{ kind }}-m{{ forloop.counter }}">{{ m }}</label><input id="add-{{ kind }}-m{{ forloop.counter }}" name="m{{ forloop.counter }}" class="field mono u-right" inputmode="decimal"></div>{% endfor %}</div>
+  <div class="u-row u-mt-sm">
+    {% if needs_reason %}<input name="reason" class="field u-grow" placeholder="Reason for the change (the budget is approved)" required aria-label="Reason for the change">{% endif %}
+    <button name="action" value="add" class="btn">Add {{ kind }} line</button></div>
+</form>

@@ -36,6 +36,7 @@ urlpatterns = [
     path("dev-groups/sms/", views.DevGroupSmsView.as_view(), name="dev_group_sms"),
     path("dev-groups/<int:pk>/sms/", views.DevGroupSmsView.as_view(), name="dev_group_sms_one"),
     path("budget/", views.BudgetView.as_view(), name="budget"),
+    path("budget/year/<int:year>/", views.BudgetYearView.as_view(), name="budget_year"),
     path("budget/proposals/", budget_proposals.BudgetProposalListView.as_view(),
          name="budget_proposal_list"),
     path("budget/proposals/<int:pk>/", budget_proposals.BudgetProposalDetailView.as_view(),

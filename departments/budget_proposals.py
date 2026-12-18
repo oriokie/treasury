@@ -36,15 +36,19 @@ class ProposalError(ValueError):
 # --- rules ---------------------------------------------------------------------
 
 def _start_lines(dept, year):
-    """What a new proposal starts from: the year's current budget lines if it
-    has some, else last year's, so a leader adjusts rather than retypes."""
+    """What a new proposal starts from: the year's current budget lines (income
+    and expenses) if it has some, else last year's, so a leader adjusts rather
+    than retypes. Each item: (kind, name, category, amount, quarter, source, monthly)."""
     for y in (year, year - 1):
-        b = Budget.objects.filter(department=dept, year=y).prefetch_related("lines").first()
-        if b and b.lines.exists():
-            return [(ln.name, ln.category, ln.amount, ln.quarter, ln.source_fund_id)
-                    for ln in b.lines.all()]
+        b = (Budget.objects.filter(department=dept, year=y)
+             .prefetch_related("lines", "income_lines").first())
+        if b and (b.lines.exists() or b.income_lines.exists()):
+            return ([("INCOME", ln.name, "", ln.amount, "", None, list(ln.monthly or []))
+                     for ln in b.income_lines.all()]
+                    + [("EXPENSE", ln.name, ln.category, ln.amount, ln.quarter,
+                        ln.source_fund_id, list(ln.monthly or [])) for ln in b.lines.all()])
         if b and b.amount and y == year:
-            return [("Total", "", b.amount, "", None)]
+            return [("EXPENSE", "Total", "", b.amount, "", None, [])]
     return []
 
 
@@ -59,9 +63,9 @@ def start(dept, year, user):
          .aggregate(v=Max("version"))["v"] or 0) + 1
     p = BudgetProposal.objects.create(department=dept, year=year, version=v, created_by=user)
     BudgetProposalLine.objects.bulk_create([
-        BudgetProposalLine(proposal=p, name=n, category=c or "", amount=a, quarter=q or "",
-                           source_fund_id=src)
-        for n, c, a, q, src in _start_lines(dept, year)])
+        BudgetProposalLine(proposal=p, kind=k, name=n, category=c or "", amount=a,
+                           quarter=q or "", source_fund_id=src, monthly=m)
+        for k, n, c, a, q, src, m in _start_lines(dept, year)])
     return p
 
 
@@ -70,6 +74,9 @@ def parse_lines(post):
     cats, quarters = post.getlist("line_category"), post.getlist("line_quarter")
     notes = post.getlist("line_note")
     sources = post.getlist("line_source")
+    kinds = post.getlist("line_kind")
+    whens = post.getlist("line_when")
+    kept = post.getlist("line_months")
     filled = sum(1 for i, n in enumerate(names)
                  if (n or "").strip() or (amounts[i] if i < len(amounts) else "").strip())
     if filled > MAX_LINES:
@@ -94,14 +101,72 @@ def parse_lines(post):
             raise ProposalError(f"Line {i + 1}: the amount must be zero or more.")
         if not name:
             raise ProposalError(f"Line {i + 1} needs a name.")
-        rows.append(BudgetProposalLine(
-            name=name, amount=amt.quantize(Decimal("0.01")),
-            category=(cats[i] if i < len(cats) else "")[:14],
+        kind = "INCOME" if (kinds[i] if i < len(kinds) else "").upper() == "INCOME" else "EXPENSE"
+        line = BudgetProposalLine(
+            kind=kind, name=name, amount=amt.quantize(Decimal("0.01")),
+            category=(cats[i] if i < len(cats) else "")[:14] if kind == "EXPENSE" else "",
             quarter=(quarters[i] if i < len(quarters) else "")[:2],
             note=(notes[i] if i < len(notes) else "")[:200],
-            source_fund_id=(int(sources[i]) if i < len(sources) and str(sources[i]).isdigit()
-                            and int(sources[i]) in valid_sources else None)))
+            source_fund_id=(int(sources[i]) if kind == "EXPENSE" and i < len(sources)
+                            and str(sources[i]).isdigit()
+                            and int(sources[i]) in valid_sources else None))
+        keep = None
+        raw_keep = kept[i] if i < len(kept) else ""
+        if raw_keep:
+            try:
+                keep = [Decimal(x) for x in raw_keep.split(",")]
+                keep = keep if len(keep) == 12 else None
+            except InvalidOperation:
+                keep = None
+        apply_when(line, whens[i] if i < len(whens) else None, keep=keep)
+        rows.append(line)
     return rows
+
+
+def when_value(ln):
+    """The "When" choice a proposal line shows: "" (spread over the year),
+    "Q1".."Q4", "M1".."M12" (one month), or "KEEP" (months set elsewhere,
+    e.g. copied from the budget, which are kept as they are)."""
+    if ln is None:
+        return ""
+    vals = ln.month_amounts() if ln.is_phased else None
+    if vals:
+        nz = [i for i, v in enumerate(vals) if v]
+        if len(nz) == 1:
+            return f"M{nz[0] + 1}"
+        return "KEEP"
+    return ln.quarter or ""
+
+
+def apply_when(line, when, keep=None):
+    """Set a proposal line's timing from its "When" choice."""
+    if when is None:          # an older form with a quarter field only
+        return line
+    w = when.upper()
+    if w.startswith("M") and w[1:].isdigit() and 1 <= int(w[1:]) <= 12:
+        months = [Decimal(0)] * 12
+        months[int(w[1:]) - 1] = line.amount
+        line.set_months(months)
+    elif w in ("Q1", "Q2", "Q3", "Q4"):
+        line.quarter = w
+        line.monthly = []
+    elif w == "KEEP" and keep:
+        # months kept from before, scaled to the amount the leader typed
+        old = [Decimal(str(v)) for v in keep]
+        tot = sum(old, Decimal(0))
+        if tot and tot != line.amount:
+            amt = line.amount
+            scaled = [(v * amt / tot).quantize(Decimal("0.01")) for v in old]
+            scaled[max(range(12), key=lambda i: old[i])] += amt - sum(scaled, Decimal(0))
+            line.set_months(scaled)
+        else:
+            line.monthly = [str(v) for v in old]
+    elif w == "KEEP":
+        line.monthly = []
+    else:
+        line.quarter = ""
+        line.monthly = []
+    return line
 
 
 def _locked(p):
@@ -187,16 +252,40 @@ def approve(p, user, note=""):
     budget, _ = Budget.objects.select_for_update().get_or_create(
         year=p.year, department=p.department)
     p.replaced_total = budget.lines_total or budget.amount or Decimal(0)
+    before = (budget.income_total, budget.lines_total)
     # The budget's own lines are replaced by the proposal's. Nothing else
     # points at them, and their history is kept by simple_history.
     budget.lines.all().delete()
+    lines = list(p.lines.all())
     BudgetLine.objects.bulk_create([
         BudgetLine(budget=budget, name=ln.name, category=ln.category, amount=ln.amount,
-                   quarter=ln.quarter, source_fund_id=ln.source_fund_id)
-        for ln in p.lines.all()])
+                   quarter=ln.quarter, source_fund_id=ln.source_fund_id,
+                   monthly=list(ln.monthly or []))
+        for ln in lines if ln.kind != "INCOME"])
+    # Projected income is replaced only when the proposal carries income lines,
+    # so a proposal drafted before income existed doesn't wipe the budget's.
+    income = [ln for ln in lines if ln.kind == "INCOME"]
+    if income:
+        from .models import BudgetIncomeLine
+        budget.income_lines.all().delete()
+        BudgetIncomeLine.objects.bulk_create([
+            BudgetIncomeLine(budget=budget, name=ln.name, amount=ln.amount, note=ln.note,
+                             # income lines have no quarter field, so a quarter
+                             # chosen on the proposal is written out as months
+                             monthly=([str(v) for v in ln.month_amounts()]
+                                      if (ln.is_phased or ln.quarter) else []))
+            for ln in income])
     budget.amount = p.total
     budget.note = f"From budget proposal v{p.version}"[:200]
     budget.save()
+    from .models import BudgetRevision, BudgetYear
+    if BudgetYear.objects.filter(year=p.year, status=BudgetYear.Status.APPROVED).exists():
+        BudgetRevision.objects.create(
+            year=p.year, department=p.department, created_by=user,
+            change=f"Approved {p.department.name}'s budget proposal v{p.version}"[:300],
+            reason=(note or p.note or "Leader's budget proposal")[:300],
+            income_delta=budget.income_total - before[0],
+            expense_delta=budget.lines_total - before[1])
     (BudgetProposal.objects.filter(department=p.department, year=p.year, status=S.APPROVED)
      .exclude(pk=p.pk).update(status=S.SUPERSEDED))
     p.status, p.decided_by, p.decided_at = S.APPROVED, user, timezone.now()
@@ -252,9 +341,15 @@ class LeaderBudgetProposalView(LeaderRequiredMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         p = self._p()
         from cashbook.models import Expense
-        ctx.update({"p": p, "lines": list(p.lines.all()),
+        from .models import MONTHS_SHORT
+        lines = list(p.lines.all())
+        for ln in lines:
+            ln.when = when_value(ln)
+            ln.kept = ",".join(str(v) for v in ln.month_amounts()) if ln.when == "KEEP" else ""
+        ctx.update({"p": p, "lines": lines,
                     "categories": Expense.Category.choices,
                     "quarters": BudgetLine._meta.get_field("quarter").choices,
+                    "month_choices": [(f"M{i + 1}", m) for i, m in enumerate(MONTHS_SHORT)],
                     "current": Budget.objects.filter(department=p.department, year=p.year).first(),
                     "versions": BudgetProposal.objects.filter(
                         department=p.department, year=p.year).exclude(pk=p.pk)})

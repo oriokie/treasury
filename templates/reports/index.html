@@ -56,6 +56,8 @@
   <a class="report-card" href="{% url 'report_cash_flows' %}"><div class="rc-ic">≋</div><strong>Statement of cash flows</strong><span>Operating, investing &amp; financing cash movements.</span></a>
   <a class="report-card" href="{% url 'report_ie' %}"><div class="rc-ic">⇅</div><strong>Income vs expenditure (summary)</strong><span>Net position for the period.</span></a>
   <a class="report-card" href="{% url 'report_budget_vs_actual' %}"><div class="rc-ic">▦</div><strong>Budget vs Actual</strong><span>Budget, actual, variance % — monthly, quarterly, annual.</span></a>
+  <a class="report-card" href="{% url 'report_budget_document' %}"><div class="rc-ic">▥</div><strong>Annual Budget Document</strong><span>The year's budget for the board: summary, quarters, months, cash position, breakdowns.</span></a>
+  <a class="report-card" href="{% url 'report_budget_review' %}"><div class="rc-ic">▧</div><strong>Budget Review</strong><span>Projected vs actual income and expenses by fund, as at any date, with takeaways.</span></a>
   <a class="report-card" href="{% url 'report_budget_board' %}"><div class="rc-ic">▤</div><strong>Board Budget Summary</strong><span>Budget by department &amp; source of funds; Local Church Budget exposure.</span></a>
   <a class="report-card" href="{% url 'report_cash_flow' %}"><div class="rc-ic">≈</div><strong>Cash flow</strong><span>Monthly inflow, outflow, net and running position.</span></a>
   {% if can.view_loans %}<a class="report-card" href="{% url 'loan_reports' %}"><div class="rc-ic">🤝</div><strong>Loan reports</strong><span>Liability schedule, ageing, maturity, financing — the full loan catalogue.</span></a>{% endif %}

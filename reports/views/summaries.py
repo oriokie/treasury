@@ -28,15 +28,19 @@ class BudgetVsActualView(ReportAccessMixin, TemplateView):
         period = (request.GET.get("period") or "ANNUAL").upper()
         month = request.GET.get("month")
         quarter = request.GET.get("quarter")
-        data = budget_svc.budget_vs_actual(year, period, month, quarter)
+        data = budget_svc.budget_vs_actual(year, period, month, quarter,
+                                           include_trust=True)
         if request.GET.get("export") in ("csv", "xlsx"):
-            header = ["Fund", "Budget", "Actual", "Variance", "Variance %"]
-            rows = [[r["department"].name, r["budget"], r["actual"], r["variance"],
-                     (round(float(r['variance_pct']), 1) if r["variance_pct"] is not None else "")]
+            header = ["Fund", "Projected income", "Actual income", "Income %",
+                      "Budget", "Actual", "Variance", "Variance %"]
+            _r = lambda v: round(float(v), 1) if v is not None else ""
+            rows = [[r["department"].name, r["income_budget"], r["income_actual"],
+                     _r(r["income_pct"]), r["budget"], r["actual"], r["variance"],
+                     _r(r["variance_pct"])]
                     for r in data["rows"]]
             t = data["totals"]
-            rows.append(["TOTAL", t["budget"], t["actual"], t["variance"],
-                         (round(float(t['variance_pct']), 1) if t["variance_pct"] is not None else "")])
+            rows.append(["TOTAL", t["income_budget"], t["income_actual"], _r(t["income_pct"]),
+                         t["budget"], t["actual"], t["variance"], _r(t["variance_pct"])])
             fname = f"budget_vs_actual_{data['label']}".replace(" ", "_")
             if request.GET.get("export") == "xlsx":
                 return xlsx_response(fname + ".xlsx", header, rows,

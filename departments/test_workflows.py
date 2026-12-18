@@ -137,8 +137,10 @@ class BulkFundImportTests(TestCase):
         c.post("/funds/bulk-import/", post)
         # the new fund was created
         self.assertTrue(Department.objects.filter(name="BRAND NEW FUND").exists())
-        # budgets written for 2026, Youth with 12 monthly lines summing to 1200
+        # budgets written for 2026: Youth's expenses as one line phased over the
+        # twelve months (1,200), and its projected income (1,000) as an income line
         yb = Budget.objects.get(year=2026, department__name="YOUTH")
-        month_lines = yb.lines.filter(name__startswith="Budget — ")
-        self.assertEqual(month_lines.count(), 12)
-        self.assertEqual(sum(l.amount for l in month_lines), 1200)
+        exp = yb.lines.get(name="Projected expenses (imported)")
+        self.assertEqual(exp.amount, 1200)
+        self.assertEqual(exp.month_amounts(), [100] * 12)
+        self.assertEqual(yb.income_total, 1000)
