@@ -1,73 +1,183 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
 {% block title %}Recurring expenses · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
-    <div>
-      <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
-      <h1>Recurring expenses</h1>
-      <div class="desc">Predetermined payments on a fixed cadence — every Sabbath, month, quarter or year</div>
-    </div>
-    <div class="rpt-actions no-print">
-      {% if can_enter_data %}
-      <form method="post" action="{% url 'recurring_generate' %}" class="u-inline" onsubmit="return confirm('Generate all due recurring expenses up to today?');">{% csrf_token %}<button class="btn btn-brass">⟳ Generate due</button></form>
-      <a class="btn" href="{% url 'recurring_create' %}">+ New schedule</a>{% endif %}
-    </div>
+<div class="page-head rc-head">
+  <div>
+    <div class="eyebrow">Expenses</div>
+    <h1>Recurring expenses</h1>
+    <div class="sub">Allowances, stipends, rent and bills paid on a fixed cadence — every Sabbath, month, quarter or year.</div>
   </div>
-  <div class="rule"></div>
+  <div class="btn-row no-print rc-head-actions">
+    {% if can_enter_data %}
+    <form method="post" action="{% url 'recurring_generate' %}" class="u-inline" onsubmit="return confirm('Create the expense entries for every instalment due up to today?');">{% csrf_token %}<button class="btn btn-brass" {% if not due_now_count %}title="Nothing is due right now"{% endif %}>⟳ Generate due{% if due_now_count %} <span class="rc-count">{{ due_now_count }}</span>{% endif %}</button></form>
+    <a class="btn" href="{% url 'recurring_create' %}">＋ New schedule</a>{% endif %}
+    {% if rows %}<details class="dd">
+      <summary class="btn btn-ghost" aria-label="Export">⤓ Export</summary>
+      <div class="dd-menu dd-right">
+        <a href="?export=xlsx">Excel (.xlsx)</a>
+        <a href="?export=csv">CSV</a>
+      </div>
+    </details>{% endif %}
+  </div>
 </div>
 
-<div class="grid-4 u-mb">
-  <div class="stat"><div class="lbl">Active schedules</div><div class="val mono">{{ active_count }}</div></div>
-  <div class="stat"><div class="lbl">Due now</div><div class="val mono {% if due_now_count %}text-amber{% endif %}">{{ due_now_count }}</div></div>
-  <div class="stat"><div class="lbl">Paused</div><div class="val mono muted">{{ paused_count }}</div></div>
-  <div class="stat"><div class="lbl">Monthly commitment</div><div class="val mono">{{ CURRENCY }} {{ monthly_commitment|money }}</div></div>
+<div class="rc-stats">
+  <div class="stat{% if due_now_count %} warn{% endif %}"><div class="lbl">Due now</div>
+    <div class="val">{{ due_now_count }}</div>
+    <div class="foot">{% if due_now_count %}{{ CURRENCY }} {{ due_now_amount|money }} outstanding{% else %}Everything is up to date{% endif %}</div></div>
+  <div class="stat accent"><div class="lbl">Monthly commitment</div>
+    <div class="val"><span class="ksh">{{ CURRENCY }}</span>{{ monthly_commitment|money }}</div>
+    <div class="foot">{{ active_count }} active schedule{{ active_count|pluralize }}</div></div>
+  <div class="stat brass"><div class="lbl">Paid in {{ year }}</div>
+    <div class="val"><span class="ksh">{{ CURRENCY }}</span>{{ paid_ytd|money }}</div>
+    <div class="foot">Approved and paid instalments</div></div>
+  <div class="stat"><div class="lbl">Paused · Ended</div>
+    <div class="val">{{ paused_count }} · {{ ended_count }}</div>
+    <div class="foot">Generate nothing until resumed</div></div>
 </div>
 
-<div class="info-panel">A schedule doesn't change balances on its own — pressing <strong>Generate due</strong> creates real expense entries on each due date (every Sabbath, or the chosen day each month), which then go through approval and post to the ledger like any expense. Locked months are skipped, and an entry is never created twice. An instalment can also be settled ahead of its due date with <strong>Pay early</strong>: the expense is dated the day the money leaves, but records which instalment it settles, so the schedule will not charge that period again.</div>
+{% if held_count %}
+<div class="card u-mb rc-attention" id="rcHeld"><div class="hd">Already paid? <span class="pill pill-amber">{{ held_count }}</span></div><div class="bd">
+  <p class="muted u-mt-0 u-xs">These instalments are due, but a payment to the same person for the same amount was recorded by hand close to the due date. <b>Generate due</b> holds them back so nobody is paid twice. Open each one to link the earlier payment, or create it if it really was a different payment.</p>
+  {% for r in rows %}{% for h in r.held %}
+  <div class="rc-att-row">
+    <div><b>{{ r.s.description }}</b> <span class="muted">· due {{ h.date|date:"d M Y" }}</span>
+      <div class="u-xs muted">{{ CURRENCY }} {{ h.match.amount|money }} paid {{ h.match.date|date:"d M Y" }} to {{ h.match.payee|default:h.match.claimant|default:"—" }}{% if h.match.voucher_no %} · voucher {{ h.match.voucher_no }}{% endif %} · {{ h.match.get_status_display }}</div></div>
+    <a class="btn btn-sm" href="{% url 'recurring_detail' r.s.id %}#dups">Review</a>
+  </div>{% endfor %}{% endfor %}
+</div></div>
+{% endif %}
 
-<div class="table-wrap"><table class="ledger">
+<div class="card u-mb"><div class="hd rc-toolbar">
+  <span>Schedules</span>
+  {% if rows %}<div class="rc-tools no-print">
+    <input type="search" id="rcSearch" class="field field-sm" placeholder="Search name, payee, fund…" aria-label="Search schedules">
+    {% if funds|length > 1 %}<select id="rcFund" class="field field-sm field--select" aria-label="Fund">
+      <option value="">All funds</option>{% for f in funds %}<option>{{ f }}</option>{% endfor %}
+    </select>{% endif %}
+    <div class="rc-filter" role="group" aria-label="Show">
+      <button type="button" class="active" data-show="all" aria-pressed="true">All</button>
+      <button type="button" data-show="due" aria-pressed="false">Due{% if due_now_count %} {{ due_now_count }}{% endif %}</button>
+      <button type="button" data-show="active" aria-pressed="false">Active</button>
+      <button type="button" data-show="paused" aria-pressed="false">Paused</button>
+      {% if ended_count %}<button type="button" data-show="ended" aria-pressed="false">Ended</button>{% endif %}
+    </div>
+  </div>{% endif %}
+</div>
+<div class="bd rc-list">
+{% if rows %}
+<table class="ledger rc-table" id="rcTable">
   <thead><tr>
-    <th scope="col">Description</th><th scope="col">Fund</th><th scope="col">Frequency</th>
-    <th scope="col" class="num">Amount</th><th scope="col">Claimant</th><th scope="col">Next due</th><th scope="col">Status</th>
-    {% if can_enter_data %}<th scope="col" class="num">Actions</th>{% endif %}
+    <th scope="col">Schedule</th><th scope="col">Fund</th><th scope="col">How often</th>
+    <th scope="col" class="num">Amount</th><th scope="col">Next due</th>
+    <th scope="col" class="num">Paid {{ year }}</th><th scope="col">Status</th>
+    {% if can_enter_data %}<th scope="col" class="num"><span class="sr-only">Actions</span></th>{% endif %}
   </tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr {% if not r.s.active %}class="muted"{% endif %}>
-      <td>
-        <a class="link" href="{% url 'recurring_edit' r.s.id %}">{{ r.s.description }}</a>
-        <div class="muted u-xs">{{ r.s.get_category_display }}{% if r.s.method %} · {{ r.s.get_method_display }}{% endif %}</div>
+    <tr class="rc-row rc-{{ r.status }}{% if r.due_now %} rc-due{% endif %}" data-state="{{ r.status }}" data-due="{% if r.due_now %}1{% endif %}" data-fund="{{ r.s.department.name }}"
+        data-q="{{ r.s.description|lower }} {{ r.paid_to|lower }} {{ r.s.claimant|lower }} {{ r.s.department.name|lower }} {{ r.s.get_category_display|lower }}">
+      <td class="rc-name">
+        <a class="link rc-title" href="{% url 'recurring_detail' r.s.id %}">{{ r.s.description }}</a>
+        <div class="muted u-xs">{% if r.paid_to %}{{ r.paid_to }} · {% endif %}{{ r.s.get_category_display }} · {% if r.s.paid_from_petty_cash %}Petty cash{% else %}{{ r.s.get_method_display }}{% endif %}</div>
       </td>
-      <td>{{ r.s.department.name }}</td>
-      <td>{{ r.s.get_frequency_display }}{% if r.s.frequency == 'MONTHLY' %} <span class="muted u-xs">(day {{ r.s.day_of_month }})</span>{% endif %}</td>
-      <td class="num mono">{{ CURRENCY }} {{ r.s.amount|money }}</td>
-      <td>{{ r.s.claimant|default:"—" }}</td>
-      <td class="mono">
-        {% if r.next %}{{ r.next|date:"d M Y" }}{% if r.due_now %} <span class="pill pill-amber" title="This instalment is due — Generate due will create it">due</span>{% endif %}{% else %}—{% endif %}
+      <td class="rc-fund">{{ r.s.department.name }}</td>
+      <td class="rc-freq">{{ r.s.get_frequency_display }}{% if r.s.frequency != 'SABBATH' %} <span class="muted u-xs">· day {{ r.s.day_of_month }}</span>{% endif %}
+        {% if r.s.end_date %}<div class="muted u-xs">until {{ r.s.end_date|date:"d M Y" }}</div>{% endif %}</td>
+      <td class="num mono rc-amt">{{ CURRENCY }} {{ r.s.amount|money }}</td>
+      <td class="mono rc-next">
+        {% if r.next %}{{ r.next|date:"d M Y" }}{% if r.next_plan.moved %} <span class="pill pill-blue" title="Moved from {{ r.next_plan.key|date:'d M Y' }}{% if r.next_plan.reason %}: {{ r.next_plan.reason }}{% endif %}">moved</span>{% endif %}
+          {% if r.overdue|length > 1 %} <span class="pill pill-amber" title="{{ r.overdue|length }} instalments are due — Generate due will create them">{{ r.overdue|length }} due</span>
+          {% elif r.due_now %} <span class="pill pill-amber" title="This instalment is due — Generate due will create it">due</span>{% endif %}
+          {% if r.held %} <span class="pill pill-red" title="Looks already paid by hand — held back">check</span>{% endif %}
+        {% else %}—{% endif %}
       </td>
-      <td>{% if r.s.active %}<span class="pill pill-green">Active</span>{% else %}<span class="pill pill-grey">Paused</span>{% endif %}</td>
-      {% if can_enter_data %}<td class="num u-nowrap">
+      <td class="num mono rc-ytd">{% if r.s.paid_ytd %}{{ r.s.paid_ytd|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="rc-status">{% if r.status == 'active' %}<span class="pill pill-green">Active</span>{% elif r.status == 'paused' %}<span class="pill pill-grey">Paused</span>{% else %}<span class="pill pill-grey">Ended</span>{% endif %}</td>
+      {% if can_enter_data %}<td class="num u-nowrap rc-act">
         {% if r.upcoming %}
-        {% comment %} Paying ahead is normal — a payee travelling, an office closed
-           over a holiday, a quarter settled with one cheque. The instalment is
-           named explicitly so the schedule records which period was settled and
-           does not raise the charge again on the due date. Instalments already
-           paid are not offered. {% endcomment %}
-        <form method="post" action="{% url 'recurring_pay_early' r.s.id %}" class="u-inline"
-              onsubmit="return confirm('Record this instalment as paid today?');">{% csrf_token %}
-          <select name="due_date" class="field field-xs" aria-label="Instalment to pay">
-            {% for d in r.upcoming %}<option value="{{ d|date:'Y-m-d' }}">{{ d|date:"d M Y" }}</option>{% endfor %}
-          </select>
-          <button class="btn btn-xs btn-ghost">Pay early</button>
-        </form>
+        <button type="button" class="btn btn-xs" data-pay data-action="{% url 'recurring_pay_early' r.s.id %}"
+          data-title="Pay {{ r.s.description }}" data-sub="{{ r.s.department.name }} · {{ r.s.get_frequency_display }}"
+          data-amount="{{ CURRENCY }} {{ r.s.amount|money }}" data-method="{{ r.s.method }}" data-petty="{% if r.s.paid_from_petty_cash %}1{% endif %}"
+          data-dates="{% for p in r.upcoming %}{{ p.key|date:'Y-m-d' }}|{{ p.date|date:'D d M Y' }}{% if p.moved %} (moved){% endif %}{% if p.date <= today %} (due){% endif %}{% if not forloop.last %},{% endif %}{% endfor %}">Pay</button>
         {% endif %}
-        <a class="link" href="{% url 'recurring_edit' r.s.id %}">Edit</a>
-        <form method="post" action="{% url 'recurring_toggle' r.s.id %}" class="u-inline">{% csrf_token %}<button class="link">{% if r.s.active %}Pause{% else %}Resume{% endif %}</button></form>
-        <form method="post" action="{% url 'recurring_delete' r.s.id %}" class="u-inline" onsubmit="return confirm('Delete this recurring schedule? Expenses it already created remain in the ledger.');">{% csrf_token %}<button class="link link-danger">Delete</button></form>
+        <details class="dd rc-menu">
+          <summary title="More actions" aria-label="More actions for {{ r.s.description }}">⋮</summary>
+          <div class="dd-menu dd-right">
+            <a href="{% url 'recurring_detail' r.s.id %}">Open schedule</a>
+            {% if r.due_now %}<form method="post" action="{% url 'recurring_generate' %}">{% csrf_token %}<input type="hidden" name="schedule" value="{{ r.s.id }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="dd-item-btn">⟳ Generate due for this</button></form>{% endif %}
+            {% if r.next_plan %}
+            <button type="button" class="dd-item-btn" data-adjust data-action="{% url 'recurring_adjust' r.s.id %}" data-key="{{ r.next_plan.key|date:'Y-m-d' }}" data-current="{{ r.next_plan.date|date:'Y-m-d' }}" data-label="{{ r.s.description }} · due {{ r.next_plan.date|date:'d M Y' }}">Change next date…</button>
+            <form method="post" action="{% url 'recurring_adjust' r.s.id %}" onsubmit="return confirm('Skip the {{ r.next_plan.date|date:"d M Y" }} instalment? Nothing will be raised or paid for it. You can undo this from the schedule.');">{% csrf_token %}<input type="hidden" name="action" value="skip"><input type="hidden" name="due_date" value="{{ r.next_plan.key|date:'Y-m-d' }}"><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="dd-item-btn">Skip next instalment</button></form>
+            {% endif %}
+            <a href="{% url 'recurring_edit' r.s.id %}">Edit</a>
+            <a href="{% url 'recurring_create' %}?copy={{ r.s.id }}">Copy as new</a>
+            {% if r.status != 'ended' %}<form method="post" action="{% url 'recurring_toggle' r.s.id %}">{% csrf_token %}<button class="dd-item-btn">{% if r.s.active %}Pause{% else %}Resume{% endif %}</button></form>{% endif %}
+            <form method="post" action="{% url 'recurring_delete' r.s.id %}" onsubmit="return confirm('Delete this recurring schedule? Expenses it already created remain in the ledger.');">{% csrf_token %}<button class="dd-item-btn dd-item-danger">Delete</button></form>
+          </div>
+        </details>
       </td>{% endif %}
     </tr>
-  {% empty %}<tr><td colspan="{% if can_enter_data %}8{% else %}7{% endif %}" class="empty"><div class="big">↻</div>No recurring expenses set up yet.{% if can_enter_data %}<div class="u-mt-sm"><a class="btn btn-sm" href="{% url 'recurring_create' %}">+ Add your first schedule</a></div>{% endif %}</td></tr>{% endfor %}
+  {% endfor %}
   </tbody>
-</table></div>
+</table>
+<p class="muted rc-none" hidden>No schedules match.</p>
+{% else %}
+<div class="rc-empty"><div class="rc-empty-ic" aria-hidden="true">↻</div>
+  <b>No recurring expenses set up yet.</b>
+  <div class="muted">Add the payments the church makes on a fixed cadence — a stipend every Sabbath, the caretaker's allowance each month, rent each quarter — and they will be raised for you when they fall due.</div>
+  {% if can_enter_data %}<div class="u-mt-sm"><a class="btn btn-sm" href="{% url 'recurring_create' %}">＋ Add your first schedule</a></div>{% endif %}</div>
+{% endif %}
+</div></div>
+
+<details class="info-panel rc-how">
+  <summary><b>How schedules work</b></summary>
+  <p>A schedule doesn't change balances on its own. <strong>Generate due</strong> creates a real expense entry for each instalment that has fallen due, which then goes through approval and posts to the ledger like any expense. Locked months are skipped, and an instalment is never created twice.</p>
+  <p><strong>Pay</strong> records an instalment as paid on the day the money leaves — early (Pay early), on the day, or late — and remembers which instalment it settles, so that period is not charged again. A cheque payment asks for the cheque number, and a number already on the payments register is refused.</p>
+  <p>Any single instalment can be <strong>moved</strong> to another date or <strong>skipped</strong> (for example while the payee is on leave) from the ⋮ menu or the schedule page. The rest of the schedule is unchanged.</p>
+  <p>If someone was already paid by hand — the same amount to the same person close to the due date — the instalment is held back and flagged here instead of being created again.</p>
+</details>
+
+{% if can_enter_data %}{% include 'cashbook/_recurring_pay_dialog.html' %}{% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}
+<script>
+(function(){
+  var rows=[].slice.call(document.querySelectorAll('#rcTable tbody tr')), none=document.querySelector('.rc-none');
+  var bar=document.querySelector('.rc-filter'), q=document.getElementById('rcSearch'), fund=document.getElementById('rcFund');
+  var show='all';
+  function apply(){
+    var term=(q&&q.value||'').trim().toLowerCase(), f=fund?fund.value:'', n=0;
+    rows.forEach(function(r){
+      var ok=(show==='all'||(show==='due'?r.dataset.due==='1':r.dataset.state===show))
+        && (!term||r.dataset.q.indexOf(term)>-1) && (!f||r.dataset.fund===f);
+      r.hidden=!ok; if(ok) n++;
+    });
+    if(none) none.hidden=n>0;
+  }
+  if(bar) bar.addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return; show=b.dataset.show;
+    bar.querySelectorAll('button').forEach(function(x){ x.classList.toggle('active',x===b); x.setAttribute('aria-pressed',x===b); });
+    apply();
+  });
+  if(q) q.addEventListener('input',apply);
+  if(fund) fund.addEventListener('change',apply);
+  // Row menus open over the table, not inside its scroll box, so the last
+  // row's menu is never cut off; they flip upwards near the bottom of the screen.
+  document.querySelectorAll('.rc-menu').forEach(function(d){
+    d.addEventListener('toggle',function(){
+      var m=d.querySelector('.dd-menu'); if(!d.open){ m.style.cssText=''; return; }
+      document.querySelectorAll('.rc-menu[open]').forEach(function(o){ if(o!==d) o.open=false; });
+      var r=d.querySelector('summary').getBoundingClientRect();
+      m.style.position='fixed'; m.style.right=Math.max(8,innerWidth-r.right)+'px'; m.style.left='auto';
+      var h=m.offsetHeight;
+      m.style.top=(r.bottom+h+8>innerHeight ? Math.max(8,r.top-h-6) : r.bottom+6)+'px';
+    });
+  });
+  document.addEventListener('click',function(e){
+    document.querySelectorAll('.rc-menu[open]').forEach(function(d){ if(!d.contains(e.target)) d.open=false; });
+  });
+  window.addEventListener('scroll',function(){ document.querySelectorAll('.rc-menu[open]').forEach(function(d){ d.open=false; }); },{passive:true});
+})();
+</script>
 {% endblock %}

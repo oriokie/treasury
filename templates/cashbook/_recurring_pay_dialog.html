@@ -1,0 +1,161 @@
+{% comment %} One payment dialog for the recurring pages. A button carrying
+   data-pay opens it and fills it in: data-action (where to post), data-dates
+   (the unpaid instalments, "Y-m-d|label" comma-joined) or data-date (one fixed
+   instalment), data-method, data-petty, data-title, data-amount and data-dup
+   (show the "separate payment" box). A cheque cannot be sent without its
+   number; the server refuses it too, and refuses a number already on the
+   payments register. {% endcomment %}
+<dialog id="rcPayDlg" class="rc-dlg" aria-labelledby="rcPayTitle">
+  <form method="post" id="rcPayForm">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <div class="rc-dlg-h">
+      <div><h3 id="rcPayTitle" class="u-m-0">Pay instalment</h3>
+        <div class="muted u-xs" id="rcPaySub"></div></div>
+      <button type="button" class="rc-x" data-close aria-label="Close">×</button>
+    </div>
+    <div class="rc-dlg-amt mono" id="rcPayAmt"></div>
+    <div class="form-row" id="rcDueRow">
+      <label for="rcDue">Instalment being paid</label>
+      <select name="due_date" id="rcDue" class="field field--select"></select>
+      <div class="help">Only instalments not yet paid are listed, so the same period cannot be paid twice.</div>
+    </div>
+    <input type="hidden" name="due_date" id="rcDueFixed" disabled>
+    <div class="form-grid xf-grid-2">
+      <div class="form-row">
+        <label for="rcPayDate">Date paid</label>
+        <input type="date" name="pay_date" id="rcPayDate" class="field" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required>
+      </div>
+      <div class="form-row" id="rcMethodRow">
+        <label for="rcMethod">Paid by</label>
+        <select name="method" id="rcMethod" class="field field--select">
+          {% for v, l in methods %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-row" id="rcRefRow" hidden>
+      <label for="rcRef" id="rcRefLbl">Cheque number <span class="rc-req">*</span></label>
+      <input type="text" name="reference" id="rcRef" class="field mono" maxlength="40" autocomplete="off" inputmode="text">
+      <div class="help" id="rcRefHelp">Written on the cheque. It goes on the payments register, where a number already used is refused.</div>
+    </div>
+    {% if bank_accounts|length > 1 %}
+    <div class="form-row" id="rcBankRow" hidden>
+      <label for="rcBank">Drawn on</label>
+      <select name="bank_account" id="rcBank" class="field field--select">
+        {% for b in bank_accounts %}<option value="{{ b.pk }}">{{ b.name }}{% if b.account_number %} · {{ b.account_number }}{% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="rc-petty-note help" id="rcPettyNote" hidden>Paid from the petty cash tin, so no cheque or reference is needed.</div>
+    <label class="check-row rc-dup" id="rcDupRow" hidden><input type="checkbox" name="confirm_duplicate" value="1" id="rcDup">
+      <span>This is a separate payment, not the one already recorded</span></label>
+    <div class="btn-row rc-dlg-actions">
+      <button class="btn" id="rcPaySubmit">Record payment</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function(){
+  var dlg=document.getElementById('rcPayDlg'); if(!dlg || !dlg.showModal) return;
+  var form=document.getElementById('rcPayForm'), due=document.getElementById('rcDue'),
+      dueFixed=document.getElementById('rcDueFixed'), dueRow=document.getElementById('rcDueRow'),
+      method=document.getElementById('rcMethod'), methodRow=document.getElementById('rcMethodRow'),
+      refRow=document.getElementById('rcRefRow'), ref=document.getElementById('rcRef'),
+      refLbl=document.getElementById('rcRefLbl'), refHelp=document.getElementById('rcRefHelp'),
+      bankRow=document.getElementById('rcBankRow'), petty=document.getElementById('rcPettyNote'),
+      dupRow=document.getElementById('rcDupRow'), dup=document.getElementById('rcDup');
+  var isPetty=false;
+  function sync(){
+    var m=method.value, cheque=m==='CHEQUE', cash=m==='CASH'||isPetty;
+    refRow.hidden=cash; ref.required=cheque && !isPetty;
+    refLbl.innerHTML=cheque?'Cheque number <span class="rc-req">*</span>':(m==='MPESA'?'M-Pesa code <span class="muted u-xs">(optional)</span>':'Transfer reference <span class="muted u-xs">(optional)</span>');
+    refHelp.textContent=cheque?'Written on the cheque. It goes on the payments register, where a number already used is refused.':'Recorded on the payments register so the bank debit can be matched to it.';
+    if(bankRow) bankRow.hidden=cash;
+    methodRow.hidden=isPetty; petty.hidden=!isPetty;
+  }
+  method.addEventListener('change',sync);
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-pay]');
+    if(b){
+      e.preventDefault();
+      form.action=b.dataset.action;
+      document.getElementById('rcPayTitle').textContent=b.dataset.title||'Pay instalment';
+      document.getElementById('rcPaySub').textContent=b.dataset.sub||'';
+      document.getElementById('rcPayAmt').textContent=b.dataset.amount||'';
+      due.innerHTML='';
+      if(b.dataset.date){
+        dueRow.hidden=true; due.disabled=true; dueFixed.disabled=false; dueFixed.value=b.dataset.date;
+      }else{
+        dueRow.hidden=false; due.disabled=false; dueFixed.disabled=true;
+        (b.dataset.dates||'').split(',').filter(Boolean).forEach(function(x){
+          var p=x.split('|'), o=document.createElement('option'); o.value=p[0]; o.textContent=p[1]||p[0];
+          if(p[0]===b.dataset.pick) o.selected=true; due.appendChild(o); });
+      }
+      isPetty=b.dataset.petty==='1';
+      method.value=b.dataset.method||'CASH'; ref.value=''; dup.checked=false;
+      dupRow.hidden=b.dataset.dup!=='1';
+      sync(); dlg.showModal();
+      setTimeout(function(){ (ref.required?ref:document.getElementById('rcPayDate')).focus(); },30);
+      return;
+    }
+    if(e.target.closest('#rcPayDlg [data-close]')) dlg.close();
+  });
+  dlg.addEventListener('click',function(e){ if(e.target===dlg) dlg.close(); });
+  form.addEventListener('submit',function(e){
+    if(ref.required && !ref.value.trim()){ e.preventDefault(); ref.focus(); ref.setCustomValidity('Enter the cheque number'); ref.reportValidity(); return; }
+    ref.setCustomValidity('');
+    document.getElementById('rcPaySubmit').disabled=true;
+  });
+  ref.addEventListener('input',function(){ ref.setCustomValidity(''); });
+})();
+</script>
+{% comment %} Change the date of one instalment. A button carrying
+   data-adjust opens it: data-action, data-key (the instalment's original due
+   date), data-current (when it falls due now) and data-label. {% endcomment %}
+<dialog id="rcAdjDlg" class="rc-dlg" aria-labelledby="rcAdjTitle">
+  <form method="post" id="rcAdjForm">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <input type="hidden" name="action" value="move">
+    <input type="hidden" name="due_date" id="rcAdjKey">
+    <div class="rc-dlg-h">
+      <div><h3 id="rcAdjTitle" class="u-m-0">Change instalment date</h3>
+        <div class="muted u-xs" id="rcAdjSub"></div></div>
+      <button type="button" class="rc-x" data-close aria-label="Close">×</button>
+    </div>
+    <div class="form-row">
+      <label for="rcAdjDate">New due date</label>
+      <input type="date" name="moved_to" id="rcAdjDate" class="field" required>
+      <div class="help">Only this instalment moves; the ones after it keep their usual dates. It still counts as the same period, so it cannot be paid twice.</div>
+    </div>
+    <div class="form-row">
+      <label for="rcAdjReason">Reason <span class="muted u-xs">(optional)</span></label>
+      <input type="text" name="reason" id="rcAdjReason" class="field" maxlength="200" placeholder="e.g. Office closed for the holiday">
+    </div>
+    <div class="btn-row rc-dlg-actions">
+      <button class="btn">Save new date</button>
+      <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function(){
+  var dlg=document.getElementById('rcAdjDlg'); if(!dlg || !dlg.showModal) return;
+  var form=document.getElementById('rcAdjForm');
+  document.addEventListener('click',function(e){
+    var b=e.target.closest('[data-adjust]');
+    if(b){
+      e.preventDefault();
+      var menu=b.closest('details'); if(menu) menu.open=false;
+      form.action=b.dataset.action;
+      document.getElementById('rcAdjKey').value=b.dataset.key;
+      document.getElementById('rcAdjDate').value=b.dataset.current||b.dataset.key;
+      document.getElementById('rcAdjSub').textContent=b.dataset.label||'';
+      document.getElementById('rcAdjReason').value='';
+      dlg.showModal(); setTimeout(function(){ document.getElementById('rcAdjDate').focus(); },30);
+      return;
+    }
+    if(e.target.closest('#rcAdjDlg [data-close]')) dlg.close();
+  });
+  dlg.addEventListener('click',function(e){ if(e.target===dlg) dlg.close(); });
+})();
+</script>

@@ -144,7 +144,56 @@ class RecurringExpenseForm(StyledFormMixin, forms.ModelForm):
         for f in ("category", "frequency", "method", "department", "vendor",
                   "expenditure_type", "budget_line"):
             self.fields[f].widget.attrs.update({"class": "field--select"})
+        self.fields["day_of_month"].widget.attrs.update({"min": 1, "max": 31})
+        self.fields["method"].help_text = (
+            "A cheque payment asks for the cheque number each time an "
+            "instalment is paid.")
         self._style()
+
+    def clean(self):
+        from .models import RecurringExpense
+        from django.db.models import Q
+        # Ticked to save a schedule that looks like one already on the list:
+        # read from the raw form data (the template renders the box only when
+        # that warning is raised), not a form field.
+        data = super().clean()
+        start, end = data.get("start_date"), data.get("end_date")
+        if start and end and end < start:
+            self.add_error("end_date", "The end date is before the start date.")
+        dom = data.get("day_of_month")
+        if dom is not None and not 1 <= dom <= 31:
+            self.add_error("day_of_month", "Choose a day between 1 and 31.")
+        if data.get("paid_from_petty_cash") and data.get("method") not in (
+                None, "", Expense.Method.CASH):
+            self.add_error("method", "Petty cash is paid in cash — choose Cash, "
+                                     "or untick “Paid from petty cash”.")
+        # The same person paid the same amount on the same cadence by two live
+        # schedules is almost always one schedule entered twice — and it pays
+        # them twice, every period, until somebody notices.
+        if data.get("active", True) and not self.data.get("confirm_duplicate") \
+                and data.get("amount") and data.get("frequency"):
+            who = Q()
+            if data.get("vendor"):
+                who |= Q(vendor=data["vendor"])
+            if (data.get("claimant") or "").strip():
+                who |= Q(claimant__iexact=data["claimant"].strip())
+            if (data.get("payee") or "").strip():
+                who |= Q(payee__iexact=data["payee"].strip())
+            if not who and data.get("description"):
+                who = Q(description__iexact=data["description"].strip())
+            if who:
+                twin = (RecurringExpense.objects.filter(
+                            who, active=True, amount=data["amount"],
+                            frequency=data["frequency"])
+                        .exclude(pk=self.instance.pk or 0).first())
+                if twin:
+                    self.duplicate_of = twin
+                    raise forms.ValidationError(
+                        f"“{twin.description}” already pays the same person "
+                        f"{twin.amount:,.2f} {twin.get_frequency_display().lower()}. "
+                        f"Saving this too would pay them twice each period. Tick "
+                        f"the box below if it really is a separate payment.")
+        return data
 
 
 class PettyCashTopUpForm(StyledFormMixin, forms.Form):

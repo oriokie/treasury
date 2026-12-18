@@ -570,6 +570,38 @@ class RecurringExpense(models.Model):
         return f"{self.description} ({self.get_frequency_display()})"
 
 
+class RecurringAdjustment(models.Model):
+    """One instalment of a schedule moved to another date, or skipped.
+
+    The instalment keeps its original due date as its identity — that is what
+    `Expense.recurring_due_date` records and what stops it being paid twice —
+    so moving it changes only *when* it falls due, and skipping it marks the
+    period as needing no payment at all (the caretaker on leave in August, the
+    office closed over Christmas)."""
+    class Kind(models.TextChoices):
+        MOVE = "MOVE", "Moved"
+        SKIP = "SKIP", "Skipped"
+
+    schedule = models.ForeignKey(RecurringExpense, on_delete=models.CASCADE,
+                                 related_name="adjustments")
+    due_date = models.DateField(help_text="The instalment's original due date.")
+    kind = models.CharField(max_length=4, choices=Kind.choices)
+    moved_to = models.DateField(null=True, blank=True)
+    reason = models.CharField(max_length=200, blank=True)
+    created_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL,
+                                   related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["due_date"]
+        constraints = [models.UniqueConstraint(fields=["schedule", "due_date"],
+                                               name="uniq_recurring_adjustment")]
+
+    def __str__(self):
+        return f"{self.schedule} {self.due_date} {self.get_kind_display()}"
+
+
 class PettyCashTopUp(models.Model):
     """Cash placed into the petty cash float (a cash-location movement). It does not
     change any fund's balance — it just records physical cash set aside for petty
