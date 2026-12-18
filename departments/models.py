@@ -389,6 +389,94 @@ def income_departments():
     return [d for d in Department.objects.filter(active=True) if d.id not in comp]
 
 
+MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _q2(v):
+    return Decimal(v).quantize(Decimal("0.01"))
+
+
+def spread_evenly(total, months=range(12)):
+    """Split ``total`` over the given month indexes (0 = January) in whole
+    cents, putting any rounding remainder on the last month, so the parts
+    always add back to the total exactly. Returns a 12-item list."""
+    months = list(months)
+    out = [Decimal(0)] * 12
+    if not months:
+        return out
+    total = Decimal(total or 0)
+    share = _q2(total / len(months))
+    for m in months:
+        out[m] = share
+    out[months[-1]] += total - share * len(months)
+    return out
+
+
+class MonthlyPlanMixin(models.Model):
+    """When in the year a budget line's money is expected, month by month.
+
+    ``monthly`` holds twelve amounts, January first. Lines entered before
+    months existed have it empty: they are read as their quarter's three months
+    when a quarter is set, otherwise spread evenly over the year, which is what
+    every report already assumed for them. ``amount`` always stays the line's
+    total for the year, so nothing that reads only the total changes.
+    """
+    monthly = models.JSONField(
+        default=list, blank=True,
+        help_text="Twelve amounts, January first. Empty = spread over the year "
+                  "(or over its quarter, when one is set).")
+
+    class Meta:
+        abstract = True
+
+    def month_amounts(self):
+        vals = self.monthly or []
+        if len(vals) == 12:
+            try:
+                return [Decimal(str(v or 0)) for v in vals]
+            except Exception:  # noqa: BLE001 - a hand-edited bad value
+                pass
+        q = getattr(self, "quarter", "") or ""
+        if q in ("Q1", "Q2", "Q3", "Q4"):
+            start = (int(q[1]) - 1) * 3
+            return spread_evenly(self.amount, range(start, start + 3))
+        return spread_evenly(self.amount)
+
+    def set_months(self, values):
+        """Store twelve monthly amounts and make ``amount`` their total. A
+        quarter is kept only while every amount falls inside it."""
+        vals = [_q2(v or 0) for v in (list(values) + [0] * 12)[:12]]
+        self.monthly = [str(v) for v in vals]
+        self.amount = sum(vals, Decimal(0))
+        if hasattr(self, "quarter"):
+            used = {i // 3 for i, v in enumerate(vals) if v}
+            self.quarter = f"Q{used.pop() + 1}" if len(used) == 1 else ""
+
+    @property
+    def is_phased(self):
+        return len(self.monthly or []) == 12
+
+    @property
+    def when_label(self):
+        """A short reading of when the money falls: "Mar", "Every month",
+        "Q2", "Spread over the year", or the months it touches."""
+        vals = self.month_amounts()
+        nz = [i for i, v in enumerate(vals) if v]
+        if not self.is_phased:
+            q = getattr(self, "quarter", "") or ""
+            return q if q else "Spread over the year"
+        if not nz:
+            return "—"
+        if len(nz) == 1:
+            return MONTHS_SHORT[nz[0]]
+        if len(nz) == 12 and len(set(vals)) == 1:
+            return "Every month"
+        if len(nz) <= 4:
+            return ", ".join(MONTHS_SHORT[i] for i in nz)
+        return f"{len(nz)} months"
+
+
 class Budget(models.Model):
     """A fund's planned budget for a financial year (year-scoped, unlike the legacy
     Department.annual_budget field which it supersedes)."""
@@ -407,11 +495,38 @@ class Budget(models.Model):
 
     @property
     def lines_total(self):
+        """Planned EXPENSES: the total of the expense breakdown lines. Income
+        is kept in its own lines (``income_lines``) and never counted here."""
         from django.db.models import Sum
         return self.lines.aggregate(t=Sum("amount"))["t"] or 0
 
+    @property
+    def income_total(self):
+        from django.db.models import Sum
+        return self.income_lines.aggregate(t=Sum("amount"))["t"] or 0
 
-class BudgetLine(models.Model):
+
+class BudgetIncomeLine(MonthlyPlanMixin):
+    """A line of PROJECTED INCOME in a fund's annual budget: what the fund
+    expects to receive, and when (e.g. "Registration 24,000 in January").
+
+    Kept apart from ``BudgetLine`` (planned spending) on purpose, so every
+    report that has only ever read ``budget.lines`` as spending keeps doing so.
+    """
+    budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="income_lines")
+    name = models.CharField(max_length=120)
+    amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    note = models.CharField(max_length=200, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name}: {self.amount} (income)"
+
+
+class BudgetLine(MonthlyPlanMixin):
     """An optional breakdown line within a fund's annual budget. If a category is
     set, the line's actual spend can be measured against it."""
     budget = models.ForeignKey(Budget, on_delete=models.CASCADE, related_name="lines")
@@ -457,6 +572,93 @@ class BudgetLine(models.Model):
         if lcb and self.source_fund_id == lcb.id:
             return "LCB"
         return "OTHER"
+
+
+class BudgetYear(models.Model):
+    """The church's budget for one year as a document: the words around the
+    figures, and whether the board has approved it.
+
+    Approving keeps a copy of every fund's figures (``baseline``), so reports
+    can show the approved budget beside the budget as later revised, and every
+    change after approval needs a reason (``BudgetRevision``).
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        APPROVED = "APPROVED", "Approved by the board"
+
+    year = models.PositiveIntegerField(unique=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    introduction = models.TextField(
+        blank=True, help_text="What budgeting is for and why the church has one.")
+    objectives = models.TextField(blank=True, help_text="One objective per line.")
+    funding_sources = models.TextField(blank=True, help_text="One source per line.")
+    committee = models.TextField(
+        blank=True, help_text="One member per line, e.g. \"Jane Doe – Secretary\".")
+    closing_note = models.TextField(
+        blank=True, help_text="How the board will review the budget during the year.")
+    approved_on = models.DateField(null=True, blank=True)
+    approval_ref = models.CharField(max_length=120, blank=True,
+                                    help_text="Board minute or resolution number.")
+    approved_by = models.ForeignKey("auth.User", null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name="+")
+    baseline = models.JSONField(default=dict, blank=True,
+                                help_text="Every fund's figures as approved.")
+    review_notes = models.TextField(blank=True,
+                                    help_text="Observations added to the budget review.")
+    recommendations = models.TextField(blank=True,
+                                       help_text="Recommendations in the budget review, one per line.")
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-year"]
+
+    def __str__(self):
+        return f"Budget {self.year} ({self.get_status_display()})"
+
+    @property
+    def is_approved(self):
+        return self.status == self.Status.APPROVED
+
+    @staticmethod
+    def _lines(text):
+        return [ln.strip(" \t-\u2022") for ln in (text or "").splitlines() if ln.strip(" \t-\u2022")]
+
+    @property
+    def objectives_list(self):
+        return self._lines(self.objectives)
+
+    @property
+    def funding_sources_list(self):
+        return self._lines(self.funding_sources)
+
+    @property
+    def committee_list(self):
+        return self._lines(self.committee)
+
+    @property
+    def recommendations_list(self):
+        return self._lines(self.recommendations)
+
+
+class BudgetRevision(models.Model):
+    """A change to a budget after the board approved it, with the reason."""
+    year = models.PositiveIntegerField(db_index=True)
+    department = models.ForeignKey(Department, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
+    change = models.CharField(max_length=300)
+    reason = models.CharField(max_length=300)
+    income_delta = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    expense_delta = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    created_by = models.ForeignKey("auth.User", null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.year}: {self.change}"
 
 
 def lcb_fund():
@@ -698,15 +900,22 @@ class BudgetProposal(models.Model):
 
     @property
     def total(self):
-        return sum((ln.amount for ln in self.lines.all()), Decimal(0))
+        """Planned spending in the proposal (income lines are not spending)."""
+        return sum((ln.amount for ln in self.lines.all() if ln.kind != "INCOME"), Decimal(0))
+
+    @property
+    def income_total(self):
+        return sum((ln.amount for ln in self.lines.all() if ln.kind == "INCOME"), Decimal(0))
 
     @property
     def editable(self):
         return self.status in self.EDITABLE
 
 
-class BudgetProposalLine(models.Model):
+class BudgetProposalLine(MonthlyPlanMixin):
+    KIND_CHOICES = [("EXPENSE", "Expense"), ("INCOME", "Income")]
     proposal = models.ForeignKey(BudgetProposal, on_delete=models.CASCADE, related_name="lines")
+    kind = models.CharField(max_length=7, choices=KIND_CHOICES, default="EXPENSE")
     name = models.CharField(max_length=120)
     category = models.CharField(max_length=14, blank=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)

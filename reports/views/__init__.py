@@ -52,3 +52,4 @@ from .treasurer_report import MonthlyTreasurerReportView, _monthly_report_contex
 from .engine import MetricsCatalogueView, EngineReportView, ComponentCatalogueView
 from .drilldown import DrillDownView
 from .narrative import _date, NarrativeSaveView, NarrativeAiView
+from .budget_docs import BudgetDocumentView, BudgetReviewView

@@ -1,0 +1,67 @@
+{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% block title %}Budget {{ year }} · approval · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><div class="eyebrow">Annual budget</div><h1>Budget {{ year }}: text and approval</h1>
+<div class="sub"><span class="pill {% if by.is_approved %}pill-green{% else %}pill-grey{% endif %}" id="budgetStatus">{{ by.get_status_display }}</span>
+{% if by.is_approved %} on {{ by.approved_on|date:"j M Y" }}{% if by.approval_ref %} · {{ by.approval_ref }}{% endif %}{% endif %}</div></div>
+<div class="u-inline-flex">
+  <a class="btn btn-sm" href="{% url 'report_budget_document' %}?year={{ year }}">📄 View budget document</a>
+  <a class="btn btn-sm btn-ghost" href="{% url 'budget' %}?year={{ year }}">Back to budget</a></div></div>
+
+<div class="kpi-grid u-mb">
+  <div class="stat"><div class="lbl">B/F 1 Jan {{ year }}</div><div class="val mono">{{ plan.totals.bf|money:0 }}</div></div>
+  <div class="stat"><div class="lbl">Projected income</div><div class="val mono">{{ plan.totals.income_total|money:0 }}</div>{% if approved_income != None and approved_income != plan.totals.income_total %}<div class="u-xs muted">Approved: {{ approved_income|money:0 }}</div>{% endif %}</div>
+  <div class="stat"><div class="lbl">Projected expenses</div><div class="val mono">{{ plan.totals.expense_total|money:0 }}</div>{% if approved_expense != None and approved_expense != plan.totals.expense_total %}<div class="u-xs muted">Approved: {{ approved_expense|money:0 }}</div>{% endif %}</div>
+  <div class="stat"><div class="lbl">Projected balance 31 Dec</div><div class="val mono" {% if plan.totals.balance < 0 %}style="color:var(--danger)"{% endif %}>{{ plan.totals.balance|money:0 }}</div></div>
+</div>
+
+<div class="card u-mb" id="budgetChecks"><div class="hd">Checks before approval</div><div class="bd">
+  {% for c in checks %}
+    <div class="u-mb"><strong>⚠ {{ c.title }}</strong> <span class="muted">({{ c.items|length }})</span>
+      {% if c.help %}<div class="u-xs muted">{{ c.help }}</div>{% endif %}
+      <ul class="u-mt-xs">{% for it in c.items %}<li>{{ it }}</li>{% endfor %}</ul></div>
+  {% empty %}
+    <p class="u-m-0">✓ No duplicate lines, no fund planned to close below zero, and no month where the church runs short.</p>
+  {% endfor %}
+</div></div>
+
+<div class="card u-mb" id="budgetApproval"><div class="hd">Board approval</div><div class="bd">
+  {% if by.is_approved %}
+    <p>Approved {{ by.approved_on|date:"j F Y" }}{% if by.approval_ref %} ({{ by.approval_ref }}){% endif %}{% if by.approved_by %}, recorded by {{ by.approved_by.get_full_name|default:by.approved_by.username }}{% endif %}.
+    The figures at approval are kept, and every change since needs a reason and is listed below.</p>
+    <form method="post" class="u-row">{% csrf_token %}
+      <label class="u-row-sm"><input type="checkbox" name="confirm" value="1"> Reopen as a draft (changes stop needing a reason)</label>
+      <button class="btn btn-sm btn-ghost" name="action" value="reopen">Reopen as draft</button></form>
+  {% else %}
+    <p>When the church board adopts the budget, record it here. The figures are then kept as the approved budget, and
+    later changes ask for a reason, so the budget review can show the approved and revised figures side by side.</p>
+    <form method="post" class="bl-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.6rem;align-items:end">{% csrf_token %}
+      <div class="form-row u-m-0"><label for="approvedOn">Approved by the board on</label><input id="approvedOn" type="date" name="approved_on" class="field" value="{{ today|date:'Y-m-d' }}"></div>
+      <div class="form-row u-m-0"><label for="approvalRef">Minute or resolution <span class="muted">(optional)</span></label><input id="approvalRef" name="approval_ref" class="field" placeholder="e.g. Board minute 12/2026"></div>
+      <button class="btn" name="action" value="approve" id="approveBudgetBtn">Mark as approved</button>
+    </form>
+  {% endif %}
+</div></div>
+
+{% if revisions or by.is_approved %}
+<div class="card u-mb" id="budgetRevisions"><div class="hd">Revisions since approval</div><div class="bd u-pad-cell">
+  <table class="ledger compact"><thead><tr><th scope="col">When</th><th scope="col">Fund</th><th scope="col">Change</th><th scope="col">Reason</th><th scope="col" class="num">Income</th><th scope="col" class="num">Expenses</th><th scope="col">By</th></tr></thead>
+  <tbody>{% for r in revisions %}<tr><td class="u-nowrap">{{ r.created_at|date:"j M Y" }}</td><td>{{ r.department.name|default:"—" }}</td><td>{{ r.change }}</td><td>{{ r.reason }}</td>
+    <td class="num mono">{% if r.income_delta %}{{ r.income_delta|money:0 }}{% else %}–{% endif %}</td><td class="num mono">{% if r.expense_delta %}{{ r.expense_delta|money:0 }}{% else %}–{% endif %}</td>
+    <td>{{ r.created_by.username|default:"—" }}</td></tr>
+  {% empty %}<tr><td colspan="7" class="empty">No changes since approval.</td></tr>{% endfor %}</tbody>
+  {% if revisions %}<tfoot><tr><td colspan="4"><strong>Net change</strong></td><td class="num mono"><strong>{{ rev_income|money:0 }}</strong></td><td class="num mono"><strong>{{ rev_expense|money:0 }}</strong></td><td></td></tr></tfoot>{% endif %}
+  </table></div></div>
+{% endif %}
+
+<div class="card u-mb" id="budgetText"><div class="hd">Text for the budget document</div><div class="bd">
+  <form method="post">{% csrf_token %}
+    <div class="form-row"><label for="bt-intro">Introduction</label><textarea id="bt-intro" name="introduction" class="field" rows="4">{{ by.introduction }}</textarea></div>
+    <div class="form-row"><label for="bt-obj">Objectives <span class="muted">(one per line)</span></label><textarea id="bt-obj" name="objectives" class="field" rows="5">{{ by.objectives }}</textarea></div>
+    <div class="form-row"><label for="bt-src">Sources of funding <span class="muted">(one per line)</span></label><textarea id="bt-src" name="funding_sources" class="field" rows="5">{{ by.funding_sources }}</textarea></div>
+    <div class="form-row"><label for="bt-com">Budget committee <span class="muted">(one member per line, e.g. “Jane Doe – Secretary”)</span></label><textarea id="bt-com" name="committee" class="field" rows="5">{{ by.committee }}</textarea></div>
+    <div class="form-row"><label for="bt-close">Review note</label><textarea id="bt-close" name="closing_note" class="field" rows="2">{{ by.closing_note }}</textarea></div>
+    <button class="btn" name="action" value="save">Save text</button>
+  </form>
+</div></div>
+{% endblock %}

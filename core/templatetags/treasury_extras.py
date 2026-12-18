@@ -112,6 +112,15 @@ def get_item(d, key):
 
 
 @register.filter
+def index(seq, i):
+    """Item ``i`` of a list in templates (``months|index:forloop.counter0``)."""
+    try:
+        return seq[int(i)]
+    except (IndexError, TypeError, ValueError, KeyError):
+        return ""
+
+
+@register.filter
 def in_names(name, names):
     """Exact membership in a space-separated list of names.
 

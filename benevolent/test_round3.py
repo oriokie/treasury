@@ -284,27 +284,24 @@ class FoundingBalanceTests(Round3Fixture):
             name="R3 Budget Fund", slug="r3-budget-fund",
             fund_type=Department.FundType.LOCAL, opening_balance=Decimal("1000"))
 
-    def test_before_any_year_close_it_is_editable_but_warned(self):
-        r = self.client.get(reverse("budget"))
-        self.assertContains(r, f'name="opening_{self.dept.pk}"')
-        self.assertContains(r, "one-time figure, not a yearly one")
+    # The founding balance no longer appears on the budget page at all: it is a
+    # one-time setup figure, not part of a year's budget, and it is set (and
+    # locked after a year close) on the fund's own edit form. See
+    # benevolent.test_round7.FoundingBalanceOnDepartmentFormTests.
 
-    def test_before_any_year_close_a_change_is_accepted(self):
+    def test_the_budget_page_shows_no_founding_balance(self):
+        r = self.client.get(reverse("budget"))
+        self.assertNotContains(r, f'name="opening_{self.dept.pk}"')
+        self.assertNotContains(r, "Founding b/f")
+
+    def test_the_budget_page_cannot_change_it_even_before_a_close(self):
         self.client.post(reverse("budget"),
                          {"year": TODAY.year, f"opening_{self.dept.pk}": "2500.00"})
         self.dept.refresh_from_db()
-        self.assertEqual(self.dept.opening_balance, Decimal("2500.00"))
-
-    def test_once_a_year_is_closed_the_input_is_gone(self):
-        YearEndClose.objects.create(year=TODAY.year - 1, closed_by=self.treasurer,
-                                    total_carried=Decimal(0))
-        r = self.client.get(reverse("budget"))
-        self.assertNotContains(r, f'name="opening_{self.dept.pk}"')
-        self.assertContains(r, "Founding balances are locked")
+        self.assertEqual(self.dept.opening_balance, Decimal("1000"))
 
     def test_once_a_year_is_closed_a_posted_change_is_REFUSED(self):
-        """The real protection: hiding the input is not enough — a crafted or
-        stale POST must not be able to rewrite an audited history either."""
+        """A crafted or stale POST must not be able to rewrite an audited history."""
         YearEndClose.objects.create(year=TODAY.year - 1, closed_by=self.treasurer,
                                     total_carried=Decimal(0))
         self.client.post(reverse("budget"),
@@ -317,9 +314,9 @@ class FoundingBalanceTests(Round3Fixture):
         """What a treasurer actually came for: this year's opening, which is
         calculated, not typed."""
         r = self.client.get(reverse("budget"))
-        self.assertContains(r, "derived")
+        self.assertContains(r, f"B/F 1 Jan {TODAY.year}")
         row = next(x for x in r.context["rows"] if x["d"].pk == self.dept.pk)
-        self.assertIn("opening_derived", row)
+        self.assertEqual(row["opening_derived"], Decimal("1000"))
 
 
 # ===========================================================================

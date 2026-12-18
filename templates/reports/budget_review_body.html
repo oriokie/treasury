@@ -1,0 +1,75 @@
+{% load treasury_extras %}
+<div class="church">{{ church|default:SITE_NAME|upper }}</div>
+<h1>Budget Review {{ d.year }}</h1>
+<div class="muted">Projected against actual income and expenses by fund, 1 January to {{ d.as_at|date:"j F Y" }}</div>
+
+{% if word %}<table class="kpis"><tr>
+  <td>Opening balance (B/F)<br><b>{{ t.opening|money_acct:0 }}</b></td>
+  <td>Actual income<br><b>{{ t.income|money_acct:0 }}</b><br>{% if t.pct_income != None %}{{ t.pct_income|floatformat:1 }}% of {{ t.proj_income|money_acct:0 }} target{% endif %}</td>
+  <td>Actual expenses<br><b>{{ t.expense|money_acct:0 }}</b><br>{% if t.pct_expense != None %}{{ t.pct_expense|floatformat:1 }}% of {{ t.proj_expense|money_acct:0 }} budget{% endif %}</td>
+  <td>Closing balance<br><b>{{ t.closing|money_acct:0 }}</b><br>Budgeted for year end: {{ t.budgeted_closing|money_acct:0 }}</td></tr></table>
+{% else %}<div class="kpis">
+  <div><span>Opening balance (B/F)</span><b>{{ t.opening|money_acct:0 }}</b><small>Brought forward 1 January</small></div>
+  <div><span>Actual income</span><b>{{ t.income|money_acct:0 }}</b><small>{% if t.pct_income != None %}{{ t.pct_income|floatformat:1 }}% of the year's {{ t.proj_income|money_acct:0 }}{% if t.pct_income_ytd != None %} · {{ t.pct_income_ytd|floatformat:1 }}% of plan to date{% endif %}{% else %}No income target set{% endif %}</small></div>
+  <div><span>Actual expenses</span><b>{{ t.expense|money_acct:0 }}</b><small>{% if t.pct_expense != None %}{{ t.pct_expense|floatformat:1 }}% of the year's {{ t.proj_expense|money_acct:0 }}{% if t.pct_expense_ytd != None %} · {{ t.pct_expense_ytd|floatformat:1 }}% of plan to date{% endif %}{% endif %}</small></div>
+  <div><span>Closing balance</span><b class="{% if t.closing < 0 %}neg{% endif %}">{{ t.closing|money_acct:0 }}</b><small>Budgeted for 31 Dec: {{ t.budgeted_closing|money_acct:0 }}</small></div>
+</div>{% endif %}
+
+<h2>Overall position</h2>
+<table id="reviewOverall">
+  <thead><tr><th></th>{% if d.approved %}<th class="num">Approved budget</th>{% endif %}<th class="num">Projected (full year)</th><th class="num">Planned {{ d.month_label }}</th><th class="num">Actual to {{ d.as_at|date:"j M" }}</th><th class="num">Actual vs full year</th></tr></thead>
+  <tbody>
+    <tr><td>Balance brought forward</td>{% if d.approved %}<td class="num">{{ d.approved.bf|money_acct:0 }}</td>{% endif %}<td class="num">{{ t.opening|money_acct:0 }}</td><td class="num">{{ t.opening|money_acct:0 }}</td><td class="num">{{ t.opening|money_acct:0 }}</td><td class="num">–</td></tr>
+    <tr><td>Total income</td>{% if d.approved %}<td class="num">{{ d.approved.income|money_acct:0 }}</td>{% endif %}<td class="num">{{ t.proj_income|money_acct:0 }}</td><td class="num">{{ t.ytd_income|money_acct:0 }}</td><td class="num">{{ t.income|money_acct:0 }}</td><td class="num">{% if t.pct_income != None %}{{ t.pct_income|floatformat:1 }}%{% else %}–{% endif %}</td></tr>
+    <tr><td>Total expenses</td>{% if d.approved %}<td class="num">{{ d.approved.expense|money_acct:0 }}</td>{% endif %}<td class="num">{{ t.proj_expense|money_acct:0 }}</td><td class="num">{{ t.ytd_expense|money_acct:0 }}</td><td class="num">{{ t.expense|money_acct:0 }}</td><td class="num">{% if t.pct_expense != None %}{{ t.pct_expense|floatformat:1 }}%{% else %}–{% endif %}</td></tr>
+    {% if t.transfers %}<tr><td>Transfers between funds (net)</td>{% if d.approved %}<td></td>{% endif %}<td class="num">–</td><td class="num">–</td><td class="num">{{ t.transfers|money_acct:0 }}</td><td></td></tr>{% endif %}
+    <tr><td>Closing balance</td>{% if d.approved %}<td class="num">{{ d.approved.balance|money_acct:0 }}</td>{% endif %}<td class="num">{{ t.budgeted_closing|money_acct:0 }}</td><td class="num">–</td><td class="num {% if t.closing < 0 %}neg{% endif %}">{{ t.closing|money_acct:0 }}</td><td class="num {% if t.closing_diff < 0 %}neg{% endif %}">{{ t.closing_diff|money_acct:0 }}</td></tr>
+  </tbody>
+</table>
+<p class="note">For the closing balance, the last column is the difference between the actual and the budgeted closing balance.</p>
+{% if d.approved and d.revisions %}<p class="note">The budget was revised {{ d.revisions|length }} time{{ d.revisions|length|pluralize }} after the board approved it. The approved column shows the figures at approval.</p>{% endif %}
+
+<h2>Projected against actual by fund</h2>
+<div class="scroll"><table id="reviewByFund">
+  <thead><tr><th>Fund</th><th class="num">Projected income</th><th class="num">Actual income</th><th class="num">% of year</th><th class="num">% of plan to date</th><th class="num">Projected expenses</th><th class="num">Actual expenses</th><th class="num">% of year</th><th class="num">% of plan to date</th></tr></thead>
+  <tbody>{% for r in d.rows %}<tr><td>{{ r.dept.name }}</td>
+    <td class="num">{{ r.proj_income|money_acct:0 }}</td><td class="num">{{ r.income|money_acct:0 }}</td>
+    <td class="num">{% if r.pct_income != None %}{{ r.pct_income|floatformat:1 }}%{% else %}<span class="muted">n/a</span>{% endif %}</td>
+    <td class="num">{% if r.pct_income_ytd != None %}{{ r.pct_income_ytd|floatformat:1 }}%{% else %}<span class="muted">n/a</span>{% endif %}</td>
+    <td class="num">{{ r.proj_expense|money_acct:0 }}</td><td class="num">{{ r.expense|money_acct:0 }}</td>
+    <td class="num {% if r.over_budget %}neg{% endif %}">{% if r.pct_expense != None %}{{ r.pct_expense|floatformat:1 }}%{% else %}<span class="muted">n/a</span>{% endif %}</td>
+    <td class="num">{% if r.pct_expense_ytd != None %}{{ r.pct_expense_ytd|floatformat:1 }}%{% else %}<span class="muted">n/a</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td>Total</td><td class="num">{{ t.proj_income|money_acct:0 }}</td><td class="num">{{ t.income|money_acct:0 }}</td><td class="num">{% if t.pct_income != None %}{{ t.pct_income|floatformat:1 }}%{% endif %}</td><td class="num">{% if t.pct_income_ytd != None %}{{ t.pct_income_ytd|floatformat:1 }}%{% endif %}</td>
+    <td class="num">{{ t.proj_expense|money_acct:0 }}</td><td class="num">{{ t.expense|money_acct:0 }}</td><td class="num">{% if t.pct_expense != None %}{{ t.pct_expense|floatformat:1 }}%{% endif %}</td><td class="num">{% if t.pct_expense_ytd != None %}{{ t.pct_expense_ytd|floatformat:1 }}%{% endif %}</td></tr></tfoot>
+</table></div>
+<p class="note">“% of plan to date” compares with what the budget planned for {{ d.month_label }}, following the months each line was planned in. n/a: no budget set. Expenses above the full-year budget are in red.</p>
+
+<h2>Opening and closing balances by fund</h2>
+<div class="scroll"><table id="reviewBalances">
+  <thead><tr><th>Fund</th><th class="num">Balance B/F</th><th class="num">Actual income</th><th class="num">Actual expenses</th><th class="num">Transfers (net)</th><th class="num">Closing balance</th><th class="num">Budgeted 31 Dec</th></tr></thead>
+  <tbody>{% for r in d.rows %}<tr><td>{{ r.dept.name }}</td><td class="num">{{ r.opening|money_acct:0 }}</td><td class="num">{{ r.income|money_acct:0 }}</td><td class="num">{{ r.expense|money_acct:0 }}</td><td class="num">{{ r.transfers|money_acct:0 }}</td><td class="num {% if r.closing < 0 %}neg{% endif %}">{{ r.closing|money_acct:0 }}</td><td class="num muted">{{ r.budgeted_closing|money_acct:0 }}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td>Total</td><td class="num">{{ t.opening|money_acct:0 }}</td><td class="num">{{ t.income|money_acct:0 }}</td><td class="num">{{ t.expense|money_acct:0 }}</td><td class="num">{{ t.transfers|money_acct:0 }}</td><td class="num">{{ t.closing|money_acct:0 }}</td><td class="num">{{ t.budgeted_closing|money_acct:0 }}</td></tr></tfoot>
+</table></div>
+<p class="note">Closing balance = B/F + income − expenses + transfers in − transfers out.</p>
+
+{% for r in d.sub_accounts %}
+<h2>{{ r.dept.name }} by sub-account (for information)</h2>
+<table><thead><tr><th>Sub-account</th><th class="num">B/F</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Closing</th></tr></thead>
+  <tbody>{% for c in r.children %}<tr><td>{{ c.department.name }}</td><td class="num">{{ c.opening|money_acct:0 }}</td><td class="num">{{ c.receipts|money_acct:0 }}</td><td class="num">{{ c.expenses|money_acct:0 }}</td><td class="num {% if c.closing < 0 %}neg{% endif %}">{{ c.closing|money_acct:0 }}</td></tr>{% endfor %}</tbody></table>
+{% endfor %}
+
+{% if d.monthly %}
+<h2>{{ d.monthly.dept.name }}: month by month</h2>
+<table id="reviewMonthly"><thead><tr><th>Month</th><th class="num">Budgeted</th><th class="num">Actual</th><th class="num">Difference</th></tr></thead>
+  <tbody>{% for m in d.monthly.rows %}<tr><td>{{ m.month }}</td><td class="num">{{ m.budget|money_acct:0 }}</td><td class="num">{{ m.actual|money_acct:0 }}</td><td class="num {% if m.diff < 0 %}neg{% endif %}">{{ m.diff|money_acct:0 }}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><td>Total</td><td class="num">{{ d.monthly.budget|money_acct:0 }}</td><td class="num">{{ d.monthly.actual|money_acct:0 }}</td><td class="num">{{ d.monthly.diff|money_acct:0 }}</td></tr></tfoot></table>
+{% endif %}
+
+<h2>Key takeaways</h2>
+<ul class="take" id="reviewTakeaways">{% for s in d.takeaways %}<li>{{ s }}</li>{% endfor %}
+  {% for s in d.budget_year.review_notes.splitlines %}{% if s.strip %}<li>{{ s }}</li>{% endif %}{% endfor %}</ul>
+
+{% if d.budget_year.recommendations_list %}
+<h2>Recommendations</h2>
+<ul class="take" id="reviewRecommendations">{% for s in d.budget_year.recommendations_list %}<li>{{ s }}</li>{% endfor %}</ul>
+{% endif %}

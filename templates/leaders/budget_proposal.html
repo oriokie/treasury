@@ -16,12 +16,13 @@
 <form method="post" id="proposalForm">{% csrf_token %}
 <div class="card u-mb"><div class="bd">
 <table class="ledger compact" id="proposalLines">
-  <thead><tr><th scope="col">Line</th><th scope="col">Category</th><th scope="col">Quarter</th><th scope="col" class="num">Amount</th><th scope="col">Note</th><th scope="col"></th></tr></thead>
+  <thead><tr><th scope="col">Type</th><th scope="col">Line</th><th scope="col">Category</th><th scope="col">When</th><th scope="col" class="num">Amount</th><th scope="col">Note</th><th scope="col"></th></tr></thead>
   <tbody>
   {% for ln in lines %}{% include 'leaders/_proposal_line.html' %}{% endfor %}
   {% with ln=None %}{% include 'leaders/_proposal_line.html' %}{% endwith %}
   </tbody>
-  <tfoot><tr><th colspan="3">Total</th><th class="num mono" id="proposalTotal">{{ p.total|money }}</th><th colspan="2"></th></tr></tfoot>
+  <tfoot><tr><th colspan="4">Total expenses</th><th class="num mono" id="proposalTotal">{{ p.total|money }}</th><th colspan="2"></th></tr>
+    <tr><th colspan="4">Total income</th><th class="num mono" id="proposalIncomeTotal">{{ p.income_total|money }}</th><th colspan="2"></th></tr></tfoot>
 </table>
 <button type="button" class="btn btn-ghost btn-sm u-mt" id="addLine">Add a line</button>
 <div class="form-row u-mt"><label for="propNote">Note to the treasurer</label>
@@ -35,9 +36,10 @@
 {% else %}
 <div class="card u-mb"><div class="bd">
 <table class="ledger compact" id="proposalLines">
-  <thead><tr><th scope="col">Line</th><th scope="col">Category</th><th scope="col">Quarter</th><th scope="col" class="num">Amount</th><th scope="col">Note</th></tr></thead>
-  <tbody>{% for ln in lines %}<tr><td>{{ ln.name }}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.quarter|default:"—" }}</td><td class="num mono">{{ ln.amount|money }}</td><td class="muted">{{ ln.note }}</td></tr>{% endfor %}</tbody>
-  <tfoot><tr><th colspan="3">Total</th><th class="num mono">{{ p.total|money }}</th><th></th></tr></tfoot>
+  <thead><tr><th scope="col">Type</th><th scope="col">Line</th><th scope="col">Category</th><th scope="col">When</th><th scope="col" class="num">Amount</th><th scope="col">Note</th></tr></thead>
+  <tbody>{% for ln in lines %}<tr><td>{{ ln.get_kind_display }}</td><td>{{ ln.name }}</td><td>{{ ln.category|default:"—" }}</td><td>{{ ln.when_label }}</td><td class="num mono">{{ ln.amount|money }}</td><td class="muted">{{ ln.note }}</td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th colspan="4">Total expenses</th><th class="num mono">{{ p.total|money }}</th><th></th></tr>
+    {% if p.income_total %}<tr><th colspan="4">Total income</th><th class="num mono">{{ p.income_total|money }}</th><th></th></tr>{% endif %}</tfoot>
 </table>
 </div></div>
 <form method="post" class="btn-row">{% csrf_token %}
@@ -58,10 +60,14 @@
   const total=document.getElementById("proposalTotal");
   if(!body||!add) return;
   const blank=body.lastElementChild.cloneNode(true);
-  function sum(){ let t=0; body.querySelectorAll('input[name=line_amount]').forEach(i=>{ const v=parseFloat((i.value||"").replace(/,/g,"")); if(!isNaN(v)) t+=v; });
-    total.textContent=t.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  const itotal=document.getElementById("proposalIncomeTotal");
+  function sum(){ let t=0, ti=0; body.querySelectorAll('tr').forEach(tr=>{ const i=tr.querySelector('input[name=line_amount]'); if(!i) return;
+      const v=parseFloat((i.value||"").replace(/,/g,"")); if(isNaN(v)) return;
+      const k=tr.querySelector('select[name=line_kind]'); if(k && k.value==="INCOME") ti+=v; else t+=v; });
+    const f=x=>x.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+    total.textContent=f(t); if(itotal) itotal.textContent=f(ti); }
   add.addEventListener("click",()=>{ body.appendChild(blank.cloneNode(true)); });
-  body.addEventListener("input",sum);
+  body.addEventListener("input",sum); body.addEventListener("change",sum);
   body.addEventListener("click",e=>{ if(e.target.classList.contains("rm-line")){ e.target.closest("tr").remove(); sum(); } });
 })();
 </script>

@@ -16,9 +16,12 @@ class DevelopmentGroupAdmin(admin.ModelAdmin):
     list_filter = ("active",)
     search_fields = ("number", "name")
 
-from .models import Budget, BudgetLine
+from .models import Budget, BudgetLine, BudgetIncomeLine, BudgetYear, BudgetRevision
 admin.site.register(Budget)
 admin.site.register(BudgetLine)
+admin.site.register(BudgetIncomeLine)
+admin.site.register(BudgetYear)
+admin.site.register(BudgetRevision)
 
 
 from .models import DepartmentLeadership
