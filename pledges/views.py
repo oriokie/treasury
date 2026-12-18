@@ -1132,10 +1132,14 @@ class PublicPledgeView(View):
                                  "accepted automatically.",
                        link=f"/pledges/{pledge.pk}/")
             else:
+                from pledges.services.approval import may_approve
+                # whoever may approve this pledge: the treasurers and the
+                # leaders of the fund it was made to
                 notify("pledge", f"New member pledge submitted by {name} "
                                  f"(KES {amount:,.0f} to {campaign.name}) — "
                                  "review needed.",
-                       link="/pledges/list/?status=DRAFT")
+                       link="/pledges/list/?status=DRAFT",
+                       audience=lambda u: may_approve(u, pledge))
         except Exception:
             from core.utils import log_exception as _lx; _lx('pledges/views.py')
             pass
