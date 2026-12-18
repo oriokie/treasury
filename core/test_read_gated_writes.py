@@ -36,6 +36,10 @@ REVIEWED = {
     "reports.views.budget_docs.BudgetReviewView":
         "post() saves only the review's notes and recommendations text, and "
         "refuses unless roles.can_approve (Treasurer); never a financial figure.",
+    "reports.views.budget_docs.BudgetEstimatesView":
+        "post() refuses unless roles.can_approve (Treasurer), and refuses when next "
+        "year's budget is approved; it only copies this year's budget lines into "
+        "next year's draft budget.",
     "assets.views.DepreciationRunsView":
         "post() refuses unless roles.can_approve (Treasurer) before any action.",
     "core.intelligence_views.InsightStatusView":

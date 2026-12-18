@@ -94,6 +94,14 @@ class Department(models.Model):
         blank=True,
         help_text="Annual goal for the paired Trust offering fund — tracked "
                   "independently of this fund's expense goal.")
+    budget_under = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="budgeted_funds",
+        help_text="Optional, for budgeting only. A top-level fund whose plan "
+                  "belongs to another fund's budget: its income, expenses and "
+                  "balance are counted in that fund on the budget page, budget "
+                  "document, budget vs actual, review and estimates. Collections, "
+                  "expenses and every other report are unchanged.")
     children_in_expenses = models.BooleanField(
         default=False,
         help_text="For a parent fund: if on, its sub-accounts can be charged "
@@ -250,6 +258,26 @@ def _trailing_number(name):
     import re
     m = re.search(r"(\d+)\s*$", (name or "").strip())
     return int(m.group(1)) if m else None
+
+
+def budget_owner_map(depts=None):
+    """{department_id: id of the fund it is budgeted in}.
+
+    Budgets are made for top-level funds only: a sub-account always counts in
+    its parent. A top-level fund with ``budget_under`` set counts in that fund
+    instead (one hop; the form refuses chains, and a stray chain stops at the
+    first hop rather than looping). Pass ``depts`` (any iterable of
+    Departments) to avoid a query."""
+    if depts is None:
+        depts = Department.objects.all()
+    depts = list(depts)
+    by_id = {d.id: d for d in depts}
+    out = {}
+    for d in depts:
+        top = d.parent_id or d.id
+        t = by_id.get(top)
+        out[d.id] = (t.budget_under_id or top) if t is not None else top
+    return out
 
 
 def numbered_subgroup_parent_map():

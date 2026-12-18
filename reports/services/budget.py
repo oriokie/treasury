@@ -109,13 +109,14 @@ def period_range(year, period="ANNUAL", month=None, quarter=None):
     return (dt.date(year, 1, 1), dt.date(year, 12, 31), Decimal(1), str(year))
 
 
-def _actuals_by_top_department(start, end):
-    """Approved/paid expense totals rolled up to the top-level fund."""
+def _actuals_by_top_department(start, end, parent_of=None):
+    """Approved/paid expense totals rolled up to the fund each department is
+    budgeted in (its parent, or the fund it is budgeted under)."""
+    from departments.models import budget_owner_map
     eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
     base = Expense.objects.filter(eff, date__gte=start, date__lte=end)
-    parent_of = {}
-    for d in Department.objects.select_related("parent"):
-        parent_of[d.id] = (d.parent_id or d.id)
+    if parent_of is None:
+        parent_of = budget_owner_map()
     agg = {}
     for r in base.values("department_id").annotate(total=Sum("amount")):
         top = parent_of.get(r["department_id"], r["department_id"])
@@ -124,9 +125,10 @@ def _actuals_by_top_department(start, end):
 
 
 def _receipts_by_top_department(start, end, parent_of=None):
+    from departments.models import budget_owner_map
     from reports.services.balances import receipts_by_department
     if parent_of is None:
-        parent_of = {d.id: (d.parent_id or d.id) for d in Department.objects.all()}
+        parent_of = budget_owner_map()
     agg = {}
     for did, v in receipts_by_department(start, end).items():
         top = parent_of.get(did, did)
@@ -150,12 +152,15 @@ def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None,
     from reports.services.budget_plan import fund_plan
     start, end, frac, label = period_range(year, period, month, quarter)
     m0, m1 = start.month - 1, end.month
-    actuals = _actuals_by_top_department(start, end)
-    receipts = _receipts_by_top_department(start, end)
-    qs = Department.objects.filter(active=True, parent__isnull=True)
-    if not include_trust:
-        qs = qs.filter(is_trust=False)
-    top_depts = list(qs)
+    from departments.models import budget_owner_map
+    all_depts = list(Department.objects.all())
+    owner = budget_owner_map(all_depts)
+    actuals = _actuals_by_top_department(start, end, owner)
+    receipts = _receipts_by_top_department(start, end, owner)
+    # one row per fund that has its own budget: top-level, not budgeted under another
+    top_depts = sorted((d for d in all_depts if d.active and not d.parent_id
+                        and not d.budget_under_id
+                        and (include_trust or not d.is_trust)), key=lambda d: d.name)
     annual_by_dept = budget_amounts_bulk(year, top_depts)
     planned = {r["dept"].id: r for r in fund_plan(year, with_bf=False, sort=False)["rows"]}
     rows = []

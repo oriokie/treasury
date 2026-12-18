@@ -89,6 +89,7 @@ urlpatterns = [
     path("budget-board/", views.BudgetBoardReportView.as_view(), name="report_budget_board"),
     path("budget-document/", views.BudgetDocumentView.as_view(), name="report_budget_document"),
     path("budget-review/", views.BudgetReviewView.as_view(), name="report_budget_review"),
+    path("budget-estimates/", views.BudgetEstimatesView.as_view(), name="report_budget_estimates"),
     path("daily/", views.DailySummaryView.as_view(), name="report_daily"),
     path("weekly/", views.WeeklySummaryView.as_view(), name="report_weekly"),
     path("cash-flow/", views.CashFlowView.as_view(), name="report_cash_flow"),

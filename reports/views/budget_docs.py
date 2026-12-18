@@ -40,7 +40,6 @@ def _is_treasurer(user):
 # ---------------------------------------------------------------------------
 
 def budget_document_context(year):
-    from reports.services.balances import department_summary
     plan = bp.fund_plan(year)
     by = BudgetYear.objects.filter(year=year).first()
     lcb = lcb_fund()
@@ -48,8 +47,7 @@ def budget_document_context(year):
     lcb_lines = bp.rolled_up_lines(plan, lcb_top.id) if lcb_top else []
 
     # last year's actuals beside this year's plan
-    prev = {r["department"].id: r for r in department_summary(
-        _dt.date(year - 1, 1, 1), _dt.date(year - 1, 12, 31))}
+    prev = bp.actuals_by_home(_dt.date(year - 1, 1, 1), _dt.date(year - 1, 12, 31))
     compare = []
     for r in plan["rows"]:
         a = prev.get(r["dept"].id)
@@ -278,3 +276,90 @@ def budget_review_xlsx(ctx):
 
 def _p(v):
     return round(float(v), 1) if v is not None else ""
+
+
+# ---------------------------------------------------------------------------
+# Next year's estimates, from this year
+# ---------------------------------------------------------------------------
+
+class BudgetEstimatesView(ReportAccessMixin, TemplateView):
+    """Each fund's figures for this year (budget, actual so far, expected
+    outturn) beside last year's actuals, with a suggested estimate for next
+    year: the sheet the committee starts next year's budget from."""
+    template_name = "reports/budget_estimates.html"
+
+    def get(self, request, *args, **kwargs):
+        from ..services.budget_estimates import budget_estimates
+        year = _year(request)
+        try:
+            as_at = _dt.date.fromisoformat(request.GET.get("as_at") or "")
+        except ValueError:
+            as_at = None
+        d = budget_estimates(year, as_at)
+        ctx = {"d": d, "t": d["totals"], "year": year, "years": _years(),
+               "church": SiteConfig.get().church_name,
+               "can_edit": _is_treasurer(request.user)}
+        if request.GET.get("export") == "xlsx":
+            return budget_estimates_xlsx(ctx)
+        return self.render_to_response(ctx)
+
+    def post(self, request, *args, **kwargs):
+        from django.urls import reverse
+        from ..services.budget_estimates import start_next_year
+        year = _year(request)
+        nby = BudgetYear.objects.filter(year=year + 1).first()
+        if not _is_treasurer(request.user):
+            messages.error(request, "Only a treasurer can start next year's budget.")
+        elif nby and nby.is_approved:
+            messages.error(request, f"The {year + 1} budget is already approved. Change it "
+                                    f"fund by fund, so each change is recorded as a revision.")
+        elif request.POST.get("action") == "start_next":
+            funds, lines = start_next_year(year, request.user)
+            if funds:
+                messages.success(request, f"Started {funds} fund budget(s) for {year + 1} with "
+                                          f"{lines} line(s) copied from {year}. Adjust them "
+                                          f"against the suggested estimates.")
+            else:
+                messages.info(request, f"Nothing to copy: every fund with {year} lines "
+                                       f"already has {year + 1} lines.")
+        return redirect(reverse("report_budget_estimates") + f"?year={year}")
+
+
+def budget_estimates_xlsx(ctx):
+    import openpyxl
+    d, t, church = ctx["d"], ctx["t"], ctx["church"]
+    y, ny = d["year"], d["next_year"]
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    basis = {"actual": "Actual", "plan": "Actual + plan", "pace": "Pace so far"}
+    _xl_sheet(wb, f"Estimates {ny}",
+              ["Fund", f"{y - 1} actual income", f"{y} budget income", f"{y} actual income",
+               f"{y} expected income", f"{ny} suggested income",
+               f"{y - 1} actual expenses", f"{y} budget expenses", f"{y} actual expenses",
+               f"{y} expected expenses", f"{ny} suggested expenses",
+               f"B/F 1 Jan {ny}", f"{ny} balance at suggestions", "Outturn basis"],
+              [[r["dept"].name, r["prev_income"], r["budget_income"], r["actual_income"],
+                r["outturn_income"], r["suggest_income"], r["prev_expense"],
+                r["budget_expense"], r["actual_expense"], r["outturn_expense"],
+                r["suggest_expense"], r["bf_next"], r["suggest_balance"],
+                basis[r["basis"]]] for r in d["rows"]],
+              church, f"Estimates for {ny} from {y}, as at {d['as_at']:%d %b %Y}",
+              total=["TOTAL", t["prev_income"], t["budget_income"], t["actual_income"],
+                     t["outturn_income"], t["suggest_income"], t["prev_expense"],
+                     t["budget_expense"], t["actual_expense"], t["outturn_expense"],
+                     t["suggest_expense"], t["bf_next"], t["suggest_balance"], ""])
+    lines = []
+    for r in d["rows"]:
+        for kind, key in (("Income", "income_lines"), ("Expense", "expense_lines")):
+            for it in r[key]:
+                lines.append([r["dept"].name, kind, it["line"].name, it["line"].when_label,
+                              it["line"].amount, None])
+    _xl_sheet(wb, f"{y} lines", ["Fund", "Type", "Line", "When", f"{y} amount",
+                                 f"{ny} estimate (fill in)"],
+              lines, church, f"{y} budget lines, to estimate {ny} line by line", money_from=4)
+    buf = io.BytesIO()
+    wb.save(buf)
+    resp = HttpResponse(buf.getvalue(), content_type=(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    resp["Content-Disposition"] = f'attachment; filename="budget_estimates_{ny}.xlsx"'
+    return resp

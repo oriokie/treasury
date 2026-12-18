@@ -8,7 +8,7 @@ class DepartmentForm(StyledFormMixin, forms.ModelForm):
         model = Department
         fields = ["name", "parent", "fund_type", "category", "opening_balance",
                   "children_in_expenses", "show_in_expenses", "collection_only",
-                  "income_account"]
+                  "income_account", "budget_under"]
         # 'active' is derived from lifecycle status on save; use the close/reopen
         # workflow (not this form) to change whether the account is open.
 
@@ -21,6 +21,18 @@ class DepartmentForm(StyledFormMixin, forms.ModelForm):
         self.fields["parent"].queryset = qs
         self.fields["parent"].required = False
         self.fields["parent"].empty_label = "— none (top-level fund) —"
+
+        # budgeting home: another top-level fund that is not itself budgeted
+        # under someone else (one hop, so the budget never loops)
+        bq = Department.objects.filter(parent__isnull=True, budget_under__isnull=True,
+                                       active=True)
+        if self.instance and self.instance.pk:
+            bq = bq.exclude(pk=self.instance.pk)
+        f = self.fields["budget_under"]
+        f.queryset = bq.order_by("name")
+        f.required = False
+        f.label = "Budget under (optional)"
+        f.empty_label = "— its own budget —"
 
         # `opening_balance` is the FOUNDING figure — what this fund held on the
         # day the church started using this system. It is NOT a yearly opening:
@@ -55,6 +67,22 @@ class DepartmentForm(StyledFormMixin, forms.ModelForm):
                 "leave it alone; it locks automatically the first time a year is "
                 "closed.")
         self._style()
+
+    def clean(self):
+        data = super().clean()
+        under = data.get("budget_under")
+        if under is not None:
+            if data.get("parent"):
+                self.add_error("budget_under",
+                    "A sub-account is always budgeted with its parent fund. "
+                    "Set this on the parent instead.")
+            elif self.instance.pk and self.instance.budgeted_funds.exists():
+                names = ", ".join(self.instance.budgeted_funds
+                                  .values_list("name", flat=True)[:3])
+                self.add_error("budget_under",
+                    f"Other funds are budgeted under this one ({names}). Move "
+                    f"them first, so a budget never sits two funds deep.")
+        return data
 
 
 class DevelopmentGroupForm(StyledFormMixin, forms.ModelForm):

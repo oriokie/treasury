@@ -548,3 +548,171 @@ class ReviewFixTests(PlanFixture):
         inc = BudgetIncomeLine.objects.get(name="Camp fees")
         self.assertEqual(inc.month_amounts()[6:9], [D(100)] * 3)
         self.assertEqual(sum(inc.month_amounts()[:6]), 0)
+
+
+class MainFundsOnlyTests(PlanFixture):
+    """Budgets are for main funds: sub-accounts count in their parent, and a
+    fund can be set to be budgeted under another fund."""
+
+    def setUp(self):
+        super().setUp()
+        self.potluck = Department.objects.create(name="Potluck", parent=self.youth,
+                                                 fund_type="LOCAL", category="MINISTRY")
+        self.mg = Department.objects.create(name="Master Guide", fund_type="LOCAL",
+                                            category="MINISTRY", budget_under=self.youth,
+                                            opening_balance=D("1000"))
+
+    def test_budget_page_lists_main_funds_only(self):
+        r = self.client.get(reverse("budget"), {"year": Y})
+        names = [row["d"].name for row in r.context["rows"]]
+        self.assertIn("Youth", names)
+        self.assertNotIn("Potluck", names)
+        self.assertNotIn("Master Guide", names)
+        self.assertContains(r, "also budgets Master Guide")
+
+    def test_plan_counts_sub_accounts_and_budget_under_in_the_main_fund(self):
+        from reports.services.budget_plan import fund_plan
+        self.expense(Budget.objects.create(year=Y, department=self.potluck), "Food", self.m(mar=500))
+        self.income(Budget.objects.create(year=Y, department=self.mg), "Dues", self.m(jun=300))
+        rows = {r["dept"].name: r for r in fund_plan(Y)["rows"]}
+        self.assertNotIn("Potluck", rows)
+        self.assertNotIn("Master Guide", rows)
+        self.assertEqual(rows["Youth"]["expense_total"], D(500))
+        self.assertEqual(rows["Youth"]["income_total"], D(300))
+        self.assertEqual(rows["Youth"]["bf"], D("34316"))   # 33,316 + Master Guide's 1,000
+        self.assertEqual([d.name for d in rows["Youth"]["folded"]], ["Master Guide"])
+
+    def test_sub_fund_breakdown_redirects_to_its_main_fund(self):
+        for d in (self.potluck, self.mg):
+            r = self.client.get(reverse("budget_lines", args=[d.id]), {"year": Y})
+            self.assertRedirects(r, reverse("budget_lines", args=[self.youth.id]) + f"?year={Y}",
+                                 fetch_redirect_response=False)
+        r = self.client.post(reverse("budget_lines", args=[self.potluck.id]),
+                             {"year": Y, "action": "add", "kind": "expense", "name": "X",
+                              "schedule": "once", "month": 1, "amount": "10"})
+        self.assertFalse(BudgetLine.objects.filter(name="X").exists())
+
+    def test_main_fund_page_shows_and_adopts_lines_entered_on_sub_funds(self):
+        pb = Budget.objects.create(year=Y, department=self.potluck)
+        self.expense(pb, "Food", self.m(mar=500))
+        r = self.client.get(reverse("budget_lines", args=[self.youth.id]), {"year": Y})
+        self.assertContains(r, "foldedSection")
+        self.assertEqual(r.context["expense_total"], D(500))
+        self.client.post(reverse("budget_lines", args=[self.youth.id]),
+                         {"year": Y, "action": "adopt_folded"})
+        self.assertEqual(list(self.yb.lines.values_list("name", flat=True)), ["Food"])
+        self.yb.refresh_from_db()
+        self.assertEqual(self.yb.amount, D(500))
+
+    def test_budget_vs_actual_rolls_actuals_into_the_main_fund(self):
+        from reports.services import budget as bs
+        Expense.objects.create(date=dt.date(Y, 2, 10), department=self.mg, description="Badges",
+                               amount=D(400), category="OTHER", status=Expense.Status.PAID,
+                               recorded_by=self.tr)
+        self.expense(self.yb, "Camp", self.m(feb=1000))
+        d = bs.budget_vs_actual(Y, "MONTH", month=2)
+        names = [r["department"].name for r in d["rows"]]
+        self.assertNotIn("Master Guide", names)
+        row = next(r for r in d["rows"] if r["department"] == self.youth)
+        self.assertEqual(row["actual"], D(400))
+
+    def test_review_adds_budget_under_fund_into_main_fund(self):
+        from reports.services.budget_plan import budget_review
+        Expense.objects.create(date=dt.date(Y, 2, 10), department=self.mg, description="Badges",
+                               amount=D(400), category="OTHER", status=Expense.Status.PAID,
+                               recorded_by=self.tr)
+        self.expense(self.yb, "Camp", self.m(feb=1000))
+        d = budget_review(Y, dt.date(Y, 3, 31))
+        names = [r["dept"].name for r in d["rows"]]
+        self.assertNotIn("Master Guide", names)
+        row = next(r for r in d["rows"] if r["dept"] == self.youth)
+        self.assertEqual(row["expense"], D(400))
+        self.assertIn("Master Guide", [c["department"].name for c in row["children"]])
+
+    def test_template_import_puts_sub_account_lines_on_the_parent(self):
+        import io
+        import openpyxl
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Budget lines"
+        ws.append(["Department", "Type", "Line item", "Category", "Funded by", "Amount"])
+        ws.append(["Potluck", "Expense", "Food", "", "", 900])
+        buf = io.BytesIO()
+        wb.save(buf)
+        self.client.post(reverse("bulk_fund_import"), {
+            "year": Y, "kind": "lines", "file": SimpleUploadedFile("b.xlsx", buf.getvalue())})
+        plan = self.client.session["bulk_line_plan"]
+        self.assertEqual(plan["lines"][0]["dept_id"], self.youth.id)
+
+    def test_form_refuses_budget_under_on_a_sub_account_and_chains(self):
+        from departments.forms import DepartmentForm
+        base = {"name": "Potluck", "parent": self.youth.id, "fund_type": "LOCAL",
+                "category": "MINISTRY", "opening_balance": "0", "show_in_expenses": "on",
+                "budget_under": self.lcb.id}
+        f = DepartmentForm(data=base, instance=self.potluck)
+        self.assertFalse(f.is_valid())
+        self.assertIn("budget_under", f.errors)
+        # Youth has Master Guide under it, so Youth can't go under another fund
+        f = DepartmentForm(data={**base, "name": "Youth", "parent": "",
+                                 "opening_balance": "33316"}, instance=self.youth)
+        self.assertFalse(f.is_valid())
+        self.assertIn("budget_under", f.errors)
+        # a fund that is budgeted under another isn't offered as a home
+        f = DepartmentForm(instance=self.lcb)
+        self.assertNotIn(self.mg, list(f.fields["budget_under"].queryset))
+
+
+class EstimatesTests(PlanFixture):
+    def test_outturn_is_actual_so_far_plus_the_plan_for_the_rest(self):
+        from reports.services.budget_estimates import budget_estimates
+        self.income(self.tb, "Tithe", [D(1000)] * 12)
+        Transaction.objects.create(date=dt.date(Y, 3, 5), channel="CASH", direction="CREDIT",
+                                   amount=D(2500), department=self.trust,
+                                   allocation_status="MANUAL", confirmed=True)
+        d = budget_estimates(Y, dt.date(Y, 6, 30))
+        row = next(r for r in d["rows"] if r["dept"] == self.trust)
+        self.assertEqual(row["basis"], "plan")
+        self.assertEqual(row["outturn_income"], D(2500 + 6000))
+        self.assertEqual(row["suggest_income"], D(9000))   # 8,500 to the nearest 1,000 (half up)
+        self.assertEqual(d["next_year"], Y + 1)
+
+    def test_fund_without_a_plan_is_scaled_up_from_its_pace(self):
+        from reports.services.budget_estimates import budget_estimates
+        Expense.objects.create(date=dt.date(Y, 2, 10), department=self.lcb, description="Fuel",
+                               amount=D(5000), category="OTHER", status=Expense.Status.PAID,
+                               recorded_by=self.tr)
+        Budget.objects.filter(department=self.lcb).delete()
+        d = budget_estimates(Y, dt.date(Y, 12, 31))
+        row = next(r for r in d["rows"] if r["dept"] == self.lcb)
+        self.assertEqual(row["basis"], "actual")
+        self.assertEqual(row["outturn_expense"], D(5000))
+        self.assertEqual(row["bf_next"], D("42391") - D(5000))
+
+    def test_page_renders_and_exports(self):
+        self.income(self.tb, "Tithe", [D(1000)] * 12)
+        self.expense(self.yb, "Camp", self.m(dec=126000))
+        r = self.client.get(reverse("report_budget_estimates"), {"year": Y})
+        self.assertContains(r, f"Estimates for {Y + 1}")
+        self.assertContains(r, "estIncomeTable")
+        x = self.client.get(reverse("report_budget_estimates"), {"year": Y, "export": "xlsx"})
+        self.assertEqual(x.status_code, 200)
+        self.assertIn("spreadsheetml", x["Content-Type"])
+
+    def test_start_next_year_copies_lines_once(self):
+        self.expense(self.yb, "Camp", self.m(dec=126000))
+        self.income(self.yb, "Registration", self.m(jan=24000))
+        url = reverse("report_budget_estimates")
+        self.client.post(url, {"year": Y, "action": "start_next"})
+        nb = Budget.objects.get(year=Y + 1, department=self.youth)
+        self.assertEqual(nb.lines.get().month_amounts()[11], D(126000))
+        self.assertEqual(nb.amount, D(126000))
+        self.assertEqual(nb.income_lines.count(), 1)
+        self.client.post(url, {"year": Y, "action": "start_next"})
+        self.assertEqual(nb.lines.count(), 1)
+
+    def test_start_next_year_refused_when_next_year_is_approved(self):
+        self.expense(self.yb, "Camp", self.m(dec=126000))
+        BudgetYear.objects.create(year=Y + 1, status="APPROVED")
+        self.client.post(reverse("report_budget_estimates"), {"year": Y, "action": "start_next"})
+        self.assertFalse(Budget.objects.filter(year=Y + 1, department=self.youth).exists())

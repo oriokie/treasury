@@ -11,6 +11,7 @@
   <a class="btn btn-sm" id="budgetDocumentLink" href="{% url 'report_budget_document' %}?year={{ year }}">📄 Budget document</a>
   <a class="btn btn-sm btn-ghost" id="budgetApprovalLink" href="{% url 'budget_year' year %}">✔ Approval &amp; text</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'report_budget_review' %}?year={{ year }}">📊 Budget review</a>
+  <a class="btn btn-sm btn-ghost" id="budgetEstimatesLink" href="{% url 'report_budget_estimates' %}?year={{ year|add:'-1' }}">⇥ Estimates from {{ year|add:'-1' }}</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'report_budget_board' %}?year={{ year }}">📋 Board summary</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'budget_template_download' %}?year={{ year }}">⤓ Download template</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'bulk_fund_import' %}">⬆ Bulk import</a>
@@ -20,6 +21,8 @@
   <strong>B/F 1 Jan</strong> is what each fund brings into {{ year }}: last year's closing balance, worked out from
   everything recorded before 1 January. <strong>Projected income</strong> and <strong>projected expenses</strong> are
   the totals of the fund's breakdown lines; click a fund's “Breakdown” to add lines and say which months the money falls in.
+  Budgets are made for main funds only: a sub-account's money is counted in its parent, and a fund set to
+  “Budget under” another fund (on its edit page) is counted in that fund.
   <strong>Projected balance</strong> = B/F + income − expenses{% if any_support %} + support from other funds − support given{% endif %}.
 </div>
 
@@ -42,7 +45,7 @@
   <tbody>
   {% for r in rows %}
     <tr>
-      <td {% if r.child %}class="u-indent-2"{% endif %}>{% if r.child %}↳ {% endif %}{{ r.d.name }}</td>
+      <td>{{ r.d.name }}{% if r.sub_count or r.folded %}<div class="help u-mt-0">{% if r.sub_count %}incl. {{ r.sub_count }} sub-account{{ r.sub_count|pluralize }}{% endif %}{% if r.sub_count and r.folded %} · {% endif %}{% if r.folded %}also budgets {% for f in r.folded %}{{ f.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>{% endif %}</td>
       <td><span class="pill {% if r.d.is_trust %}pill-amber{% else %}pill-grey{% endif %}" style="opacity:.75">{% if r.d.is_trust %}Trust{% else %}Local{% endif %}</span></td>
       <td class="num mono">{{ r.opening_derived|money }}</td>
       <td class="num mono">{% if r.income %}{{ r.income|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
