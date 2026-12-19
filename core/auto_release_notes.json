@@ -62,6 +62,7 @@
   "3.56.5": "Automated patch release: Add campaign sheet members, duplicate ignore, codes share, live board.",
   "3.56.50": "Automated patch release: Register: keep bank re-posts of an M-Pesa payment and its reversal.",
   "3.56.51": "Automated patch release: Register: keep real gaps in place; match re-posts across layouts.",
+  "3.56.52": "Automated patch release: Move remaining reports/urls.py reports onto the Generic Report Engine.",
   "3.56.6": "Automated patch release covering: Add migration for SiteConfig codes-page help text; Keep codes-page phones permanently masked and show group numbers.",
   "3.56.7": "Automated patch release: Show codes-page groups from stamped gifts and ship the 16:9 live board.",
   "3.56.8": "Automated patch release: Scale the live board and add review-queue inquiry SMS.",
