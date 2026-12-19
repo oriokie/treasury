@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.50
+
+Automated patch release: Register: keep bank re-posts of an M-Pesa payment and its reversal.
+
 ## 3.56.49
 
 Automated patch release covering: Registry envelope summary: pending remittance picker and signed Excel; Open a fund's ledger on the envelope summary's Sabbath window; Add registry versions of the Collections and Envelope offering summaries; Drop the phone-layout check for the deleted board report template; Remove the Monthly Treasurer's, Tithe and Accounts-by-month reports.
