@@ -19,6 +19,7 @@ class ReportsConfig(AppConfig):
         board_sections.register_components()
         from . import board_report  # noqa: F401
         from . import asset_reports  # noqa: F401
+        from . import collection_reports  # noqa: F401
         from . import consistency_reports
         consistency_reports.register_report()
         # Intelligence-backed components + the comprehensive Treasurer's Report.

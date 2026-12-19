@@ -33,8 +33,10 @@
   <a class="report-card" href="{% url 'report_monthly' %}"><div class="rc-ic">▤</div><strong>Fund movement summary</strong><span>Opening, receipts, expenses &amp; closing per fund.</span></a>
   <a class="report-card" href="{% url 'report_offering' %}"><div class="rc-ic">▦</div><strong>Offering summary</strong><span>Each fund across the Sabbaths of the month.</span></a>
   <a class="report-card" href="{% url 'report_envelope_summary' %}"><div class="rc-ic">▦</div><strong>Envelope offering summary</strong><span>Funds across the Sabbaths, trust then local.</span></a>
+  <a class="report-card" href="{% url 'engine_report' 'envelope_summary_v2' %}"><div class="rc-ic">▦</div><strong>Envelope offering summary (registry)</strong><span>The same summary on the report registry: any period, every export, drill-down to each fund.</span></a>
   <a class="report-card" href="{% url 'report_envelope_sabbath' %}"><div class="rc-ic">✉</div><strong>Sabbath envelope statement</strong><span>Per-contributor split across funds for one Sabbath.</span></a>
   <a class="report-card" href="{% url 'report_collections_summary' %}"><div class="rc-ic">∑</div><strong>Collections summary</strong><span>Collections, trust &amp; expenditure per month.</span></a>
+  <a class="report-card" href="{% url 'engine_report' 'collections_summary_v2' %}"><div class="rc-ic">∑</div><strong>Collections summary (registry)</strong><span>The same summary on the report registry: any period, every export, drill-down to each month.</span></a>
   <a class="report-card" href="{% url 'report_collections_detail' %}"><div class="rc-ic">≣</div><strong>Collections detail</strong><span>Collections by fund for any period, with Excel download.</span></a>
 </div></section>
 

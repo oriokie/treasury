@@ -213,6 +213,11 @@ class Report:
     #: engine or any other report changing — the section data is identical, only
     #: the presentation template differs.
     html_template: Optional[str] = None
+    #: optional ``fn(today) -> (start, end)`` used when the request names no
+    #: period at all (no ?start/?end/?year/?month/?period). Without it the
+    #: shared default applies (first of this month to today); a report read by
+    #: the whole month or the year to date can say so here.
+    default_period: Optional[Callable] = None
 
     # ---- rendering pipeline ----
 
@@ -221,6 +226,11 @@ class Report:
 
     def build_context(self, request):
         if self.period_from_request:
+            if self.default_period is not None and not any(
+                    request.GET.get(k) for k in
+                    ("start", "end", "year", "month", "period")):
+                start, end = self.default_period(_dt.date.today())
+                return ReportContext.for_period(start, end, label=self.title)
             return ReportContext.from_request(request, label=self.title)
         return ReportContext(label=self.title)
 

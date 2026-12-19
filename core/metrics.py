@@ -263,6 +263,21 @@ metrics.register(Metric(
         .collections_summary_period(start, end))
 
 metrics.register(Metric(
+    "envelope_offering_summary", "Envelope offering summary", "Income",
+    "Envelope giving per fund per Sabbath over the period, trust funds then "
+    "local funds, with Sabbath column totals and fund totals. Read from "
+    "envelope lines (cash and bank envelopes); weekday giving rolls into the "
+    "coming Sabbath; numbered sub-accounts consolidate under their parent. A "
+    "whole calendar month uses that month's Saturdays, any other range every "
+    "Sabbath whose week touches it — the same figures as the Envelope "
+    "Offering Summary page for the same dates.",
+    "reports.services.envelope_reports.offering_summary_for_period",
+    inputs="start, end"),
+    lambda start=None, end=None:
+        __import__("reports.services.envelope_reports", fromlist=["x"])
+        .offering_summary_for_period(start, end))
+
+metrics.register(Metric(
     "trust_collections_monthly", "Trust collections by month", "Trust",
     "Per trust fund per calendar month over the period: collections, with "
     "column and row totals. Funds with no collection in the period are "
