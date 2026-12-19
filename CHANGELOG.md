@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.48
+
+Automated patch release: Speed up statement import, rights checks, dashboard and reports.
+
 ## 3.56.47
 
 Automated patch release covering: Budget template: main funds only in the instructions, and a 'Where funds budget' sheet; Budget: keep planned totals when moving lines, start next year per main fund, refuse budget loops; Budget: main funds only, optional 'Budget under' fund, next year's estimates report.
