@@ -15,99 +15,15 @@ from ._shared import PeriodMixin
 
 
 class ReportIndexView(ReportAccessMixin, TemplateView):
+    """Every report and report page, grouped by the job it does (from
+    reports.catalogue), with search and the user's starred reports first."""
     template_name = "reports/index.html"
 
-class MonthlyReportView(PeriodMixin, TemplateView):
-    template_name = "reports/monthly.html"
-
-    def get(self, request, *args, **kwargs):
-        start, end = self.period()
-        rows = balances.department_summary(start, end)
-        if request.GET.get("export") == "csv":
-            data = [(r["department"].name,
-                     "Trust" if r["is_trust"] else "Local",
-                     r["opening"], r["receipts"], r["expenses"], r["closing"])
-                    for r in rows]
-            return csv_response(
-                f"monthly_{start}_{end}.csv",
-                ["Fund", "Type", "Opening", "Receipts", "Expenses", "Closing"], data)
-        return super().get(request, *args, **kwargs)
-
     def get_context_data(self, **kwargs):
+        from reports import catalogue
         ctx = super().get_context_data(**kwargs)
-        rows = balances.department_summary(ctx["start"], ctx["end"])
-        ctx["rows"] = rows
-        ctx["totals"] = balances.totals(rows)
-        ctx["trust_total"], ctx["local_total"] = balances.receipts_by_type(rows)
-        return ctx
-
-class OfferingSummaryView(PeriodMixin, TemplateView):
-    template_name = "reports/offering_summary.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        data = balances.offering_summary(ctx["start"], ctx["end"])
-        ctx["sabbaths"] = data["sabbaths"]
-        ctx["rows"] = data["rows"]
-        return ctx
-
-class GroupGivingView(PeriodMixin, TemplateView):
-    template_name = "reports/by_group.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        data = balances.giving_by_group(ctx["start"], ctx["end"])
-        ctx["rows"], ctx["grand_total"] = balances.group_giving_rows(data)
-        return ctx
-
-class ExpenseReportView(PeriodMixin, TemplateView):
-    template_name = "reports/expenses.html"
-
-    def get_context_data(self, **kwargs):
-        from ..services.cash_reports import expense_analysis
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(expense_analysis(ctx["start"], ctx["end"]))
-        return ctx
-
-class IncomeExpenditureView(PeriodMixin, TemplateView):
-    template_name = "reports/income_expenditure.html"
-
-    def get_context_data(self, **kwargs):
-        from ..services.cash_reports import cash_income_expenditure
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(cash_income_expenditure(ctx["start"], ctx["end"]))
-        return ctx
-
-class CashBookView(PeriodMixin, TemplateView):
-    template_name = "reports/cashbook.html"
-
-    def get_context_data(self, **kwargs):
-        from ..services.cash_reports import cash_book
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(cash_book(ctx["start"], ctx["end"]))
-        return ctx
-
-class ReconciliationView(PeriodMixin, TemplateView):
-    template_name = "reports/reconciliation.html"
-
-    def get_context_data(self, **kwargs):
-        from ..services.cash_reports import reconciliation_summary
-        ctx = super().get_context_data(**kwargs)
-        ctx.update(reconciliation_summary(ctx["start"], ctx["end"]))
-        return ctx
-
-class AnnualSummaryView(ReportAccessMixin, TemplateView):
-    template_name = "reports/annual.html"
-
-    def get_context_data(self, **kwargs):
-        from ..services.cash_reports import annual_summary
-        ctx = super().get_context_data(**kwargs)
-        data = annual_summary()
-        ctx["rows"] = data["rows"]
-        # historical reference years (collection / trust fund / expenditure)
-        ctx["historical"] = data["historical"]
-        ctx["season_json"] = safe_json(data["season"])
-        ctx["has_season"] = data["has_season"]
+        ctx["groups"] = catalogue.for_user(self.request.user)
+        ctx["report_count"] = sum(len(g["items"]) for g in ctx["groups"])
         return ctx
 
 class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
@@ -298,78 +214,3 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
         messages.success(request, f"Imported {n} monthly record(s) across "
                                   f"{len(years)} year(s). Yearly totals updated.")
         return redirect("historical_manage")
-
-
-from reports.services.audit_trail import _audit_trace  # noqa: E402,F401
-
-
-class AuditLogView(ReportAccessMixin, TemplateView):
-    template_name = "reports/audit.html"
-
-    def _models(self):
-        from reports.services.audit_trail import audit_models
-        return audit_models()
-
-    def _collect(self, request, cap=1500):
-        import datetime as dt
-        from reports.services.audit_trail import audit_trail
-
-        def _date(name):
-            raw = request.GET.get(name)
-            try:
-                return dt.date.fromisoformat(raw) if raw else None
-            except ValueError:
-                return None
-        d = audit_trail(_date("start"), _date("end"),
-                        model=request.GET.get("model", ""),
-                        user=request.GET.get("user", ""),
-                        change_type=request.GET.get("type", ""),
-                        q=request.GET.get("q", ""), cap=cap)
-        return d["records"], d["users"]
-
-    def get(self, request, *args, **kwargs):
-        records, users = self._collect(request)
-        if request.GET.get("export") == "csv":
-            from reports.exports import csv_response
-            header = ["When", "Record type", "Record ID", "Reference", "Amount",
-                      "Change", "By", "Detail"]
-            rows = [[r["when"].strftime("%Y-%m-%d %H:%M:%S"), r["model"],
-                     r["pk"] or "", r["ref"], r["amount"] if r["amount"] is not None else "",
-                     r["type"], r["user"], r["obj"]] for r in records]
-            return csv_response("audit_log.csv", header, rows)
-
-        from django.core.paginator import Paginator
-        paginator = Paginator(records, 50)
-        page = paginator.get_page(request.GET.get("page"))
-        ctx = self.get_context_data(**kwargs)
-        ctx.update({
-            "page_obj": page, "records": page.object_list,
-            "total": paginator.count,
-            "models": list(self._models().keys()), "users": users,
-            "f": {"model": request.GET.get("model", ""),
-                  "user": request.GET.get("user", ""),
-                  "type": request.GET.get("type", ""),
-                  "q": request.GET.get("q", ""),
-                  "start": request.GET.get("start", ""),
-                  "end": request.GET.get("end", "")},
-            "querystring": _qs_without(request, "page"),
-        })
-        return self.render_to_response(ctx)
-
-def _qs_without(request, *drop):
-    from urllib.parse import urlencode
-    items = [(k, v) for k, v in request.GET.items() if k not in drop and v]
-    return urlencode(items)
-
-class MemberStatementView(PeriodMixin, TemplateView):
-    template_name = "reports/member_statement.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        member = get_object_or_404(Member, pk=kwargs["pk"])
-        # The same statement the member sees in the portal (D5): one service,
-        # one template partial.
-        from reports.services.member_giving import statement
-        st = statement(member, ctx["start"], ctx["end"])
-        ctx.update({"member": member, "st": st, "rows": st["by_fund"], "total": st["total"]})
-        return ctx
