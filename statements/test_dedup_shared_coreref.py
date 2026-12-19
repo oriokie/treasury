@@ -46,8 +46,9 @@ class DedupKeyTests(TestCase):
     def test_shared_core_ref_but_unique_receipts_get_distinct_keys(self):
         keys = {dedup_key(self._row(rc, amt)) for _, rc, amt in THREE_ROWS}
         self.assertEqual(len(keys), 3, "the three real payments must not collapse")
-        # and each key is the unique receipt, not the shared bank ref
-        self.assertIn("UATKR5A7M8", keys)
+        # and each key leads with the unique receipt, not the shared bank ref
+        # (the batch's Channel REF follows it: see register._receipt_key)
+        self.assertIn(f"UATKR5A7M8~{SHARED_CHANNEL}", keys)
         self.assertNotIn(SHARED_CORE, keys)
         self.assertNotIn(SHARED_CHANNEL, keys)
 

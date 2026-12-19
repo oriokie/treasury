@@ -65,6 +65,36 @@ def core_ref_q(ref, field="core_ref"):
     return q
 
 
+def _receipt_key(row):
+    """The identity of a line that carries a genuine M-Pesa receipt, or "".
+
+    Normally that is the receipt alone: it is unique per payment. But the bank
+    also posts a payment under its OWN reference after the fact, quoting the
+    M-Pesa receipt in the narration — a late credit for a payment the C2B
+    channel missed, a second credit for one it did not, and the debit that takes
+    a wrong one back:
+
+      UL…JK~441211#tith~2547…~MPESAC2B_400222~NAME     UL…JK        100.00 Cr
+      774310:MBANKING~UL…JK 441211#tith~E CHANNELS~ENOV3  SFI47469…  100.00 Cr
+      774787:MBANKING~UL…JK 441211#tith~E CHANNELS~DEBT3  SFI4B71A…  100.00 Dr
+
+    All three quote one receipt, and the bank moved money on every one of them.
+    Keyed on the receipt alone the second credit looked like the first imported
+    twice and was dropped, so the register fell short of the bank by exactly
+    that amount from that line on. Such a re-post carries a Channel REF of its
+    own (SFI…), distinct from the receipt, which is what tells it apart; it is
+    folded into the key. A batch of several payments under one shared Channel
+    REF still keys apart, by their distinct receipts.
+    """
+    rcpt = (row.get("receipt") or "").strip().upper()
+    if not _is_mpesa_receipt(rcpt):
+        return ""
+    chan = (row.get("mpesa_ref") or "").strip().upper()
+    if chan and chan != rcpt and not _is_mpesa_receipt(chan):
+        return f"{rcpt}~{chan}"
+    return rcpt
+
+
 def dedup_key(row):
     """The bank's own unique identifier for a line.
 
@@ -104,11 +134,11 @@ def dedup_key(row):
     is_debit = bool(row.get("debit"))
     amt = (row.get("credit") or Decimal(0)) - (row.get("debit") or Decimal(0))
 
-    # 1) the unique per-payment M-Pesa receipt from the narration wins outright.
-    # It IS globally unique, so it needs no amount/narration disambiguation.
-    rcpt = (row.get("receipt") or "").strip().upper()
-    if _is_mpesa_receipt(rcpt):
-        return (f"{rcpt}|D" if is_debit else rcpt)[:80]
+    # 1) the unique per-payment M-Pesa receipt from the narration wins outright
+    # (with the bank's own posting reference when it re-posted the payment).
+    rcpt_key = _receipt_key(row)
+    if rcpt_key:
+        return (f"{rcpt_key}|D" if is_debit else rcpt_key)[:80]
 
     # 2) otherwise the bank's channel / core references (or the receipt column),
     # disambiguated by the signed amount and a short narration fingerprint so a
@@ -141,9 +171,12 @@ def dedup_key_legacy(row):
     carrying old keys.
     """
     is_debit = bool(row.get("debit"))
-    rcpt = (row.get("receipt") or "").strip().upper()
-    if _is_mpesa_receipt(rcpt):
-        return (f"{rcpt}|D" if is_debit else rcpt)[:80]
+    # Receipt lines are keyed as `dedup_key` keys them: the legacy form only
+    # ever differed for lines keyed on a bank reference. A bare-receipt legacy
+    # key would make a bank re-post of a payment look like the payment itself.
+    rcpt_key = _receipt_key(row)
+    if rcpt_key:
+        return (f"{rcpt_key}|D" if is_debit else rcpt_key)[:80]
     for key in ("mpesa_ref", "core_ref", "receipt"):
         v = (row.get(key) or "").strip().upper()
         if v:
@@ -557,6 +590,7 @@ def running(account, *, start=None, end=None, opening=None):
     if opening is None:
         opening = _opening_before(account, start)
 
+    lines = _in_bank_order(lines, opening)
     bal = opening
     rows = []
     for ln in lines:
@@ -566,6 +600,46 @@ def running(account, *, start=None, end=None, opening=None):
             drift = bal - ln.bank_balance
         rows.append({"line": ln, "running": bal, "drift": drift})
     return {"opening": opening, "rows": rows, "closing": bal}
+
+
+def _in_bank_order(lines, opening):
+    """`lines` (sorted by date, time, id) with each day's lines put back in the
+    order the bank printed them, as far as the bank's balances tell.
+
+    Within a day the register otherwise falls back on the order lines were
+    ADDED. A line imported later — one an earlier upload dropped, brought in
+    by re-importing the month — lands at the end of its day, so every line
+    between where the bank printed it and the end of that day showed a gap that
+    was not there. Here each next line is the first (by id) that keeps the
+    running balance as far from the bank's as it already was; a line that would
+    open a new gap waits while one that fits is held. Where nothing fits, or a
+    line carries no balance, the stored order stands, so a real gap still shows.
+    """
+    out, bal, drift = [], opening, None
+    i, n = 0, len(lines)
+    while i < n:
+        j = i
+        key = (lines[i].date, lines[i].occurred_at)
+        while j < n and (lines[j].date, lines[j].occurred_at) == key:
+            j += 1
+        day = lines[i:j]
+        while day:
+            pick = 0
+            first = day[0]
+            if drift is not None and first.bank_balance is not None and \
+                    bal + first.signed_amount - first.bank_balance != drift:
+                for k, ln in enumerate(day[1:], start=1):
+                    if ln.bank_balance is not None and \
+                            bal + ln.signed_amount - ln.bank_balance == drift:
+                        pick = k
+                        break
+            ln = day.pop(pick)
+            out.append(ln)
+            bal += ln.signed_amount
+            if ln.bank_balance is not None:
+                drift = bal - ln.bank_balance
+        i = j
+    return out
 
 
 def _opening_before(account, start):

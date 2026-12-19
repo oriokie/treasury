@@ -253,6 +253,33 @@ def _pick_keyword_partner(k_row, candidates):
     return None
 
 
+_POSTING_NO_RE = re.compile(r"^\d+:")
+_POSTING_CODE_RE = re.compile(r"~\s*(?:DEBT|ENOV)\d*\s*$")
+
+
+def _narration_shape(text):
+    """A narration with what differs between an entry and its reversal taken
+    out: the leading posting number ("774310:") and the trailing entry code
+    ("~ENOV3" credit, "~DEBT3" debit)."""
+    t = re.sub(r"\s+", " ", (text or "").strip().upper())
+    return _POSTING_CODE_RE.sub("", _POSTING_NO_RE.sub("", t)).strip()
+
+
+def _ref_pair_rank(rows, i, j):
+    """Sort key for two rows that share a reference: lower is the likelier
+    reversal pair. Most references in common first; then the same narration
+    once the posting number and entry code are set aside (a bank re-post is
+    undone by a debit worded like it, not by the member's own C2B line); then
+    the nearest in date, then in the file."""
+    a, b = rows[i], rows[j]
+    shared = len(_row_bank_refs(a) & _row_bank_refs(b))
+    same_shape = _narration_shape(a.get("raw_narration")) == \
+        _narration_shape(b.get("raw_narration"))
+    days = (abs((a["date"] - b["date"]).days)
+            if a.get("date") and b.get("date") else 0)
+    return (-shared, not same_shape, days, abs(i - j))
+
+
 def _reversal_row_pair_list(rows):
     """(i, j) index pairs of rows that form a reversal pair — the bank's own
     error, undone. The register's `_reversal_pairs` asks this same function.
@@ -277,18 +304,21 @@ def _reversal_row_pair_list(rows):
             buckets.setdefault(abs(amt), []).append(i)
 
     pairs, used = [], set()
-    # pass 1: a shared bank reference
+    # pass 1: a shared bank reference. One receipt can sit on several lines —
+    # the member's own C2B credit, a bank re-post of it, and the debit taking
+    # the re-post back — so every candidate pair is weighed and the closest
+    # taken first (see `_ref_pair_rank`), rather than whichever came first.
+    linked = []
     for idxs in buckets.values():
-        for i in idxs:
-            if i in used:
-                continue
-            for j in idxs:
-                if j == i or j in used:
-                    continue
+        for n, i in enumerate(idxs):
+            for j in idxs[n + 1:]:
                 if reversal_link(rows[i], rows[j]) == "ref":
-                    pairs.append((i, j))
-                    used.update((i, j))
-                    break
+                    linked.append((_ref_pair_rank(rows, i, j), i, j))
+    for _rank, i, j in sorted(linked):
+        if i in used or j in used:
+            continue
+        pairs.append((i, j))
+        used.update((i, j))
     # pass 2: a narration that says so, only when unambiguous
     for idxs in buckets.values():
         for k in idxs:
