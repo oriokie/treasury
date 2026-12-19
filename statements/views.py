@@ -24,6 +24,7 @@ class StatementListView(ReadAccessMixin, ListView):
 
 
 class StatementUploadView(DataEntryRequiredMixin, FormView):
+    right = "import_statements"
     template_name = "statements/upload.html"
     form_class = UploadForm
 

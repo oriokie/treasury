@@ -227,6 +227,7 @@ class MemberDetailView(ReadAccessMixin, DetailView):
 
 
 class MemberCreateView(DataEntryRequiredMixin, CreateView):
+    right = "manage_members"
     model = Member
     form_class = MemberForm
     template_name = "members/form.html"
@@ -249,6 +250,7 @@ class MemberPhoneAddView(DataEntryRequiredMixin, View):
     because the primary is what receipts are addressed to and changing that is
     a different decision from "she also pays from this one".
     """
+    right = "manage_members"
 
     def post(self, request, pk):
         member = get_object_or_404(Member, pk=pk)
@@ -291,6 +293,7 @@ class MemberPhoneRemoveView(DataEntryRequiredMixin, View):
     The primary number is not removable here — that is an edit to the member,
     not the withdrawal of an extra line.
     """
+    right = "manage_members"
 
     def post(self, request, pk, phone_id):
         member = get_object_or_404(Member, pk=pk)
@@ -306,6 +309,7 @@ class MemberPhoneRemoveView(DataEntryRequiredMixin, View):
 
 
 class MemberUpdateView(DataEntryRequiredMixin, UpdateView):
+    right = "manage_members"
     model = Member
     form_class = MemberForm
     template_name = "members/form.html"
@@ -404,6 +408,7 @@ class BulkMergeView(DataEntryRequiredMixin, View):
     Ambiguous ones are left for manual review — see ``merge_candidates`` for
     what makes a pair ambiguous, which is deliberately decided in that one place
     so this endpoint and the review screen cannot come to differ about it."""
+    right = "manage_members"
 
     def post(self, request):
         merged = 0
@@ -452,6 +457,7 @@ class BulkMergeView(DataEntryRequiredMixin, View):
 
 
 class MergeMembersView(DataEntryRequiredMixin, View):
+    right = "manage_members"
     def post(self, request):
         keep = get_object_or_404(Member, pk=request.POST.get("keep"))
         absorb = get_object_or_404(Member, pk=request.POST.get("absorb"))
@@ -474,6 +480,7 @@ class IgnoreDuplicateView(DataEntryRequiredMixin, View):
     Used when a flag has no same-name candidate (or the treasurer has
     confirmed the records are genuinely different people).
     """
+    right = "manage_members"
 
     def post(self, request):
         flag = get_object_or_404(
@@ -494,6 +501,7 @@ from departments.models import DevelopmentGroup
 
 class MemberBulkView(DataEntryRequiredMixin, View):
     """Bulk-edit selected members: set group, member type, or active flag."""
+    right = "manage_members"
 
     def post(self, request):
         ids = request.POST.getlist("ids")
@@ -550,6 +558,7 @@ class MemberExportView(ReadAccessMixin, View):
 class MemberImportView(DataEntryRequiredMixin, View):
     """Upload an edited members CSV. Rows with an id update that member; rows
     without an id create a new member. Matches the export columns."""
+    right = "manage_members"
     template_name = "members/import.html"
 
     def get(self, request):

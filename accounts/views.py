@@ -16,6 +16,7 @@ from core.utils import PrefPaginationMixin
 
 
 class UserListView(PrefPaginationMixin, TreasurerRequiredMixin, ListView):
+    right = "manage_profiles"
     model = User
     template_name = "accounts/user_list.html"
     context_object_name = "users"
@@ -73,6 +74,7 @@ class UserListView(PrefPaginationMixin, TreasurerRequiredMixin, ListView):
 
 
 class UserCreateView(TreasurerRequiredMixin, FormView):
+    right = "manage_profiles"
     template_name = "accounts/user_form.html"
     form_class = NewUserForm
     success_url = reverse_lazy("user_list")
@@ -100,6 +102,7 @@ class UserAccountActionView(TreasurerRequiredMixin, View):
     the account menu), and letting an admin lock/unlock or strip their own
     2FA from this panel is exactly the kind of self-permission-modification
     path a security review would flag."""
+    right = "manage_profiles"
     SELF_BLOCKED = {"lock", "unlock", "disable_2fa", "clear_lockout", "terminate_sessions"}
 
     def post(self, request, pk, action):
@@ -191,6 +194,7 @@ class UserPasswordResetView(TreasurerRequiredMixin, View):
     docs/recommendations.md for why this app doesn't send reset emails).
     Shown once, on this page, for the administrator to note down and pass to
     the user through a secure channel of their choosing."""
+    right = "manage_profiles"
     template_name = "accounts/user_password_reset.html"
 
     def get(self, request, pk):
@@ -222,6 +226,7 @@ class UserCloneView(TreasurerRequiredMixin, View):
     profiles as an existing one — never credentials (a fresh password must
     always be set explicitly). Useful when onboarding someone into a role
     that already exists (e.g. \"another Assistant like Jane\")."""
+    right = "manage_profiles"
     template_name = "accounts/user_clone.html"
 
     def get(self, request, pk):
@@ -272,6 +277,7 @@ class UserEditRoleView(TreasurerRequiredMixin, View):
     actions, which post to UserAccountActionView instead of here) on one
     page, dispatched by a hidden `form_name` field so each tab's Save button
     only touches what it owns."""
+    right = "manage_profiles"
     template_name = "accounts/user_edit.html"
 
     def get(self, request, pk):
@@ -450,11 +456,63 @@ class ProfileListView(RightRequiredMixin, View):
     permission_message = "Managing profiles requires the 'Manage profiles & users' right."
 
     def get(self, request):
-        profiles = Profile.objects.prefetch_related("users").all()
+        profiles = list(Profile.objects.prefetch_related("users").all())
+        grouped = R.grouped_rights()
+        rows = []
+        for p in profiles:
+            held = set(p.rights or []) & set(R.RIGHT_KEYS)
+            rows.append({
+                "profile": p,
+                "n": len(held),
+                "groups": [{"name": g, "on": sum(k in held for k, _ in items),
+                            "of": len(items)} for g, items in grouped],
+            })
+        # who is governed by what: a user with a profile is governed by it; a
+        # user with none by their role's defaults
+        on_profile = {u.id for p in profiles for u in p.users.all()}
+        role_only = []
+        for u in User.objects.filter(is_active=True).order_by("username"):
+            if u.id in on_profile:
+                continue
+            role_only.append({"user": u, "roles": sorted(user_roles(u)),
+                              "superuser": u.is_superuser,
+                              "n": len(R.user_rights(u))})
+        columns = ([{"name": role, "kind": "role", "rights": rights}
+                    for role, rights in R.role_defaults()]
+                   + [{"name": p.name, "kind": "profile", "id": p.id,
+                       "rights": set(p.rights or [])} for p in profiles])
+        matrix = [{"group": g, "rights": [
+                      {"key": k, "label": label,
+                       "controls": R.RIGHT_CONTROLS.get(k, ""),
+                       "cells": [k in c["rights"] for c in columns]}
+                      for k, label in items]} for g, items in grouped]
         return render(request, "accounts/profile_list.html", {
+            "rows": rows,
             "profiles": profiles,
             "n_rights": len(R.RIGHT_KEYS),
+            "role_only": role_only,
+            "columns": columns,
+            "matrix": matrix,
         })
+
+
+class ProfileCloneView(RightRequiredMixin, View):
+    """Copy a profile (its rights, not its people) under a new name, the quick
+    way to make a variation of a built-in profile."""
+    required_right = "manage_profiles"
+
+    def post(self, request, pk):
+        src = get_object_or_404(Profile, pk=pk)
+        base = f"{src.name} (copy)"[:60]
+        name, n = base, 2
+        while Profile.objects.filter(name=name).exists():
+            name = f"{src.name} (copy {n})"[:60]
+            n += 1
+        copy = Profile.objects.create(name=name, description=src.description,
+                                      rights=list(src.rights or []))
+        messages.success(request, f"Copied “{src.name}”. Rename it and choose "
+                                  f"who it applies to.")
+        return redirect("profile_edit", pk=copy.pk)
 
 
 class ProfileEditView(RightRequiredMixin, View):
@@ -469,7 +527,10 @@ class ProfileEditView(RightRequiredMixin, View):
         total_rights = sum(len(items) for _g, items in grouped)
         return render(request, "accounts/profile_form.html", {
             "profile": profile,
-            "grouped_rights": grouped,
+            "grouped_rights": [(g, [(k, label, R.RIGHT_CONTROLS.get(k, ""))
+                                    for k, label in items])
+                               for g, items in grouped],
+            "presets": [(role, sorted(rights)) for role, rights in R.role_defaults()],
             "total_rights": total_rights,
             "granted": set(profile.rights) if profile else set(),
             "all_users": User.objects.filter(is_active=True).order_by("username"),

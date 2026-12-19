@@ -704,6 +704,7 @@ class EnvelopeLedgerCreate(DataEntryRequiredMixin, View):
     autosave, not on page load, so idly opening this page never litters the
     Review Queue with empties).
     """
+    right = "count_envelopes"
     template_name = "envelopes/ledger.html"
 
     def get(self, request, pk=None):
@@ -794,6 +795,7 @@ class EnvelopeBatchAutosaveView(DataEntryRequiredMixin, View):
     EnvelopeLedgerCreate.get), replaces its rows, and returns the freshly
     revalidated row states so the grid can show red/blocked rows immediately,
     without a second round trip."""
+    right = "count_envelopes"
 
     def post(self, request):
         # Two request shapes reach this endpoint: a normal fetch() call sends
@@ -871,6 +873,7 @@ class EnvelopeBatchSubmitView(DataEntryRequiredMixin, View):
     even if the person who started it is unavailable. Validation is re-run
     server-side (never trust the client alone — the grid already blocks the
     button, but this is the authoritative gate)."""
+    right = "count_envelopes"
 
     def post(self, request, pk):
         batch = get_object_or_404(EnvelopeBatch, pk=pk)
@@ -899,6 +902,7 @@ class EnvelopeBatchDeleteDraftView(DataEntryRequiredMixin, View):
     assistant may delete any draft, not only its own creator; only while
     still editable — once submitted, a batch is only removable from the
     pipeline via Reject (an auditable decision)."""
+    right = "count_envelopes"
 
     def post(self, request, pk):
         batch = get_object_or_404(EnvelopeBatch, pk=pk)
@@ -1142,6 +1146,7 @@ class EnvelopeBatchPostView(TreasurerRequiredMixin, View):
 
 class EnvelopeTemplateView(DataEntryRequiredMixin, View):
     """Download an .xlsx template for the chosen columns, to fill in offline."""
+    right = "count_envelopes"
 
     def get(self, request):
         import io
@@ -1272,6 +1277,7 @@ def _is_group_header(header):
 
 class EnvelopeImportView(DataEntryRequiredMixin, View):
     """Upload a filled envelope template and create the envelopes."""
+    right = "count_envelopes"
     template_name = "envelopes/import.html"
 
     def get(self, request):
@@ -1948,6 +1954,7 @@ class CountSessionListView(ReadAccessMixin, ListView):
 class CountSessionCreate(DataEntryRequiredMixin, View):
     """Record a Sabbath cash count: denomination breakdown + witnesses, compared
     against the system's expected receipts for the Sabbath."""
+    right = "count_envelopes"
     template_name = "envelopes/count_form.html"
     DENOMS = [1000, 500, 200, 100, 50, 40, 20, 10, 5, 1]
 
@@ -2176,6 +2183,7 @@ class CountSessionDeleteView(DataEntryRequiredMixin, View):
     """Remove a cash count entered in error. The count is a standalone
     verification record (denominations + witness signatures) and never posts
     to the ledger, so deleting it has no accounting side effects to undo."""
+    right = "count_envelopes"
 
     def post(self, request, pk):
         from envelopes.models import CountSession

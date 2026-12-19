@@ -1208,6 +1208,7 @@ class CashEntryListView(TransactionListView):
 
 
 class CashEntryCreate(DataEntryRequiredMixin, CreateView):
+    right = "record_giving"
     model = Transaction
     form_class = CashEntryForm
     template_name = "giving/cash_form.html"
@@ -1269,6 +1270,7 @@ class CashEntryCreate(DataEntryRequiredMixin, CreateView):
 
 
 class RuleListView(DataEntryRequiredMixin, ListView):
+    right = "manage_rules"
     model = AllocationRule
     template_name = "giving/rule_list.html"
     context_object_name = "rules"
@@ -1300,6 +1302,7 @@ class RuleListView(DataEntryRequiredMixin, ListView):
 
 
 class RuleCreateView(DataEntryRequiredMixin, CreateView):
+    right = "manage_rules"
     model = AllocationRule
     form_class = RuleForm
     template_name = "giving/rule_form.html"
@@ -1316,6 +1319,7 @@ class RuleCreateView(DataEntryRequiredMixin, CreateView):
 
 
 class RuleDeleteView(TreasurerRequiredMixin, View):
+    right = "manage_rules"
     def post(self, request, pk):
         from django.shortcuts import get_object_or_404
         rule = get_object_or_404(AllocationRule, pk=pk)
@@ -1721,6 +1725,7 @@ class QueueExportView(ReadAccessMixin, View):
 class QueueImportView(DataEntryRequiredMixin, View):
     """Upload the filled queue CSV: each row's 'allocate_to_fund' (a fund name)
     allocates that transaction. Optionally remembers a rule for the reference."""
+    right = "import_statements"
     template_name = "giving/queue_import.html"
 
     def get(self, request):
@@ -1798,6 +1803,7 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
     The first POST builds a match plan and shows a confirmation screen; nothing
     is marked until the treasurer confirms.
     """
+    right = "import_statements"
     template_name = "giving/mark_processed_import.html"
     SESSION_KEY = "mark_processed_plan"
 
@@ -2558,6 +2564,7 @@ class TransactionHistoryView(ReadAccessMixin, View):
 class TransactionReverseView(TreasurerRequiredMixin, View):
     """Reverse a ledger entry (treasury never deletes — it posts a contra entry).
     Blocked inside a locked period unless an admin overrides."""
+    right = "reverse_transactions"
     def post(self, request, pk):
         from core.models import period_locked
         t = get_object_or_404(Transaction, pk=pk)
@@ -2766,6 +2773,7 @@ class SabbathConfirmQueueView(DataEntryRequiredMixin, View):
 class RuleImportView(TreasurerRequiredMixin, View):
     """Bulk-load allocation rules from a spreadsheet: reference, match type, the
     fund (or split fund) to allocate to, and optional valid-from/to dates."""
+    right = "manage_rules"
     template_name = "giving/rule_import.html"
 
     MATCH_LABELS = {
@@ -2983,6 +2991,7 @@ class CashEntryDeleteView(DataEntryRequiredMixin, View):
     sync. Split cash entries delete all their parts together. Edits still happen
     at the ledger. Guarded: only manual CASH credits that aren't reconciled,
     reversed, receipted via an envelope, or in a locked period."""
+    right = "record_giving"
 
     def post(self, request, pk):
         txn = get_object_or_404(Transaction, pk=pk)
@@ -3038,6 +3047,7 @@ class CampaignListView(ReadAccessMixin, View):
 
 
 class CampaignCreateView(DataEntryRequiredMixin, View):
+    right = "manage_campaigns"
     def post(self, request):
         from giving.models import Campaign
         from departments.models import Department
@@ -3062,6 +3072,7 @@ class CampaignMemberImportView(DataEntryRequiredMixin, View):
     """Upload the Name / Mobile / Group sheet for a campaign. Reads .xlsx or .csv
     tolerantly, skips unusable rows and reports what happened — a bad row never
     aborts the whole upload."""
+    right = "manage_campaigns"
     @staticmethod
     def _phone_cell(v):
         # a numeric phone cell arrives as int/float (e.g. 254791896792.0)
@@ -3151,6 +3162,7 @@ class CampaignTemplateView(ReadAccessMixin, View):
 class CampaignDeleteView(TreasurerRequiredMixin, View):
     """Delete a finished campaign: its member table goes; rows it allocated keep
     their group tag (campaign link is set null)."""
+    right = "manage_campaigns"
     def post(self, request, pk):
         from giving.models import Campaign
         camp = get_object_or_404(Campaign, pk=pk)
@@ -3167,6 +3179,7 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
     receipt is removed, its siblings reversed). Locked-period rows and ones
     already reversed (or that are themselves reversals) are skipped and
     counted."""
+    right = "reverse_transactions"
     def post(self, request):
         ids = request.POST.getlist("ids")
         if not ids:
@@ -3256,6 +3269,7 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
 
 class RuleEditView(DataEntryRequiredMixin, View):
     """Edit an allocation rule (reference / match type / target fund)."""
+    right = "manage_rules"
     template_name = "giving/rule_form.html"
 
     def get(self, request, pk):
@@ -3404,6 +3418,7 @@ class DevExemptionDelete(TreasurerRequiredMixin, View):
 # ===================== Allocation-rule lifecycle (#9) =======================
 class RuleArchiveView(TreasurerRequiredMixin, View):
     """Archive a single rule (soft) or, with ?action=restore, bring it back."""
+    right = "manage_rules"
     def post(self, request, pk):
         rule = get_object_or_404(AllocationRule, pk=pk)
         if request.POST.get("action") == "restore":
@@ -3419,6 +3434,7 @@ class RuleArchiveView(TreasurerRequiredMixin, View):
 
 class RuleArchiveExpiredView(TreasurerRequiredMixin, View):
     """Bulk-archive every rule whose validity window has already ended."""
+    right = "manage_rules"
     def post(self, request):
         import datetime as _d
         qs = AllocationRule.objects.filter(archived=False, valid_to__lt=_d.date.today())
@@ -3445,6 +3461,7 @@ class AllocationSettingsView(TreasurerRequiredMixin, View):
     whatever any church had configured into real patterns on the
     Development-group patterns page, which is where such things now live.
     """
+    right = "manage_rules"
     template_name = "giving/allocation_settings.html"
 
     def get(self, request):
@@ -3626,6 +3643,7 @@ class CampaignMemberAddView(DataEntryRequiredMixin, View):
     Picks from the Member register + a DevelopmentGroup; phone is required
     (autofilled from the member when known).
     """
+    right = "manage_campaigns"
 
     def post(self, request, pk):
         from departments.models import DevelopmentGroup
