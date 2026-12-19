@@ -77,3 +77,13 @@ class ChangesInNetAssetsTests(_Batch):
         ws = self.workbook("changes_net_assets_v2", start=S, end=E).active
         self.assertHeader(ws, "Line", "General net assets")
         self.assertTotal(ws, "Net assets, end", legacy["t_close"])
+
+
+class StaleMemberTests(_Batch):
+    def test_stale_member_asks_again(self):
+        self.assertPageRenders("member_statement_v2", start=S, end=E,
+                               member=999999)
+        s = self.section(self.render("member_statement_v2", start=S, end=E,
+                                     member=999999), "member_statement")
+        self.assertEqual(s.kind, "info")
+        self.assertIn("That member no longer exists", s.extra["text"])

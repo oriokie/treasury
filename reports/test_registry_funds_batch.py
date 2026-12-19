@@ -148,3 +148,21 @@ class DevGroupMembersTests(_Batch):
                            group=self.g1.id).active
         self.assertHeader(ws, "Member", "Phone", "Contributions", "Total")
         self.assertTotal(ws, "TOTAL", Decimal("200"))
+
+
+class StaleSelectionTests(_Batch):
+    """A bookmark to a fund or group that has since been deleted asks for a
+    new choice instead of raising."""
+
+    def test_stale_fund_and_group_ask_again(self):
+        for key, query, section in (
+                ("fund_ledger_v2", {"fund": 999999}, "fund_ledger_entries"),
+                ("fund_members_v2", {"fund": 999999}, "fund_members"),
+                ("dev_group_members_v2", {"group": 999999},
+                 "dev_group_member_rows")):
+            with self.subTest(key=key):
+                self.assertPageRenders(key, start=S, end=E, **query)
+                s = self.section(self.render(key, start=S, end=E, **query),
+                                 section)
+                self.assertEqual(s.kind, "info")
+                self.assertIn("no longer exists", s.extra["text"])

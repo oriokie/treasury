@@ -205,6 +205,12 @@ def group_of(filters):
     return selected("departments.DevelopmentGroup", filters.get("group"))
 
 
+#: required picker filters that name a record, and how to look each one up
+_SELECTIONS = {"fund": fund_of, "member": member_of, "group": group_of}
+_SELECTION_LABELS = {"fund": "fund", "member": "member",
+                     "group": "development group"}
+
+
 # ===========================================================================
 # MetricTable — the one generic section
 # ===========================================================================
@@ -255,15 +261,23 @@ class MetricTable(ComponentSection):
         self.requires = tuple(requires)
         self.count_labels = tuple(count_labels)
 
+    def _info(self, text):
+        return SectionData(key=self.key, title=self.title, columns=[], rows=[],
+                           kind="info", extra={"text": text})
+
     def render(self, ctx, filters):
         missing = [r for r in self.requires if not filters.get(r)]
         if missing:
-            return SectionData(
-                key=self.key, title=self.title, columns=[], rows=[],
-                kind="info", extra={"text": "Choose a "
-                                    + " and ".join(m.replace("_", " ")
-                                                   for m in missing)
-                                    + " above to see this report."})
+            return self._info("Choose a " + " and ".join(
+                m.replace("_", " ") for m in missing) + " above to see this report.")
+        # a picked fund / group / member that no longer exists (a bookmark to
+        # a deleted record) asks again rather than reaching the metric as None
+        stale = [r for r in self.requires
+                 if r in _SELECTIONS and _SELECTIONS[r](filters) is None]
+        if stale:
+            return self._info(" and ".join(
+                f"That {_SELECTION_LABELS[r]} no longer exists" for r in stale)
+                + " — choose one above to see this report.")
         kwargs = self._args(ctx, filters) if self._args else {}
         data = ctx.metric(self.metric, **kwargs)
         title = _call(self._title, data, filters)
