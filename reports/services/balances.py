@@ -320,6 +320,34 @@ def totals(rows):
     }
 
 
+def sum_columns(rows, *keys):
+    """{key: total} of the given columns over report rows — the TOTAL line of
+    the trust, remittance and conference reports."""
+    return {k: sum((r[k] for r in rows), Decimal(0)) for k in keys}
+
+
+TRUST_COLUMNS = ("collected", "remitted", "to_remit", "unreceipted",
+                 "total_liability")
+
+
+def receipts_by_type(rows):
+    """(trust, local) receipts of department_summary rows — the Monthly
+    report's two headline figures."""
+    trust = sum(r["receipts"] for r in rows if r["is_trust"])
+    local = sum(r["receipts"] for r in rows if not r["is_trust"])
+    return trust, local
+
+
+def group_giving_rows(data):
+    """giving_by_group's {group code: total} as labelled rows, largest first,
+    plus the grand total — as the By-group report lists them."""
+    from members.models import Member
+    labels = dict(Member.Group.choices)
+    rows = [{"group": labels.get(k, k), "total": v}
+            for k, v in sorted(data.items(), key=lambda x: -x[1])]
+    return rows, sum(data.values())
+
+
 def offering_summary(start=None, end=None):
     """Receipts by department x Sabbath date. Columns are the actual Sabbaths in
     the selected range (not month-ordinals 1..5), so a multi-month range shows

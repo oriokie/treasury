@@ -24,6 +24,7 @@
         <a href="?{{ querystring }}&export=xlsx" title="Download as Excel">Excel</a>
         <a href="?{{ querystring }}&export=pdf" title="Download as PDF">PDF</a>
         <a href="?{{ querystring }}&export=docx" title="Download as Word">Word</a>
+        {% for key, label in report.export_labels.items %}<a href="?{{ querystring }}&export={{ key }}" title="Download {{ label }}">{{ label }}</a>{% endfor %}
         <button type="button" onclick="window.print()" title="Print this report">Print</button>
       </span>
     </div>
@@ -33,9 +34,9 @@
 </div>
 
 {# ---- Filters: labeled fields, not bare placeholder inputs --------------- #}
-{% if not preview_mode %}{% if report.filters or rendered.context.start %}
+{% if not preview_mode %}{% if report.filters or report.period_from_request %}
 <form method="get" class="filter-bar no-print u-mb">
-  {% if rendered.context.start %}
+  {% if report.period_from_request %}
     <div class="fb-field"><label for="rf_start">From</label>
       <input id="rf_start" type="date" name="start" value="{{ rendered.context.start|date:'Y-m-d' }}" class="field"></div>
     <div class="fb-field"><label for="rf_end">To</label>
@@ -126,7 +127,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
          requires and a single emphasis flag cannot express. {% endcomment %}
       <table class="ledger"><tbody>{% for r in s.rows %}<tr class="{% if r.emphasis %}row-emph{% endif %}{% if r.meta.level %} row-{{ r.meta.level }}{% endif %}">
         <td>{{ r.cells.label }}</td>
-        <td class="num mono {% if r.cells.value|is_negative %}neg{% endif %}">{% if r.meta.level == 'heading' %}&nbsp;{% else %}{{ r.cells.value|money }}{% endif %}</td>
+        <td class="num mono {% if r.cells.value|is_negative %}neg{% endif %}">{% if r.meta.level == 'heading' %}&nbsp;{% elif r.meta.fmt == 'count' %}{{ r.cells.value }}{% else %}{{ r.cells.value|money }}{% endif %}</td>
       </tr>{% endfor %}</tbody></table>
 
     {% elif s.is_empty %}

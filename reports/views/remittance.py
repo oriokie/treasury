@@ -44,13 +44,14 @@ class TrustFundView(PeriodMixin, TemplateView):
     def get_context_data(self, **kwargs):
         from cashbook.models import RemittanceBatch
         ctx = super().get_context_data(**kwargs)
+        from ..services.remittance import recent_batches
         ctx["rows"] = balances.trust_summary(ctx["start"], ctx["end"])
-        ctx["total_to_remit"] = sum(r["to_remit"] for r in ctx["rows"])
-        ctx["total_unreceipted"] = sum((r["unreceipted"] for r in ctx["rows"]), Decimal(0))
-        ctx["total_liability"] = sum((r["total_liability"] for r in ctx["rows"]), Decimal(0))
-        ctx["batches"] = (RemittanceBatch.objects
-                          .order_by("-date", "-id")[:25])
-        ctx["remitted_total"] = sum(r["remitted"] for r in ctx["rows"])
+        t = balances.sum_columns(ctx["rows"], *balances.TRUST_COLUMNS)
+        ctx["total_to_remit"] = t["to_remit"]
+        ctx["total_unreceipted"] = t["unreceipted"]
+        ctx["total_liability"] = t["total_liability"]
+        ctx["batches"] = recent_batches(25)
+        ctx["remitted_total"] = t["remitted"]
         return ctx
 
 class RemittanceView(PeriodMixin, TemplateView):
@@ -59,8 +60,9 @@ class RemittanceView(PeriodMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["rows"] = balances.trust_summary(ctx["start"], ctx["end"])
-        ctx["total"] = sum(r["to_remit"] for r in ctx["rows"])
-        ctx["total_unreceipted"] = sum((r["unreceipted"] for r in ctx["rows"]), Decimal(0))
+        t = balances.sum_columns(ctx["rows"], "to_remit", "unreceipted")
+        ctx["total"] = t["to_remit"]
+        ctx["total_unreceipted"] = t["unreceipted"]
         from statements.models import BankAccount
         ctx["bank_accounts"] = BankAccount.objects.all()
         return ctx
@@ -197,10 +199,12 @@ class RemittanceDashboardView(ReportAccessMixin, TemplateView):
         ctx["rows"] = rows
         ctx["period_start"], ctx["period_end"], ctx["period_month"] = start, end, month
         ctx["period_active"] = bool(start or end)
-        ctx["total_outstanding"] = sum((r["outstanding"] for r in rows), Decimal(0))
-        ctx["total_collected"] = sum((r["collected"] for r in rows), Decimal(0))
-        ctx["total_remitted"] = sum((r["remitted"] for r in rows), Decimal(0))
-        ctx["total_unreceipted"] = sum((r["unreceipted"] for r in rows), Decimal(0))
+        t = balances.sum_columns(rows, "outstanding", "collected", "remitted",
+                                 "unreceipted")
+        ctx["total_outstanding"] = t["outstanding"]
+        ctx["total_collected"] = t["collected"]
+        ctx["total_remitted"] = t["remitted"]
+        ctx["total_unreceipted"] = t["unreceipted"]
         ctx["max_days"] = max([r["days"] for r in rows], default=0)
         # Next remittance: use the configured per-month deadlines if any exist
         # (their dates are set freely per month, not on a fixed day). We count

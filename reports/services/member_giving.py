@@ -26,6 +26,25 @@ def statement(member, start=None, end=None):
             "total": total, "count": sum(r["n"] for r in by_fund)}
 
 
+def active_member_count():
+    """Members currently marked active (the Pastor's report participation
+    base)."""
+    from members.models import Member
+    return Member.objects.filter(active=True).count()
+
+
+def giver_count(start=None, end=None):
+    """Distinct members with at least one confirmed credit in the period —
+    confirmed_credits basis, any fund (the Pastor's report "givers")."""
+    from giving.models import Transaction
+    qs = Transaction.objects.confirmed_credits().filter(member__isnull=False)
+    if start:
+        qs = qs.filter(date__gte=start)
+    if end:
+        qs = qs.filter(date__lte=end)
+    return qs.values("member").distinct().count()
+
+
 def years(member):
     return sorted({d.year for d in income_credits().filter(member=member)
                    .dates("date", "year")}, reverse=True)

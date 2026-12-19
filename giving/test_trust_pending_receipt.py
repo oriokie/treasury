@@ -73,7 +73,8 @@ class TrustPendingReceiptExportTests(TestCase):
             allocation_status="MANUAL", department=self.trust1, member=self.member,
             payer_phone="254712000111", reference="simple-ref")
         rows = self._rows(self.c.get("/transactions/?export=trust-pending-receipt"))
-        data_rows = [r for r in rows if r[0] == "2026-06-10"]
+        # the shared Excel builder writes ISO dates as real Excel dates
+        data_rows = [r for r in rows if r[0] == dt.datetime(2026, 6, 10)]
         self.assertEqual(len(data_rows), 1)
         row = data_rows[0]
         self.assertEqual(row[1], "254712000111")

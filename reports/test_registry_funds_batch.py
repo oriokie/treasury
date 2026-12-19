@@ -1,0 +1,150 @@
+"""Batch 4 — fund ledger, fund members and development groups on the report
+registry: figures equal the legacy pages' for the same fund / group / dates,
+each renders, and each .xlsx carries the expected sheets, headers and totals.
+The detailed development-groups workbook is the legacy one, cell for cell."""
+import datetime as dt
+import io
+from decimal import Decimal
+
+import openpyxl
+from django.test import TestCase
+from django.urls import reverse
+
+from cashbook.models import FundTransfer
+from departments.models import Department, DevelopmentGroup
+from giving.models import Transaction
+from reports.registry_test_utils import RegistryCase
+
+S, E = "2026-03-01", "2026-04-30"
+
+
+class _Batch(RegistryCase, TestCase):
+    def setUp(self):
+        self.seed()
+        FundTransfer.objects.create(date=dt.date(2026, 3, 25), source=self.lcb,
+                                    destination=self.tithe,
+                                    amount=Decimal("30"), reason="Top-up",
+                                    recorded_by=self.u)
+        self.dev = Department.objects.create(
+            name="Development", fund_type="LOCAL",
+            category=Department.Category.DEVELOPMENT)
+        self.g1 = DevelopmentGroup.objects.create(number=1, name="Alpha",
+                                                  target=Decimal("1000"),
+                                                  leader_name="Leader A")
+        for amt, group, member in [("120", self.g1, self.m1),
+                                   ("80", self.g1, self.m2),
+                                   ("55", None, None)]:
+            Transaction.objects.create(
+                date=dt.date(2026, 3, 28), amount=Decimal(amt),
+                direction="CREDIT", confirmed=True, channel="CASH",
+                allocation_status="MANUAL", department=self.dev,
+                dev_group=group, member=member, payer_name="Walk-in")
+
+
+class FundLedgerTests(_Batch):
+    def test_figures_equal_legacy(self):
+        r = self.render("fund_ledger_v2", start=S, end=E, fund=self.lcb.id)
+        legacy = self.client.get(reverse("report_fund", args=[self.lcb.id]),
+                                 {"start": S, "end": E}).context
+        entries = self.section(r, "fund_ledger_entries")
+        self.assertEqual(entries.total.cells["balance"], legacy["closing"])
+        self.assertEqual(len(entries.rows), len(legacy["entries"]) + 1)
+        self.assertEqual(entries.rows[0].cells["balance"], legacy["opening"])
+        head = self.kv(self.section(r, "fund_ledger_summary"))
+        self.assertEqual(head["Closing balance"], legacy["closing"])
+        self.assertEqual(head["Combined closing"], legacy["combined_closing"])
+        subs = self.section(r, "fund_subaccounts")
+        self.assertEqual(subs.total.cells["closing"], legacy["subgroup_total"])
+
+    def test_asks_for_a_fund(self):
+        r = self.render("fund_ledger_v2", start=S, end=E)
+        self.assertEqual(r.sections[0].kind, "info")
+
+    def test_page_and_xlsx_match_legacy_closing(self):
+        self.assertPageRenders("fund_ledger_v2", start=S, end=E, fund=self.lcb.id)
+        ws = self.workbook("fund_ledger_v2", start=S, end=E,
+                           fund=self.lcb.id).active
+        self.assertHeader(ws, "ID", "Type", "Date", "Description", "Debit",
+                          "Credit", "Balance")
+        self.assertHeader(ws, "ID", "Subgroup", "Type", "Opening", "Receipts")
+        self.assertIsNotNone(self.find_row(ws, "Fund: Local Church Budget"))
+        legacy = openpyxl.load_workbook(io.BytesIO(self.client.get(
+            reverse("report_fund", args=[self.lcb.id]),
+            {"start": S, "end": E, "export": "xlsx"}).content)).active
+        closing = self.find_row(legacy, "Closing balance")[-1]
+        self.assertTotal(ws, "Closing balance", closing)
+        dates = [c.value for row in ws.iter_rows() for c in row
+                 if isinstance(c.value, dt.datetime)]
+        self.assertTrue(dates)                    # real Excel dates
+
+
+class FundMembersTests(_Batch):
+    def test_figures_equal_legacy(self):
+        r = self.render("fund_members_v2", start=S, end=E, fund=self.lcb.id)
+        legacy = self.client.get(
+            reverse("report_fund_members", args=[self.lcb.id]),
+            {"start": S, "end": E}).context
+        sec = self.section(r, "fund_members")
+        self.assertEqual(sec.total.cells["total"], legacy["grand_total"])
+        self.assertEqual(sec.total.cells["total"], Decimal("550"))  # incl. sub
+        self.assertEqual([x.cells["name"] for x in sec.rows],
+                         [m["name"] for m in legacy["members"]])
+
+    def test_page_and_xlsx(self):
+        self.assertPageRenders("fund_members_v2", start=S, end=E, fund=self.lcb.id)
+        ws = self.workbook("fund_members_v2", start=S, end=E,
+                           fund=self.lcb.id).active
+        self.assertHeader(ws, "Member", "Gifts", "Total")
+        self.assertTotal(ws, "TOTAL", Decimal("550"))
+
+
+class DevGroupsTests(_Batch):
+    def test_figures_equal_legacy(self):
+        r = self.render("dev_groups_v2", start=S, end=E)
+        legacy = self.client.get(reverse("report_dev_groups"),
+                                 {"start": S, "end": E}).context
+        sec = self.section(r, "dev_group_progress")
+        self.assertEqual(sec.total.cells["collected"],
+                         sum(x["collected"] for x in legacy["rows"]))
+        self.assertEqual(sec.total.cells["collected"], Decimal("200"))
+        un = self.kv(self.section(r, "dev_unassigned"))
+        self.assertEqual(un["Contributions"], legacy["unassigned_count"])
+        self.assertEqual(un["Amount"], legacy["unassigned_total"])
+
+    def test_page_and_xlsx(self):
+        self.assertPageRenders("dev_groups_v2", start=S, end=E)
+        ws = self.workbook("dev_groups_v2", start=S, end=E).active
+        self.assertHeader(ws, "Group", "Collected", "Target",
+                          "Balance to target", "% complete")
+        self.assertIsNotNone(self.find_row(ws, "Contributions", 1))
+
+    def test_detailed_workbook_is_the_legacy_one(self):
+        url = reverse("engine_report", args=["dev_groups_v2"])
+        new = self.client.get(url, {"export": "detail", "start": S, "end": E})
+        old = self.client.get(reverse("dev_groups_excel"), {"start": S, "end": E})
+        self.assertEqual(new["Content-Disposition"], old["Content-Disposition"])
+        a = openpyxl.load_workbook(io.BytesIO(new.content))
+        b = openpyxl.load_workbook(io.BytesIO(old.content))
+        self.assertEqual(a.sheetnames, b.sheetnames)
+        self.assertEqual(a.sheetnames, ["Summary", "G1"])
+        for name in a.sheetnames:
+            self.assertEqual(list(a[name].values), list(b[name].values))
+
+
+class DevGroupMembersTests(_Batch):
+    def test_figures_equal_legacy(self):
+        r = self.render("dev_group_members_v2", start=S, end=E, group=self.g1.id)
+        legacy = self.client.get(
+            reverse("report_dev_group_members", args=[self.g1.id]),
+            {"start": S, "end": E}).context
+        sec = r.sections[0]
+        self.assertEqual(sec.total.cells["total"], legacy["grand_total"])
+        self.assertEqual(len(sec.rows), len(legacy["rows"]))
+
+    def test_page_and_xlsx(self):
+        self.assertPageRenders("dev_group_members_v2", start=S, end=E,
+                               group=self.g1.id)
+        ws = self.workbook("dev_group_members_v2", start=S, end=E,
+                           group=self.g1.id).active
+        self.assertHeader(ws, "Member", "Phone", "Contributions", "Total")
+        self.assertTotal(ws, "TOTAL", Decimal("200"))

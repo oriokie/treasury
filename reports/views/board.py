@@ -304,12 +304,10 @@ class PastorReportView(PeriodMixin, TemplateView):
         ctx["by_channel"] = balances.income_by_channel(s, e)
         rows = balances.department_summary(s, e)
         ctx["total_income"] = balances.totals(rows)
-        from members.models import Member
-        ctx["active_members"] = Member.objects.filter(active=True).count()
-        givers = (Transaction.objects.confirmed_credits()
-                  .filter(date__gte=s, date__lte=e, member__isnull=False)
-                  .values("member").distinct().count())
-        ctx["givers"] = givers
+        from reports.services.member_giving import (active_member_count,
+                                                     giver_count)
+        ctx["active_members"] = active_member_count()
+        ctx["givers"] = giver_count(s, e)
         ctx["church"] = SiteConfig.get().church_name
         return ctx
 
@@ -328,23 +326,13 @@ class ConferenceSubmissionView(PeriodMixin, TemplateView):
                       "Total trust liability"]
             data = [[r["department"].name, r["collected"], r["remitted"], r["to_remit"],
                      r["unreceipted"], r["total_liability"]] for r in rows]
-            data.append(["TOTAL",
-                         sum((r["collected"] for r in rows), Decimal(0)),
-                         sum((r["remitted"] for r in rows), Decimal(0)),
-                         sum((r["to_remit"] for r in rows), Decimal(0)),
-                         sum((r["unreceipted"] for r in rows), Decimal(0)),
-                         sum((r["total_liability"] for r in rows), Decimal(0))])
+            t = balances.sum_columns(rows, *balances.TRUST_COLUMNS)
+            data.append(["TOTAL"] + [t[k] for k in balances.TRUST_COLUMNS])
             ex = _export(request, f"conference_{s}_{e}", header, data, "Conference submission")
             if ex:
                 return ex
         ctx["rows"] = rows
-        ctx["totals"] = {
-            "collected": sum((r["collected"] for r in rows), Decimal(0)),
-            "remitted": sum((r["remitted"] for r in rows), Decimal(0)),
-            "to_remit": sum((r["to_remit"] for r in rows), Decimal(0)),
-            "unreceipted": sum((r["unreceipted"] for r in rows), Decimal(0)),
-            "total_liability": sum((r["total_liability"] for r in rows), Decimal(0)),
-        }
+        ctx["totals"] = balances.sum_columns(rows, *balances.TRUST_COLUMNS)
         ctx["field_name"] = cfg.field_name
         ctx["church"] = cfg.church_name
         return self.render_to_response(ctx)

@@ -78,3 +78,10 @@ def remittance_dashboard_rows(start=None, end=None):
             "days": days_outstanding(r["department"]) if out > 0 else 0,
         })
     return rows
+
+
+def recent_batches(limit=25):
+    """The most recent remittance batches, newest first (the Trust page's
+    batch list)."""
+    from cashbook.models import RemittanceBatch
+    return list(RemittanceBatch.objects.order_by("-date", "-id")[:limit])

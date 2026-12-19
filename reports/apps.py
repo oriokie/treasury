@@ -20,6 +20,12 @@ class ReportsConfig(AppConfig):
         from . import board_report  # noqa: F401
         from . import asset_reports  # noqa: F401
         from . import collection_reports  # noqa: F401
+        from . import trust_reports  # noqa: F401
+        from . import fund_reports  # noqa: F401
+        from . import cash_bank_reports  # noqa: F401
+        from . import budget_reports  # noqa: F401
+        from . import loan_registry_reports  # noqa: F401
+        from . import statement_reports  # noqa: F401
         from . import consistency_reports
         consistency_reports.register_report()
         # Intelligence-backed components + the comprehensive Treasurer's Report.

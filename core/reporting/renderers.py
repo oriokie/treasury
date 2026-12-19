@@ -166,23 +166,138 @@ class CsvRenderer(Renderer):
         return csv_response(f"{rendered.report.key}.csv", [""] * width, combined)
 
 
+def period_label(rendered):
+    """The report's period in words, for export headings."""
+    ctx = rendered.context
+    s, e = getattr(ctx, "start", None), getattr(ctx, "end", None)
+    if s and e:
+        if s == e:
+            text = f"{s:%d %B %Y}"
+        else:
+            text = f"Period: {s:%d %B %Y} to {e:%d %B %Y}"
+    elif e:
+        text = f"As at {e:%d %B %Y}"
+    else:
+        text = ""
+    if getattr(ctx, "as_reported_at", None):
+        text += (" — as reported on "
+                 f"{ctx.as_reported_at:%d %B %Y}")
+    return text
+
+
+def filter_labels(rendered):
+    """[(label, display value)] for each filter the reader set, choice values
+    shown by their label rather than an id."""
+    out = []
+    for f in getattr(rendered.report, "filters", None) or []:
+        value = (rendered.filters or {}).get(f.name)
+        if value in (None, "", False):
+            continue
+        if f.kind == "choice":
+            try:
+                value = dict((str(k), v) for k, v in f.choice_list()).get(
+                    str(value), value)
+            except Exception:  # noqa: BLE001 — a heading must never fail
+                pass
+        elif f.kind == "bool":
+            value = "Yes"
+        elif isinstance(value, (_dt.date, _dt.datetime)):
+            value = f"{value:%d %B %Y}"
+        out.append((f.label, str(value)))
+    return out
+
+
+def _xl_kind(col):
+    if col.fmt:
+        return {"text": "text", "date": "date", "percent": "percent",
+                "count": "count", "id": "id"}.get(col.fmt, "auto")
+    if col.numeric:
+        return "money" if getattr(col, "places", 2) else "whole"
+    return "auto"
+
+
+def section_xl_table(section):
+    """A tabular section as an Excel table: its own header (never blank),
+    per-column formats from the column definitions, and the row levels
+    (heading / subtotal / total) the screen shows."""
+    from reports.exports import XlColumn, XlTable, HEADING, SUBTOTAL, TOTAL
+    if section.kind in ("chart", "commentary", "info", "heading"):
+        return None
+    if section.columns:
+        cols = section.columns
+    else:
+        from core.reporting.engine import Column
+        cols = [Column("label", ""), Column("value", "", numeric=True)]
+    labels = []
+    for i, c in enumerate(cols):
+        label = c.label
+        if not label:
+            label = ("Item" if i == 0 else "Amount" if c.numeric else "Value")
+        labels.append(label)
+    xcols = [XlColumn(label, _xl_kind(c)) for label, c in zip(labels, cols)]
+    rows, styles, cell_kinds = [], [], {}
+    for i, r in enumerate(section.rows):
+        if (r.meta or {}).get("fmt"):
+            for ci, c in enumerate(cols):
+                if c.numeric:
+                    cell_kinds[(i, ci)] = r.meta["fmt"]
+        level = (r.meta or {}).get("level") or ""
+        if level == "heading":
+            style = HEADING
+        elif level == "grand":
+            style = TOTAL
+        elif level or r.emphasis:
+            style = SUBTOTAL
+        else:
+            style = ""
+        cells = []
+        for c in cols:
+            v = r.cells.get(c.key, "")
+            if style == HEADING and c.numeric:
+                v = ""
+            cells.append("" if v is None else v)
+        rows.append(cells)
+        styles.append(style)
+    if section.total is not None:
+        rows.append(["" if section.total.cells.get(c.key) is None
+                     else section.total.cells.get(c.key, "") for c in cols])
+        styles.append(TOTAL)
+    return XlTable(title=section.title, columns=xcols, rows=rows,
+                   styles=styles, note=section.note or "",
+                   cell_kinds=cell_kinds)
+
+
 class XlsxRenderer(Renderer):
+    """Every registry report's Excel download, written by the shared builder
+    in ``reports.exports`` — heading, per-section tables, number and date
+    formats, totals, widths, frozen headers, print setup and a sheet per
+    section for reports with several large tables."""
     fmt = "xlsx"
     label = "Excel"
 
+    def tables(self, rendered):
+        out = []
+        for s in rendered.sections:
+            if not _visible_in(s, self.fmt):
+                continue
+            t = section_xl_table(s)
+            if t is not None:
+                out.append(t)
+        return out
+
+    def workbook(self, rendered, *, church=None):
+        from reports.exports import build_workbook
+        brand = resolve_branding(church)
+        return build_workbook(
+            self.tables(rendered), church=brand.get("church_name") or church,
+            title=rendered.report.title, period=period_label(rendered),
+            filters=filter_labels(rendered),
+            sheet_mode=getattr(rendered.report, "xlsx_sheets", "auto"))
+
     def render(self, rendered, *, church=None, request=None):
-        from reports.exports import xlsx_response
-        blocks = self.blocks(rendered)
-        width = max((len(h) for _, h, _ in blocks), default=2)
-        combined = []
-        for title, hdr, rows in blocks:
-            combined.append([title] + [""] * (width - 1))
-            combined.append((hdr + [""] * width)[:width])
-            for r in rows:
-                combined.append((list(r) + [""] * width)[:width])
-            combined.append([""] * width)
-        return xlsx_response(f"{rendered.report.key}.xlsx", [""] * width,
-                             combined, title=rendered.report.title, church=church)
+        from reports.exports import workbook_response
+        return workbook_response(self.workbook(rendered, church=church),
+                                 f"{rendered.report.key}.xlsx")
 
 
 class PrintRenderer(HtmlRenderer):

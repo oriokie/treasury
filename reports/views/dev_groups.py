@@ -29,15 +29,8 @@ class DevGroupUnassignedView(RightRequiredMixin, TemplateView):
     template_name = "reports/dev_unassigned.html"
 
     def _qs(self):
-        from departments.models import Department
-        return (Transaction.objects.active()
-                .filter(direction=Transaction.Direction.CREDIT, confirmed=True,
-                        department__category=Department.Category.DEVELOPMENT,
-                        dev_group__isnull=True,
-                        # loan financing on a Development fund is NOT a member
-                        # development contribution — keep it out of the
-                        # unassigned queue and every dev-group figure
-                        excluded_from_income=False)
+        from ..services.devgroup_reports import unassigned_credits
+        return (unassigned_credits()
                 .select_related("department", "member", "member__dev_group")
                 .order_by("-date"))
 
@@ -189,13 +182,10 @@ class DevGroupProgressView(PeriodMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["rows"] = balances.dev_group_progress(ctx["start"], ctx["end"])
-        from departments.models import Department
-        un = (Transaction.objects.active().filter(
-                direction=Transaction.Direction.CREDIT, confirmed=True,
-                department__category=Department.Category.DEVELOPMENT,
-                dev_group__isnull=True, excluded_from_income=False))
-        ctx["unassigned_count"] = un.count()
-        ctx["unassigned_total"] = un.aggregate(t=Sum("amount"))["t"] or Decimal(0)
+        from ..services.devgroup_reports import unassigned_summary
+        un = unassigned_summary()
+        ctx["unassigned_count"] = un["count"]
+        ctx["unassigned_total"] = un["total"]
         return ctx
 
 class DevGroupBuilderView(RightRequiredMixin, TemplateView):
@@ -407,37 +397,13 @@ class DevGroupAllExcelView(ReportAccessMixin, View):
     """One workbook for all development groups: a summary sheet plus a per-group
     sheet of member contributions, for detailed offline analysis."""
     def get(self, request):
-        import io
-        import openpyxl
         from django.http import HttpResponse
-        from departments.models import DevelopmentGroup
+        from ..services.devgroup_reports import (DETAILED_FILENAME,
+                                                 detailed_workbook)
         start, end = parse_period(request)[:2] if request.GET.get("start") else (None, None)
-        wb = openpyxl.Workbook()
-        summary = wb.active
-        summary.title = "Summary"
-        summary.append(["Group", "Leader", "Email", "Collected", "Target",
-                        "Balance", "% complete"])
-        progress = {p["group"].id: p for p in balances.dev_group_progress()}
-        for g in DevelopmentGroup.objects.filter(active=True):
-            pr = progress.get(g.id, {})
-            summary.append([g.label, g.leader_name, g.leader_email,
-                            float(pr.get("collected", 0)),
-                            float(pr.get("target", 0) or 0),
-                            float(pr.get("balance", 0)), pr.get("pct", 0)])
-            data = balances.dev_group_members(g, start, end)
-            title = ("G%d" % g.number)[:28]
-            ws = wb.create_sheet(title=title)
-            ws.append([g.label + (" — " + g.leader_name if g.leader_name else "")])
-            ws.append(["Member", "Phone", "Contributions", "Total"])
-            for r in data["rows"]:
-                ws.append([r["name"], r["phone"], r["count"], float(r["total"])])
-            ws.append(["TOTAL", "", "", float(data["total"])])
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
-        resp = HttpResponse(buf.read(),
+        resp = HttpResponse(detailed_workbook(start, end),
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp["Content-Disposition"] = 'attachment; filename="development_groups_detailed.xlsx"'
+        resp["Content-Disposition"] = f'attachment; filename="{DETAILED_FILENAME}"'
         return resp
 
 class DevGroupEmailAllView(TreasurerRequiredMixin, View):
