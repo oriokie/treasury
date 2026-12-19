@@ -170,28 +170,36 @@ def site_context(request):
         # badge below to be added without growing the total. This is the
         # consolidation docs/recommendations.md flagged as the right time to add a
         # benevolent badge.
-        txn_badges = Transaction.objects.aggregate(
-            queue=Count("pk", filter=Q(
-                allocation_status=Transaction.Status.REVIEW,
-                direction=Transaction.Direction.CREDIT)),
-            sabbath=Count("pk", filter=Q(sabbath_confirm_pending=True)),
-            debit=Count("pk", filter=Q(
-                allocation_status=Transaction.Status.REVIEW,
-                direction=Transaction.Direction.DEBIT,
-                channel=Transaction.Channel.BANK)),
+        badge_filters = {
+            "queue": Q(allocation_status=Transaction.Status.REVIEW,
+                       direction=Transaction.Direction.CREDIT),
+            "sabbath": Q(sabbath_confirm_pending=True),
+            "debit": Q(allocation_status=Transaction.Status.REVIEW,
+                       direction=Transaction.Direction.DEBIT,
+                       channel=Transaction.Channel.BANK),
             # Feed gifts held for confirmation (no import batch to own them).
-            held=Count("pk", filter=Q(
-                confirmed=False, statement_import__isnull=True)),
+            "held": Q(confirmed=False, statement_import__isnull=True),
             # STK / bank gifts with no member — exclude financing & dismissals.
-            nameless=Count("pk", filter=Q(
-                channel=Transaction.Channel.BANK,
-                direction=Transaction.Direction.CREDIT,
-                member__isnull=True,
-                name_not_required=False,
-                excluded_from_income=False,
-                is_banking=False,
-                loan_receipt__isnull=True,
-                is_reversed=False, is_reversal=False)))
+            "nameless": Q(channel=Transaction.Channel.BANK,
+                          direction=Transaction.Direction.CREDIT,
+                          member__isnull=True,
+                          name_not_required=False,
+                          excluded_from_income=False,
+                          is_banking=False,
+                          loan_receipt__isnull=True,
+                          is_reversed=False, is_reversal=False),
+        }
+        # Only rows that can count toward SOME badge are read. A row matching
+        # none of the filters adds nothing to any count, so the numbers are
+        # unchanged; but without this WHERE the aggregate read the whole
+        # transactions table on every page, a cost that grew with every
+        # statement imported. With it the database merges the indexes it
+        # already has and touches a few hundred rows.
+        any_badge = Q()
+        for _f in badge_filters.values():
+            any_badge |= _f
+        txn_badges = Transaction.objects.filter(any_badge).aggregate(
+            **{k: Count("pk", filter=f) for k, f in badge_filters.items()})
         ctx["queue_badge"] = txn_badges["queue"]
         ctx["sabbath_badge"] = txn_badges["sabbath"]
         ctx["debit_badge"] = txn_badges["debit"]
@@ -206,7 +214,10 @@ def site_context(request):
                     .filter(followed_up=False).count())
             except Exception:  # noqa: BLE001
                 ctx["contrib_attempt_badge"] = 0
-        exp_badges = Expense.objects.aggregate(
+        # Both badges need status=PENDING, so read only those rows (indexed)
+        # rather than the whole expense register; the counts are the same.
+        exp_badges = Expense.objects.filter(
+            status=Expense.Status.PENDING).aggregate(
             expense=Count("pk", filter=Q(
                 status=Expense.Status.PENDING,
                 doc_class=Expense.DocClass.EXPENSE)),

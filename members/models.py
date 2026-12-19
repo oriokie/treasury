@@ -219,8 +219,9 @@ class Member(models.Model):
 
     class Meta:
         ordering = ["name"]
-        indexes = [models.Index(fields=["name_key"]), models.Index(fields=["phone"]),
-                   models.Index(fields=["name"])]
+        # name_key and phone are indexed by the fields' own db_index; listing
+        # them here as well kept a second, identical index on each.
+        indexes = [models.Index(fields=["name"])]
 
     def __str__(self):
         return self.name
@@ -295,7 +296,8 @@ class PossibleDuplicate(models.Model):
     """Surfaced when an auto-created member shares a name with an existing one."""
     member = models.OneToOneField(Member, on_delete=models.CASCADE, related_name="duplicate_flag")
     created_at = models.DateTimeField(auto_now_add=True)
-    resolved = models.BooleanField(default=False)
+    # Filtered on every dashboard and member-list load (resolved=False).
+    resolved = models.BooleanField(default=False, db_index=True)
 
     def __str__(self):
         return f"Possible duplicate: {self.member}"

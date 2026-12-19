@@ -149,12 +149,38 @@ GROUP_RIGHTS = {
 }
 
 
+#: Bumped whenever a Profile, or who holds one, changes (see core.apps). The
+#: memo on the user instance is only trusted while this matches the number it
+#: was stored with — the same scheme as core.roles._GROUPS_GENERATION.
+_PROFILES_GENERATION = 0
+
+
+def _bump_profiles_generation(**kwargs):
+    """Any change to a profile or its holders invalidates every rights memo."""
+    global _PROFILES_GENERATION
+    _PROFILES_GENERATION += 1
+
+
 def user_rights(user):
-    """The set of right keys a user effectively holds."""
+    """The set of right keys a user effectively holds.
+
+    Memoised on the user instance, like ``core.roles.user_roles``. Masking a
+    phone or a giver's name asks this once per row: the envelope ledger asked
+    for every active member, and each call read the user's profiles again,
+    so one page made ~1,500 identical queries for any office user who was not a
+    superuser. ``request.user`` is one instance for the life of a request, so
+    one read now answers every row. The memo is keyed to both generation
+    counters, so a profile edited or a role granted mid-request is seen at once.
+    Callers get a copy, as before.
+    """
     if user is None or not getattr(user, "is_authenticated", False):
         return set()
     if user.is_superuser:
         return set(RIGHT_KEYS)
+    stamp = (_PROFILES_GENERATION, roles._GROUPS_GENERATION)
+    cached = getattr(user, "_treasury_rights", None)
+    if cached is not None and cached[0] == stamp:
+        return set(cached[1])
     # explicit profiles define access (and can restrict)
     try:
         profiles = list(user.profiles.all())
@@ -164,12 +190,17 @@ def user_rights(user):
         granted = set()
         for p in profiles:
             granted |= set(p.rights or [])
-        return granted & set(RIGHT_KEYS)
-    # fallback: rights implied by the user's role group(s)
-    granted = set()
-    for g in roles.user_roles(user):
-        granted |= GROUP_RIGHTS.get(g, set())
-    return granted
+        granted &= set(RIGHT_KEYS)
+    else:
+        # fallback: rights implied by the user's role group(s)
+        granted = set()
+        for g in roles.user_roles(user):
+            granted |= GROUP_RIGHTS.get(g, set())
+    try:
+        user._treasury_rights = (stamp, frozenset(granted))
+    except AttributeError:
+        pass
+    return set(granted)
 
 
 def has_right(user, key):

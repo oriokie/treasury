@@ -215,6 +215,9 @@ if os.environ.get("POSTGRES_DB"):
             "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
             "PORT": os.environ.get("POSTGRES_PORT", "5432"),
             "CONN_MAX_AGE": 60,
+            # Check a reused connection before the request uses it, so one the
+            # server dropped while idle is replaced instead of failing the page.
+            "CONN_HEALTH_CHECKS": True,
         }
     }
 elif os.environ.get("MYSQL_DB"):
@@ -239,6 +242,12 @@ elif os.environ.get("MYSQL_DB"):
             "HOST": os.environ.get("MYSQL_HOST", "localhost"),
             "PORT": os.environ.get("MYSQL_PORT", "3306"),
             "CONN_MAX_AGE": 60,
+            # Shared cPanel MySQL often closes idle connections after a short
+            # wait_timeout. Persistent connections (CONN_MAX_AGE) would then
+            # hand a request a dead one ("MySQL server has gone away"); this
+            # checks it first and reconnects. The check runs only on a reused
+            # connection, once per request.
+            "CONN_HEALTH_CHECKS": True,
             "OPTIONS": {
                 "charset": "utf8mb4",
                 # strict mode + sane defaults

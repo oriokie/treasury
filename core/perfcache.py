@@ -122,3 +122,66 @@ class RequestScopeMiddleware:
     def __call__(self, request):
         with request_scope():
             return self.get_response(request)
+
+
+# ---------------------------------------------------------------------------
+# Batch lookup memo: small reference tables read once per batch, not per row.
+# ---------------------------------------------------------------------------
+#
+# A statement import asks the same questions of the same small tables for every
+# line: which pledges carry a match code, which scheme rules exist, which
+# Sabbaths are closed. A 2,000-line statement asked each of them thousands of
+# times and got the same answer each time. `lookup_scope()` opens a memo for the
+# length of one batch, and `scoped_lookup()` answers from it.
+#
+# This is deliberately separate from the request memo above, which a financial
+# write clears (every imported line is one) and which would therefore never
+# hold an answer from one line to the next.
+#
+# It is exact, not a cache with a lifetime:
+#   * any save or delete of a model the memo reads clears all of it
+#     (`core.perf_signals.register` wires that up), so a later line sees a row
+#     an earlier line created exactly as the database would show it;
+#   * the importer clears it when a line's transaction rolls back, so it can
+#     never hold a row that was never committed;
+#   * outside a scope, `scoped_lookup()` just computes, so every other caller
+#     behaves exactly as before.
+
+_LOOKUP_MEMO: "contextvars.ContextVar" = contextvars.ContextVar(
+    "treasury_lookup_memo", default=None)
+
+#: Set by core.perf_signals once the invalidating receivers are connected.
+#: Until then scoped_lookup() never remembers anything: a memo nothing clears
+#: would be wrong, and a slow import is better than a wrong one.
+LOOKUP_INVALIDATION_WIRED = False
+
+
+@contextlib.contextmanager
+def lookup_scope():
+    """Open a batch lookup memo for the block. Nested scopes share the outer."""
+    existing = _LOOKUP_MEMO.get()
+    if existing is not None:
+        yield existing
+        return
+    token = _LOOKUP_MEMO.set({})
+    try:
+        yield _LOOKUP_MEMO.get()
+    finally:
+        _LOOKUP_MEMO.reset(token)
+
+
+def scoped_lookup(key, compute):
+    """compute(), remembered under `key` for the rest of the open scope."""
+    memo = _LOOKUP_MEMO.get()
+    if memo is None or not LOOKUP_INVALIDATION_WIRED:
+        return compute()
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
+
+
+def clear_lookups(*args, **kwargs):
+    """Forget everything in the open scope (a signal receiver, too)."""
+    memo = _LOOKUP_MEMO.get()
+    if memo:
+        memo.clear()
