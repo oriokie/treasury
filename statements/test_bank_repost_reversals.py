@@ -185,3 +185,64 @@ class RepostIncomeTests(TestCase):
         t = self._active_credits("ULB0000002").get()
         self.assertEqual(t.mpesa_ref.upper(), "ULB0000002")
         self.assertEqual(t.amount, Decimal("100.00"))
+
+
+NO_CHAN_HDR = ("Posting Date,Value Date,Narration,"
+               "Debit Amount,Credit Amount,Running Balance\n")
+
+
+def _no_channel_layout(rows):
+    """The same lines from a layout that does not print the Channel REF."""
+    out = []
+    for r in rows:
+        d, v, narr, _ref, dr, cr, bal = r.rstrip("\n").split(",")
+        out.append(f"{d},{v},{narr},{dr},{cr},{bal}\n")
+    return (NO_CHAN_HDR + "".join(out)).encode()
+
+
+class RepostAcrossLayoutsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create(username="t_layouts")
+        self.account = BankAccount.objects.create(name="Main",
+                                                  account_number="0010")
+
+    def _import(self, data):
+        return reg.import_file(self.account, path_or_bytes=data,
+                               filename="s.csv", user=self.user)
+
+    def test_same_month_in_the_other_layout_adds_nothing(self):
+        self._import(FILE)
+        again = self._import(_no_channel_layout(ROWS))
+        self.assertEqual(again.lines_added, 0)
+        self.assertEqual(reg.drift_breaks(self.account)["count"], 0)
+
+    def test_and_the_other_way_round_adds_only_what_that_layout_could_not_hold(self):
+        """Without a Channel REF the two re-posts of one receipt cannot be told
+        apart, so that layout holds one of each; the full layout adds the
+        other two and nothing it already holds."""
+        self._import(_no_channel_layout(ROWS))
+        again = self._import(FILE)
+        self.assertEqual(again.lines_added, 2)
+        self.assertEqual(reg.drift_breaks(self.account)["count"], 0)
+
+
+class _Ln:
+    def __init__(self, i, amt, bal):
+        import datetime as dt
+        self.id, self.date, self.occurred_at = i, dt.date(2026, 12, 1), None
+        self.signed_amount, self.bank_balance = Decimal(amt), Decimal(bal)
+
+
+class BankOrderTests(TestCase):
+    def test_a_backfilled_line_takes_its_place_in_the_day(self):
+        lines = [_Ln(1, 100, 100), _Ln(2, 30, 180), _Ln(3, 50, 150)]
+        self.assertEqual([ln.id for ln in reg._in_bank_order(lines, Decimal(0))],
+                         [1, 3, 2])
+
+    def test_a_real_gap_keeps_its_place_and_size(self):
+        """A 50 credit is missing between the first two lines. Moving the 30
+        credit forward would fit one balance but misstate the gap."""
+        lines = [_Ln(1, 100, 100), _Ln(2, 20, 170), _Ln(3, -70, 100),
+                 _Ln(4, 30, 130)]
+        self.assertEqual([ln.id for ln in reg._in_bank_order(lines, Decimal(0))],
+                         [1, 2, 3, 4])
