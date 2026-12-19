@@ -283,3 +283,68 @@ def retirement_income(start=None, end=None):
         if t.income_transaction_id and t.effective:
             total += t.amount
     return total
+
+
+# ---- The loan report catalogue, one call per report -------------------------
+
+LOAN_REPORT_KINDS = ("liability", "outstanding", "ageing", "maturity",
+                     "by_fund", "by_lender", "repayments", "interest",
+                     "conversions")
+
+
+def loan_report(kind, *, start=None, end=None, fund=None, lender=None,
+                status=None, loan_type=None, as_of=None):
+    """The rows and totals of one report in the loan catalogue, filtered the
+    way that report always has been (shared by the legacy /reports/loans/
+    pages and the report registry).
+
+    ``start``/``end`` bound the loan date for the as-at reports and the
+    transaction date for the histories. Repayments and interest filter the
+    loan set by fund, lender, status and type only; conversions include draft
+    loans and ignore status, as the pages always did."""
+    as_of = as_of or _dt.date.today()
+    if kind in ("repayments", "interest"):
+        loans = filtered_loans(fund=fund, lender=lender, status=status,
+                               loan_type=loan_type)
+        fn = repayment_history if kind == "repayments" else interest_history
+        rows = fn(start, end, loans)
+        return {"rows": rows, "total": sum((t.amount for t in rows), Decimal(0))}
+    if kind == "conversions":
+        loans = filtered_loans(fund=fund, lender=lender, loan_type=loan_type,
+                               include_draft=True)
+        rows = conversions(start, end, loans)
+        return {"rows": rows,
+                "converted_total": sum((t.amount for t in rows
+                                        if t.kind == "CONVERSION"), Decimal(0)),
+                "writeoff_total": sum((t.amount for t in rows
+                                       if t.kind == "WRITE_OFF"), Decimal(0))}
+    loans = filtered_loans(start=start, end=end, fund=fund, lender=lender,
+                           status=status, loan_type=loan_type)
+    if kind in ("liability", "outstanding"):
+        rows = liability_schedule(loans, as_of=as_of)
+        if kind == "outstanding":
+            rows = [r for r in rows if r["outstanding_principal"] > 0]
+            return {"rows": rows,
+                    "total": sum((r["outstanding_principal"] for r in rows),
+                                 Decimal(0))}
+        return {"rows": rows,
+                "total_outstanding": sum((r["outstanding_principal"] for r in rows),
+                                         Decimal(0)),
+                "total_interest": sum((r["outstanding_interest"] for r in rows),
+                                      Decimal(0)),
+                "total": sum((r["total_outstanding"] for r in rows), Decimal(0))}
+    if kind == "ageing":
+        return ageing(loans, as_of=as_of)
+    if kind == "maturity":
+        rows = maturity_schedule(loans, as_of=as_of)
+
+        def tot(flag):
+            return sum((r["outstanding"] for r in rows if r[flag]), Decimal(0))
+        return {"rows": rows, "overdue_total": tot("overdue"),
+                "current_total": tot("current"), "long_term_total": tot("long_term")}
+    if kind in ("by_fund", "by_lender"):
+        rows = (by_fund if kind == "by_fund" else by_lender)(loans, as_of=as_of)
+        return {"rows": rows,
+                "total_outstanding": sum((r["outstanding"] for r in rows),
+                                         Decimal(0))}
+    raise ValueError(f"Unknown loan report {kind!r}")

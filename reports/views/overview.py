@@ -1,16 +1,12 @@
 """Split from reports/views.py (P1-2). Behaviour identical; the
 package __init__ reproduces the original module namespace."""
-from decimal import Decimal
 from django.contrib import messages
-from django.db.models import Sum, Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView
 from core.permissions import (ReportAccessMixin, TreasurerRequiredMixin,
                               RightRequiredMixin, ReportAccessMixin)
 from core.utils import parse_period, safe_json
-from cashbook.models import Expense
 from departments.models import Department
-from giving.models import Transaction
 from members.models import Member
 from ..services import balances
 from ..exports import csv_response
@@ -42,8 +38,7 @@ class MonthlyReportView(PeriodMixin, TemplateView):
         rows = balances.department_summary(ctx["start"], ctx["end"])
         ctx["rows"] = rows
         ctx["totals"] = balances.totals(rows)
-        ctx["trust_total"] = sum(r["receipts"] for r in rows if r["is_trust"])
-        ctx["local_total"] = sum(r["receipts"] for r in rows if not r["is_trust"])
+        ctx["trust_total"], ctx["local_total"] = balances.receipts_by_type(rows)
         return ctx
 
 class OfferingSummaryView(PeriodMixin, TemplateView):
@@ -62,227 +57,57 @@ class GroupGivingView(PeriodMixin, TemplateView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         data = balances.giving_by_group(ctx["start"], ctx["end"])
-        labels = dict(Member.Group.choices)
-        ctx["rows"] = [{"group": labels.get(k, k), "total": v}
-                       for k, v in sorted(data.items(), key=lambda x: -x[1])]
-        ctx["grand_total"] = sum(data.values())
+        ctx["rows"], ctx["grand_total"] = balances.group_giving_rows(data)
         return ctx
 
 class ExpenseReportView(PeriodMixin, TemplateView):
     template_name = "reports/expenses.html"
 
     def get_context_data(self, **kwargs):
+        from ..services.cash_reports import expense_analysis
         ctx = super().get_context_data(**kwargs)
-        s, e = ctx["start"], ctx["end"]
-        eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-        base = (Expense.objects.filter(eff, date__gte=s, date__lte=e)
-                .exclude(doc_class=Expense.DocClass.LIABILITY))
-        # consolidate by the top-level fund (sub-account spend rolls into its parent)
-        from collections import defaultdict
-        from departments.models import Department
-        from ..services.budget import budget_amounts_bulk
-        all_depts = list(Department.objects.select_related("parent"))
-        parent_of = {}
-        tops = {}
-        for d in all_depts:
-            top = d.parent or d
-            parent_of[d.id] = top.name
-            tops.setdefault(top.name, top)
-        top_budgets = budget_amounts_bulk(e.year, tops.values())
-        budget_of = {name: top_budgets.get(top.id) for name, top in tops.items()}
-        agg = defaultdict(Decimal)
-        for r in base.values("department_id").annotate(total=Sum("amount")):
-            agg[parent_of.get(r["department_id"], "Unallocated")] += r["total"] or Decimal(0)
-        ctx["by_dept"] = [{"name": k, "total": v, "budget": budget_of.get(k)}
-                          for k, v in sorted(agg.items(), key=lambda x: -x[1])]
-        ctx["by_category"] = (base.values("category")
-                              .annotate(total=Sum("amount")).order_by("-total"))
-        ctx["by_claimant"] = (base.exclude(claimant="").values("claimant")
-                              .annotate(total=Sum("amount")).order_by("-total"))
-        # The template prints e.department.name for every row, so without
-        # select_related each row costs its own query — 41 of this page's 61
-        # queries were this one FK being fetched over and over.
-        ctx["outstanding"] = (Expense.objects
-                              .filter(status__in=[Expense.Status.PENDING,
-                                                  Expense.Status.APPROVED])
-                              .select_related("department")
-                              .order_by("date"))
-        ctx["cat_labels"] = dict(Expense.Category.choices)
+        ctx.update(expense_analysis(ctx["start"], ctx["end"]))
         return ctx
 
 class IncomeExpenditureView(PeriodMixin, TemplateView):
     template_name = "reports/income_expenditure.html"
 
     def get_context_data(self, **kwargs):
+        from ..services.cash_reports import cash_income_expenditure
         ctx = super().get_context_data(**kwargs)
-        s, e = ctx["start"], ctx["end"]
-        # Income = the church's own (local) revenue only. Trust funds (tithe,
-        # the remitted share of combined/thanksgiving offerings, etc.) are
-        # collected on behalf of the field — a liability, not revenue — so they
-        # are excluded here and shown separately as a memo.
-        income = (Transaction.objects.confirmed_credits().filter(
-            date__gte=s, date__lte=e, department__is_trust=False,
-            excluded_from_income=False)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        trust_collected = (Transaction.objects.confirmed_credits().filter(
-            date__gte=s, date__lte=e, department__is_trust=True,
-            excluded_from_income=False)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        # Expenditure excludes remittances (they settle the trust liability) AND
-        # capital purchases (an asset, not consumed in the period — only any
-        # depreciation belongs in an income & expenditure account). Capital
-        # additions are shown separately as a memo.
-        paid = [Expense.Status.APPROVED, Expense.Status.PAID]
-        expense = (Expense.objects.filter(
-            date__gte=s, date__lte=e, status__in=paid)
-            .exclude(doc_class=Expense.DocClass.LIABILITY)
-            .exclude(expenditure_type=Expense.ExpenditureType.CAPITAL)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        capital = (Expense.objects.filter(
-            date__gte=s, date__lte=e, status__in=paid,
-            expenditure_type=Expense.ExpenditureType.CAPITAL)
-            .exclude(doc_class=Expense.DocClass.LIABILITY)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        remittances = (Expense.objects.filter(
-            date__gte=s, date__lte=e, status__in=paid,
-            category=Expense.Category.REMITTANCE)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        ctx["income"] = income
-        ctx["expense"] = expense
-        # Gain/(loss) on asset disposals in the period — the only part of a disposal
-        # that belongs in the income result (the proceeds themselves are a capital
-        # receipt, excluded from income above). Sourced from the metrics registry.
-        from core.metrics import metrics
-        non_cash = metrics.non_cash_items(s, e)
-        disposal_gl = non_cash["disposal_gain_loss"]
-        ctx["disposal_gain_loss"] = disposal_gl
-        ctx["net"] = income - expense + disposal_gl
-        # Non-cash contributions: assets donated in kind. There is no Transaction
-        # for these — they are credited to net assets, not income (EAM §9.4) — so
-        # they are reported as their own section, outside the cash income total,
-        # and deliberately excluded from `net`.
-        ctx["non_cash"] = non_cash
-        ctx["donated_assets"] = non_cash["donated_assets"]
-        ctx["donated_assets_detail"] = metrics.donated_assets_detail(s, e)
-        # Depreciation is a real, posted expense but not a payment, so it does not
-        # belong in the cash expenditure figure above. It is reported with the
-        # other non-cash items, and the surplus after them is shown alongside the
-        # cash result so the statement tells the whole story without either
-        # figure being mistaken for the other.
-        ctx["depreciation"] = non_cash["depreciation"]
-        ctx["depreciation_charge"] = -ctx["depreciation"]   # a deduction, for display
-        ctx["net_after_noncash"] = (disposal_gl + income - expense
-                                    + ctx["donated_assets"] - ctx["depreciation"])
-        ctx["has_noncash"] = bool(ctx["donated_assets"] or ctx["depreciation"])
-        ctx["capital"] = capital
-        ctx["trust_collected"] = trust_collected
-        ctx["remittances"] = remittances
+        ctx.update(cash_income_expenditure(ctx["start"], ctx["end"]))
         return ctx
 
 class CashBookView(PeriodMixin, TemplateView):
     template_name = "reports/cashbook.html"
 
     def get_context_data(self, **kwargs):
+        from ..services.cash_reports import cash_book
         ctx = super().get_context_data(**kwargs)
-        s, e = ctx["start"], ctx["end"]
-        entries = []
-        # Cash-effective receipts only, per the one canonical definition:
-        # confirmed, not reversed, not a reversal (confirmed_credits), and not
-        # a bank-memo row (a manually-receipted bank line whose cash is counted
-        # on its envelope entry). The cash book previously summed EVERY credit —
-        # unconfirmed, reversed originals, their reversal contras AND memo
-        # rows — overstating receipts on all four counts.
-        for t in (Transaction.objects.confirmed_credits()
-                  .filter(date__gte=s, date__lte=e)
-                  .exclude(channel=Transaction.Channel.BANK,
-                           manual_receipt=True)):
-            entries.append({"date": t.date, "desc": t.payer_name or t.reference or "Receipt",
-                            "credit": t.amount, "debit": None})
-        for x in Expense.objects.filter(date__gte=s, date__lte=e,
-                                        status__in=[Expense.Status.APPROVED, Expense.Status.PAID]):
-            entries.append({"date": x.date, "desc": x.description,
-                            "credit": None, "debit": x.amount})
-        entries.sort(key=lambda r: r["date"])
-        running = Decimal(0)
-        for en in entries:
-            running += (en["credit"] or 0) - (en["debit"] or 0)
-            en["balance"] = running
-        ctx["entries"] = entries
-        ctx["closing"] = running
+        ctx.update(cash_book(ctx["start"], ctx["end"]))
         return ctx
 
 class ReconciliationView(PeriodMixin, TemplateView):
     template_name = "reports/reconciliation.html"
 
     def get_context_data(self, **kwargs):
-        from statements.models import BankReconciliation
+        from ..services.cash_reports import reconciliation_summary
         ctx = super().get_context_data(**kwargs)
-        s, e = ctx["start"], ctx["end"]
-        bank = Transaction.objects.active().filter(channel=Transaction.Channel.BANK,
-                                          date__gte=s, date__lte=e)
-        ctx["ledger_credits"] = bank.filter(direction=Transaction.Direction.CREDIT).aggregate(
-            t=Sum("amount"))["t"] or Decimal(0)
-        ctx["ledger_debits"] = bank.filter(direction=Transaction.Direction.DEBIT).aggregate(
-            t=Sum("amount"))["t"] or Decimal(0)
-        ctx["unreconciled"] = bank.filter(
-            allocation_status=Transaction.Status.REVIEW).order_by("date")
-
-        # Proper bank reconciliation: the bank STATEMENT balance reconciles to the
-        # BOOK (cashbook) balance through timing/at-hand adjustments — NOT to the
-        # raw bank-credit total, which is why a naive "credits vs bank balance"
-        # comparison looks wildly off. Show the latest statement reconciliation.
-        rec = (BankReconciliation.objects.order_by("-statement_date")
-               .prefetch_related("items").first())
-        ctx["rec"] = rec
-        if rec:
-            adds = [i for i in rec.items.all() if i.effect == "ADD"]
-            subs = [i for i in rec.items.all() if i.effect == "SUBTRACT"]
-            ctx["rec_adds"] = adds
-            ctx["rec_subs"] = subs
-            ctx["rec_add_total"] = sum((i.amount for i in adds), Decimal(0))
-            ctx["rec_sub_total"] = sum((i.amount for i in subs), Decimal(0))
-            ctx["rec_computed_book"] = (rec.bank_balance + ctx["rec_add_total"]
-                                        - ctx["rec_sub_total"])
-            ctx["rec_variance"] = ctx["rec_computed_book"] - (rec.book_balance or Decimal(0))
+        ctx.update(reconciliation_summary(ctx["start"], ctx["end"]))
         return ctx
 
 class AnnualSummaryView(ReportAccessMixin, TemplateView):
     template_name = "reports/annual.html"
 
     def get_context_data(self, **kwargs):
-        from django.db.models.functions import ExtractYear
+        from ..services.cash_reports import annual_summary
         ctx = super().get_context_data(**kwargs)
-        income = (Transaction.objects.confirmed_credits()
-                  .filter(excluded_from_income=False)
-                  .annotate(yr=ExtractYear("date"))
-                  .values("yr").annotate(total=Sum("amount")).order_by("yr"))
-        expense = (Expense.objects.filter(
-            status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-            .exclude(doc_class=Expense.DocClass.LIABILITY)
-            .annotate(yr=ExtractYear("date"))
-            .values("yr").annotate(total=Sum("amount")).order_by("yr"))
-        inc = {r["yr"]: r["total"] for r in income}
-        exp = {r["yr"]: r["total"] for r in expense}
-        years = sorted(set(inc) | set(exp))
-        ctx["rows"] = [{"year": y, "income": inc.get(y, 0), "expense": exp.get(y, 0),
-                        "net": (inc.get(y, 0) or 0) - (exp.get(y, 0) or 0)} for y in years]
+        data = annual_summary()
+        ctx["rows"] = data["rows"]
         # historical reference years (collection / trust fund / expenditure)
-        from core.models import HistoricalYear, HistoricalMonth
-        ctx["historical"] = list(HistoricalYear.objects.all())
-        # seasonality: average collection / trust / expenditure by calendar month
-        MN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep",
-              "Oct", "Nov", "Dec"]
-        agg = {m: {"c": 0.0, "t": 0.0, "e": 0.0, "n": 0} for m in range(1, 13)}
-        for hm in HistoricalMonth.objects.all():
-            a = agg[hm.month]
-            a["c"] += float(hm.collection); a["t"] += float(hm.trust_fund)
-            a["e"] += float(hm.expenditure); a["n"] += 1
-        season = {"labels": MN,
-                  "collection": [round(agg[m]["c"] / agg[m]["n"], 2) if agg[m]["n"] else 0 for m in range(1, 13)],
-                  "trust": [round(agg[m]["t"] / agg[m]["n"], 2) if agg[m]["n"] else 0 for m in range(1, 13)],
-                  "expenditure": [round(agg[m]["e"] / agg[m]["n"], 2) if agg[m]["n"] else 0 for m in range(1, 13)]}
-        ctx["season_json"] = safe_json(season)
-        ctx["has_season"] = HistoricalMonth.objects.exists()
+        ctx["historical"] = data["historical"]
+        ctx["season_json"] = safe_json(data["season"])
+        ctx["has_season"] = data["has_season"]
         return ctx
 
 class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
@@ -474,75 +299,20 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
                                   f"{len(years)} year(s). Yearly totals updated.")
         return redirect("historical_manage")
 
-def _audit_trace(name, h):
-    """The reference and money that make a history row traceable.
 
-    An audit line saying "Transaction changed by tabitha" is only useful if you
-    can then find the transaction. The detail column held `str(instance)`, which
-    for a bank receipt is a payer's name and little else, so an auditor holding
-    an M-Pesa code, a voucher number or an expense id had nothing to match on and
-    no way to search for it.
-
-    Read straight off the historical row's own columns rather than from
-    `h.instance`. Building the instance to read one field is what made this view
-    issue a query per row before (see the note in `_collect`), and the columns
-    are right there.
-
-    Returns (reference, amount, url) — any of which may be empty for a model
-    that has no such thing.
-    """
-    ref, amount, url = "", None, ""
-    pk = getattr(h, "id", None)
-    amount = getattr(h, "amount", None)
-
-    if name == "Transaction":
-        # The bank receipt is what a member quotes when they ring up about a
-        # payment ("UER2Q5NF2W"), so it comes first; core_ref is the bank's own
-        # unique id, and `reference` the paybill narration.
-        for field in ("bank_receipt", "core_ref", "reference"):
-            value = (getattr(h, field, "") or "").strip()
-            if value:
-                ref = value
-                break
-    elif name == "Expense":
-        voucher = (getattr(h, "voucher_no", "") or "").strip()
-        ref = f"Voucher {voucher}" if voucher else ""
-        if pk:
-            from django.urls import reverse
-            url = reverse("expense_detail", args=[pk])
-    elif name == "Member":
-        ref = (getattr(h, "phone", "") or "").strip()
-        if pk:
-            from django.urls import reverse
-            url = reverse("member_detail", args=[pk])
-    elif name == "Envelope batch":
-        if pk:
-            from django.urls import reverse
-            url = reverse("envelope_batch_detail", args=[pk])
-    elif name == "Allocation rule":
-        ref = (getattr(h, "reference", "") or "").strip()
-    return ref, amount, url
+from reports.services.audit_trail import _audit_trace  # noqa: E402,F401
 
 
 class AuditLogView(ReportAccessMixin, TemplateView):
     template_name = "reports/audit.html"
 
     def _models(self):
-        from giving.models import Transaction as T, AllocationRule as AR
-        from cashbook.models import Expense as X
-        from members.models import Member as M
-        from envelopes.models import EnvelopeBatch as EB
-        candidates = {"Transaction": T, "Expense": X, "Member": M,
-                     "Allocation rule": AR, "Envelope batch": EB}
-        return {n: m for n, m in candidates.items() if hasattr(m, "history")}
+        from reports.services.audit_trail import audit_models
+        return audit_models()
 
     def _collect(self, request, cap=1500):
         import datetime as dt
-        models = self._models()
-        model_f = request.GET.get("model", "")
-        user_f = request.GET.get("user", "")
-        type_f = request.GET.get("type", "")          # +, ~, -
-        q = (request.GET.get("q", "") or "").strip().lower()
+        from reports.services.audit_trail import audit_trail
 
         def _date(name):
             raw = request.GET.get(name)
@@ -550,67 +320,12 @@ class AuditLogView(ReportAccessMixin, TemplateView):
                 return dt.date.fromisoformat(raw) if raw else None
             except ValueError:
                 return None
-        start, end = _date("start"), _date("end")
-
-        records, users = [], set()
-        # Department/SplitFund names for AllocationRule, prefetched once: its
-        # __str__() touches self.split_fund or self.department, and
-        # h.instance (a full model reconstructed from the historical row) has
-        # no select_related — calling str() on it for every historical
-        # AllocationRule row triggered a fresh FK query each time (up to
-        # ~1500 extra queries for a church with a large rule history).
-        from departments.models import Department
-        from giving.models import SplitFund
-        dept_names = dict(Department.objects.values_list("id", "name"))
-        split_names = dict(SplitFund.objects.values_list("id", "name"))
-
-        for name, model in models.items():
-            hq = model.history.all().select_related("history_user")
-            if start:
-                hq = hq.filter(history_date__date__gte=start)
-            if end:
-                hq = hq.filter(history_date__date__lte=end)
-            if user_f:
-                hq = hq.filter(history_user__username=user_f)
-            if type_f in ("+", "~", "-"):
-                hq = hq.filter(history_type=type_f)
-            # collect the user list for the filter dropdown (cheap, distinct)
-            for u in (model.history.exclude(history_user__isnull=True)
-                      .values_list("history_user__username", flat=True).distinct()[:200]):
-                users.add(u)
-            if model_f and model_f != name:
-                continue
-            for h in hq.order_by("-history_date")[:cap]:
-                try:
-                    if name == "Allocation rule":
-                        # build the display string from the historical row's
-                        # own FK id columns + the prefetched name maps,
-                        # instead of str(h.instance) (see note above)
-                        target = (split_names.get(h.split_fund_id)
-                                  or dept_names.get(h.department_id) or "—")
-                        obj = f"{h.reference} -> {target}"
-                    else:
-                        obj = str(h.instance)
-                except Exception:
-                    from core.utils import log_exception as _lx; _lx('reports/views.py')
-                    obj = f"{name} #{h.id}"
-                uname = getattr(h.history_user, "username", "") or "system"
-                ref, amount, url = _audit_trace(name, h)
-                pk = getattr(h, "id", None)
-                # The searchable text now carries the record id and its
-                # reference, so pasting an M-Pesa code or an expense number into
-                # the search box finds the history for that record — which is
-                # how somebody actually arrives at this page.
-                haystack = " ".join(str(x) for x in
-                                    (obj, uname, name, ref, pk, amount) if x)
-                if q and q not in haystack.lower():
-                    continue
-                records.append({
-                    "model": name, "when": h.history_date, "user": uname,
-                    "type": h.get_history_type_display(), "obj": obj,
-                    "pk": pk, "ref": ref, "amount": amount, "url": url})
-        records.sort(key=lambda r: r["when"], reverse=True)
-        return records, sorted(users)
+        d = audit_trail(_date("start"), _date("end"),
+                        model=request.GET.get("model", ""),
+                        user=request.GET.get("user", ""),
+                        change_type=request.GET.get("type", ""),
+                        q=request.GET.get("q", ""), cap=cap)
+        return d["records"], d["users"]
 
     def get(self, request, *args, **kwargs):
         records, users = self._collect(request)

@@ -4,7 +4,6 @@ ReportAccessMixin the other financial reports use; every report supports the
 standard date/fund/lender/status/type filters and CSV/Excel/print export.
 """
 import datetime as _dt
-from decimal import Decimal
 
 from django.views.generic import TemplateView
 
@@ -77,8 +76,9 @@ class LoanLiabilityScheduleView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        loans = reporting.filtered_loans(**self.loan_filters())
-        rows = reporting.liability_schedule(loans, as_of=self.as_of())
+        data = reporting.loan_report("liability", as_of=self.as_of(),
+                                     **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, f"loan_liability_{self.as_of()}",
             ["Loan no", "Lender", "Fund", "Loan date", "Maturity",
@@ -96,10 +96,7 @@ class LoanLiabilityScheduleView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["total_outstanding"] = sum((r["outstanding_principal"] for r in rows), Decimal(0))
-        ctx["total_interest"] = sum((r["outstanding_interest"] for r in rows), Decimal(0))
-        ctx["total"] = sum((r["total_outstanding"] for r in rows), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -108,9 +105,9 @@ class OutstandingLoansView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        loans = reporting.filtered_loans(**self.loan_filters())
-        rows = [r for r in reporting.liability_schedule(loans, as_of=self.as_of())
-                if r["outstanding_principal"] > 0]
+        data = reporting.loan_report("outstanding", as_of=self.as_of(),
+                                     **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, f"outstanding_loans_{self.as_of()}",
             ["Loan no", "Lender", "Fund", "Loan date", "Maturity",
@@ -124,8 +121,7 @@ class OutstandingLoansView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["total"] = sum((r["outstanding_principal"] for r in rows), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -134,8 +130,8 @@ class LoanAgeingView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        loans = reporting.filtered_loans(**self.loan_filters())
-        data = reporting.ageing(loans, as_of=self.as_of())
+        data = reporting.loan_report("ageing", as_of=self.as_of(),
+                                     **self.loan_filters())
         ex = _export(
             request, f"loan_ageing_{self.as_of()}",
             ["Loan no", "Lender", "Fund", "Age (days)", "Bucket", "Outstanding"],
@@ -156,8 +152,9 @@ class LoanMaturityView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        loans = reporting.filtered_loans(**self.loan_filters())
-        rows = reporting.maturity_schedule(loans, as_of=self.as_of())
+        data = reporting.loan_report("maturity", as_of=self.as_of(),
+                                     **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, f"loan_maturity_{self.as_of()}",
             ["Loan no", "Lender", "Fund", "Maturity", "Outstanding",
@@ -171,10 +168,7 @@ class LoanMaturityView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["overdue_total"] = sum((r["outstanding"] for r in rows if r["overdue"]), Decimal(0))
-        ctx["current_total"] = sum((r["outstanding"] for r in rows if r["current"]), Decimal(0))
-        ctx["long_term_total"] = sum((r["outstanding"] for r in rows if r["long_term"]), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -183,8 +177,9 @@ class LoansByFundView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        loans = reporting.filtered_loans(**self.loan_filters())
-        rows = reporting.by_fund(loans, as_of=self.as_of())
+        data = reporting.loan_report("by_fund", as_of=self.as_of(),
+                                     **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, "loans_by_fund",
             ["Fund", "Loans", "Received", "Repaid", "Outstanding"],
@@ -195,8 +190,7 @@ class LoansByFundView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["total_outstanding"] = sum((r["outstanding"] for r in rows), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -205,8 +199,9 @@ class LoansByLenderView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        loans = reporting.filtered_loans(**self.loan_filters())
-        rows = reporting.by_lender(loans, as_of=self.as_of())
+        data = reporting.loan_report("by_lender", as_of=self.as_of(),
+                                     **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, "loans_by_lender",
             ["Lender", "Member?", "Loans", "Received", "Repaid", "Outstanding"],
@@ -218,8 +213,7 @@ class LoansByLenderView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["total_outstanding"] = sum((r["outstanding"] for r in rows), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -228,10 +222,8 @@ class LoanRepaymentHistoryView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        flt = self.loan_filters()
-        loans = reporting.filtered_loans(fund=flt["fund"], lender=flt["lender"],
-                                         status=flt["status"], loan_type=flt["loan_type"])
-        rows = reporting.repayment_history(flt["start"], flt["end"], loans)
+        data = reporting.loan_report("repayments", **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, "loan_repayment_history",
             ["Date", "Loan no", "Lender", "Fund", "Amount", "Voucher"],
@@ -243,8 +235,7 @@ class LoanRepaymentHistoryView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["total"] = sum((t.amount for t in rows), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -253,10 +244,8 @@ class LoanInterestReportView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        flt = self.loan_filters()
-        loans = reporting.filtered_loans(fund=flt["fund"], lender=flt["lender"],
-                                         status=flt["status"], loan_type=flt["loan_type"])
-        rows = reporting.interest_history(flt["start"], flt["end"], loans)
+        data = reporting.loan_report("interest", **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, "loan_interest",
             ["Date", "Loan no", "Lender", "Fund", "Interest paid", "Voucher"],
@@ -268,8 +257,7 @@ class LoanInterestReportView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["total"] = sum((t.amount for t in rows), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 
@@ -278,10 +266,8 @@ class LoanConversionsView(LoanReportMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         from loans.services import reporting
-        flt = self.loan_filters()
-        loans = reporting.filtered_loans(fund=flt["fund"], lender=flt["lender"],
-                                         loan_type=flt["loan_type"], include_draft=True)
-        rows = reporting.conversions(flt["start"], flt["end"], loans)
+        data = reporting.loan_report("conversions", **self.loan_filters())
+        rows = data["rows"]
         ex = _export(
             request, "loans_converted",
             ["Date", "Type", "Loan no", "Lender", "Fund", "Amount", "Member credited"],
@@ -295,11 +281,7 @@ class LoanConversionsView(LoanReportMixin, TemplateView):
             return ex
         ctx = self.get_context_data(**kwargs)
         ctx.update(self.filter_context())
-        ctx["rows"] = rows
-        ctx["converted_total"] = sum(
-            (t.amount for t in rows if t.kind == "CONVERSION"), Decimal(0))
-        ctx["writeoff_total"] = sum(
-            (t.amount for t in rows if t.kind == "WRITE_OFF"), Decimal(0))
+        ctx.update(data)
         return self.render_to_response(ctx)
 
 

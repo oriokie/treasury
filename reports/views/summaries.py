@@ -1,19 +1,14 @@
 """Split from reports/views.py (P1-2). Behaviour identical; the
 package __init__ reproduces the original module namespace."""
-from decimal import Decimal
-from django.db.models import Sum, Count, Q
 from django.views.generic import TemplateView
 from core.permissions import (ReportAccessMixin, TreasurerRequiredMixin,
                               RightRequiredMixin, ReportAccessMixin)
 from core.utils import parse_period, safe_json
-from cashbook.models import Expense
-from giving.models import Transaction
 from ..exports import csv_response
 import datetime as _dt
 from core.models import SiteConfig
 from ..services import budget as budget_svc
 from ..exports import xlsx_response
-from core.utils import sabbath_of
 
 
 class BudgetVsActualView(ReportAccessMixin, TemplateView):
@@ -65,13 +60,11 @@ def _export(request, filename, header, rows, title):
     return None
 
 def _day_income_expense(start, end):
-    inc = (Transaction.objects.filter(direction=Transaction.Direction.CREDIT, is_reversal=False,
-           date__gte=start, date__lte=end).values("department__name")
-           .annotate(t=Sum("amount")).order_by("-t"))
-    eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-    exp = (Expense.objects.filter(eff, date__gte=start, date__lte=end)
-           .values("department__name").annotate(t=Sum("amount")).order_by("-t"))
-    return inc, exp
+    """(income rows, expense rows) per fund — kept for existing importers;
+    the figures come from reports.services.cash_reports."""
+    from ..services.cash_reports import income_expense_by_fund
+    d = income_expense_by_fund(start, end)
+    return d["income"], d["expense"]
 
 class DailySummaryView(ReportAccessMixin, TemplateView):
     template_name = "reports/daily_summary.html"
@@ -81,10 +74,9 @@ class DailySummaryView(ReportAccessMixin, TemplateView):
             day = _dt.date.fromisoformat(request.GET.get("date", ""))
         except ValueError:
             day = _dt.date.today()
-        inc, exp = _day_income_expense(day, day)
-        inc = list(inc); exp = list(exp)
-        ti = sum((r["t"] or Decimal(0) for r in inc), Decimal(0))
-        te = sum((r["t"] or Decimal(0) for r in exp), Decimal(0))
+        from ..services.cash_reports import income_expense_by_fund
+        d = income_expense_by_fund(day, day)
+        inc, exp, ti, te = d["income"], d["expense"], d["total_income"], d["total_expense"]
         ex = _export(request, f"daily_{day}",
                      ["Type", "Fund", "Amount"],
                      [["Income", r["department__name"] or "—", r["t"]] for r in inc]
@@ -105,12 +97,10 @@ class WeeklySummaryView(ReportAccessMixin, TemplateView):
             anchor = _dt.date.fromisoformat(request.GET.get("date", ""))
         except ValueError:
             anchor = _dt.date.today()
-        sab = sabbath_of(anchor)               # the Sabbath of that week
-        start = sab - _dt.timedelta(days=6)     # Sun..Sat window
-        inc, exp = _day_income_expense(start, sab)
-        inc = list(inc); exp = list(exp)
-        ti = sum((r["t"] or Decimal(0) for r in inc), Decimal(0))
-        te = sum((r["t"] or Decimal(0) for r in exp), Decimal(0))
+        from ..services.cash_reports import income_expense_by_fund, sabbath_week
+        start, sab = sabbath_week(anchor)        # Sun..Sat window
+        d = income_expense_by_fund(start, sab)
+        inc, exp, ti, te = d["income"], d["expense"], d["total_income"], d["total_expense"]
         ex = _export(request, f"week_to_{sab}",
                      ["Type", "Fund", "Amount"],
                      [["Income", r["department__name"] or "—", r["t"]] for r in inc]
@@ -131,21 +121,9 @@ class CashFlowView(ReportAccessMixin, TemplateView):
             year = int(request.GET.get("year", _dt.date.today().year))
         except (TypeError, ValueError):
             year = _dt.date.today().year
-        eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-        rows, running = [], Decimal(0)
-        for m in range(1, 13):
-            import calendar as _cal
-            last = _cal.monthrange(year, m)[1]
-            s, e = _dt.date(year, m, 1), _dt.date(year, m, last)
-            inflow = (Transaction.objects.confirmed_credits()
-                      .filter(date__gte=s, date__lte=e, excluded_from_income=False)
-                      .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-            outflow = (Expense.objects.filter(eff, date__gte=s, date__lte=e)
-                       .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-            net = inflow - outflow
-            running += net
-            rows.append({"month": _dt.date(year, m, 1).strftime("%B"),
-                         "inflow": inflow, "outflow": outflow, "net": net, "running": running})
+        from ..services.cash_reports import cash_flow_by_month
+        data = cash_flow_by_month(year)
+        rows = data["rows"]
         ex = _export(request, f"cash_flow_{year}",
                      ["Month", "Inflow", "Outflow", "Net", "Running"],
                      [[r["month"], r["inflow"], r["outflow"], r["net"], r["running"]] for r in rows],
@@ -155,8 +133,7 @@ class CashFlowView(ReportAccessMixin, TemplateView):
         ctx = self.get_context_data(**kwargs)
         ctx.update({"year": year, "rows": rows,
                     "years": range(_dt.date.today().year, _dt.date.today().year - 6, -1),
-                    "tot_in": sum((r["inflow"] for r in rows), Decimal(0)),
-                    "tot_out": sum((r["outflow"] for r in rows), Decimal(0))})
+                    "tot_in": data["tot_in"], "tot_out": data["tot_out"]})
         return self.render_to_response(ctx)
 
 class CashFlowForecastView(ReportAccessMixin, TemplateView):

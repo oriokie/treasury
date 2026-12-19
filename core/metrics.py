@@ -1188,3 +1188,206 @@ for _key, _label, _cat, _defn, _fn in (
                             unit="count" if _key.endswith("count") else "KES",
                             inputs="start, end, fund_ids",
                             notes="Leader pages (C4)."), _fn)
+
+
+# ===========================================================================
+# Metrics behind the registry versions of the legacy reports
+# ===========================================================================
+# Each forwards to the service the legacy page itself calls (or that the
+# page's inline calculation was moved into), so a registry report and its
+# legacy page read one implementation. Inputs follow the ReportContext rule:
+# "start, end…" metrics receive the report's period automatically.
+
+def _forward(path):
+    mod_path, _, fn_name = path.rpartition(".")
+
+    def impl(*args, **kwargs):
+        import importlib
+        return getattr(importlib.import_module(mod_path), fn_name)(*args, **kwargs)
+    impl.__name__ = fn_name
+    return impl
+
+
+LEGACY_REPORT_METRICS = (
+    # key, label, category, definition, authoritative, inputs, unit
+    ("envelope_sabbath_statement", "Envelope statement for one Sabbath",
+     "Income",
+     "Every envelope receipted for one Sabbath's week, its lines per fund "
+     "(numbered sub-accounts under their parent), fund totals, and the trust, "
+     "local and grand totals.",
+     "reports.services.envelope_reports.sabbath_statement", "date", "KES"),
+    ("collections_detail", "Collections by fund (period)", "Income",
+     "Confirmed credits not excluded from income, per fund, with receipt "
+     "counts, trust / local subtotals, expenditure and net — the same basis "
+     "as collections_summary_monthly.",
+     "reports.services.monthly.collections_detail", "start, end", "KES"),
+    ("active_member_count", "Active members", "Members",
+     "Members currently marked active.",
+     "reports.services.member_giving.active_member_count", "—", "count"),
+    ("giver_count", "Members who gave (period)", "Members",
+     "Distinct members with a confirmed credit in the period.",
+     "reports.services.member_giving.giver_count", "start, end", "count"),
+    ("remittance_dashboard", "Remittance position per trust fund", "Trust",
+     "Per trust fund: collected, remitted, outstanding (receipted, still to "
+     "remit), unreceipted, and days the oldest unremitted money has waited. "
+     "Built on trust_summary.",
+     "reports.services.remittance.remittance_dashboard_rows", "start, end",
+     "KES"),
+    ("remittance_batches_recent", "Recent remittance batches", "Trust",
+     "The most recent remittance batches, newest first.",
+     "reports.services.remittance.recent_batches", "limit", "KES"),
+)
+
+
+def register_forwarding_metrics(entries):
+    for key, label, cat, defn, path, inputs, unit in entries:
+        metrics.register(Metric(key, label, cat, defn, path, unit=unit,
+                                inputs=inputs,
+                                notes="Shared with the legacy report page."),
+                         _forward(path))
+
+
+register_forwarding_metrics(LEGACY_REPORT_METRICS)
+
+
+def _subject_first(path, subject):
+    """Adapter for a service written ``fn(subject, start, end)`` (a fund, a
+    group, a member): the metric is called ``(start, end, subject=…)`` so the
+    report's period is applied automatically."""
+    impl = _forward(path)
+
+    def call(start=None, end=None, **kw):
+        return impl(kw.pop(subject), start, end, **kw)
+    call.__name__ = impl.__name__
+    return call
+
+
+for _key, _label, _cat, _defn, _path, _subject in (
+    ("fund_ledger", "Fund ledger", "Balance",
+     "One fund's cash ledger for the period: brought-forward opening, every "
+     "receipt (financing receipts labelled), payment, refund and transfer "
+     "with a running balance, the closing balance, and the sub-account and "
+     "development-group roll-up with combined figures.",
+     "reports.services.fund_ledger.fund_ledger", "dept"),
+    ("fund_giving_by_member", "Fund giving by member", "Income",
+     "Income credits to a fund and all its sub-accounts for the period, per "
+     "member (or payer name), with loose giving totalled separately.",
+     "reports.services.fund_ledger.fund_giving_by_member", "dept"),
+    ("dev_group_members", "Development group member contributions", "Income",
+     "Per member of one development group: contributions and total for the "
+     "period.", "reports.services.balances.dev_group_members", "group"),
+):
+    metrics.register(Metric(_key, _label, _cat, _defn, _path,
+                            inputs=f"start, end, {_subject}",
+                            notes="Shared with the legacy report page."),
+                     _subject_first(_path, _subject))
+
+register_forwarding_metrics((
+    ("dev_unassigned", "Unassigned development contributions", "Income",
+     "Count and total of development contributions not yet assigned to a "
+     "group (loan financing excluded).",
+     "reports.services.devgroup_reports.unassigned_summary", "—", "KES"),
+))
+
+register_forwarding_metrics((
+    ("expense_analysis", "Expense analysis", "Expense",
+     "Approved / paid spending (liability vouchers excluded) by top-level fund "
+     "with its budget, by category and by claimant, and the claims still "
+     "pending or approved-unpaid.",
+     "reports.services.cash_reports.expense_analysis", "start, end", "KES"),
+    ("cash_income_expenditure", "Income & expenditure (cash basis)", "Income",
+     "Local income, expenditure excluding remittances and capital, the "
+     "disposal result and surplus, non-cash items, and the trust collected, "
+     "capital and remittance memos.",
+     "reports.services.cash_reports.cash_income_expenditure", "start, end",
+     "KES"),
+    ("cash_book", "Cash book", "Balance",
+     "Cash-effective receipts and approved / paid expenses in date order "
+     "with a running balance from zero.",
+     "reports.services.cash_reports.cash_book", "start, end", "KES"),
+    ("bank_reconciliation_summary", "Bank reconciliation summary", "Balance",
+     "Bank-channel credits and debits, bank lines in review, and the latest "
+     "statement reconciliation with its adjustments and variance.",
+     "reports.services.cash_reports.reconciliation_summary", "start, end",
+     "KES"),
+    ("income_expense_by_fund", "Income and expenses by fund", "Income",
+     "Every non-reversal credit (confirmed or not) and approved / paid "
+     "expenses per fund, with totals and net — the daily and weekly "
+     "summaries' basis.",
+     "reports.services.cash_reports.income_expense_by_fund", "start, end",
+     "KES"),
+    ("cash_flow_by_month", "Cash flow by month", "Balance",
+     "Per month of a year: income inflow, approved / paid outflow, net and "
+     "running total.",
+     "reports.services.cash_reports.cash_flow_by_month", "year", "KES"),
+    ("annual_income_expenditure", "Income and expenditure by year", "Income",
+     "Income and expenditure for every year on record, the historical "
+     "reference years, and monthly seasonality from the historical records.",
+     "reports.services.cash_reports.annual_summary", "—", "KES"),
+    ("bank_position_report", "Bank position with explanations", "Balance",
+     "bank_position plus the live cleared balance and, when the system and "
+     "the bank disagree, the bank lines most likely to explain the gap.",
+     "reports.services.cash_reports.bank_position_report", "—", "KES"),
+    ("cash_forecast", "Cash forecast", "Balance",
+     "Projected cash position at 30 days, a quarter and a year: giving "
+     "run-rate, pledges due, recurring and discretionary spending.",
+     "core.services.forecast.horizons", "—", "KES"),
+))
+
+register_forwarding_metrics((
+    ("board_budget", "Board budget summary", "Budget",
+     "Per department for a year: budget by source of funds (own, Local "
+     "Church Budget, other), total, and the prior year's total, with the "
+     "Local Church Budget's departmental allocations.",
+     "reports.services.budget.board_budget", "year", "KES"),
+    ("budget_document", "Budget document", "Budget",
+     "The year's budget plan per fund (B/F, projected income and expenses "
+     "by month and quarter, support, projected balance), the month-end cash "
+     "position, last year's actuals beside the plan, the Local Church Budget "
+     "lines and allocations, and every budget line.",
+     "reports.services.budget_documents.budget_document_context", "year",
+     "KES"),
+    ("budget_review", "Budget review", "Budget",
+     "Projected against actual income and expenses per fund as at a date, "
+     "with plan-to-date, balances against budgeted closing, and takeaways.",
+     "reports.services.budget_plan.budget_review", "year, as_at, fund_id",
+     "KES"),
+    ("budget_estimates", "Budget estimates for next year", "Budget",
+     "Per fund: last year's actuals, this year's budget, actual and expected "
+     "outturn, and a suggested estimate for next year.",
+     "reports.services.budget_estimates.budget_estimates", "year, as_at",
+     "KES"),
+))
+
+register_forwarding_metrics((
+    ("loan_report", "Loan report catalogue", "Loan",
+     "The rows and totals of one loan report (kind: liability, outstanding, "
+     "ageing, maturity, by_fund, by_lender, repayments, interest, "
+     "conversions), filtered by loan or transaction date, fund, lender, "
+     "status and type, as at a date.",
+     "loans.services.reporting.loan_report",
+     "kind, start, end, fund, lender, status, loan_type, as_of", "KES"),
+))
+
+metrics.register(Metric(
+    "member_statement", "Member giving statement", "Income",
+    "One member's income credits for the period, per fund (total and number "
+    "of gifts), with the grand total: the statement the office prints and the "
+    "member sees in the portal.",
+    "reports.services.member_giving.statement", inputs="start, end, member",
+    notes="Shared with the legacy report page and the member portal."),
+    _subject_first("reports.services.member_giving.statement", "member"))
+
+register_forwarding_metrics((
+    ("changes_in_net_assets", "Statement of changes in net assets", "Balance",
+     "Opening, surplus/(deficit) from operations, capital reclassification, "
+     "donated assets, depreciation, disposals, transfers and closing for "
+     "general funds, designated development funds and property.",
+     "reports.services.net_assets.changes_in_net_assets", "start, end", "KES"),
+    ("audit_trail", "Audit trail", "Control",
+     "Change history of transactions, expenses, members, allocation rules "
+     "and envelope batches, newest first, with each row's reference, amount "
+     "and link; filtered by date, record type, user, change and search term.",
+     "reports.services.audit_trail.audit_trail",
+     "start, end, model, user, change_type, q", "—"),
+))

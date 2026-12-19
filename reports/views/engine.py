@@ -70,6 +70,10 @@ class EngineReportView(ReportAccessMixin, TemplateView):
 
         church = SiteConfig.get().church_name
         export = request.GET.get("export")
+        # a report's own extra download (e.g. a detailed workbook)
+        if export and export in getattr(report, "export_labels", {}) \
+                and export in getattr(report, "exporters", {}):
+            return report.exporters[export](rendered, request)
         fmt = export if export in ("csv", "xlsx", "pdf", "docx") else None
         if request.GET.get("print") == "1":
             fmt = "print"

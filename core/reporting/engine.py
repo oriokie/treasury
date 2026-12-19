@@ -60,6 +60,10 @@ class Column:
     #: trailing ".00" on every line is noise a board has to look past. Default
     #: 2 leaves every existing column exactly as it was.
     places: int = 2
+    #: optional Excel format hint where the values alone don't say it:
+    #: "date", "percent", "count", "id" or "text". Numeric columns default to
+    #: money (places=2) or whole numbers (places=0).
+    fmt: str = ""
 
 
 @dataclass
@@ -236,6 +240,13 @@ class Report:
     #: own download for a format (e.g. a signed Excel layout), used instead of
     #: the shared renderer for that format.
     exporters: dict = field(default_factory=dict)
+    #: labels for exporters beyond the standard formats (e.g. a detailed
+    #: workbook): ``{key: label}``. Each appears as a download button and is
+    #: served at ``?export=<key>``.
+    export_labels: dict = field(default_factory=dict)
+    #: Excel layout: "auto" (a sheet per section when there are several large
+    #: tables), "single" (one sheet) or "per_section".
+    xlsx_sheets: str = "auto"
 
     # ---- rendering pipeline ----
 
@@ -332,19 +343,10 @@ class RenderedReport:
         return csv_response(f"{self.report.key}.csv", header, combined)
 
     def to_xlsx(self, church=None):
-        """One styled workbook, sections stacked on a single sheet."""
-        from reports.exports import xlsx_response
-        width = max((len(h) for _, h, _ in self._flat_rows()), default=2)
-        header = [""] * width
-        combined = []
-        for title, hdr, rows in self._flat_rows():
-            combined.append([title] + [""] * (width - 1))
-            combined.append((hdr + [""] * width)[:width])
-            for r in rows:
-                combined.append((list(r) + [""] * width)[:width])
-            combined.append([""] * width)
-        return xlsx_response(f"{self.report.key}.xlsx", header, combined,
-                             title=self.report.title, church=church)
+        """The report as a styled workbook — the same output as the Excel
+        renderer, so there is one Excel path for every registry report."""
+        from core.reporting.renderers import renderer_registry
+        return renderer_registry.get("xlsx").render(self, church=church)
 
 
 # ===========================================================================
