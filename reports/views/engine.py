@@ -73,6 +73,8 @@ class EngineReportView(ReportAccessMixin, TemplateView):
         fmt = export if export in ("csv", "xlsx", "pdf", "docx") else None
         if request.GET.get("print") == "1":
             fmt = "print"
+        if fmt and fmt in getattr(report, "exporters", {}):
+            return report.exporters[fmt](rendered, request)
         if fmt:
             renderer = renderer_registry.get(fmt)
             if renderer is not None:

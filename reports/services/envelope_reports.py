@@ -149,6 +149,23 @@ def monthly_summary(year, month):
     return _summary_for_saturdays(saturdays, year=year, month=month)
 
 
+def offering_summary_for_period(start, end):
+    """The offering summary for any inclusive date range, choosing the
+    Sabbath columns the way the legacy page does: a whole calendar month uses
+    that month's own Saturdays (``monthly_summary``), anything else every
+    Sabbath whose week touches the range (``period_summary``). Without the
+    split, a month that does not end on a Saturday would gain a column for
+    the following month's first Sabbath."""
+    import calendar
+    if start and end and start > end:
+        start, end = end, start
+    if (start and end and start.day == 1 and start.year == end.year
+            and start.month == end.month
+            and end.day == calendar.monthrange(end.year, end.month)[1]):
+        return monthly_summary(start.year, start.month)
+    return period_summary(start, end)
+
+
 def period_summary(start, end):
     """Same offering-summary layout for an arbitrary inclusive date range —
     used when a remittance period spills across months."""

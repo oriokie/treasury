@@ -1020,7 +1020,8 @@ def _answer_rules(question, user=None):
         from core.metrics import metrics
         total = metrics.tithe(start, end)
         return {"text": f"Tithe received in {label}: {_money(total)}.",
-                "link": reverse("report_tithe"), "link_label": "Tithe report"}
+                "link": reverse("report_collections_detail"),
+                "link_label": "Collections detail"}
 
     # trust / remittance
     if "trust" in t or "remit" in t:

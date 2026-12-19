@@ -50,15 +50,15 @@ class ReportDataMixin:
 # Reports reachable with no required URL args. Period-based ones accept the query
 # string harmlessly even if they ignore it.
 SIMPLE_REPORTS = [
-    "report_index", "report_monthly", "report_offering", "report_tithe",
+    "report_index", "report_monthly", "report_offering",
     "report_by_group", "report_dev_groups", "report_expenses", "report_ie",
     "report_income_statement", "report_trust", "report_remittance",
     "report_cashbook", "report_reconciliation", "report_annual", "report_audit",
     "report_financial_position", "report_changes_net_assets", "report_cash_flow",
     "report_budget_vs_actual", "report_weekly", "report_daily",
     "report_collections_summary", "report_envelope_summary",
-    "report_envelope_sabbath", "report_conference", "report_board",
-    "report_pastor", "report_accounts_monthly", "report_trust_monthly",
+    "report_envelope_sabbath", "report_conference",
+    "report_pastor", "report_trust_monthly",
 ]
 
 

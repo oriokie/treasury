@@ -138,12 +138,11 @@ class RequestScopeMemoTests(TestCase):
         self.assertEqual(calls["n"], 2)   # outside a scope, always computes
 
     def test_department_summary_deduped_across_sections(self):
-        """collections_summary and local_funds_statement both call
-        department_summary(s, e); within one request they compute it once."""
-        from reports.services import treasurer as T, balances
+        """Two sections that each ask for department_summary(s, e) within one
+        request compute it once."""
+        from reports.services import balances
         Department.objects.create(name="Dev", fund_type="LOCAL")
-        as_of = dt.date(2026, 3, 15)
-        s, e = T.month_bounds(as_of)
+        s, e = dt.date(2026, 3, 1), dt.date(2026, 3, 31)
         calls = {"n": 0}
         real = balances._department_summary_impl
 
@@ -153,8 +152,8 @@ class RequestScopeMemoTests(TestCase):
         balances._department_summary_impl = counting
         try:
             with request_scope():
-                T.collections_summary(s, e)
-                T.local_funds_statement(s, e)
+                balances.department_summary(s, e)
+                balances.department_summary(s, e)
         finally:
             balances._department_summary_impl = real
         self.assertEqual(calls["n"], 1)   # was 2 before the shared scope

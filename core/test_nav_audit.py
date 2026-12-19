@@ -29,7 +29,7 @@ class NavAuditTests(TestCase):
         self.assertIn(">Transactions</a>", b)      # was "Ledger"
         self.assertIn("Assistant", b)              # was "Ask the books"
         self.assertIn("Ledger integrity", b)       # was "Ledger check"
-        self.assertIn("Monthly Treasurer's Report</a>", b)  # was "Board report"
+        self.assertIn("Treasurer's Report</a>", b)  # was "Board report"
 
     def test_report_monthly_not_in_main_nav(self):
         # the basic fund-movement report was removed from the sidebar (kept in index)
@@ -38,10 +38,11 @@ class NavAuditTests(TestCase):
 
     def test_report_index_dedup(self):
         idx = self.c.get("/reports/").content.decode()
-        # exactly one report card links to the board report, plus the Reports
-        # menu link and the treasurer's "Most used" shortcut (B4)
-        self.assertEqual(idx.count('href="/reports/board/"'), 3)
-        self.assertEqual(idx.count('href="/reports/board/" data-short'), 1)
+        # exactly one report card links to the Treasurer's Report, plus the
+        # header button, the Reports menu link and the treasurer's "Most used"
+        # shortcut (B4)
+        self.assertEqual(idx.count('href="/reports/r/treasurer_report/"'), 4)
+        self.assertEqual(idx.count('href="/reports/r/treasurer_report/" data-short'), 1)
         self.assertIn("Fund movement summary", idx)
         self.assertIn("Reconciliation summary", idx)
 

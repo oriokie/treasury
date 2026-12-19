@@ -1299,7 +1299,6 @@ class UserPreference(models.Model):
         ("benevolent_dashboard", "Benevolent schemes"),
         ("budget", "Budgeting"),
         ("report_index", "Reports"),
-        ("report_board", "Monthly Treasurer's Report"),
         ("reconciliation_list", "Bank reconciliation"),
     ]
 

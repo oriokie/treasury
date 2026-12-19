@@ -154,7 +154,7 @@ class AMonthIsAssembledReconciledAndClosed(BusinessWorkflowTest):
         """
         self._full_month()
 
-        pack = self.visit(self.office, "report_board",
+        pack = self.visit(self.office, "engine_report", args=["treasurer_report"],
                           query=f"?start={PERIOD_START}&end={PERIOD_END}")
 
         from core import metrics
@@ -218,7 +218,7 @@ class AMonthIsAssembledReconciledAndClosed(BusinessWorkflowTest):
         self._full_month()
         self.visit(self.office, "controls",
                    query=f"?year={MONTH_YEAR}&checklist_month={MONTH_NO}")
-        self.visit(self.office, "report_board",
+        self.visit(self.office, "engine_report", args=["treasurer_report"],
                    query=f"?start={PERIOD_START}&end={PERIOD_END}")
         self.visit(self.office, "trial_balance",
                    query=f"?start={PERIOD_START}&end={PERIOD_END}")

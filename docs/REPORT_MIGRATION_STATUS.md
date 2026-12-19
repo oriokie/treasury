@@ -23,6 +23,8 @@ drill-down, filters, permissions and a dependency map.
 | **Statement of Fund Balances** | `fund_balances_v2` | total == total closing cash; from `fund_summary` (Phase 7) |
 | **Budget vs Actual** | `budget_vs_actual_v2` | totals equal the canonical `budget_vs_actual` service the legacy view uses (Phase 7) |
 | **Reporting Consistency Audit** | `consistency_audit` | new cross-report reconciliation (Phase 7) |
+| **Collections Summary** | `collections_summary_v2` | reads `collections_summary_monthly`, the same credit/expense basis as the legacy `/reports/collections-summary/`; totals proven equal in `reports/test_registry_collection_reports.py`. Legacy page kept (parallel run) |
+| **Envelope Offering Summary** | `envelope_summary_v2` | reads the new `envelope_offering_summary` metric (`reports.services.envelope_reports.offering_summary_for_period`): a whole month uses the month's Saturdays, any other range every Sabbath its weeks touch — as the legacy `/reports/envelopes/summary/`. Legacy page kept (parallel run). The pending-remittance picker and the signed Excel workbook are on the registry version too, from the shared `reports/services/envelope_summary.py` (the Excel download is byte-for-byte the same cells as the legacy page's) |
 
 Demonstrations: `fund_overview`, `board_pack_demo` (component-library demos).
 
@@ -85,7 +87,9 @@ human validation by design.
 
 | Report | Legacy view | Retired in | Replaced by |
 |---|---|---|---|
-| _(none yet)_ | | | |
+| Monthly Treasurer's Report (`/reports/board/`, Excel + Word exports) | `MonthlyTreasurerReportView`, `MonthlyReportExcelView`, `MonthlyReportWordView`, `reports/services/treasurer.py` | Dec 2026 | `treasurer_report` (Treasurer's Report) |
+| Tithe report (`/reports/tithe/`) | `TitheReportView` | Dec 2026 | the `tithe` metric; Collections detail by fund |
+| Accounts by month (`/reports/accounts-monthly/`) | `MonthlyAccountsView`, `monthly.collections_by_account` / `expenses_by_account` | Dec 2026 | — (removed at the church's request) |
 
 ---
 

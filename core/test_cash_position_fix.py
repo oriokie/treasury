@@ -56,14 +56,14 @@ class CashFigureReconciliationTests(TestCase):
         self.c = Client(); self.c.force_login(self.tr)
 
     def _sofp_cash(self):
-        from django.test import RequestFactory
-        from reports.views import MonthlyTreasurerReportView
-        rf = RequestFactory()
+        """Cash on the statement of financial position at this month's end:
+        every fund's closing balance, from the registry's fund_summary — the
+        figure the retired Monthly Treasurer's Report carried as SOFP cash."""
+        import calendar
+        from core.metrics import metrics
         today = dt.date.today()
-        req = rf.get(f"/reports/board/?as_of={today:%Y-%m}")
-        req.user = self.tr
-        view = MonthlyTreasurerReportView(); view.request = req
-        return view.get_context_data()["sofp"]["cash"]
+        e = today.replace(day=calendar.monthrange(today.year, today.month)[1])
+        return sum((r["closing"] for r in metrics.fund_summary(None, e)), Decimal(0))
 
     def test_executive_dashboard_cash_matches_sofp(self):
         from core.services import dashboard as dash_svc

@@ -150,11 +150,6 @@ class BoardReportCampExpenseGoalTests(TestCase):
             allocation_status="MANUAL", department=self.grp)
         self.c = Client(); self.c.force_login(self.tr)
 
-    def test_board_report_shows_overall_camp_expense_goal(self):
-        b = self.c.get("/reports/board/?as_of=2026-06").content.decode()
-        self.assertIn("Camp Meeting Expense Goal", b)
-        self.assertIn("730,000", b)
-
     def test_only_overall_goal_shown_not_per_group_rows(self):
         from reports.views import _camp_goal_records
         rows = _camp_goal_records(2026)

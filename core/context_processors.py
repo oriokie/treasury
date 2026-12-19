@@ -300,7 +300,6 @@ _BREADCRUMBS = {
     "ledger_reconciliation": ("Accounting", "Ledger integrity"),
     # Reports
     "report_index": ("Reports", "All reports"),
-    "report_board": ("Reports", "Monthly Treasurer's Report"),
     "report_monthly": ("Reports", "Fund movement summary"),
     "remittance_dashboard": ("Banking", "Trust remittance"),
     "remittance_calendar": ("Reports", "Remittance calendar"),

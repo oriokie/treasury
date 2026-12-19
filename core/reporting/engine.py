@@ -177,7 +177,16 @@ class Filter:
     label: str
     kind: str = "text"              # text | date | month | choice | fund | bool
     default: Any = None
-    choices: Optional[list] = None  # for kind="choice": list[(value,label)]
+    #: for kind="choice": list[(value, label)], or a no-argument callable
+    #: returning one, for choices read from the database at render time
+    choices: Any = None
+    #: picking a value clears the From/To dates and applies the form at once,
+    #: for a filter that itself chooses the period (see Report.resolve_period)
+    sets_period: bool = False
+
+    def choice_list(self):
+        c = self.choices
+        return list(c() if callable(c) else (c or []))
 
     def resolve(self, request):
         raw = request.GET.get(self.name)
@@ -213,6 +222,20 @@ class Report:
     #: engine or any other report changing — the section data is identical, only
     #: the presentation template differs.
     html_template: Optional[str] = None
+    #: optional ``fn(today) -> (start, end)`` used when the request names no
+    #: period at all (no ?start/?end/?year/?month/?period). Without it the
+    #: shared default applies (first of this month to today); a report read by
+    #: the whole month or the year to date can say so here.
+    default_period: Optional[Callable] = None
+    #: optional ``fn(request) -> (start, end) | None`` consulted before the
+    #: shared period parsing, for a report whose period can come from
+    #: something other than ?start/?end (e.g. a pending remittance period).
+    #: Returning None falls through to the usual rules.
+    resolve_period: Optional[Callable] = None
+    #: optional ``{format: fn(rendered, request) -> HttpResponse}``: a report's
+    #: own download for a format (e.g. a signed Excel layout), used instead of
+    #: the shared renderer for that format.
+    exporters: dict = field(default_factory=dict)
 
     # ---- rendering pipeline ----
 
@@ -221,6 +244,16 @@ class Report:
 
     def build_context(self, request):
         if self.period_from_request:
+            if self.resolve_period is not None:
+                period = self.resolve_period(request)
+                if period:
+                    return ReportContext.for_period(period[0], period[1],
+                                                    label=self.title)
+            if self.default_period is not None and not any(
+                    request.GET.get(k) for k in
+                    ("start", "end", "year", "month", "period")):
+                start, end = self.default_period(_dt.date.today())
+                return ReportContext.for_period(start, end, label=self.title)
             return ReportContext.from_request(request, label=self.title)
         return ReportContext(label=self.title)
 

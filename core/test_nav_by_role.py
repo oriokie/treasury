@@ -27,7 +27,7 @@ class NavByRoleTests(TestCase):
         most = body.split('id="navMostUsed"')[1].split('</div>\n      {%')[0] if False else body.split('id="navMostUsed"')[1][:2500]
         self.assertIn('data-role="treasurer"', body)
         self.assertIn(reverse("reconciliation_list"), most)
-        self.assertIn(reverse("report_board"), most)
+        self.assertIn(reverse("engine_report", args=["treasurer_report"]), most)
 
     def test_data_entry_shortcuts(self):
         _, c = _user("a1", roles.ASSISTANT)

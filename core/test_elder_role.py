@@ -77,7 +77,7 @@ class ElderDashboardAccessTests(TestCase):
         self.assertEqual(r.status_code, 302)
 
     def test_monthly_report_blocked_without_right(self):
-        r = self.c.get("/reports/board/")
+        r = self.c.get("/reports/r/treasurer_report/")
         self.assertEqual(r.status_code, 302)
 
     def test_general_staff_pages_blocked(self):
@@ -114,7 +114,7 @@ class ElderAssignableReportsRightTests(TestCase):
         self.assertEqual(r.status_code, 200)
 
     def test_monthly_report_accessible_once_granted(self):
-        r = self.c.get("/reports/board/")
+        r = self.c.get("/reports/r/treasurer_report/")
         self.assertEqual(r.status_code, 200)
 
     def test_annual_summary_accessible_once_granted(self):
@@ -139,7 +139,7 @@ class ExistingStaffAccessUnaffectedTests(TestCase):
         tr = User.objects.create_user("tr_elder_regress", password="x", is_superuser=True)
         tr.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
         c = Client(); c.force_login(tr)
-        for url in ("/reports/", "/reports/board/", "/reports/annual/", "/executive/"):
+        for url in ("/reports/", "/reports/r/treasurer_report/", "/reports/annual/", "/executive/"):
             r = c.get(url)
             self.assertEqual(r.status_code, 200, f"{url} should work for treasurer")
 

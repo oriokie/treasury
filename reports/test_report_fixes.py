@@ -90,18 +90,3 @@ class HistoricalMonthDeleteTests(TestCase):
                     {"action": "delete_year_all", "year": "2022"})
         self.assertFalse(HistoricalMonth.objects.filter(year=2022).exists())
         self.assertFalse(HistoricalYear.objects.filter(year=2022).exists())
-
-
-class BoardReportDetailTests(TestCase):
-    def setUp(self):
-        u = User.objects.create_user("br", password="x", is_superuser=True)
-        u.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
-        self.c = Client(); self.c.force_login(u)
-
-    def test_report_form_and_detail(self):
-        b = self.c.get("/reports/board/").content.decode()
-        self.assertIn("masthead", b)
-        self.assertIn("Prepared by", b)
-        self.assertIn("Reviewed by", b)
-        # detailed report-form structure
-        self.assertIn("Local fund performance", b)
