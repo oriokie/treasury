@@ -59,23 +59,3 @@ class FinancialPositionSplitTests(TestCase):
         self.assertIn("Not yet receipted", b)
         self.assertIn("accumulated local reserves", b)
         self.assertIn("set aside for specific purposes", b)
-
-
-class MonthlyTreasurerReportTests(TestCase):
-    def setUp(self):
-        u = User.objects.create_user("mt", password="x", is_superuser=True)
-        u.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
-        self.c = Client(); self.c.force_login(u)
-
-    def test_all_sections_render(self):
-        b = self.c.get("/reports/board/?as_of=2026-06-15").content.decode()
-        for s in ["Executive summary", "Key highlights", "Board attention",
-                  "Collections summary", "Trust fund performance",
-                  "Local fund performance", "Expenditure summary",
-                  "Budget & goal tracking", "Statement of financial position",
-                  "Cash flow", "Bank reconciliation", "Board decisions required"]:
-            self.assertIn(s, b)
-
-    def test_has_ai_or_fallback_summary(self):
-        b = self.c.get("/reports/board/").content.decode()
-        self.assertIn("✦", b)   # the headline summary (AI or rule-based)

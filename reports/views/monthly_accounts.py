@@ -17,29 +17,6 @@ def _year_from(request):
     except (ValueError, TypeError):
         return dt.date.today().year
 
-class MonthlyAccountsView(ReportAccessMixin, TemplateView):
-    template_name = "reports/monthly_accounts.html"
-
-    def get(self, request, *args, **kwargs):
-        year = _year_from(request)
-        coll = monthly.collections_by_account(year)
-        exp = monthly.expenses_by_account(year)
-        if request.GET.get("export") == "csv":
-            header = ["Account"] + [lbl for _, lbl in coll["months"]] + ["Total"]
-            rows = [["— COLLECTIONS —"]]
-            for r in coll["rows"]:
-                rows.append([str(r["dept"])] + r["cells"] + [r["total"]])
-            rows.append(["Total collections"] + coll["col_totals"] + [coll["grand"]])
-            rows.append(["— EXPENSES —"])
-            for r in exp["rows"]:
-                rows.append([str(r["dept"])] + r["cells"] + [r["total"]])
-            rows.append(["Total expenses"] + exp["col_totals"] + [exp["grand"]])
-            return csv_response(f"accounts_{year}.csv", header, rows)
-        ctx = self.get_context_data(**kwargs)
-        ctx.update(year=year, coll=coll, exp=exp,
-                   years=range(dt.date.today().year, dt.date.today().year - 6, -1))
-        return self.render_to_response(ctx)
-
 class TrustMonthlyView(ReportAccessMixin, TemplateView):
     template_name = "reports/trust_monthly.html"
 

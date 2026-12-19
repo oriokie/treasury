@@ -41,28 +41,6 @@ class BoardExportTests(TestCase):
         self.assertIn("Camp Meeting Expense Goal", body)
         self.assertIn("Camp Meeting Offering Goal", body)
 
-    def test_board_has_charts(self):
-        body = self.c.get("/reports/board/").content.decode()
-        self.assertIn("incomeExpChart", body)
-        self.assertIn("fundMixChart", body)
-
-    def test_excel_export(self):
-        r = self.c.get("/reports/board/export/excel/")
-        self.assertEqual(r.status_code, 200)
-        self.assertIn("spreadsheetml", r["Content-Type"])
-        self.assertIn("attachment", r["Content-Disposition"])
-        self.assertGreater(len(r.content), 3000)
-
-    def test_word_export(self):
-        # the LEGACY board Word export (Word-compatible HTML) — untouched by
-        # the engine's real-.docx renderer, which has its own tests
-        r = self.c.get("/reports/board/export/word/")
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r["Content-Type"], "application/msword")
-        self.assertIn(b"Monthly Treasurer", r.content)
-        self.assertIn(b"financial position", r.content)
-        self.assertIn(b"Camp Meeting", r.content)
-
     def test_camp_goals_exclude_groups(self):
         # a group (subgroup) with a contribution goal must NOT appear in camp_goals
         g = Department.objects.create(name="Group X", fund_type="LOCAL",

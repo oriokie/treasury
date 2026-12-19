@@ -56,18 +56,6 @@ class OfferingSummaryView(PeriodMixin, TemplateView):
         ctx["rows"] = data["rows"]
         return ctx
 
-class TitheReportView(PeriodMixin, TemplateView):
-    template_name = "reports/tithe.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        s, e = ctx["start"], ctx["end"]
-        ctx["tithe"] = balances.tithe_total(s, e)
-        ctx["count"] = Transaction.objects.filter(
-            date__gte=s, date__lte=e, direction=Transaction.Direction.CREDIT,
-            department__name__icontains="tithe").count()
-        return ctx
-
 class GroupGivingView(PeriodMixin, TemplateView):
     template_name = "reports/by_group.html"
 

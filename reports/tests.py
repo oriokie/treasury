@@ -181,7 +181,6 @@ class ReportingSuiteTests(TestCase):
         for name, q in [("report_daily", "?date=2026-05-30"),
                         ("report_weekly", "?date=2026-05-30"),
                         ("report_cash_flow", "?year=2026"),
-                        ("report_board", "?year=2026&month=5"),
                         ("report_pastor", "?year=2026&month=5"),
                         ("report_conference", "?year=2026&month=5"),
                         ("report_index", "")]:

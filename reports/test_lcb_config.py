@@ -6,7 +6,6 @@ from django.contrib.auth.models import User, Group
 from core.models import SiteConfig
 from departments.models import Department, lcb_fund
 from cashbook.models import Expense
-from reports.services import treasurer as T
 
 
 class LcbConfigTests(TestCase):
@@ -26,34 +25,7 @@ class LcbConfigTests(TestCase):
         self.assertIn("Local Church Budget (LCB) funds", b)
         self.assertIn("lcb-picker", b)
 
-    def test_config_overrides_name_match(self):
-        cfg = SiteConfig.get()
-        cfg.lcb_departments.set([self.parent])
-        ids = T._lcb_dept_ids()
-        # the configured parent AND its sub-account are included
-        self.assertIn(self.parent.id, ids)
-        self.assertIn(self.child.id, ids)
-
-    def test_lcb_expenditure_uses_config(self):
-        cfg = SiteConfig.get()
-        cfg.lcb_departments.set([self.parent])
-        Expense.objects.create(date=dt.date(2026, 6, 10), department=self.parent,
-            description="x", amount=Decimal("4000"), category="UTILITIES",
-            status="PAID", recorded_by=self.u)
-        Expense.objects.create(date=dt.date(2026, 6, 11), department=self.child,
-            description="y", amount=Decimal("1000"), category="UTILITIES",
-            status="PAID", recorded_by=self.u)
-        out = T.lcb_expenditure(dt.date(2026, 6, 1), dt.date(2026, 6, 30))
-        self.assertEqual(out["total"], Decimal("5000"))   # parent + child
-
     def test_lcb_fund_respects_config(self):
         cfg = SiteConfig.get()
         cfg.lcb_departments.set([self.parent])
         self.assertEqual(lcb_fund().id, self.parent.id)
-
-    def test_fallback_when_unconfigured(self):
-        Department.objects.create(name="LCB – Local Church Budget",
-            fund_type="LOCAL", category="OFFERING")
-        SiteConfig.get().lcb_departments.clear()
-        ids = T._lcb_dept_ids()
-        self.assertTrue(ids)   # name-match fallback still works

@@ -43,20 +43,6 @@ def _credit_month_map(year):
     return out
 
 
-def _expense_month_map(year):
-    qs = (_exp().exclude(doc_class=Expense.DocClass.LIABILITY).filter(
-            date__year=year,
-            status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-          .annotate(m=TruncMonth("date"))
-          .values("department_id", "m")
-          .annotate(t=Sum("amount")))
-    out = defaultdict(lambda: defaultdict(Decimal))
-    for r in qs:
-        if r["department_id"] and r["m"]:
-            out[r["department_id"]][r["m"].month] += r["t"] or Decimal(0)
-    return out
-
-
 def _rows_from_map(departments, month_map):
     """Build [{dept, cells[12], total}], plus column totals and grand total."""
     rows = []
@@ -95,18 +81,6 @@ def _ordered_departments(qs=None):
         if d.id not in placed:
             ordered.append(d)
     return ordered
-
-
-def collections_by_account(year):
-    depts = _ordered_departments(Department.objects.all())
-    rows, col_totals, grand = _rows_from_map(depts, _credit_month_map(year))
-    return {"months": MONTHS, "rows": rows, "col_totals": col_totals, "grand": grand}
-
-
-def expenses_by_account(year):
-    depts = _ordered_departments(Department.objects.all())
-    rows, col_totals, grand = _rows_from_map(depts, _expense_month_map(year))
-    return {"months": MONTHS, "rows": rows, "col_totals": col_totals, "grand": grand}
 
 
 def trust_monthly(year):

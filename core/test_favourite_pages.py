@@ -72,7 +72,7 @@ class FavouritePageTests(TestCase):
 
     def test_limit(self):
         names = ["expense_list", "queue", "transaction_list", "envelope_list", "count_list",
-                 "statement_list", "reconciliation_list", "report_index", "report_board",
+                 "statement_list", "reconciliation_list", "report_index", "report_monthly",
                  "general_ledger", "trial_balance", "claimant_list", "fund_request_list",
                  "budget_proposal_list", "dashboard", "settings"]
         for n in names:

@@ -96,18 +96,6 @@ class EditChargeTests(TestCase):
         self.assertIn("42", body)
 
 
-class NetAssetRenameTests(TestCase):
-    def setUp(self):
-        ensure_chart()
-        self.c = Client(); self.c.force_login(_tr())
-
-    def test_labels_renamed(self):
-        b = self.c.get("/reports/board/?as_of=2026-06").content.decode()
-        self.assertIn("General net assets", b)
-        self.assertIn("Designated development funds", b)
-        self.assertNotIn("Unallocated funds (general)", b)
-
-
 class DashboardDebitPillTests(TestCase):
     def setUp(self):
         ensure_chart()
@@ -126,13 +114,3 @@ class DashboardDebitPillTests(TestCase):
                       r'<span class="att-l">bank debits? need', body, re.S)
         self.assertIsNotNone(m, "no attention item linking to /debits/")
         self.assertEqual(m.group(1), "1")
-
-
-class SectionInsightsTests(TestCase):
-    def setUp(self):
-        ensure_chart()
-        self.c = Client(); self.c.force_login(_tr())
-
-    def test_insights_present(self):
-        b = self.c.get("/reports/board/?as_of=2026-06").content.decode()
-        self.assertIn("\U0001F4C8", b)  # at least one insight line rendered

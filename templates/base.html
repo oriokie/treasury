@@ -88,7 +88,7 @@
         <a href="{% url 'queue' %}" data-short>Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
         <a href="{% url 'statement_list' %}" data-short>Statement imports</a>
         <a href="{% url 'reconciliation_list' %}" data-short>Bank reconciliation</a>
-        <a href="{% url 'report_board' %}" data-short>Monthly Treasurer's Report</a>
+        <a href="{% url 'engine_report' 'treasurer_report' %}" data-short>Treasurer's Report</a>
         {% elif nav_role == 'auditor' %}
         <a href="{% url 'general_ledger' %}" data-short>General ledger</a>
         <a href="{% url 'trial_balance' %}" data-short>Trial balance</a>
@@ -251,7 +251,7 @@
         <summary><span class="ic">▤</span> Reports <span class="chev">▾</span></summary>
         <div class="grp-links">
           <a href="{% url 'report_index' %}" class="{% if request.resolver_match.url_name == 'report_index' %}active{% endif %}">All reports</a>
-          <a href="{% url 'report_board' %}" class="{% if request.resolver_match.url_name == 'report_board' %}active{% endif %}">Monthly Treasurer's Report</a>
+          <a href="{% url 'engine_report' 'treasurer_report' %}" class="{% if request.resolver_match.url_name == 'engine_report' and request.resolver_match.kwargs.key == 'treasurer_report' %}active{% endif %}">Treasurer's Report</a>
           <a href="{% url 'remittance_calendar' %}" class="{% if request.resolver_match.url_name == 'remittance_calendar' %}active{% endif %}">Remittance calendar</a>
           <a href="{% url 'report_envelope_sabbath' %}" class="{% if request.resolver_match.url_name == 'report_envelope_sabbath' %}active{% endif %}">Sabbath statement</a>
           <a href="{% url 'report_collections_summary' %}" class="{% if request.resolver_match.url_name == 'report_collections_summary' %}active{% endif %}">Collections summary</a>
