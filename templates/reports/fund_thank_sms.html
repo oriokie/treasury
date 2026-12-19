@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Thank contributors — {{ department.name }}</h1>
   <div class="sub">SMS thanks for {{ start|date:"d M Y" }} – {{ end|date:"d M Y" }} · includes sub-accounts</div></div>
-  <a class="btn btn-ghost btn-sm" href="{% url 'report_fund' department.id %}?start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}">← Back to fund</a>
+  <a class="btn btn-ghost btn-sm" href="{% report_url 'report_fund' department.id start=start end=end %}">← Back to fund</a>
 </div>
 
 {% if not sms_enabled %}<div class="info-panel">SMS is currently disabled. Enable it under Settings → SMS to send messages. You can still preview the recipients below.</div>{% endif %}

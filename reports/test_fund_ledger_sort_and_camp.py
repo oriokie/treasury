@@ -36,14 +36,8 @@ class FundLedgerSortTests(TestCase):
         self.c = Client(); self.c.force_login(self.tr)
 
     def test_sorted_by_closing_desc(self):
-        from reports.views import FundLedgerView
-        from django.test import RequestFactory
-        rf = RequestFactory()
-        req = rf.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30")
-        req.user = self.tr
-        view = FundLedgerView()
-        view.request = req
-        ctx = view.get_context_data(pk=self.parent.id)
+        from reports.services.fund_ledger import fund_ledger
+        ctx = fund_ledger(self.parent, dt.date(2026, 6, 1), dt.date(2026, 6, 30))
         names = [r["sub"].name for r in ctx["subgroups"]]
         self.assertEqual(names[0], "SmallSub")   # 50,100 closing > 100,600... but name
         self.assertGreater(ctx["subgroups"][0]["closing"], ctx["subgroups"][1]["closing"])

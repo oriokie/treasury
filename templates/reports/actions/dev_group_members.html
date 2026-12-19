@@ -1,0 +1,9 @@
+{% if group %}
+<div class="wf-row">
+  {% if group.leader_email %}
+  <form method="post" action="{% url 'report_dev_group_members' group.id %}?start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}">{% csrf_token %}
+    <button class="btn btn-sm">✉ Email this report to {{ group.leader_email }}</button></form>
+  {% else %}<span class="help">Set a leader email on the <a class="link" href="{% url 'dev_group_edit' group.id %}">group settings</a> to email this report.</span>{% endif %}
+  <a class="btn btn-ghost btn-sm" href="{% url 'engine_report' 'dev_groups_v2' %}">All groups' progress →</a>
+</div>
+{% endif %}

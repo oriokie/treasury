@@ -28,8 +28,9 @@ EXTERNALLY_IMPORTED = [
     "_repost_to_ledger",        # giving/views.py
     "_balanced_partition",      # giving tests
     "_camp_goal_records",       # cashbook tests
-    "FinancialPositionView", "StatementOfCashFlowsView",
-    "DevGroupUnassignedView", "AuditLogView",
+    "DevGroupUnassignedView",
+    # FinancialPositionView, StatementOfCashFlowsView and AuditLogView were
+    # retired for registry reports; their figures come from services now.
 ]
 
 MAX_MODULE_LINES = 1200

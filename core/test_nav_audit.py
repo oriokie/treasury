@@ -22,7 +22,7 @@ class NavAuditTests(TestCase):
 
     def test_reconciliation_report_no_crash(self):
         # previously raised TypeError on None book_balance
-        self.assertEqual(self.c.get("/reports/reconciliation/").status_code, 200)
+        self.assertEqual(self.c.get("/reports/reconciliation/", follow=True).status_code, 200)
 
     def test_renamed_nav_labels(self):
         b = self.c.get("/").content.decode()

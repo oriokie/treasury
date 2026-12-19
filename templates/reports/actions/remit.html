@@ -1,0 +1,17 @@
+{% comment %}Remittance advice: remit the period's receipted trust money and
+record the payment. Posts to remit_trust, as the old remittance page did.{% endcomment %}
+{% if is_treasurer %}
+<div class="wf-row">
+  <span class="wf-label">Remit this period</span>
+  <form method="post" action="{% url 'remit_trust' %}" onsubmit="return confirm('Remit all outstanding trust funds for this period and settle them with this payment? This records the lump sum sent to the field.');">{% csrf_token %}
+    <input type="hidden" name="start" value="{{ rendered.context.start|date:'Y-m-d' }}">
+    <input type="hidden" name="end" value="{{ rendered.context.end|date:'Y-m-d' }}">
+    <select name="method" class="field field--select" aria-label="Payment method"><option value="CHEQUE">Cheque</option><option value="EFT">EFT (bank transfer)</option><option value="RTGS">RTGS</option><option value="MPESA">M-Pesa</option><option value="OTHER">Other</option></select>
+    <input name="instrument_number" class="field" placeholder="Reference / no." aria-label="Reference or number">
+    <input type="date" name="date_issued" class="field" aria-label="Date issued">
+    {% if bank_accounts %}<select name="bank_account" class="field field--select" aria-label="Bank account"><option value="">Bank account…</option>{% for a in bank_accounts %}<option value="{{ a.id }}">{{ a }}</option>{% endfor %}</select>{% endif %}
+    <button class="btn btn-sm">⤴ Remit &amp; pay</button>
+  </form>
+  <a class="btn btn-ghost btn-sm" href="{% url 'remittance_dashboard' %}">Remittance batches →</a>
+</div>
+{% endif %}

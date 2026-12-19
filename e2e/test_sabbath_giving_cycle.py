@@ -45,6 +45,26 @@ from members.models import Member
 
 from .base import BusinessWorkflowTest, WorkflowError
 
+
+def _section(page, key):
+    return next(s for s in page.context["rendered"].sections if s.key == key)
+
+
+def _summary_totals(page):
+    """The Collections Summary page's totals, as its old context named them."""
+    t = _section(page, "collections_by_month").total.cells
+    return {"tot_collections": t["collections"], "tot_trust": t["trust"],
+            "tot_local": t["local"]}
+
+
+def _detail_totals(page):
+    """The Collections Detail page's totals, as its old context named them."""
+    head = {r.cells["label"]: r.cells["value"]
+            for r in _section(page, "collections_headline").rows}
+    return {"tot_collections": head["Collections"],
+            "tot_trust": head["Trust funds"], "tot_local": head["Local funds"],
+            "n_receipts": _section(page, "collections_by_fund").total.cells["n"]}
+
 #: The Sabbath being walked. A Saturday inside the harness's reporting period,
 #: so the period-end fund assertions and the month/year report assertions all
 #: see it.
@@ -413,12 +433,12 @@ class SabbathGivingCycle(BusinessWorkflowTest):
         # read the report the way a treasurer does: through its page
         page = self.visit(self.office, "report_collections_summary",
                           query=f"?year={SABBATH.year}")
-        summary = page.context["d"]
+        summary = _summary_totals(page)
         detail_page = self.visit(
             self.office, "report_collections_detail",
             query=f"?start={MONTH_START.isoformat()}"
                   f"&end={MONTH_END.isoformat()}")
-        detail = detail_page.context["d"]
+        detail = _detail_totals(detail_page)
 
         year_start = dt.date(SABBATH.year, 1, 1)
         year_end = dt.date(SABBATH.year, 12, 31)
@@ -614,7 +634,7 @@ class SabbathGivingCycle(BusinessWorkflowTest):
         year_end = dt.date(SABBATH.year, 12, 31)
         self._agree(
             "the same Sabbath, read from the two reports that must agree",
-            collections_summary=page.context["d"]["tot_collections"],
+            collections_summary=_summary_totals(page)["tot_collections"],
             fund_summary_receipts=self._fund_summary_receipts_total(
                 year_start, year_end),
         )

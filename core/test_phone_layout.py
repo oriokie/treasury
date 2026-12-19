@@ -20,6 +20,7 @@ class PhoneLayoutTests(SimpleTestCase):
         self.assertIn(".two-col{grid-template-columns:minmax(0,1fr)}", s)
 
     def test_sabbath_summary_scrolls_instead_of_clipping(self):
-        s = (T / "envelope_sabbath.html").read_text()
-        self.assertIn(".es-summary-grid{grid-template-columns:minmax(0,1fr)}", s)
-        self.assertIn(".es-summary{overflow-x:auto", s)
+        # the Sabbath envelope statement is now a registry report: its wide
+        # tables sit in the engine page's scrolling wrapper
+        s = (T / "engine_report.html").read_text()
+        self.assertIn('<div class="table-wrap', s)

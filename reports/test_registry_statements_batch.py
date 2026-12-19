@@ -1,6 +1,7 @@
 """Batch 8 — member statement, audit log and changes in net assets on the
 report registry: figures equal the legacy pages' for the same filters, each
 renders, and each .xlsx opens with the expected header and total."""
+import datetime as dt
 from decimal import Decimal
 
 from django.test import TestCase
@@ -19,8 +20,9 @@ class _Batch(RegistryCase, TestCase):
 class MemberStatementTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("member_statement_v2", start=S, end=E, member=self.m1.id)
-        legacy = self.client.get(reverse("report_member", args=[self.m1.id]),
-                                 {"start": S, "end": E}).context
+        from reports.services.member_giving import statement
+        st = statement(self.m1, dt.date.fromisoformat(S), dt.date.fromisoformat(E))
+        legacy = {"rows": st["by_fund"], "total": st["total"]}   # the retired page's
         s = self.section(r, "member_statement")
         self.assertEqual(s.total.cells["total"], legacy["total"])
         self.assertEqual(legacy["total"], Decimal("1150"))
@@ -45,9 +47,13 @@ class AuditLogTests(_Batch):
                       {"q": "caretaker"}, {"user": self.u.username}):
             with self.subTest(query=query):
                 r = self.render("audit_log_v2", **query)
-                legacy = self.client.get(reverse("report_audit"), query).context
+                from reports.services.audit_trail import audit_trail
+                legacy = audit_trail(model=query.get("model", ""),
+                                     user=query.get("user", ""),
+                                     change_type=query.get("type", ""),
+                                     q=query.get("q", ""))
                 self.assertEqual(len(self.section(r, "audit_log").rows),
-                                 legacy["total"])
+                                 len(legacy["records"]))
 
     def test_renders_and_exports(self):
         self.assertPageRenders("audit_log_v2")
@@ -56,10 +62,15 @@ class AuditLogTests(_Batch):
 
 
 class ChangesInNetAssetsTests(_Batch):
+    def _net_assets(self):
+        """What the retired page showed: the net-assets service it called."""
+        from reports.services.net_assets import changes_in_net_assets
+        return changes_in_net_assets(dt.date.fromisoformat(S),
+                                     dt.date.fromisoformat(E))
+
     def test_figures_equal_legacy(self):
         r = self.render("changes_net_assets_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_changes_net_assets"),
-                                 {"start": S, "end": E}).context
+        legacy = self._net_assets()
         rows = {row.cells["line"]: row.cells
                 for row in self.section(r, "changes_net_assets").rows}
         end = rows["Net assets, end"]
@@ -72,8 +83,7 @@ class ChangesInNetAssetsTests(_Batch):
 
     def test_renders_and_exports(self):
         self.assertPageRenders("changes_net_assets_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_changes_net_assets"),
-                                 {"start": S, "end": E}).context
+        legacy = self._net_assets()
         ws = self.workbook("changes_net_assets_v2", start=S, end=E).active
         self.assertHeader(ws, "Line", "General net assets")
         self.assertTotal(ws, "Net assets, end", legacy["t_close"])

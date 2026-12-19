@@ -195,7 +195,7 @@ class TheReportOpensWithoutAStatementImportTests(TestCase):
         self.client.force_login(self.user)
 
     def _page(self):
-        response = self.client.get("/reports/bank-position/")
+        response = self.client.get("/reports/bank-position/", follow=True)
         self.assertEqual(response.status_code, 200)
         return response.content.decode()
 

@@ -48,7 +48,37 @@ class _Batch(RegistryCase, TestCase):
                                        expenditure=Decimal("300"))
 
     def legacy(self, name, **query):
-        return self.client.get(reverse(name), query).context
+        """What the retired page put in its context. Each page was a thin
+        wrapper over one service in reports.services.cash_reports (its inline
+        sums moved there when it was migrated); the page itself is a redirect
+        to the registry report now, so ask the service directly."""
+        from reports.services import cash_reports as cr
+        from core.services import forecast
+        day = lambda v: dt.date.fromisoformat(v)
+        if name == "report_expenses":
+            return cr.expense_analysis(day(query["start"]), day(query["end"]))
+        if name == "report_ie":
+            return cr.cash_income_expenditure(day(query["start"]), day(query["end"]))
+        if name == "report_cashbook":
+            return cr.cash_book(day(query["start"]), day(query["end"]))
+        if name == "report_reconciliation":
+            return cr.reconciliation_summary(day(query["start"]), day(query["end"]))
+        if name == "report_annual":
+            return cr.annual_summary()
+        if name == "report_bank_position":
+            return cr.bank_position_report()
+        if name == "report_forecast":
+            return {"horizons": forecast.horizons()}
+        if name == "report_cash_flow":
+            return cr.cash_flow_by_month(int(query["year"]))
+        if name in ("report_daily", "report_weekly"):
+            anchor = day(query["date"])
+            start, end = (anchor, anchor) if name == "report_daily" \
+                else cr.sabbath_week(anchor)
+            d = cr.income_expense_by_fund(start, end)
+            return dict(d, net=d["total_income"] - d["total_expense"],
+                        start=start, sabbath=end)
+        raise KeyError(name)
 
 
 class ExpensesTests(_Batch):
@@ -185,7 +215,7 @@ class BankPositionTests(_Batch):
         ctx = self.legacy("report_bank_position")
         kv = self.kv(self.section(r, "bank_position_summary"))
         self.assertEqual(kv["System bank balance"], ctx["system_balance"])
-        self.assertEqual(kv["Balance per bank"], ctx["statement_balance"])
+        self.assertEqual(kv["Bank statement closing balance"], ctx["statement_balance"])
         self.assertEqual(kv["Difference"], ctx["difference"])
 
     def test_page_and_xlsx(self):
@@ -217,7 +247,8 @@ class ForecastTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("forecast_v2")
         ctx = self.legacy("report_forecast")
-        rows = {x.cells["line"]: x.cells for x in r.sections[0].rows}
+        table = next(x for x in r.sections if x.key == "forecast_horizons")
+        rows = {x.cells["line"]: x.cells for x in table.rows}
         for i, h in enumerate(ctx["horizons"].values()):
             self.assertEqual(rows["Projected position"][f"h{i}"], h["projected"])
             self.assertEqual(rows["Cash now"][f"h{i}"], h["opening"])

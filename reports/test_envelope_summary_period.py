@@ -39,12 +39,12 @@ class EnvelopeSummaryPeriodTests(TestCase):
 
     def test_custom_range_spans_two_months(self):
         r = self.client.get(reverse("report_envelope_summary"), {
-            "start": "2026-11-12", "end": "2026-12-12"})
+            "start": "2026-11-12", "end": "2026-12-12"}, follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "12 Nov 2026")
         self.assertContains(r, "12 Dec 2026")
         # All five covering Sabbaths appear as column headers
-        for day in ("14/11", "21/11", "28/11", "05/12", "12/12"):
+        for day in ("14 Nov", "21 Nov", "28 Nov", "05 Dec", "12 Dec"):
             self.assertContains(r, day)
 
     def test_pending_period_picker(self):
@@ -55,7 +55,7 @@ class EnvelopeSummaryPeriodTests(TestCase):
             year=2026, period_month=10, deadline=dt.date(2026, 11, 15),
             remitted=True)
         r = self.client.get(reverse("report_envelope_summary"),
-                            {"pending": str(d.id)})
+                            {"pending": str(d.id)}, follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "November remittance")
         self.assertContains(r, "Pending remittance")
@@ -73,7 +73,7 @@ class EnvelopeSummaryPeriodTests(TestCase):
         cfg.save()
 
         r = self.client.get(reverse("report_envelope_summary"), {
-            "start": "2026-11-12", "end": "2026-12-12", "export": "xlsx"})
+            "start": "2026-11-12", "end": "2026-12-12", "export": "xlsx"}, follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertIn("spreadsheet", r["Content-Type"])
         wb = openpyxl.load_workbook(io.BytesIO(r.content))

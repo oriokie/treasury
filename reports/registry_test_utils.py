@@ -135,3 +135,129 @@ class RegistryCase:
     def assertSheets(self, wb, *names):
         for name in names:
             self.assertIn(name, wb.sheetnames)
+
+
+# ---- reading a registry report's figures outside RegistryCase -------------
+def render_report(key, user, **query):
+    """Render registry report ``key`` for ``user`` with GET ``query``."""
+    req = RequestFactory().get("/", {k: v for k, v in query.items()
+                                     if v is not None})
+    req.user = user
+    return registry.get(key).render(req)
+
+
+_LABEL_CELLS = ("label", "line", "item", "name", "fund", "account", "bucket",
+                "month", "category")
+
+
+def report_lines(rendered, column=None):
+    """Every row of every section as ``{label: amount}``: the row's label
+    cell (label/line/item/name/...) against ``column`` (or the row's first
+    Decimal cell). Section totals are included under ``"<section key>:total"``.
+    Later rows win on a repeated label, so ask for a section when it matters."""
+    out = {}
+
+    def amount(cells):
+        if column:
+            return cells.get(column)
+        for v in cells.values():
+            if isinstance(v, Decimal):
+                return v
+        return None
+
+    for s in rendered.sections:
+        for r in getattr(s, "rows", []) or []:
+            cells = r.cells
+            label = next((cells[c] for c in _LABEL_CELLS if cells.get(c)), None)
+            if label is not None:
+                out[str(label).strip()] = amount(cells)
+        if getattr(s, "total", None) is not None:
+            out[f"{s.key}:total"] = amount(s.total.cells)
+    return out
+
+
+def statement_lines(key, user, **query):
+    """``report_lines`` of registry report ``key`` rendered for ``user``."""
+    return report_lines(render_report(key, user, **query))
+
+
+# ---- the retired statement pages' figures, from the registry statements ----
+# Tests written against the old pages' context keys read the same figures
+# from the registry report that replaced each page.
+
+def position(user, **query):
+    """Statement of financial position (financial_position_v2) as the old
+    page's context keys. ``balanced`` is the statement's own proof: the funds
+    employed equal net assets, and net assets equal the net_assets metric."""
+    from core.metrics import metrics
+    r = render_report("financial_position_v2", user, **query)
+    v = report_lines(r)
+    bank, petty, adv = (v["Bank (funds on hand)"], v["Petty cash float"],
+                        v["Staff advances (receivable)"])
+    as_of = r.context.end
+    out = {
+        "as_of": as_of, "cash_on_hand": bank, "petty": petty, "advances": adv,
+        "cash": bank + petty + adv, "pending": v["Receipts pending allocation"],
+        "prepaid": v["Prepayments (unexpired)"], "nbv": v.get("Net book value",
+                                                             Decimal(0)),
+        "total_assets": v["TOTAL ASSETS"],
+        "trust_receipted": v["Trust funds payable — receipted"],
+        "trust_unreceipted": v["Trust funds payable — not yet receipted"],
+        "trust_payable": (v["Trust funds payable — receipted"]
+                          + v["Trust funds payable — not yet receipted"]),
+        "loans_current": v["Loans payable — current"],
+        "loans_long_term": v["Loans payable — long term"],
+        "loans_payable": (v["Loans payable — current"]
+                          + v["Loans payable — long term"]),
+        "payables": v["Accounts payable"], "accruals": v["Accrued expenses"],
+        "total_liabilities": v["TOTAL LIABILITIES"],
+        "net_assets": v["NET ASSETS"], "funds": v["TOTAL FUNDS"],
+        "unallocated": v["Unallocated (general) funds"],
+        "allocated": v["Allocated (board-designated) funds"],
+        "lines": v, "rendered": r,
+    }
+    out["balanced"] = (out["funds"] == out["net_assets"]
+                       and out["net_assets"] == metrics.net_assets(as_of)["total"]
+                       and out["total_assets"] == out["total_liabilities"]
+                       + out["net_assets"])
+    return out
+
+
+def income_statement(user, **query):
+    """Statement of income & expenditure (income_statement_v2) as the old
+    page's context keys."""
+    v = statement_lines("income_statement_v2", user, **query)
+    return {"total_income": v["Total revenue"],
+            "total_recurrent": v["Total recurrent expenditure"],
+            "total_capital": v["Total capital expenditure"],
+            "operating": v["Operating surplus/(deficit)"],
+            "surplus": v["Net surplus/(deficit)"],
+            "na_open": v["Net assets brought forward"],
+            "net_transfers": v["Net inter-fund transfers"],
+            "na_close": v["Net assets carried forward"],
+            "depreciation": -v.get("Depreciation charged", Decimal(0)),
+            "donated_assets": v.get("Assets donated in kind", Decimal(0)),
+            "disposal_gain_loss": v.get("Gain/(loss) on disposals", Decimal(0)),
+            "na_total": v.get("Total net assets (per Statement of Financial "
+                              "Position)"),
+            "lines": v}
+
+
+def cash_flows(user, **query):
+    """Statement of cash flows (cash_flow_v2) as the old page's keys."""
+    r = render_report("cash_flow_v2", user, **query)
+    v = report_lines(r)
+    out = {"net_change": v["Net increase/(decrease) in cash"],
+           "opening": v["Cash & bank at beginning of period"],
+           "closing": v["Cash & bank at end of period"],
+           "operating": v["Net cash from operating activities"],
+           "investing": v["Net cash used in investing activities"],
+           "financing": v["Net cash from financing activities"],
+           "capital": -v["Purchase of property & equipment"],
+           "loan_receipts": v["Loan receipts (borrowings)"],
+           "loan_repayments": -v["Loan principal repayments"], "lines": v}
+    # The statement's own proof: opening + movement equals fund cash at the
+    # close (computed independently from the fund summary).
+    notes = [getattr(s, "note", "") or "" for s in r.sections]
+    out["ties"] = any(n.startswith("Reconciles") for n in notes)
+    return out

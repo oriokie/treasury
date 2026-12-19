@@ -277,7 +277,8 @@ class FundOverviewReportTests(TestCase):
         self.assertContains(r, "Income by channel")
         self.assertContains(r, "still to remit")
         # drill-down link to a fund ledger present
-        self.assertContains(r, reverse("report_fund", args=[self.dev.id]))
+        from reports.legacy_redirects import report_url
+        self.assertContains(r, report_url("report_fund", self.dev.id))
 
     def test_auditor_can_view(self):
         self.client.force_login(self.aud)

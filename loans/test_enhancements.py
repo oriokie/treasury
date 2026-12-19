@@ -52,10 +52,13 @@ class LoanReportViewTests(TestCase):
                  "report_loan_interest", "report_loans_converted", "report_financing"]
         for name in names:
             url = reverse(name)
-            self.assertEqual(self.client.get(url).status_code, 200, name)
+            self.assertEqual(self.client.get(url, follow=True).status_code,
+                             200, name)
             if name != "loan_reports":
-                self.assertEqual(self.client.get(url + "?export=csv").status_code, 200, name)
-                self.assertEqual(self.client.get(url + "?export=xlsx").status_code, 200, name)
+                for fmt in ("csv", "xlsx"):
+                    r = self.client.get(url + "?export=" + fmt, follow=True)
+                    self.assertEqual(r.status_code, 200, name)
+                    self.assertNotIn("text/html", r["Content-Type"], name)
 
     def test_liability_schedule_figures(self):
         rows = reporting.liability_schedule(as_of=dt.date(2026, 3, 15))
@@ -107,12 +110,8 @@ class FinancialStatementTests(TestCase):
         posting.rebuild()
 
     def test_balance_sheet_shows_loans_payable_and_balances(self):
-        from reports.views import FinancialPositionView
-        from django.test import RequestFactory
-        req = RequestFactory().get("/reports/financial-position/")
-        req.user = self.tr
-        resp = FinancialPositionView.as_view()(req)
-        ctx = resp.context_data
+        from reports.registry_test_utils import position
+        ctx = position(self.tr)
         self.assertEqual(ctx["loans_payable"], Decimal("75000"))
         self.assertEqual(ctx["loans_long_term"], Decimal("75000"))   # >12 months
         self.assertEqual(ctx["loans_current"], Decimal(0))
@@ -131,18 +130,13 @@ class FinancialStatementTests(TestCase):
         self.assertEqual(liab["total"], Decimal("115000"))
 
     def test_cash_flow_classifies_financing_and_reconciles(self):
-        from reports.views import StatementOfCashFlowsView
-        from django.test import RequestFactory
-        req = RequestFactory().get(
-            "/reports/cash-flows/?start=%s&end=%s"
-            % ((dt.date.today() - dt.timedelta(days=1)).isoformat(),
-               (dt.date.today() + dt.timedelta(days=1)).isoformat()))
-        req.user = self.tr
-        resp = StatementOfCashFlowsView.as_view()(req)
-        ctx = resp.context_data
+        from reports.registry_test_utils import cash_flows
+        ctx = cash_flows(
+            self.tr, start=(dt.date.today() - dt.timedelta(days=1)).isoformat(),
+            end=(dt.date.today() + dt.timedelta(days=1)).isoformat())
         self.assertEqual(ctx["loan_receipts"], Decimal("100000"))
         self.assertEqual(ctx["loan_repayments"], Decimal("25000"))
-        self.assertEqual(ctx["net_financing"], Decimal("75000"))
+        self.assertEqual(ctx["financing"], Decimal("75000"))
         # loan cash must not inflate operating receipts (no double count)
         self.assertTrue(ctx["ties"])
 
@@ -157,20 +151,16 @@ class FinancialStatementTests(TestCase):
     def test_cash_flow_reconciles_with_conversion(self):
         """A conversion recognises income with no cash movement; the cash flow
         must still reconcile (the non-cash income leg is removed from operating)."""
-        from reports.views import StatementOfCashFlowsView
-        from django.test import RequestFactory
+        from reports.registry_test_utils import cash_flows
         conv = Loan.objects.create(lender=self.lender, fund=self.fund,
                                    loan_date=dt.date.today())
         svc.record_receipt(conv, date=dt.date.today(),
                            amount=Decimal("15000"), user=self.tr)
         svc.convert_to_donation(conv, date=dt.date.today(), user=self.tr)
         posting.rebuild()
-        req = RequestFactory().get(
-            "/reports/cash-flows/?start=%s&end=%s"
-            % ((dt.date.today() - dt.timedelta(days=1)).isoformat(),
-               (dt.date.today() + dt.timedelta(days=1)).isoformat()))
-        req.user = self.tr
-        ctx = StatementOfCashFlowsView.as_view()(req).context_data
+        ctx = cash_flows(
+            self.tr, start=(dt.date.today() - dt.timedelta(days=1)).isoformat(),
+            end=(dt.date.today() + dt.timedelta(days=1)).isoformat())
         self.assertTrue(ctx["ties"])
 
 

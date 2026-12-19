@@ -30,7 +30,7 @@
 {% block content %}
 <div class="page-head"><div><h1>{{ member.name }}</h1><div class="sub">{{ member.get_group_display|default:"No group" }}{% if member.phone %} · <span class="mono">{{ member.phone|phone_for:user }}</span>{% endif %}{% if member.email %} · <span>{{ member.email }}</span>{% endif %}{% if member.dev_group %} · Dev group {{ member.dev_group.label }}{% endif %}</div></div>
 <div class="btn-row">
-  <a class="btn btn-ghost" href="{% url 'report_member' member.id %}">Statement</a>
+  <a class="btn btn-ghost" href="{% report_url 'report_member' member.id %}">Statement</a>
   {% if can_enter_data %}<a class="btn" href="{% url 'member_edit' member.id %}">Edit</a>{% endif %}
 </div></div>
 {% if member.match_code %}

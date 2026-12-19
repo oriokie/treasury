@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Balanced development groups</h1>
   <div class="sub">Split members into groups of comparable giving capacity, based on their development giving history. Members with fewer than {{ min_gifts|default:5 }} development gifts are listed separately (not balanced in).</div></div>
-<a class="btn btn-ghost btn-sm" href="{% url 'report_dev_groups' %}">← Dev groups</a></div>
+<a class="btn btn-ghost btn-sm" href="{% report_url 'report_dev_groups' %}">← Dev groups</a></div>
 
 <div class="kpi-grid u-mb">
   {% include "ui/stat.html" with label="Members in balance" value=member_count %}

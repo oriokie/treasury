@@ -136,7 +136,7 @@ function loadInsights(){
 
 <section class="exec-section">
   <h2 class="sec-h">Cash position &amp; forecast</h2>
-  <div class="card"><div class="hd u-between">Cash flow forecast <a class="link u-xs" href="{% url 'report_forecast' %}">Full forecast →</a></div><div class="bd">
+  <div class="card"><div class="hd u-between">Cash flow forecast <a class="link u-xs" href="{% report_url 'report_forecast' %}">Full forecast →</a></div><div class="bd">
     <div class="grid-3">
       {% for label, h in forecast.items %}
       <div class="stat"><div class="lbl">Projected · {{ label }}</div>

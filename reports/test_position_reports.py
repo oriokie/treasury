@@ -7,7 +7,8 @@ from django.contrib.auth.models import User, Group
 from departments.models import Department
 from giving.models import Transaction
 from cashbook.models import Expense
-from reports.views import StatementOfCashFlowsView, BankPositionView
+from reports.registry_test_utils import cash_flows
+from reports.services.cash_reports import bank_position_report
 
 
 class PositionReportTests(TestCase):
@@ -22,8 +23,10 @@ class PositionReportTests(TestCase):
         Transaction.objects.create(date=dt.date(2026, 3, 5), channel="CASH",
             direction="CREDIT", amount=Decimal("10000"), department=self.d,
             allocation_status="MANUAL", confirmed=True)
-        b = self.c.get("/reports/financial-position/?as_of=2026-12-31").content.decode()
-        self.assertEqual(self.c.get("/reports/financial-position/").status_code, 200)
+        b = self.c.get("/reports/financial-position/?as_of=2026-12-31",
+                       follow=True).content.decode()
+        self.assertEqual(self.c.get("/reports/financial-position/",
+                                    follow=True).status_code, 200)
         self.assertIn("TOTAL", b.upper())
 
     def test_cash_flows_reconciles_even_with_untyped_expense(self):
@@ -33,17 +36,12 @@ class PositionReportTests(TestCase):
         Expense.objects.create(date=dt.date(2026, 3, 10), department=self.d,
             description="x", amount=Decimal("2000"), category="OTHER",
             status="PAID", recorded_by=self.u)
-        req = RequestFactory().get("/reports/cash-flows/?start=2026-01-01&end=2026-12-31")
-        req.user = self.u
-        v = StatementOfCashFlowsView(); v.request = req; v.kwargs = {}
-        resp = v.get(req)
-        self.assertTrue(resp.context_data["ties"])
+        self.assertTrue(cash_flows(self.u, start="2026-01-01",
+                                   end="2026-12-31")["ties"])
 
     def test_bank_position_subtracts_bank_paid_expenses(self):
         def sysbal():
-            v = BankPositionView(); v.kwargs = {}
-            v.request = RequestFactory().get("/")
-            return v.get_context_data()["system_balance"]
+            return bank_position_report()["system_balance"]
         before = sysbal()
         Expense.objects.create(date=dt.date(2026, 6, 1), department=self.d,
             description="bank pay", amount=Decimal("3000"), category="OTHER",
@@ -58,9 +56,7 @@ class PositionReportTests(TestCase):
             direction="DEBIT", amount=Decimal("1000"), allocation_status="MANUAL",
             confirmed=True, core_ref="DBT-LINK")
         def sysbal():
-            v = BankPositionView(); v.kwargs = {}
-            v.request = RequestFactory().get("/")
-            return v.get_context_data()["system_balance"]
+            return bank_position_report()["system_balance"]
         before = sysbal()
         Expense.objects.create(date=dt.date(2026, 6, 2), department=self.d,
             description="linked", amount=Decimal("1000"), category="OTHER",

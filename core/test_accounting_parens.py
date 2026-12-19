@@ -17,13 +17,14 @@ from django.test import Client, TestCase
 
 TEMPLATES = pathlib.Path(__file__).resolve().parent.parent / "templates"
 
+#: the statements still drawn by their own template
 STATEMENTS = [
-    "reports/income_expenditure.html",
-    "reports/income_statement.html",
-    "reports/financial_position.html",
-    "reports/changes_in_net_assets.html",
     "ledger/trial_balance.html",
 ]
+#: the statements on the report registry: the engine draws them with
+#: money_acct when the report says ``accounting=True``
+REGISTRY_STATEMENTS = ["income_expenditure_cash_v2", "income_statement_v2",
+                       "financial_position_v2", "changes_net_assets_v2"]
 
 
 class AccountingParenthesesTests(TestCase):
@@ -39,6 +40,13 @@ class AccountingParenthesesTests(TestCase):
                          "formal statement still uses bare |money (minus-sign "
                          "negatives) instead of |money_acct: %s" % offenders)
 
+    def test_registry_statements_use_accounting_negatives(self):
+        from core.reporting import registry
+        for key in REGISTRY_STATEMENTS:
+            self.assertTrue(registry.get(key).accounting, key)
+        s = (TEMPLATES / "reports/engine_report.html").read_text()
+        self.assertIn("{% if report.accounting %}{{ v|money_acct }}", s)
+
     def test_negative_renders_parenthesised_end_to_end(self):
         dj = engines["django"]
         t = dj.from_string("{% load treasury_extras %}{{ v|money_acct }}")
@@ -53,4 +61,5 @@ class AccountingParenthesesTests(TestCase):
         for url in ("/reports/income-expenditure/", "/reports/income-statement/",
                     "/reports/financial-position/",
                     "/reports/changes-in-net-assets/", "/ledger/trial-balance/"):
-            self.assertEqual(c.get(url).status_code, 200, url)
+            # the retired pages redirect to their registry reports
+            self.assertEqual(c.get(url, follow=True).status_code, 200, url)

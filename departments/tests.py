@@ -67,7 +67,7 @@ class BudgetSourceAndBoardTests(TestCase):
 
     def test_board_report_page_renders(self):
         from django.urls import reverse
-        r = self.client.get(reverse("report_budget_board") + f"?year={self.year}")
+        r = self.client.get(reverse("report_budget_board") + f"?year={self.year}", follow=True)
         self.assertEqual(r.status_code, 200)
 
     def test_copy_prior_year_breakdown(self):

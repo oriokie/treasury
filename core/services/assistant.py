@@ -16,6 +16,7 @@ from decimal import Decimal
 
 from django.db.models import Sum, Count, Q
 from django.urls import reverse
+from reports.legacy_redirects import report_url
 
 
 # ---------- helpers ----------
@@ -216,7 +217,7 @@ def _smart_fallback(question):
                 "suggestions": [f"Balance of {fund.name}",
                                 f"Total collections for {fund.name} this year",
                                 f"Budget vs actual for {fund.name}"],
-                "link": reverse("report_fund", args=[fund.id]),
+                "link": report_url("report_fund", fund.id),
                 "link_label": f"Open {fund.name} ledger", "_fallback": True}
 
     from members.models import Member
@@ -281,7 +282,7 @@ def _forecast_answer(t, start, end, label):
         "note": ("Indicative only — based on the last six months' giving and "
                  "spend, plus scheduled recurring expenses and pledges."),
         "rows": rows,
-        "link": reverse("report_forecast"),
+        "link": report_url("report_forecast"),
         "link_label": "Cash-flow forecast",
     }
 
@@ -293,7 +294,7 @@ def _fund_balance(dept):
                 if r["department"].id == dept.id), None)
     if not row:
         return {"text": f"{dept.name} has no recorded activity yet.",
-                "link": reverse("report_fund", args=[dept.id]), "link_label": "Open fund ledger"}
+                "link": report_url("report_fund", dept.id), "link_label": "Open fund ledger"}
     table = [("Opening", _money(row["opening"])),
              ("Receipts", _money(row["receipts"])),
              ("Expenses", _money(row["expenses"]))]
@@ -305,7 +306,7 @@ def _fund_balance(dept):
     article = "an" if kind[0] in "aeiou" else "a"
     return {"text": f"{dept.name} has {article} {kind} of {_money(row['closing'])}.",
             "rows": table,
-            "link": reverse("report_fund", args=[dept.id]), "link_label": "Open fund ledger"}
+            "link": report_url("report_fund", dept.id), "link_label": "Open fund ledger"}
 
 
 def _data_context():
@@ -976,7 +977,7 @@ def _answer_rules(question, user=None):
                 "rows": [(label, _money(now)),
                          (f"{prev_start:%d %b} – {prev_end:%d %b %Y}", _money(before)),
                          ("Change", _money(now - before))],
-                "link": reverse("report_collections_summary"),
+                "link": report_url("report_collections_summary"),
                 "link_label": "Collections summary",
             }
 
@@ -1020,7 +1021,7 @@ def _answer_rules(question, user=None):
         from core.metrics import metrics
         total = metrics.tithe(start, end)
         return {"text": f"Tithe received in {label}: {_money(total)}.",
-                "link": reverse("report_collections_detail"),
+                "link": report_url("report_collections_detail"),
                 "link_label": "Collections detail"}
 
     # trust / remittance
@@ -1029,7 +1030,7 @@ def _answer_rules(question, user=None):
         total = sum((r["to_remit"] for r in rows), Decimal(0))
         return {"text": f"Trust funds still to remit for {label}: {_money(total)}.",
                 "rows": [(r["department"].name, _money(r["to_remit"])) for r in rows if r["to_remit"]],
-                "link": reverse("report_remittance"), "link_label": "Remittance advice"}
+                "link": report_url("report_remittance"), "link_label": "Remittance advice"}
 
     # ---- ledger / trial balance / cash / net assets ----
     if "trial balance" in t or "books balance" in t or ("ledger" in t and "balanc" in t) \
@@ -1071,7 +1072,7 @@ def _answer_rules(question, user=None):
                          ("Fixed assets (NBV)", _money(nbv)),
                          ("Trust funds payable", _money(trust)),
                          ("Local fund balances", _money(local))],
-                "link": reverse("report_financial_position"), "link_label": "Statement of financial position"}
+                "link": report_url("report_financial_position"), "link_label": "Statement of financial position"}
 
     # ---- fixed assets / depreciation ----
     if "asset" in t or "net book" in t or "nbv" in t or "depreciat" in t or "equipment" in t:
@@ -1105,7 +1106,7 @@ def _answer_rules(question, user=None):
             state = "under budget" if var >= 0 else "OVER budget"
             return {"text": f"{fund.name} {year}: budget {_money(row['budget'])}, "
                             f"actual {_money(row['actual'])} — {_money(abs(var))} {state}.",
-                    "link": reverse("report_budget_vs_actual"), "link_label": "Budget vs actual"}
+                    "link": report_url("report_budget_vs_actual"), "link_label": "Budget vs actual"}
         tot_b = totals.get("budget") or sum((r["budget"] for r in rows), Decimal(0))
         tot_a = totals.get("actual") or sum((r["actual"] for r in rows), Decimal(0))
         var = tot_b - tot_a
@@ -1113,7 +1114,7 @@ def _answer_rules(question, user=None):
                         f"{_money(abs(var))} {'remaining' if var >= 0 else 'over'}.",
                 "rows": [(r["department"].name, f"{_money(r['actual'])} / {_money(r['budget'])}")
                          for r in rows if r.get("budget")][:8],
-                "link": reverse("report_budget_vs_actual"), "link_label": "Budget vs actual"}
+                "link": report_url("report_budget_vs_actual"), "link_label": "Budget vs actual"}
 
     # ---- surplus / deficit / income statement ----
     if "surplus" in t or "deficit" in t or "income statement" in t or "profit" in t \
@@ -1135,7 +1136,7 @@ def _answer_rules(question, user=None):
         word = "surplus" if op >= 0 else "deficit"
         return {"text": f"Operating {word} for {label}: {_money(abs(op))} "
                         f"(local income {_money(income)} less recurrent expenditure {_money(recurrent)}).",
-                "link": reverse("report_income_statement"), "link_label": "Income & expenditure"}
+                "link": report_url("report_income_statement"), "link_label": "Income & expenditure"}
 
     # ---- inter-fund transfers ----
     if "transfer" in t:
@@ -1177,7 +1178,7 @@ def _answer_rules(question, user=None):
         return {"text": f"Largest expenses in {label}:",
                 "rows": [(f"{x.description} ({x.department.name})", _money(x.amount)) for x in rows]
                         or [("—", "none")],
-                "link": reverse("report_expenses"), "link_label": "Expense report"}
+                "link": report_url("report_expenses"), "link_label": "Expense report"}
 
     # ---- recent activity ----
     if "recent" in t or "latest" in t or "lately" in t or "what happened" in t or "last few" in t:
@@ -1218,7 +1219,7 @@ def _answer_rules(question, user=None):
         total = Expense.objects.filter(f).aggregate(t=Sum("amount"))["t"] or Decimal(0)
         where = f" on {fund.name}" if fund else ""
         return {"text": f"Expenses{where} in {label}: {_money(total)}.",
-                "link": reverse("report_expenses"), "link_label": "Expense report"}
+                "link": report_url("report_expenses"), "link_label": "Expense report"}
 
     # top givers
     if "top giver" in t or "top giving" in t or "biggest giver" in t or "who gave the most" in t:
@@ -1243,7 +1244,7 @@ def _answer_rules(question, user=None):
         total = sum((r["t"] for r in rows), Decimal(0))
         return {"text": f"{member.name} gave {_money(total)} in {label}.",
                 "rows": [(r["department__name"] or "—", _money(r["t"])) for r in rows],
-                "link": reverse("report_member", args=[member.id]), "link_label": "Member statement"}
+                "link": report_url("report_member", member.id), "link_label": "Member statement"}
 
     # members count
     if "member" in t and ("how many" in t or "count" in t or "number of" in t):
@@ -1276,7 +1277,7 @@ def _answer_rules(question, user=None):
         msg = f"{grp.label} has collected {_money(total)}"
         if target:
             msg += f" of a {_money(target)} target ({pct:.0f}%)."
-        return {"text": msg, "link": reverse("report_dev_groups"), "link_label": "Dev-group progress"}
+        return {"text": msg, "link": report_url("report_dev_groups"), "link_label": "Dev-group progress"}
 
     # envelopes
     if "envelope" in t:
@@ -1301,7 +1302,7 @@ def _answer_rules(question, user=None):
         total = agg["t"] or Decimal(0)
         where = f" to {fund.name}" if fund else ""
         return {"text": f"Total received{where} in {label}: {_money(total)} across {agg['n'] or 0} entries.",
-                "link": reverse("report_collections_summary"), "link_label": "Collections summary"}
+                "link": report_url("report_collections_summary"), "link_label": "Collections summary"}
 
     return _smart_fallback(q)
 

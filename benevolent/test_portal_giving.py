@@ -62,11 +62,16 @@ class PortalGivingTests(PortalPageTestBase):
         office.groups.add(Group.objects.get_or_create(name=roles.TREASURER)[0])
         self.client.force_login(office)
         o = self.client.get(reverse("report_member", args=[self.ruth.pk]),
-                            {"start": "2025-01-01", "end": "2025-12-31"})
+                            {"start": "2025-01-01", "end": "2025-12-31"}, follow=True)
         self.assertEqual(o.status_code, 200)
-        self.assertEqual(o.context["st"]["total"], r.context["st"]["total"])
-        self.assertEqual(o.context["st"]["by_fund"], r.context["st"]["by_fund"])
-        self.assertContains(o, 'id="givingStatement"')
+        # the office copy is the member_statement_v2 registry report
+        sec = o.context["rendered"].sections[0]
+        self.assertEqual(sec.total.cells["total"], r.context["st"]["total"])
+        self.assertEqual(
+            [(row.cells["fund"], row.cells["n"], row.cells["total"])
+             for row in sec.rows],
+            [(x["department__name"], x["n"], x["total"])
+             for x in r.context["st"]["by_fund"]])
 
     def test_export_is_scoped_and_logged(self):
         r = self.client.get(reverse("portal_giving"), {"year": "2025", "export": "csv"})

@@ -57,7 +57,7 @@ class AuditTraceabilityTests(TestCase):
         self.client.force_login(self.user)
 
     def _page(self, **params):
-        response = self.client.get(reverse("report_audit"), params)
+        response = self.client.get(reverse("report_audit"), params, follow=True)
         self.assertEqual(response.status_code, 200)
         return response.content.decode()
 
@@ -95,7 +95,7 @@ class AuditTraceabilityTests(TestCase):
         self.assertIn(f"#{self.expense.pk}", self._page(q=str(self.expense.pk)))
 
     def test_a_search_that_matches_nothing_says_so(self):
-        self.assertIn("No matching history", self._page(q="NOSUCHREFERENCE"))
+        self.assertIn("Nothing to report", self._page(q="NOSUCHREFERENCE"))
 
     # -- and followed back to the record --------------------------------------
 
@@ -112,14 +112,16 @@ class AuditTraceabilityTests(TestCase):
 
     def test_the_csv_has_columns_for_the_reference_and_the_id(self):
         raw = self.client.get(reverse("report_audit"),
-                              {"export": "csv"}).content.decode()
-        header = raw.splitlines()[0]
+                              {"export": "csv"}, follow=True).content.decode()
+        # the registry CSV opens with the report's title block; the header is
+        # the first line that names the columns
+        header = next(line for line in raw.splitlines() if "Reference" in line)
         for column in ("Record ID", "Reference", "Amount"):
             self.assertIn(column, header)
 
     def test_the_csv_carries_the_receipt_itself(self):
         raw = self.client.get(reverse("report_audit"),
-                              {"export": "csv"}).content.decode()
+                              {"export": "csv"}, follow=True).content.decode()
         self.assertIn("UER2Q5NF2W", raw)
 
     # -- without costing a query per row --------------------------------------

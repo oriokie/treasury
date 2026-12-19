@@ -24,8 +24,8 @@ class FundCombinedCardsTests(TestCase):
             allocation_status="MANUAL", confirmed=True)
 
     def test_cards_include_subaccounts(self):
-        b = self.c.get(f"/reports/fund/{self.parent.id}/?start=2026-01-01&end=2026-12-31").content.decode()
-        self.assertIn("incl. sub-accounts", b)
+        b = self.c.get(f"/reports/fund/{self.parent.id}/?start=2026-01-01&end=2026-12-31", follow=True).content.decode()
+        self.assertIn("Including sub-accounts", b)
         self.assertIn("1,500.00", b)   # combined opening 1000+500
         self.assertIn("5,000.00", b)   # combined receipts 2000+3000
         self.assertIn("6,500.00", b)   # combined closing 1500+5000

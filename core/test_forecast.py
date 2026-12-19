@@ -48,7 +48,7 @@ class ForecastTests(TestCase):
         self.assertGreaterEqual(h["recurring"], Decimal("5000"))
 
     def test_forecast_page(self):
-        b = self.c.get("/reports/forecast/").content.decode()
+        b = self.c.get("/reports/forecast/", follow=True).content.decode()
         self.assertIn("forecastChart", b)
         self.assertIn("Projected position", b)
 

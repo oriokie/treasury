@@ -189,8 +189,10 @@ class CashBookTests(_PairSeed):
             allocation_status="AUTO", confirmed=True, is_reversal=True)
         self.client.force_login(self.tr)
         r = self.client.get(reverse("report_cashbook")
-                            + "?start=2026-06-01&end=2026-06-30")
+                            + "?start=2026-06-01&end=2026-06-30", follow=True)
         self.assertEqual(r.status_code, 200)
-        credits = sum((en["credit"] or Decimal(0)) for en in r.context["entries"])
+        from reports.services.cash_reports import cash_book
+        entries = cash_book(dt.date(2026, 6, 1), dt.date(2026, 6, 30))["entries"]
+        credits = sum((en["credit"] or Decimal(0)) for en in entries)
         # envelope 15000 + plain 4000 — memo, unconfirmed and reversed excluded
         self.assertEqual(credits, Decimal("19000"))

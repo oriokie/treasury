@@ -261,16 +261,19 @@ class NonCashContributionsReportTests(AcquisitionBase):
     def test_statement_shows_the_section_without_changing_income(self):
         year = dt.date.today().year
         self._donate("250000", dt.date(year, 3, 1))
-        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": year})
+        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": year}, follow=True)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.context["donated_assets"], Decimal("250000"))
+        from reports.registry_test_utils import report_lines
+        lines = report_lines(r.context["rendered"])
+        self.assertEqual(lines["Donated assets"], Decimal("250000"))
         self.assertContains(r, "Non-cash items")
-        self.assertContains(r, "Donated assets received")
+        self.assertContains(r, "<h3>Donated assets</h3>")   # the detail section
         # the cash income total and the net result must be untouched by a gift in kind
-        self.assertEqual(r.context["income"], Decimal("0"))
-        self.assertEqual(r.context["net"], Decimal("0"))
+        self.assertEqual(lines["Income (local funds)"], Decimal("0"))
+        self.assertEqual(lines["Surplus / (deficit)"], Decimal("0"))
 
     def test_section_is_absent_when_there_are_no_donations(self):
         year = dt.date.today().year
-        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": year})
-        self.assertNotContains(r, "Donated assets received")
+        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": year}, follow=True)
+        self.assertNotContains(r, "Non-cash items")
+        self.assertNotContains(r, "<h3>Donated assets</h3>")

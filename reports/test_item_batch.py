@@ -19,7 +19,7 @@ class HistoricalMonthTests(TestCase):
         self.c = Client(); self.c.force_login(self.u)
 
     def test_sample_download(self):
-        r = self.c.get("/reports/annual/historical/?sample=1")
+        r = self.c.get("/reports/annual/historical/?sample=1", follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertIn("spreadsheet", r["Content-Type"])
 
@@ -54,8 +54,8 @@ class FinancialPositionSplitTests(TestCase):
         self.c = Client(); self.c.force_login(u)
 
     def test_trust_split_and_explanations(self):
-        b = self.c.get("/reports/financial-position/").content.decode()
-        self.assertIn("Receipted (firmly due to remit)", b)
-        self.assertIn("Not yet receipted", b)
+        b = self.c.get("/reports/financial-position/", follow=True).content.decode()
+        self.assertIn("Trust funds payable — receipted", b)
+        self.assertIn("not-yet-receipted trust", b)
         self.assertIn("accumulated local reserves", b)
         self.assertIn("set aside for specific purposes", b)

@@ -175,7 +175,7 @@ class FinancialPositionSummaryTests(TestCase):
         # advances already itemised separately), so the same correction
         # applies to it too — its payables/accruals/prepayments handling,
         # which already worked correctly before this fix, is unaffected.
-        r = self.client.get(f"/reports/financial-position/?as_of=2026-06-01")
+        r = self.client.get(f"/reports/financial-position/?as_of=2026-06-01", follow=True)
         self.assertEqual(r.status_code, 200)
         html = r.content.decode()
         self.assertNotIn("Cash &amp; bank (funds on hand)", html)

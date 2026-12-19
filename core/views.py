@@ -390,6 +390,7 @@ def _unplaced_setting_fields(form):
 
 
 class SettingsView(TreasurerRequiredMixin, View):
+    right = "manage_channels"
     template_name = "settings.html"
 
     def get(self, request):
@@ -804,6 +805,7 @@ class GlobalSearchView(ReadAccessMixin, View):
     def get(self, request):
         from django.db.models import Q
         from django.urls import reverse
+        from reports.legacy_redirects import report_url
         q = (request.GET.get("q") or "").strip()
         out = []
         if len(q) < 2:
@@ -822,7 +824,7 @@ class GlobalSearchView(ReadAccessMixin, View):
                     m.phone or "", f"Env {m.envelope_no}" if getattr(m, "envelope_no", "") else ""]))
                 out.append({"label": m.name, "sublabel": sub or "Member",
                             "group": "Members", "icon": "👤",
-                            "href": reverse("report_member", args=[m.id])})
+                            "href": report_url("report_member", m.id)})
         except Exception:  # noqa: BLE001
             pass
 
@@ -834,7 +836,7 @@ class GlobalSearchView(ReadAccessMixin, View):
                             "sublabel": ("Trust fund" if d.is_trust else "Local fund")
                             + (" · closed" if d.status != "ACTIVE" else ""),
                             "group": "Funds", "icon": "🏦",
-                            "href": reverse("report_fund", args=[d.id])})
+                            "href": report_url("report_fund", d.id)})
         except Exception:  # noqa: BLE001
             pass
 
@@ -921,6 +923,7 @@ class InboxCountView(ReadAccessMixin, View):
 class ControlsView(TreasurerRequiredMixin, View):
     """Treasury controls: lock/unlock accounting periods and review possible
     duplicate entries."""
+    right = "lock_periods"
     template_name = "controls.html"
 
     def get(self, request):
@@ -1464,6 +1467,7 @@ class TelegramSetPinView(ReadAccessMixin, View):
 
 class BackupView(TreasurerRequiredMixin, View):
     """Download a full database backup (restorable snapshot)."""
+    right = "download_backup"
     def get(self, request):
         from core.services.backup import database_backup_response
         return database_backup_response()
@@ -1471,6 +1475,7 @@ class BackupView(TreasurerRequiredMixin, View):
 
 class DataExportView(TreasurerRequiredMixin, View):
     """Download all operational data as a multi-sheet Excel workbook."""
+    right = "download_backup"
     def get(self, request):
         from core.services.backup import full_excel_export_response
         return full_excel_export_response()

@@ -20,6 +20,7 @@ from decimal import Decimal
 from core.reporting import Report, SectionData, registry
 from core.reporting.layout import LayoutMeta
 from reports import registry_common as rc
+from reports import report_actions as ra
 from reports.registry_common import MetricTable
 
 
@@ -301,6 +302,8 @@ def _estimate_columns(d, f):
 
 registry.register(Report(
     key="budget_estimates_v2",
+    actions_template="reports/actions/budget_estimates.html",
+    actions=ra.budget_estimates,
     title="Budget estimates",
     description="This year's budget, actuals and expected outturn per fund "
                 "beside last year, with a suggested estimate for next year — "

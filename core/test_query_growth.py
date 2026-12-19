@@ -179,7 +179,7 @@ class FundSelectorPagesStayFlatTests(QueryGrowthTestCase):
         self.assert_flat("/settings/")
 
     def test_expenses_report_stays_flat(self):
-        self.assert_flat("/reports/expenses/")
+        self.assert_flat("/reports/r/expenses_v2/")
 
     def test_department_str_costs_no_query_when_listed(self):
         """The root cause, pinned directly.

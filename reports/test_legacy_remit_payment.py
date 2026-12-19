@@ -81,7 +81,7 @@ class LegacyRemitPaymentTests(TestCase):
         self.assertEqual(RemittanceBatch.objects.count(), n0)  # no empty batch
 
     def test_form_has_generic_payment_fields(self):
-        body = self.c.get("/reports/remittance/?start=2026-06-01&end=2026-06-30").content.decode()
+        body = self.c.get("/reports/remittance/?start=2026-06-01&end=2026-06-30", follow=True).content.decode()
         self.assertIn('name="method"', body)
         self.assertIn('name="instrument_number"', body)
         self.assertNotIn('placeholder="Cheque no."', body)

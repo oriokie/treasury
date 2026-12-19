@@ -1,0 +1,7 @@
+{% if fund %}
+<div class="wf-row">
+  <a class="btn btn-ghost btn-sm" href="{% url 'engine_report' 'fund_members_v2' %}?fund={{ fund.id }}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}">Giving by member →</a>
+  <a class="btn btn-ghost btn-sm" href="{% url 'fund_budget' fund.id %}">◷ Budget &amp; goals</a>
+  <a class="btn btn-ghost btn-sm" href="{% url 'fund_thank_sms' fund.id %}?start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}">✉ Thank contributors (SMS)</a>
+</div>
+{% endif %}

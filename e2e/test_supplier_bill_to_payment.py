@@ -193,9 +193,24 @@ class SupplierBillWorkflow(BusinessWorkflowTest):
         return self.visit(self.office, "report_financial_position",
                           query=f"?as_of={as_of.isoformat()}")
 
+    _SOFP_LINES = {"payables": "Accounts payable",
+                   "accruals": "Accrued expenses"}
+
+    @staticmethod
+    def _sofp_lines(response):
+        from reports.registry_test_utils import report_lines
+        return report_lines(response.context["rendered"])
+
+    def _sofp_balanced(self, as_of):
+        """The statement's own proofs: assets = liabilities + net assets, and
+        the funds employed equal net assets."""
+        v = self._sofp_lines(self._balance_sheet(as_of))
+        return (v["TOTAL ASSETS"] == v["TOTAL LIABILITIES"] + v["NET ASSETS"]
+                and v["TOTAL FUNDS"] == v["NET ASSETS"])
+
     def _sofp_figure(self, as_of, key):
         response = self._balance_sheet(as_of)
-        value = response.context.get(key)
+        value = self._sofp_lines(response).get(self._SOFP_LINES[key])
         if value is None:
             raise WorkflowError(
                 f"The Statement of Financial Position as at {as_of} carries no "
@@ -294,7 +309,7 @@ class SupplierBillFromArrivalToFullyPaid(SupplierBillWorkflow):
         self.assert_books_balance("after settling a supplier bill in two payments")
         self.assert_trial_balance_balances()
         self.assertTrue(
-            self._balance_sheet(AUGUST_CUTOFF).context["balanced"],
+            self._sofp_balanced(AUGUST_CUTOFF),
             "the Statement of Financial Position does not balance after the "
             "bill was settled")
 

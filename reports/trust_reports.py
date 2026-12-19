@@ -19,6 +19,7 @@ import datetime as dt
 from core.reporting import Report, registry
 from core.reporting.layout import LayoutMeta
 from reports import registry_common as rc
+from reports import report_actions as ra
 from reports.registry_common import MetricTable
 
 #: (row key, column label) — every trust column a page may show
@@ -57,6 +58,7 @@ TRUST_NOTE = ("Only receipted trust money is a firm amount to remit; money not "
 
 registry.register(Report(
     key="trust_v2",
+    actions_template="reports/actions/trust.html",
     title="Trust funds",
     description="Trust collected, remitted and still to remit per fund, with "
                 "the recent remittance batches — the Trust Funds page on the "
@@ -88,6 +90,8 @@ registry.register(Report(
 
 registry.register(Report(
     key="remittance_v2",
+    actions_template="reports/actions/remit.html",
+    actions=ra.remit,
     title="Remittance due",
     description="What each trust fund still owes the field for the period — "
                 "the Remittance page on the report registry. Recording the "

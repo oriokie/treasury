@@ -63,9 +63,11 @@ class FundLedgerLoansAndRefundsTests(TestCase):
     def _ledger_ctx(self):
         self.client.force_login(self.tr)
         r = self.client.get(reverse("report_fund", args=[self.dept.id])
-                            + "?start=2026-03-01&end=2026-03-31")
+                            + "?start=2026-03-01&end=2026-03-31", follow=True)
         self.assertEqual(r.status_code, 200)
-        return r.context
+        # the page is the registry report; its figures are the service's
+        from reports.services.fund_ledger import fund_ledger
+        return fund_ledger(self.dept, dt.date(2026, 3, 1), dt.date(2026, 3, 31))
 
     def test_loan_receipt_appears_labelled_as_financing(self):
         ctx = self._ledger_ctx()
@@ -247,13 +249,15 @@ class SofpPettyCashTests(TestCase):
     def test_petty_line_shown_and_statement_ties(self):
         self.client.force_login(self.tr)
         r = self.client.get(reverse("report_financial_position")
-                            + "?as_of=2026-05-31")
+                            + "?as_of=2026-05-31", follow=True)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.context["petty"], Decimal("3000"))
+        from reports.registry_test_utils import position
+        c = position(self.tr, as_of="2026-05-31")
+        self.assertEqual(c["petty"], Decimal("3000"))
         # reclassification only: cash_on_hand + petty + advances == total cash
-        self.assertEqual(r.context["cash_on_hand"] + r.context["petty"]
-                         + r.context["advances"], r.context["cash"])
-        self.assertTrue(r.context["balanced"])
+        self.assertEqual(c["cash_on_hand"] + c["petty"] + c["advances"],
+                         c["cash"])
+        self.assertTrue(c["balanced"])
         self.assertContains(r, "Petty cash float")
 
     def test_engine_summary_shows_same_split(self):

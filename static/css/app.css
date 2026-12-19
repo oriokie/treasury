@@ -373,6 +373,21 @@ tr.is-danger td{background:var(--danger-soft)}
 .report-card .rc-ic{font-size:1.5rem;color:var(--brass);line-height:1}
 .report-card strong{font-family:var(--font-display,"Fraunces",serif);font-size:1.04rem;font-weight:600}
 .report-card span{font-size:.8rem;color:var(--muted);line-height:1.45}
+/* reports index: search, group chips, groups and kind tags */
+.rx-bar{position:sticky;top:0;z-index:5;background:var(--parchment,#f7f5ef);padding:.6rem 0 .7rem;margin-bottom:.6rem;border-bottom:1px solid var(--line)}
+.rx-search{width:100%;max-width:520px;padding:.55rem .8rem;border:1px solid var(--line);border-radius:10px;font-size:.95rem;background:var(--paper)}
+.rx-chips{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.55rem}
+.rx-chip{font-size:.78rem;padding:.22rem .6rem;border:1px solid var(--line);border-radius:999px;color:var(--ink,inherit);text-decoration:none;background:var(--paper)}
+.rx-chip:hover{border-color:var(--forest);color:var(--forest)}
+.rx-group{margin:1.4rem 0 .4rem;scroll-margin-top:7rem}
+.rx-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:.4rem .9rem;margin-bottom:.7rem}
+.rx-head h2{font-size:1.15rem;margin:0}
+.rx-head .muted{font-size:.82rem}
+.rx-ic{color:var(--brass)}
+.rx-kind{font-style:normal;font-size:.68rem;font-weight:600;text-transform:uppercase;letter-spacing:.04em;padding:.08rem .45rem;border-radius:999px;align-self:flex-start;margin-top:.2rem;background:var(--forest-soft,#eef2f0);color:var(--forest)}
+.rx-kind-document{background:#f5efe2;color:#8a6a1f}
+.rx-kind-tool{background:#eef0f5;color:#4a5578}
+@media print{.rx-bar{display:none}}
 .quick-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem;margin-bottom:1.5rem}
 .quick-actions .qa{display:flex;flex-direction:column;align-items:center;gap:.45rem;padding:1.1rem .6rem;
   background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
@@ -881,12 +896,20 @@ a.ws-metric.is-active{border-color:var(--forest);box-shadow:inset 0 0 0 1.5px va
 .filter-bar{display:flex;align-items:flex-end;gap:.6rem;flex-wrap:wrap;
   background:var(--paper-2);border:1px solid var(--line);border-radius:var(--radius);
   padding:.8rem .9rem;margin-bottom:1.4rem}
+.filter-bar .period-presets{display:flex;gap:.3rem;flex-wrap:wrap;margin-left:auto}
 .filter-bar .fb-field{display:flex;flex-direction:column;gap:.25rem}
 .filter-bar .fb-field label{font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;
   color:var(--muted);font-weight:700}
 .filter-bar .field,.filter-bar input:not([type=checkbox]),.filter-bar select{margin:0;width:auto;min-width:150px}
 .filter-bar input[type=checkbox]{margin:0 .3rem 0 0}
 .filter-bar .fb-spacer{flex:1 1 auto}
+
+/* Report actions: work done from a report (remit, email, set a balance). */
+.rpt-workflow{display:flex;flex-direction:column;gap:.6rem}
+.rpt-workflow .wf-row{display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap}
+.rpt-workflow .wf-row form{display:inline-flex;gap:.4rem;align-items:flex-end;flex-wrap:wrap;margin:0}
+.rpt-workflow .wf-row .field{margin:0;width:auto;min-width:130px}
+.rpt-workflow .wf-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:700;margin-right:.2rem}
 
 /* KPI grid: responsive auto-fit metric tiles (replaces fixed cols on the dash). */
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));

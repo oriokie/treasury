@@ -42,7 +42,7 @@ class IncomeExpenditureStatementSection(ComponentSection):
     key = "income_expenditure"
     title = "Statement of income & expenditure"
     declared_metrics = ("fund_summary", "operating_expense", "capital_expenditure",
-                        "expense_by_category")
+                        "expense_by_category", "non_cash_items", "net_assets")
 
     def render(self, ctx, filters):
         # Honours the report's "Consolidate sub-accounts" filter. This was
@@ -102,6 +102,43 @@ class IncomeExpenditureStatementSection(ComponentSection):
                                "amount": net_transfers}))
         body.append(Row(cells={"line": "Net assets carried forward",
                                "amount": na_close}, emphasis=True))
+
+        # what moved net assets with no money attached, kept out of the result
+        # above (the same memorandum the retired Income Statement page showed)
+        non_cash = ctx.metric("non_cash_items", ctx.start, ctx.end)
+        if non_cash.get("any"):
+            body.append(Row(cells={"line": "Non-cash items (not in the result "
+                                           "above)", "amount": None},
+                            meta={"level": "heading"}))
+            for label, amount in (
+                    ("Depreciation charged", -_n(non_cash["depreciation"])),
+                    ("Assets donated in kind", _n(non_cash["donated_assets"])),
+                    ("Gain/(loss) on disposals",
+                     _n(non_cash["disposal_gain_loss"]))):
+                if amount:
+                    body.append(Row(cells={"line": f"  {label}", "amount": amount}))
+
+        # the bridge from the funds to total net assets on the Statement of
+        # Financial Position, so the two statements visibly tie
+        import datetime as _dt
+        as_at = min(ctx.end, _dt.date.today()) if ctx.end else _dt.date.today()
+        na = ctx.metric("net_assets", as_at)
+        bridge = [("Fixed assets at written-down value", _n(na["fixed_assets"])),
+                  ("Prepayments not yet expired", _n(na["prepayments"])),
+                  ("Less amounts owed to suppliers", -_n(na["payables"])),
+                  ("Less expenses accrued", -_n(na["accruals"])),
+                  ("Less loans still to repay", -_n(na["loans_payable"]))]
+        if any(a for _l, a in bridge):
+            for label, amount in bridge:
+                if amount:
+                    body.append(Row(cells={"line": f"  {label}", "amount": amount}))
+            body.append(Row(cells={"line": "Total net assets (per Statement of "
+                                           "Financial Position)",
+                                   "amount": _n(na["total"])}, emphasis=True))
+        unexplained = na_close - _n(na["local_funds"])
+        if unexplained:
+            body.append(Row(cells={"line": "Not accounted for — investigate",
+                                   "amount": unexplained}))
         return SectionData(key=self.key, title=self.title, columns=cols,
                            rows=body, kind="table",
                            note="Local (operating) basis: trust collections and "
@@ -110,6 +147,7 @@ class IncomeExpenditureStatementSection(ComponentSection):
 
 registry.register(Report(
     key="income_statement_v2",
+    accounting=True,
     title="Income & Expenditure (engine)",
     description="Statement of Financial Activity, composed from registry metrics "
                 "with auto-generated commentary. Figures identical to the legacy "
@@ -405,26 +443,62 @@ class FinancialPositionStatementSection(ComponentSection):
                 "employed below show what those net assets consist of. Trust "
                 "money is the conference's and is carried as a liability until "
                 "remitted; the church's own worth is the funds section.")
+        if not self.hide_nil_lines:
+            # the old statement's explanations, for a reader without the board
+            # pack's commentary around it
+            note += (" Receipted trust has a formal receipt and is firmly due "
+                     "to remit; not-yet-receipted trust is already allocated "
+                     "to a trust fund but awaiting a receipt — both are owed "
+                     "to the field. Unallocated (general) funds are the "
+                     "church's accumulated local reserves, free for general "
+                     "use at the board's discretion; allocated "
+                     "(board-designated) funds are local funds set aside for "
+                     "specific purposes and not free for general spending.")
         pairs = detail
         if self.hide_nil_lines:
             pairs = [p for p in detail if len(p) > 2 or p[1]]
             if len(pairs) < len(detail):
                 note += " Lines with no balance at this date are not shown."
+        if total_assets == total_liabilities + net_assets:
+            note = ("Balanced: total assets equal total liabilities plus net "
+                    "assets. " + note)
+        else:
+            note = (f"OUT OF BALANCE: total assets ({total_assets:,.2f}) do not "
+                    f"equal liabilities plus net assets "
+                    f"({total_liabilities + net_assets:,.2f}). " + note)
         if funds_employed != net_assets:
             note = (f"WARNING: funds employed ({funds_employed:,.2f}) do not "
                     f"equal net assets ({net_assets:,.2f}). " + note)
         return Section.keyvalue(self.key, self.title, pairs, note=note)
 
 
+def _as_of_period(request):
+    """``?as_of=YYYY-MM-DD`` (the retired page's parameter, still in bookmarks
+    and links) means the position at that date."""
+    import datetime as _dt
+    raw = request.GET.get("as_of")
+    if not raw:
+        return None
+    try:
+        day = _dt.date.fromisoformat(raw)
+    except ValueError:
+        return None
+    return _dt.date(day.year, 1, 1), day
+
+
 registry.register(Report(
     key="financial_position_v2",
-    title="Financial Position summary (engine)",
-    description="Summary statement of financial position from registry metrics, "
-                "with cash-position and liability commentary.",
+    accounting=True,
+    title="Statement of financial position",
+    description="The full statement as at the period's end: current and fixed "
+                "assets, the trust liability split by receipt, borrowings "
+                "current and long-term, and the funds that make up net assets, "
+                "from registry metrics with commentary.",
     category="Financial statements",
     permission=_can_view_reports,
+    resolve_period=_as_of_period,
     sections=[
-        FinancialPositionSummarySection(layout=LayoutMeta(order=10, priority=100)),
+        FinancialPositionStatementSection(layout=LayoutMeta(order=10, priority=100)),
         NarrativeComponent("asset_position", title="Assets",
                            layout=LayoutMeta(order=20, width=6, priority=60)),
         NarrativeComponent("liability_position", title="Liabilities",
@@ -721,7 +795,11 @@ class BudgetVsActualSection(ComponentSection):
     def render(self, ctx, filters):
         from reports.services import budget as budget_svc
         import datetime as _dt
-        year = filters.get("year") or (ctx.end or _dt.date.today()).year
+        # ?year= arrives as text; the budget service counts in integers
+        try:
+            year = int(filters.get("year") or (ctx.end or _dt.date.today()).year)
+        except (TypeError, ValueError):
+            year = (ctx.end or _dt.date.today()).year
         period = (filters.get("period") or "ANNUAL").upper()
         data = budget_svc.budget_vs_actual(year, period,
                                            filters.get("month"),

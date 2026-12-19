@@ -15,7 +15,7 @@
     <td class="num mono">{{ r.balance|money }}</td>
     <td class="muted u-xs">{% if r.last %}{{ r.last.changed_at|date:"d M Y" }}{% if r.last.changed_by %} · {{ r.last.changed_by.username }}{% endif %}{% if r.last.note %} · {{ r.last.note }}{% endif %}{% else %}—{% endif %}</td>
     {% if is_treasurer %}<td class="u-right">
-      <a class="link" href="{% url 'report_fund' r.dept.id %}">Ledger</a>
+      <a class="link" href="{% report_url 'report_fund' r.dept.id %}">Ledger</a>
       <form method="post" action="{% url 'department_reopen' r.dept.id %}" class="u-inline">{% csrf_token %}<button class="link">Reopen</button></form>
       {% if r.dept.status == 'CLOSED' %}<form method="post" action="{% url 'department_archive' r.dept.id %}" class="u-inline">{% csrf_token %}<button class="link">Archive</button></form>{% endif %}
     </td>{% endif %}

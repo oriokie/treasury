@@ -18,7 +18,9 @@ from ..services.devgroups import balanced_partition as _balanced_partition  # no
 from core.models import SiteConfig
 from ..exports import xlsx_response
 from ._shared import PeriodMixin
+from ..legacy_redirects import RetiredReport
 from .summaries import _export
+from reports.legacy_redirects import report_url
 
 
 class DevGroupUnassignedView(RightRequiredMixin, TemplateView):
@@ -157,36 +159,6 @@ class DevGroupUnassignedView(RightRequiredMixin, TemplateView):
         self._sync_envelope_groups(ids, grp)
         messages.success(request, f"Assigned {n} development contribution(s) to {grp.label}.")
         return redirect("dev_unassigned")
-
-class DevGroupProgressView(PeriodMixin, TemplateView):
-    template_name = "reports/dev_groups.html"
-
-    def get(self, request, *args, **kwargs):
-        export = request.GET.get("export")
-        if export in ("csv", "xlsx"):
-            from ..exports import csv_response, xlsx_response
-            from core.models import SiteConfig
-            s, e = self.period()
-            rows = balances.dev_group_progress(s, e)
-            header = ["Group", "Collected", "Target", "Balance to target", "% complete"]
-            out = [[(r["group"].label if hasattr(r["group"], "label") else r["group"].name),
-                    float(r.get("collected") or 0), float(r.get("target") or 0),
-                    float(r.get("balance") or 0), float(r.get("pct") or 0)] for r in rows]
-            title = f"Development groups {s:%d %b %Y}–{e:%d %b %Y}"
-            if export == "xlsx":
-                return xlsx_response("dev_groups.xlsx", header, out, title=title,
-                                     church=SiteConfig.get().church_name)
-            return csv_response("dev_groups.csv", header, out)
-        return super().get(request, *args, **kwargs)
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["rows"] = balances.dev_group_progress(ctx["start"], ctx["end"])
-        from ..services.devgroup_reports import unassigned_summary
-        un = unassigned_summary()
-        ctx["unassigned_count"] = un["count"]
-        ctx["unassigned_total"] = un["total"]
-        return ctx
 
 class DevGroupBuilderView(RightRequiredMixin, TemplateView):
     """Propose N development groups balanced by members' historical development
@@ -344,67 +316,42 @@ class DevGroupBuilderView(RightRequiredMixin, TemplateView):
             request,
             f"Built {n} balanced development groups from {len(items)} members "
             f"({skipped} with fewer than {self.MIN_GIFTS} gifts left unassigned).")
-        return redirect("report_dev_groups")
+        return redirect(report_url("report_dev_groups"))
 
-class DevGroupMembersView(PeriodMixin, TemplateView):
-    """Members and their contributions to one development group, for the group
-    leader's reconciliation. Can be emailed to the leader if an email is set."""
-    template_name = "reports/dev_group_members.html"
+class DevGroupMembersView(ReportAccessMixin, RetiredReport):
+    """Members and their contributions to one development group. The report
+    itself is ``dev_group_members_v2`` (GET redirects there); POST emails it to
+    the group leader, from the report's actions panel."""
+    key = "dev_group_members_v2"
+    pk_param = "group"
 
-    def get_context_data(self, **kwargs):
+    def post(self, request, pk, *args, **kwargs):
+        """Email the report to the group leader."""
         from django.shortcuts import get_object_or_404
         from departments.models import DevelopmentGroup
-        ctx = super().get_context_data(**kwargs)
-        group = get_object_or_404(DevelopmentGroup, pk=kwargs["pk"])
-        data = balances.dev_group_members(group, ctx["start"], ctx["end"])
-        ctx.update({"group": group, "rows": data["rows"], "grand_total": data["total"]})
-        return ctx
-
-    def get(self, request, *args, **kwargs):
-        ctx = self.get_context_data(**kwargs)
-        if request.GET.get("export") in ("csv", "xlsx"):
-            header = ["Member", "Phone", "Contributions", "Total"]
-            rows = [[r["name"], r["phone"], r["count"], r["total"]] for r in ctx["rows"]]
-            rows.append(["TOTAL", "", "", ctx["grand_total"]])
-            return _export(request, f"devgroup_{ctx['group'].number}_members",
-                           header, rows, f"{ctx['group'].label} — member contributions")
-        return self.render_to_response(ctx)
-
-    def post(self, request, *args, **kwargs):
-        """Email the report to the group leader."""
-        ctx = self.get_context_data(**kwargs)
-        group = ctx["group"]
+        group = get_object_or_404(DevelopmentGroup, pk=pk)
+        back = self.target(request.GET, pk)
         if not group.leader_email:
             messages.error(request, "This group has no leader email set. Add one in the "
                                     "development group settings.")
-            return redirect(request.get_full_path())
+            return redirect(back)
         from core.services.email import send_email, is_configured
         if not is_configured():
             messages.error(request, "Email isn't configured. Set it up in Settings → Email.")
-            return redirect(request.get_full_path())
-        lines = [f"{r['name']}: {r['total']:,.2f} ({r['count']} donation(s))" for r in ctx["rows"]]
+            return redirect(back)
+        start, end = parse_period(request)[:2]
+        data = balances.dev_group_members(group, start, end)
+        lines = [f"{r['name']}: {r['total']:,.2f} ({r['count']} donation(s))"
+                 for r in data["rows"]]
         body = (f"{group.label} — member contributions\n"
-                f"Period: {ctx['start']:%d %b %Y} to {ctx['end']:%d %b %Y}\n\n"
+                f"Period: {start:%d %b %Y} to {end:%d %b %Y}\n\n"
                 + ("\n".join(lines) if lines else "No contributions in this period.")
-                + f"\n\nTOTAL: {ctx['grand_total']:,.2f}")
+                + f"\n\nTOTAL: {data['total']:,.2f}")
         ok, detail = send_email(f"{group.label} contribution report",
                                 body, group.leader_email)
         (messages.success if ok else messages.error)(
             request, f"Report to {group.leader_email}: {detail}")
-        return redirect(request.get_full_path())
-
-class DevGroupAllExcelView(ReportAccessMixin, View):
-    """One workbook for all development groups: a summary sheet plus a per-group
-    sheet of member contributions, for detailed offline analysis."""
-    def get(self, request):
-        from django.http import HttpResponse
-        from ..services.devgroup_reports import (DETAILED_FILENAME,
-                                                 detailed_workbook)
-        start, end = parse_period(request)[:2] if request.GET.get("start") else (None, None)
-        resp = HttpResponse(detailed_workbook(start, end),
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp["Content-Disposition"] = f'attachment; filename="{DETAILED_FILENAME}"'
-        return resp
+        return redirect(back)
 
 class DevGroupEmailAllView(TreasurerRequiredMixin, View):
     """Email each group's member report to its leader, spacing sends 30s apart so
@@ -415,19 +362,19 @@ class DevGroupEmailAllView(TreasurerRequiredMixin, View):
         from core.services.email import is_configured
         if not is_configured():
             messages.error(request, "Email isn't configured. Set it up in Settings → Email.")
-            return redirect("report_dev_groups")
+            return redirect(report_url("report_dev_groups"))
         start, end = (parse_period(request)[:2] if request.GET.get("start")
                       else (None, None))
         groups = list(DevelopmentGroup.objects.filter(active=True).exclude(leader_email=""))
         if not groups:
             messages.info(request, "No groups have a leader email set.")
-            return redirect("report_dev_groups")
+            return redirect(report_url("report_dev_groups"))
         ids = [g.id for g in groups]
         threading.Thread(target=self._send_all, args=(ids, start, end), daemon=True).start()
         messages.success(request, f"Queued reports for {len(ids)} group leader(s). "
                                   f"They'll be sent about 30 seconds apart to avoid "
                                   f"spam filters.")
-        return redirect("report_dev_groups")
+        return redirect(report_url("report_dev_groups"))
 
     @staticmethod
     def _send_all(group_ids, start, end):

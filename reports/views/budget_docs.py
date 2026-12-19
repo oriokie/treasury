@@ -9,6 +9,7 @@ from django.views.generic import TemplateView
 
 from core.models import SiteConfig
 from core.permissions import ReportAccessMixin
+from ..legacy_redirects import RetiredReport
 from departments.models import BudgetYear
 from ..services import budget_plan as bp
 # the shared context and workbooks (also used by the registry versions)
@@ -126,26 +127,12 @@ tfoot td{font-weight:bold;border-top:2px solid #1f5f4f}
 # Next year's estimates, from this year
 # ---------------------------------------------------------------------------
 
-class BudgetEstimatesView(ReportAccessMixin, TemplateView):
-    """Each fund's figures for this year (budget, actual so far, expected
-    outturn) beside last year's actuals, with a suggested estimate for next
-    year: the sheet the committee starts next year's budget from."""
-    template_name = "reports/budget_estimates.html"
-
-    def get(self, request, *args, **kwargs):
-        from ..services.budget_estimates import budget_estimates
-        year = _year(request)
-        try:
-            as_at = _dt.date.fromisoformat(request.GET.get("as_at") or "")
-        except ValueError:
-            as_at = None
-        d = budget_estimates(year, as_at)
-        ctx = {"d": d, "t": d["totals"], "year": year, "years": _years(),
-               "church": SiteConfig.get().church_name,
-               "can_edit": _is_treasurer(request.user)}
-        if request.GET.get("export") == "xlsx":
-            return budget_estimates_xlsx(ctx)
-        return self.render_to_response(ctx)
+class BudgetEstimatesView(ReportAccessMixin, RetiredReport):
+    """Next year's estimates. The report is ``budget_estimates_v2`` (GET
+    redirects there, ``as_at`` becoming ``as_of``); POST copies this year's
+    lines into next year's budget, from that report's actions panel."""
+    key = "budget_estimates_v2"
+    rename = {"as_at": "as_of"}
 
     def post(self, request, *args, **kwargs):
         from django.urls import reverse

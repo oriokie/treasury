@@ -131,11 +131,6 @@ class AdvancePettyLeaderTests(TestCase):
 
     def test_sofp_balances_with_advance(self):
         self._advance()
-        from django.test import RequestFactory
-        from reports.views import FinancialPositionView
-        rf = RequestFactory().get("/reports/financial-position/?as_of=2026-06-30")
-        rf.user = self.tr
-        v = FinancialPositionView(); v.request = rf; v.kwargs = {}
-        # render via get to compute totals; ensure 200 and balanced identity
-        resp = v.get(rf)
-        self.assertEqual(resp.status_code, 200)
+        from reports.registry_test_utils import position
+        # the statement balances with the advance outstanding
+        self.assertTrue(position(self.tr, as_of="2026-06-30")["balanced"])

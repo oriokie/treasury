@@ -34,6 +34,19 @@ def can_view_reports(user):
     return roles.is_staff_role(user) or has_right(user, "view_reports")
 
 
+def can_view_audit(user):
+    """The audit log: report access plus the 'View the audit log' right."""
+    from core.rights import has_right
+    return can_view_reports(user) and has_right(user, "view_audit")
+
+
+def can_view_member_statements(user):
+    """One member's giving: report access plus the 'See individual member
+    giving statements' right."""
+    from core.rights import has_right
+    return can_view_reports(user) and has_right(user, "view_member_statements")
+
+
 def n(v):
     """A missing figure reads as zero."""
     return v if v is not None else Decimal(0)
@@ -65,14 +78,12 @@ def all_time(today):
 
 def url(name, **query):
     """A drill-down link, or None when the route can't be reversed."""
-    from urllib.parse import urlencode
-    from django.urls import reverse
-    try:
-        base = reverse(name, args=query.pop("_args", None) or [])
+    from reports.legacy_redirects import report_url
+    args = query.pop("_args", None) or []
+    try:        # a retired page's name links straight to its registry report
+        return report_url(name, *args, **query)
     except Exception:  # noqa: BLE001 — drill-down is best-effort
         return None
-    query = {k: v for k, v in query.items() if v not in (None, "")}
-    return f"{base}?{urlencode(query)}" if query else base
 
 
 def period_query(ctx):
@@ -242,11 +253,13 @@ class MetricTable(ComponentSection):
     note, title : str | callable(data, filters)
     count_labels : tuple[str]
         For ``kind="keyvalue"``: rows whose figure is a count, not money.
+    links : callable(ctx, filters) -> {label: url}
+        For ``kind="keyvalue"``: lines whose figure opens the entries behind it.
     """
 
     def __init__(self, key, title, metric, columns=None, rows=None, total=None,
                  args=None, note="", kind="table", requires=(), layout=None,
-                 permission=None, count_labels=()):
+                 permission=None, count_labels=(), links=None):
         super().__init__(key=key, title=title if isinstance(title, str) else key,
                          layout=layout, permission=permission)
         self._title = title
@@ -260,6 +273,7 @@ class MetricTable(ComponentSection):
         self.kind = kind
         self.requires = tuple(requires)
         self.count_labels = tuple(count_labels)
+        self._links = links
 
     def _info(self, text):
         return SectionData(key=self.key, title=self.title, columns=[], rows=[],
@@ -288,9 +302,12 @@ class MetricTable(ComponentSection):
             cols = _call(self._columns, data, filters)
             if cols:                               # name the two columns
                 sd.columns = cols
+            links = self._links(ctx, filters) if self._links else {}
             for row in sd.rows:
                 if row.cells.get("label") in self.count_labels:
                     row.meta["fmt"] = "count"
+                if row.url is None and row.cells.get("label") in links:
+                    row.url = links[row.cells["label"]]
             return sd
         cols = _call(self._columns, data, filters)
         rows = [self._row(r) for r in self._rows(data, filters)]

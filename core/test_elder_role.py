@@ -118,7 +118,7 @@ class ElderAssignableReportsRightTests(TestCase):
         self.assertEqual(r.status_code, 200)
 
     def test_annual_summary_accessible_once_granted(self):
-        r = self.c.get("/reports/annual/")
+        r = self.c.get("/reports/annual/", follow=True)
         self.assertEqual(r.status_code, 200)
 
     def test_dashboard_shows_reports_link_once_granted(self):
@@ -140,7 +140,7 @@ class ExistingStaffAccessUnaffectedTests(TestCase):
         tr.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
         c = Client(); c.force_login(tr)
         for url in ("/reports/", "/reports/r/treasurer_report/", "/reports/annual/", "/executive/"):
-            r = c.get(url)
+            r = c.get(url, follow=True)
             self.assertEqual(r.status_code, 200, f"{url} should work for treasurer")
 
     def test_leader_still_excluded_from_reports_and_executive(self):

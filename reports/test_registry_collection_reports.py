@@ -104,7 +104,9 @@ class CollectionsSummaryRegistryTests(_Data):
         rendered = self._render("collections_summary_v2",
                                 start="2026-03-01", end="2026-03-31")
         row = rendered.sections[0].rows[0]
-        self.assertIn(reverse("report_collections_detail"), row.url)
+        # straight to the registry report, not through the retired page
+        self.assertIn(reverse("engine_report", args=["collections_detail_v2"]),
+                      row.url)
         self.assertIn("start=2026-03-01", row.url)
         self.assertIn("end=2026-03-31", row.url)
 
@@ -160,7 +162,8 @@ class EnvelopeSummaryRegistryTests(_Data):
                                 start="2026-11-01", end="2026-11-30")
         row = rendered.sections[0].rows[0]
         self.assertTrue(row.url.startswith(
-            reverse("report_fund", args=[self.tithe.id]) + "?"))
+            reverse("engine_report", args=["fund_ledger_v2"]) + "?"))
+        self.assertIn(f"fund={self.tithe.id}", row.url)
         # November 2026's Sabbaths are 7–28 Nov: the ledger opens on the week
         # up to the first one through the last one
         self.assertIn("start=2026-11-01", row.url)
@@ -268,7 +271,8 @@ class EnvelopePendingAndSignedExcelTests(_Data):
         import openpyxl
         q = {"start": "2026-11-12", "end": "2026-12-12", "export": "xlsx"}
         new = self.client.get(self.url(), q)
-        old = self.client.get(reverse("report_envelope_summary"), q)
+        # a scripted download from the retired URL still gets the same file
+        old = self.client.get(reverse("report_envelope_summary"), q, follow=True)
 
         def cells(resp):
             ws = openpyxl.load_workbook(io.BytesIO(resp.content)).active
@@ -283,5 +287,5 @@ class EnvelopePendingAndSignedExcelTests(_Data):
 
     def test_a_mangled_pending_id_is_ignored_on_both_pages(self):
         for url in (self.url(), reverse("report_envelope_summary")):
-            self.assertEqual(self.client.get(url, {"pending": "x"}).status_code,
-                             200, url)
+            self.assertEqual(self.client.get(url, {"pending": "x"},
+                                             follow=True).status_code, 200, url)
