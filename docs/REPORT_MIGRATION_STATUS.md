@@ -24,7 +24,7 @@ drill-down, filters, permissions and a dependency map.
 | **Budget vs Actual** | `budget_vs_actual_v2` | totals equal the canonical `budget_vs_actual` service the legacy view uses (Phase 7) |
 | **Reporting Consistency Audit** | `consistency_audit` | new cross-report reconciliation (Phase 7) |
 | **Collections Summary** | `collections_summary_v2` | reads `collections_summary_monthly`, the same credit/expense basis as the legacy `/reports/collections-summary/`; totals proven equal in `reports/test_registry_collection_reports.py`. Legacy page kept (parallel run) |
-| **Envelope Offering Summary** | `envelope_summary_v2` | reads the new `envelope_offering_summary` metric (`reports.services.envelope_reports.offering_summary_for_period`): a whole month uses the month's Saturdays, any other range every Sabbath its weeks touch — as the legacy `/reports/envelopes/summary/`. Legacy page kept (parallel run); its pending-remittance picker and signed Excel layout are not yet on the registry version |
+| **Envelope Offering Summary** | `envelope_summary_v2` | reads the new `envelope_offering_summary` metric (`reports.services.envelope_reports.offering_summary_for_period`): a whole month uses the month's Saturdays, any other range every Sabbath its weeks touch — as the legacy `/reports/envelopes/summary/`. Legacy page kept (parallel run). The pending-remittance picker and the signed Excel workbook are on the registry version too, from the shared `reports/services/envelope_summary.py` (the Excel download is byte-for-byte the same cells as the legacy page's) |
 
 Demonstrations: `fund_overview`, `board_pack_demo` (component-library demos).
 

@@ -44,6 +44,12 @@
   {% for f in report.filters %}
     {% if f.kind == 'bool' %}
       <label class="u-inline"><input type="checkbox" name="{{ f.name }}" value="1" {% if filters|get_item:f.name %}checked{% endif %}> {{ f.label }}</label>
+    {% elif f.kind == 'choice' %}
+      <div class="fb-field"><label for="rf_{{ f.name }}">{{ f.label }}</label>
+        <select id="rf_{{ f.name }}" name="{{ f.name }}" class="field field--select"{% if f.sets_period %} data-sets-period{% endif %}>
+          <option value="">—</option>
+          {% for value, text in f.choice_list %}<option value="{{ value }}"{% if filters|get_item:f.name|stringformat:'s' == value|stringformat:'s' %} selected{% endif %}>{{ text }}</option>{% endfor %}
+        </select></div>
     {% elif f.kind == 'date' %}
       <div class="fb-field"><label for="rf_{{ f.name }}">{{ f.label }}</label>
         <input id="rf_{{ f.name }}" type="date" name="{{ f.name }}" value="{{ filters|get_item:f.name|date:'Y-m-d' }}" class="field"></div>
@@ -54,6 +60,17 @@
   {% endfor %}
   <button class="btn btn-sm">Apply</button>
 </form>
+<script>
+document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
+  sel.addEventListener("change", function () {
+    if (!sel.value) return;
+    var f = sel.form;
+    if (f.start) f.start.value = "";
+    if (f.end) f.end.value = "";
+    f.submit();
+  });
+});
+</script>
 {% endif %}{% endif %}
 
 <div class="engine-grid">

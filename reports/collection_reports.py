@@ -21,7 +21,7 @@ import datetime as dt
 from decimal import Decimal
 
 from core import roles
-from core.reporting import Column, Report, Row, SectionData, registry
+from core.reporting import Column, Filter, Report, Row, SectionData, registry
 from core.reporting.components import ComponentSection
 from core.reporting.layout import LayoutMeta
 
@@ -197,6 +197,56 @@ class EnvelopeTotalsSection(ComponentSection):
         return sd
 
 
+# ---- pending remittance picker + signed Excel (shared with the legacy page) --
+
+def _pending_choices():
+    """Remittance periods not yet remitted, as the legacy page lists them."""
+    from cashbook.models import RemittanceDeadline
+    out = []
+    for p in (RemittanceDeadline.objects.filter(remitted=False)
+              .order_by("year", "period_month", "deadline")[:24]):
+        text = p.get_period_display()
+        if p.deadline:
+            text += f" (due {p.deadline:%d %b %Y})"
+        out.append((str(p.id), text))
+    return out
+
+
+def _envelope_period(request):
+    """The legacy page's own rules (reports.services.envelope_summary):
+    ?start&end first, then ?pending (that period's month), then ?year&month.
+    With none of them, fall through to this report's default period."""
+    if not any(request.GET.get(k) for k in
+               ("start", "end", "pending", "year", "month")):
+        return None
+    from reports.services.envelope_summary import summary_period
+    p = summary_period(request)
+    return p["start"], p["end"]
+
+
+def _envelope_label(rendered, request):
+    """The period as the legacy workbook names it: the pending period's own
+    label, a month name for a whole calendar month, otherwise the dates."""
+    from reports.services.envelope_summary import summary_period
+    s, e = rendered.context.start, rendered.context.end
+    p = summary_period(request)
+    if p["mode"] == "month" and p["start"] == s and p["end"] == e:
+        return p["label"]
+    if (s.day == 1 and s.year == e.year and s.month == e.month
+            and e.day == calendar.monthrange(e.year, e.month)[1]):
+        return s.strftime("%B %Y")
+    return f"{s:%d %b %Y} – {e:%d %b %Y}"
+
+
+def _envelope_signed_xlsx(rendered, request):
+    """The signed offering-summary workbook: church and field heading, trust
+    then local funds with totals, and the Head Treasurer / Pastor / First
+    Church Elder signing block from Settings — the legacy page's download."""
+    from reports.services.envelope_summary import signed_offering_summary_xlsx
+    data = rendered.context.metric("envelope_offering_summary")
+    return signed_offering_summary_xlsx(data, _envelope_label(rendered, request))
+
+
 registry.register(Report(
     key="envelope_summary_v2",
     title="Envelope offering summary",
@@ -206,6 +256,10 @@ registry.register(Report(
     category="Collections",
     permission=_can_view_reports,
     default_period=_this_month,
+    resolve_period=_envelope_period,
+    filters=[Filter("pending", "Pending remittance", kind="choice",
+                    choices=_pending_choices, sets_period=True)],
+    exporters={"xlsx": _envelope_signed_xlsx},
     sections=[
         EnvelopeTrustFundsSection(layout=LayoutMeta(order=10, priority=100)),
         EnvelopeLocalFundsSection(layout=LayoutMeta(order=20, priority=100)),

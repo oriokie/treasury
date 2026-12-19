@@ -192,3 +192,96 @@ class PermissionTests(TestCase):
         for key in ("collections_summary_v2", "envelope_summary_v2"):
             r = self.client.get(reverse("engine_report", args=[key]))
             self.assertIn(r.status_code, (302, 403), key)
+
+
+class EnvelopePendingAndSignedExcelTests(_Data):
+    """The legacy page's pending-remittance picker and signed Excel layout,
+    on the registry version."""
+    url = staticmethod(lambda: reverse("engine_report", args=["envelope_summary_v2"]))
+
+    def setUp(self):
+        super().setUp()
+        from cashbook.models import RemittanceDeadline
+        self.pending = RemittanceDeadline.objects.create(
+            year=2026, period_month=11, deadline=dt.date(2026, 12, 15),
+            label="November remittance", remitted=False)
+        RemittanceDeadline.objects.create(
+            year=2026, period_month=10, deadline=dt.date(2026, 11, 15),
+            remitted=True)
+
+    def test_picker_lists_only_unremitted_periods(self):
+        r = self.client.get(self.url())
+        self.assertContains(r, 'name="pending"')
+        self.assertContains(r, f'value="{self.pending.id}"')
+        self.assertContains(r, "due 15 Dec 2026")
+        self.assertNotContains(r, "October 2026")
+
+    def test_picking_a_pending_period_shows_its_month(self):
+        rendered = self._render("envelope_summary_v2", pending=str(self.pending.id))
+        self.assertEqual(rendered.context.start, dt.date(2026, 11, 1))
+        self.assertEqual(rendered.context.end, dt.date(2026, 11, 30))
+        self.assertEqual(rendered.sections[0].total.cells["total"], Decimal("300"))
+
+    def test_dates_typed_by_hand_win_over_the_picker(self):
+        rendered = self._render("envelope_summary_v2", pending=str(self.pending.id),
+                                start="2026-11-12", end="2026-12-12")
+        self.assertEqual(rendered.context.start, dt.date(2026, 11, 12))
+        self.assertEqual(rendered.context.end, dt.date(2026, 12, 12))
+
+    def test_a_remitted_period_is_ignored(self):
+        from cashbook.models import RemittanceDeadline
+        done = RemittanceDeadline.objects.get(remitted=True)
+        rendered = self._render("envelope_summary_v2", pending=str(done.id))
+        today = dt.date.today()
+        self.assertEqual(rendered.context.start.month, today.month)
+
+    def _sheet(self, **query):
+        import io
+        import openpyxl
+        r = self.client.get(self.url(), {**query, "export": "xlsx"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("spreadsheetml", r["Content-Type"])
+        ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
+        return [[c for c in row if c is not None]
+                for row in ws.iter_rows(values_only=True)]
+
+    def test_excel_has_heading_funds_and_signing_block(self):
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.church_name = "Kahawa SDA"
+        cfg.field_name = "Central Kenya"
+        cfg.sig_treasurer = "Jane Treasurer"
+        cfg.save()
+        rows = self._sheet(pending=str(self.pending.id))
+        flat = [str(v) for row in rows for v in row]
+        self.assertEqual(rows[0], ["Kahawa SDA"])
+        self.assertIn("Collection / Offering Summary", flat)
+        self.assertIn("Central Kenya · November remittance", flat)
+        self.assertIn("Tithe", flat)
+        self.assertIn("Head Treasurer", flat)
+        self.assertIn("Pastor", flat)
+        self.assertIn("First Church Elder", flat)
+        self.assertIn("Jane Treasurer", flat)
+
+    def test_excel_matches_the_legacy_download(self):
+        import io
+        import openpyxl
+        q = {"start": "2026-11-12", "end": "2026-12-12", "export": "xlsx"}
+        new = self.client.get(self.url(), q)
+        old = self.client.get(reverse("report_envelope_summary"), q)
+
+        def cells(resp):
+            ws = openpyxl.load_workbook(io.BytesIO(resp.content)).active
+            return list(ws.iter_rows(values_only=True))
+        self.assertEqual(cells(new), cells(old))
+
+    def test_csv_still_uses_the_shared_renderer(self):
+        r = self.client.get(self.url(), {"start": "2026-11-01",
+                                         "end": "2026-11-30", "export": "csv"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("csv", r["Content-Type"])
+
+    def test_a_mangled_pending_id_is_ignored_on_both_pages(self):
+        for url in (self.url(), reverse("report_envelope_summary")):
+            self.assertEqual(self.client.get(url, {"pending": "x"}).status_code,
+                             200, url)
