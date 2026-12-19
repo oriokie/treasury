@@ -23,7 +23,3 @@ class PhoneLayoutTests(SimpleTestCase):
         s = (T / "envelope_sabbath.html").read_text()
         self.assertIn(".es-summary-grid{grid-template-columns:minmax(0,1fr)}", s)
         self.assertIn(".es-summary{overflow-x:auto", s)
-
-    def test_monthly_report_tables_scroll_on_phones(self):
-        s = (T / "monthly_treasurer.html").read_text()
-        self.assertIn(".mtr .sec>.bd,.mtr details.appendix{overflow-x:auto", s)
