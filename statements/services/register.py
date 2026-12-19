@@ -398,6 +398,30 @@ def _ref_index(lines):
     return index
 
 
+def _receipt_index(lines):
+    """(receipt, date, signed amount) -> [(id, narration, has own Channel REF)]
+    of held lines with an M-Pesa receipt.
+
+    A bank re-post of a payment is keyed with its own Channel REF
+    (`_receipt_key`), but a statement layout without that column gives the
+    same line no Channel REF, so it keys on the receipt alone. Across those two
+    layouts one line is matched here instead: same receipt, date and amount,
+    one side with a Channel REF and the other without, and the same bank
+    narration — which is what keeps the member's own C2B line and the bank's
+    MBANKING re-post of it apart."""
+    index = {}
+    for ln in lines.values("id", "date", "credit", "debit", "mpesa_ref",
+                           "receipt", "raw_narration"):
+        rcpt = (ln["receipt"] or "").strip().upper()
+        if not _is_mpesa_receipt(rcpt):
+            continue
+        amt = (ln["credit"] or Decimal(0)) - (ln["debit"] or Decimal(0))
+        chan = _receipt_key({"receipt": rcpt, "mpesa_ref": ln["mpesa_ref"]}) != rcpt
+        index.setdefault((rcpt, ln["date"], amt), []).append(
+            (ln["id"], ln["raw_narration"] or "", chan))
+    return index
+
+
 def _same_bank_text(a, b):
     """Could two narrations be one bank line written in two layouts?
 
@@ -499,6 +523,7 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
     # two genuinely separate identical charges still both count.
     ref_index, used_ref = _ref_index(
         StatementLine.objects.filter(account=account)), set()
+    receipt_index = _receipt_index(StatementLine.objects.filter(account=account))
 
     added, dupes, failed = 0, 0, 0
     synthetic = 0
@@ -523,7 +548,22 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
                     used_ref.add(hit)
                 dupes += 1
                 continue
-            if not _is_mpesa_receipt((row.get("receipt") or "").strip().upper()):
+            rcpt = (row.get("receipt") or "").strip().upper()
+            if _is_mpesa_receipt(rcpt):
+                # the same bank line from a layout that does or does not print
+                # the Channel REF column keys with or without it; see
+                # `_receipt_index`
+                amt = (row.get("credit") or Decimal(0)) - (row.get("debit") or Decimal(0))
+                own_chan = _receipt_key(row) != rcpt
+                held = [i for i, text, chan in
+                        receipt_index.get((rcpt, row["date"], amt), ())
+                        if i not in used_ref and chan != own_chan
+                        and _same_bank_text(text, row.get("raw_narration"))]
+                if held:
+                    used_ref.add(held[0])
+                    dupes += 1
+                    continue
+            else:
                 amt = (row.get("credit") or Decimal(0)) - (row.get("debit") or Decimal(0))
                 held = [i for r in _refs(row.get("core_ref"), row.get("mpesa_ref"))
                         for i, text in ref_index.get((row["date"], amt, r), ())
@@ -612,8 +652,9 @@ def _in_bank_order(lines, opening):
     between where the bank printed it and the end of that day showed a gap that
     was not there. Here each next line is the first (by id) that keeps the
     running balance as far from the bank's as it already was; a line that would
-    open a new gap waits while one that fits is held. Where nothing fits, or a
-    line carries no balance, the stored order stands, so a real gap still shows.
+    open a new gap waits while one that fits is held. The new order is kept
+    only if it closes every gap in the day; otherwise the day keeps its stored
+    order, so a real gap still shows where it was found and at its true size.
     """
     out, bal, drift = [], opening, None
     i, n = 0, len(lines)
@@ -622,18 +663,33 @@ def _in_bank_order(lines, opening):
         key = (lines[i].date, lines[i].occurred_at)
         while j < n and (lines[j].date, lines[j].occurred_at) == key:
             j += 1
-        day = lines[i:j]
+        stored = lines[i:j]
+        day = list(stored)
+        day_out, day_bal, day_drift, opened = [], bal, drift, False
         while day:
             pick = 0
             first = day[0]
-            if drift is not None and first.bank_balance is not None and \
-                    bal + first.signed_amount - first.bank_balance != drift:
+            if day_drift is not None and first.bank_balance is not None and \
+                    day_bal + first.signed_amount - first.bank_balance != day_drift:
                 for k, ln in enumerate(day[1:], start=1):
                     if ln.bank_balance is not None and \
-                            bal + ln.signed_amount - ln.bank_balance == drift:
+                            day_bal + ln.signed_amount - ln.bank_balance == day_drift:
                         pick = k
                         break
             ln = day.pop(pick)
+            day_out.append(ln)
+            day_bal += ln.signed_amount
+            if ln.bank_balance is not None:
+                d = day_bal - ln.bank_balance
+                if day_drift is not None and d != day_drift:
+                    opened = True
+                day_drift = d
+        # All or nothing: an order that still opens a gap is a guess, and a
+        # guess can put the gap in the wrong place or give it the wrong size.
+        # Then the stored order stands and the gap shows where it was found.
+        if opened:
+            day_out = stored
+        for ln in day_out:
             out.append(ln)
             bal += ln.signed_amount
             if ln.bank_balance is not None:
