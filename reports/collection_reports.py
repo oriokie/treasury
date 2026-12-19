@@ -136,12 +136,18 @@ class _EnvelopeFundsSection(ComponentSection):
         cols += [Column(f"s{i}", f"{s:%d %b}", numeric=True, places=0)
                  for i, s in enumerate(saturdays)]
         cols.append(Column("total", "Total", numeric=True, places=0))
+        # the giving the columns cover: the week up to the first Sabbath
+        # through the last one, so a fund's ledger opens on the same entries
+        window = {}
+        if saturdays:
+            window = {"start": (saturdays[0] - dt.timedelta(days=6)).isoformat(),
+                      "end": saturdays[-1].isoformat()}
         rows = []
         for r in data[f"{side}_rows"]:
             cells = {"fund": r["fund"].name, "total": _n(r["total"])}
             cells.update({f"s{i}": _n(v) for i, v in enumerate(r["cols"])})
             rows.append(Row(cells=cells,
-                            url=_url("report_fund", _args=[r["fund"].id]),
+                            url=_url("report_fund", _args=[r["fund"].id], **window),
                             meta={"is_trust": self.trust}))
         total = None
         if rows:

@@ -159,7 +159,12 @@ class EnvelopeSummaryRegistryTests(_Data):
         rendered = self._render("envelope_summary_v2",
                                 start="2026-11-01", end="2026-11-30")
         row = rendered.sections[0].rows[0]
-        self.assertEqual(row.url, reverse("report_fund", args=[self.tithe.id]))
+        self.assertTrue(row.url.startswith(
+            reverse("report_fund", args=[self.tithe.id]) + "?"))
+        # November 2026's Sabbaths are 7–28 Nov: the ledger opens on the week
+        # up to the first one through the last one
+        self.assertIn("start=2026-11-01", row.url)
+        self.assertIn("end=2026-11-28", row.url)
 
     def test_defaults_to_this_whole_month(self):
         rendered = self._render("envelope_summary_v2")
