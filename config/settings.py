@@ -104,7 +104,9 @@ if not DEBUG:
 
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # the Django admin, branded and completed for the treasury (every model
+    # reachable, with useful columns); see core/admin_site.py
+    "core.admin_site.TreasuryAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -168,6 +170,9 @@ MIDDLEWARE = [
     # before the view, so the confinement is one rule in one place rather than
     # a mixin every office view has to remember. See the class docstring.
     "core.middleware.PortalConfinementMiddleware",
+    # a permission profile's "Report access" choice, for the hand-built report
+    # pages on the reports menu (registry reports check it in the engine)
+    "reports.middleware.ReportScopeMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "simple_history.middleware.HistoryRequestMiddleware",

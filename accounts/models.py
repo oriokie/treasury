@@ -550,6 +550,12 @@ class Profile(models.Model):
                                    related_name="profiles")
     is_system = models.BooleanField(default=False,
                                     help_text="Seeded default profile mirroring a role group.")
+    #: which groups of the reports menu this profile opens, when it grants
+    #: View reports: None means every group (the default, and how every
+    #: profile behaved before), a list narrows it. See reports.report_access.
+    report_groups = models.JSONField(
+        null=True, blank=True, default=None,
+        help_text="Report-menu group keys this profile opens; empty = every group.")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -563,9 +569,25 @@ class Profile(models.Model):
         valid = set(RIGHT_KEYS)
         self.rights = [r for r in (self.rights or []) if r in valid]
 
+    def clean_report_groups(self):
+        if self.report_groups is not None:
+            from reports.report_access import clean_groups
+            self.report_groups = clean_groups(self.report_groups)
+
     def save(self, *args, **kwargs):
         self.clean_rights()
+        self.clean_report_groups()
         super().save(*args, **kwargs)
 
     def has(self, key):
         return key in (self.rights or [])
+
+    @property
+    def report_scope_label(self):
+        """"Every group", "No reports" or "3 groups", for lists."""
+        if "view_reports" not in (self.rights or []):
+            return ""
+        if self.report_groups is None:
+            return "Every report group"
+        n = len(self.report_groups)
+        return "No report groups" if not n else f"{n} report group{'s' if n != 1 else ''}"

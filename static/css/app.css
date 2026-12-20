@@ -464,6 +464,7 @@ tr.is-danger td{background:var(--danger-soft)}
   .sidebar,.topbar,.sidebar-scrim,.searchbox,.palette,.dd-new,.nav-foot,
   .filters,.filter-bar,.btn,.btn-row,.toolbar,.no-print,.flash,.alert,
   .quick-actions,.attention-card,.pagination,nav,form.toolbar,
+  .skip-link,.rpt-actions,.ask-ai-link{display:none!important}
   /* Headers PRINT as a document head (previously hidden entirely — every page
      printed titleless). Actions/buttons/forms inside them do not print. */
   .page-head,.ws-head{display:block!important;padding-bottom:.45rem;margin-bottom:.8rem}
@@ -1353,10 +1354,40 @@ a.clip-item:hover{background:var(--forest-soft,#e7f0eb)}
 .rpt-empty .big{font-family:var(--font-display,"Fraunces",serif);font-size:1.05rem;
   color:var(--ink-soft);margin-bottom:.3rem}
 td.cell-blank{color:var(--line-strong)}
+/* the filters a report was run with, under its period (screen and print) */
+.rpt-filters-line{display:flex;flex-wrap:wrap;gap:.25rem .9rem;margin-top:.3rem;font-size:.8rem;color:var(--muted)}
+.rpt-filters-line b{font-weight:600;color:var(--ink-soft)}
+.rpt-print{display:none}
 @media print{
   .rpt-mast .rule{border-top-color:#000;border-bottom-color:#666}
   .engine-grid{display:block}
   .engine-cell{width:100%!important}
+  /* a printed report reads like a statement: church, title, period, filters */
+  .rpt-mast{text-align:center;margin-bottom:.9rem}
+  .rpt-mast .eyebrow,.rpt-mast .desc{display:none}
+  .rpt-print{display:block}
+  .rpt-print-church{font-family:Fraunces,Georgia,serif;font-size:1.45rem;font-weight:700;color:#1f5f4f;line-height:1.2}
+  .rpt-print-church span{display:block;font-family:inherit;font-size:.78rem;font-weight:400;color:#444}
+  .rpt-mast h1{font-size:1.25rem;margin:.2rem 0 .1rem}
+  .rpt-mast .period{font-size:.9rem;color:#000}
+  .rpt-filters-line{justify-content:center;color:#333}
+  /* a section's heading stays with its first rows; figures keep their ink */
+  .engine-cell .card .hd{break-after:avoid;border-bottom:1.5px solid #1f5f4f;padding-bottom:.25rem}
+  .engine-cell .card .hd h3{color:#1f5f4f}
+  .engine-cell .card{border:none!important;margin-bottom:1rem;break-inside:auto}
+  .table-wrap,.engine-cell .bd{overflow:visible!important}
+  table:is(.ledger,.table) .num.mono{font-family:inherit;font-variant-numeric:tabular-nums}
+  table:is(.ledger,.table) a{color:inherit!important}
+  .rpt-mast>div{display:block!important}
+  .rpt-mast>div>div:first-child{text-align:center}
+  .engine-cell .card .bd{padding:.3rem 0 0}
+  .engine-chart canvas{max-width:100%!important;height:auto!important}
+  td.neg,.neg{color:#9b1c1c!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table:is(.ledger,.table){font-size:9pt}
+  table:is(.ledger,.table) thead th{background:#1f5f4f!important;color:#fff!important}
+  table:is(.ledger,.table) tbody tr:nth-child(even) td{background:#f7f4ec;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  table:is(.ledger,.table) tfoot td{font-weight:700;border-top:1.5px solid #000;border-bottom:2.5px double #000}
+  .kpi-band .stat{border:1px solid #bbb;border-top:3px solid #1f5f4f}
 }
 
 /* Report library — card grid (v2.85) */

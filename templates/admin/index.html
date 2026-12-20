@@ -1,0 +1,55 @@
+{% extends "admin/index.html" %}
+{% load i18n %}
+{% comment %}The admin home, with the treasury pages that usually do the job
+better listed above Recent actions. The rest of the sidebar is Django's own.{% endcomment %}
+
+{% block extrastyle %}{{ block.super }}
+<style>
+.tr-shortcuts li{padding-left:0}
+#treasury-shortcuts{margin-bottom:16px}
+</style>
+{% endblock %}
+
+{% block sidebar %}
+<div id="content-related">
+  <div class="module" id="treasury-shortcuts">
+    <h2>Treasury pages</h2>
+    <h3>Usually the better place</h3>
+    <ul class="actionlist tr-shortcuts">
+      <li><a href="{% url 'user_list' %}">Users &amp; roles</a><br><span class="mini quiet">Accounts, suspensions, 2FA, with an audit log</span></li>
+      <li><a href="{% url 'profile_list' %}">Profiles &amp; rights</a><br><span class="mini quiet">Who may do what, and which reports they open</span></li>
+      <li><a href="{% url 'controls' %}">Period locks &amp; controls</a><br><span class="mini quiet">Close and reopen months</span></li>
+      <li><a href="{% url 'settings' %}">Settings &amp; setup</a><br><span class="mini quiet">Church details, SMS, numbering</span></li>
+      <li><a href="{% url 'report_index' %}">Reports</a><br><span class="mini quiet">Every report, by job</span></li>
+    </ul>
+  </div>
+    <div class="module" id="recent-actions-module">
+        <h2>{% translate 'Recent actions' %}</h2>
+        <h3>{% translate 'My actions' %}</h3>
+            {% load log %}
+            {% get_admin_log 10 as admin_log for_user user %}
+            {% if not admin_log %}
+            <p>{% translate 'None available' %}</p>
+            {% else %}
+            <ul class="actionlist">
+            {% for entry in admin_log %}
+            <li class="{% if entry.is_addition %}addlink{% endif %}{% if entry.is_change %}changelink{% endif %}{% if entry.is_deletion %}deletelink{% endif %}">
+                <span class="visually-hidden">{% if entry.is_addition %}{% translate 'Added:' %}{% elif entry.is_change %}{% translate 'Changed:' %}{% elif entry.is_deletion %}{% translate 'Deleted:' %}{% endif %}</span>
+                {% if entry.is_deletion or not entry.get_admin_url %}
+                    {{ entry.object_repr }}
+                {% else %}
+                    <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
+                {% endif %}
+                <br>
+                {% if entry.content_type %}
+                    <span class="mini quiet">{% filter capfirst %}{{ entry.content_type.name }}{% endfilter %}</span>
+                {% else %}
+                    <span class="mini quiet">{% translate 'Unknown content' %}</span>
+                {% endif %}
+            </li>
+            {% endfor %}
+            </ul>
+            {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -34,6 +34,11 @@ class ReportsConfig(AppConfig):
         from . import board_pack_components
         board_pack_components.register_components()
         from . import treasurer_report  # noqa: F401
+        # A profile's "Report access" choice narrows which reports its people
+        # may open; one check on the engine covers pages, exports and lists.
+        from core.reporting.engine import add_access_check
+        from .report_access import report_allowed
+        add_access_check(report_allowed)
         # Admin-designed report definitions are compiled and registered lazily on
         # first request (see EngineReportView), NOT at startup — this avoids a
         # database query during app initialisation while keeping designed reports

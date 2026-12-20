@@ -182,6 +182,14 @@ class EngineReportView(ReportAccessMixin, TemplateView):
             break_groups.discard(groups[0]["name"])
 
         out = {"section_groups": groups, "break_groups": break_groups}
+        # what the printed page states about itself: the filters set, the
+        # period in words, and whether a wide table wants landscape paper
+        from core.reporting.renderers import filter_labels, period_label
+        widest = max((len(s.columns) for s in rendered.sections
+                      if s.kind == "table" and s.columns), default=0)
+        out.update({"print_filters": filter_labels(rendered),
+                    "print_period": period_label(rendered),
+                    "print_wide": widest > 7})
         if getattr(rendered.report, "html_template", None):
             out.update(EngineReportView._cover_health(rendered))
         return out

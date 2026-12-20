@@ -112,9 +112,48 @@
 
 </div>
 
+<div class="card u-mt pf-reports" id="reportAccess"><div class="hd">
+    <h3>Report access</h3>
+    <span class="pf-count">up to <b id="reportsCount">0</b> report<span data-plural="reports"></span></span>
+  </div>
+  <div class="bd">
+    <p class="help u-mt-0 pf-rep-off" id="reportsOff"{% if "view_reports" in granted %} hidden{% endif %}>
+      This profile doesn't grant <b>View reports</b>, so on its own it opens no reports. Treasurers, assistants
+      and auditors still open general reports through their role. Tick <b>View reports</b> under Reports to
+      choose which groups its people see.</p>
+    <div class="pf-rep-mode" role="radiogroup" aria-label="Which reports this profile opens">
+      <label class="pf-rep-opt"><input type="radio" name="report_access" value="all" {% if not reports_narrowed %}checked{% endif %}>
+        <span><b>Every report group</b><small>Whatever their other rights allow (loans need “View loans”, the audit log “View the audit log” …).</small></span></label>
+      <label class="pf-rep-opt"><input type="radio" name="report_access" value="some" {% if reports_narrowed %}checked{% endif %}>
+        <span><b>Only the groups ticked below</b><small>Its people open only these groups, whatever their role. Useful for elders, committees and board members.</small></span></label>
+    </div>
+    <div class="pf-rep-grid" id="reportGroups">
+      {% for g in report_groups %}
+      <section class="pf-rep{% if g.checked %} is-on{% endif %}" data-repgroup data-of="{{ g.of }}" data-n="{{ g.n }}" data-needs="{% for n in g.needs %}{{ n.key }} {% endfor %}">
+        <label class="pf-rep-head">
+          <input type="checkbox" name="report_group_{{ g.key }}" {% if g.checked %}checked{% endif %}>
+          <span class="pf-rep-ic" aria-hidden="true">{{ g.icon }}</span>
+          <span class="pf-rep-title">{{ g.title }}<small>{{ g.group.blurb }}</small></span>
+          <span class="pf-rep-n mono" data-repcount>{{ g.n }}/{{ g.of }}</span>
+        </label>
+        {% if g.needs %}<div class="pf-rep-needs" data-needhint>Needs {% for n in g.needs %}“{{ n.label }}”{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+        <details class="pf-rep-list"><summary>Reports in this group</summary>
+          <ul>{% for i in g.group.items %}{% if i.kind == "report" or i.kind == "document" %}
+            <li class="{% if i in g.open %}is-open{% else %}is-shut{% endif %}">{% if i in g.open %}<span class="pf-tick" aria-label="opens">✓</span>{% else %}<span class="pf-tick pf-tick-off" aria-label="does not open">–</span>{% endif %} {{ i.label }}<small>{{ i.blurb }}</small></li>
+          {% endif %}{% endfor %}</ul>
+          <p class="muted u-xs">As saved{% if profile %}{% else %} (nothing saved yet){% endif %}; ticks update when you save. Some reports also need a specific right or setting.</p>
+        </details>
+      </section>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
 <div class="pf-savebar" id="saveBar">
   <div class="pf-savebar-summary">
     <span><b id="rightsCountEcho">0</b> right<span data-plural="rights"></span></span>
+    <span class="pf-dot">·</span>
+    <span id="reportsEchoWrap"><b id="reportsEcho">0</b> report group<span data-plural="repgroups"></span></span>
     <span class="pf-dot">·</span>
     <span><b id="usersCountEcho">0</b> person<span data-plural="users"></span></span>
   </div>
@@ -180,6 +219,37 @@
 .pf-savebar-summary{font-size:.9rem;color:var(--muted);display:flex;gap:.5rem;align-items:center}
 .pf-savebar-summary b{color:var(--forest);font-variant-numeric:tabular-nums}
 .pf-dot{opacity:.5}
+.pf-rep-mode{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:1rem}
+@media(max-width:700px){.pf-rep-mode{grid-template-columns:1fr}}
+.pf-rep-opt{display:flex;gap:.6rem;align-items:flex-start;padding:.7rem .85rem;border:1px solid var(--line);
+  border-radius:10px;cursor:pointer;transition:border-color var(--t),background var(--t)}
+.pf-rep-opt:has(input:checked){border-color:var(--forest);background:var(--forest-tint)}
+.pf-rep-opt input{margin-top:.2rem;accent-color:var(--forest)}
+.pf-rep-opt span{display:flex;flex-direction:column;font-size:.88rem}
+.pf-rep-opt small{color:var(--muted);font-size:.75rem;margin-top:.15rem}
+.pf-rep-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.6rem}
+.pf-rep{border:1px solid var(--line);border-radius:10px;padding:.55rem .7rem;transition:opacity var(--t),border-color var(--t)}
+.pf-rep.is-on{border-color:var(--forest-2,var(--forest))}
+.pf-rep-head{display:flex;align-items:flex-start;gap:.5rem;cursor:pointer}
+.pf-rep-head input{margin-top:.2rem;accent-color:var(--forest)}
+.pf-rep-ic{width:1.6rem;height:1.6rem;flex:none;border-radius:7px;display:grid;place-items:center;
+  background:var(--forest-tint);color:var(--forest-deep);font-size:.85rem}
+.pf-rep-title{flex:1;display:flex;flex-direction:column;font-weight:700;font-size:.86rem;line-height:1.2}
+.pf-rep-title small{font-weight:400;color:var(--muted);font-size:.72rem;margin-top:.15rem}
+.pf-rep-n{font-size:.75rem;color:var(--muted)}
+.pf-rep-needs{font-size:.72rem;color:var(--amber,#a16207);margin:.35rem 0 0 2.1rem}
+.pf-rep-needs.is-met{color:var(--muted)}
+.pf-rep-list{margin:.35rem 0 0 2.1rem;font-size:.78rem}
+.pf-rep-list summary{cursor:pointer;color:var(--forest);font-size:.75rem}
+.pf-rep-list ul{list-style:none;margin:.35rem 0;padding:0;display:flex;flex-direction:column;gap:.25rem}
+.pf-rep-list li{display:block;line-height:1.25}
+.pf-rep-list li small{display:block;color:var(--muted);font-size:.7rem;margin-left:1.1rem}
+.pf-rep-list li.is-shut{color:var(--muted)}
+.pf-tick{display:inline-block;width:1rem;color:var(--forest);font-weight:700}
+.pf-tick-off{color:var(--line)}
+.pf-reports.is-all .pf-rep-head input{visibility:hidden}
+.pf-reports.is-off .pf-rep-mode,.pf-reports.is-off .pf-rep-grid{opacity:.5}
+.pf-rep.is-dim{opacity:.45}
 </style>
 
 <script>
@@ -230,6 +300,36 @@
 
   rightBoxes.concat(userBoxes).forEach(function(b){ b.addEventListener("change",refreshCounts); });
 
+  // Report access: dim the groups the choice or the ticked rights leave shut
+  var rep=document.getElementById("reportAccess");
+  function refreshReports(){
+    if(!rep) return;
+    var has=function(k){ var b=form.querySelector('input[name="right_'+k+'"]'); return b && b.checked; };
+    var viewing=has("view_reports");
+    var mode=(form.querySelector('input[name="report_access"]:checked')||{}).value||"all";
+    rep.classList.toggle("is-off",!viewing);
+    rep.classList.toggle("is-all",mode==="all");
+    document.getElementById("reportsOff").hidden=viewing;
+    var groups=0, reports=0;
+    rep.querySelectorAll("[data-repgroup]").forEach(function(g){
+      var box=g.querySelector('input[type=checkbox]');
+      var needs=(g.dataset.needs||"").trim().split(/\s+/).filter(Boolean);
+      var met=needs.every(has);
+      var hint=g.querySelector("[data-needhint]");
+      if(hint) hint.classList.toggle("is-met",met);
+      var on=viewing && met && (mode==="all" || box.checked);
+      g.classList.toggle("is-on",on);
+      g.classList.toggle("is-dim",!on);
+      if(on){ groups++; reports+=parseInt(g.dataset.of,10)||0; }
+    });
+    document.getElementById("reportsCount").textContent=reports;
+    document.getElementById("reportsEcho").textContent=groups;
+    form.querySelectorAll('[data-plural="reports"]').forEach(function(s){s.textContent=plural(reports);});
+    form.querySelectorAll('[data-plural="repgroups"]').forEach(function(s){s.textContent=plural(groups);});
+  }
+  form.addEventListener("change",refreshReports);
+  form.addEventListener("click",function(e){ if(e.target.closest("[data-all],#rightPreset")) setTimeout(refreshReports,0); });
+
   var preset=document.getElementById("rightPreset");
   preset && preset.addEventListener("change",function(){
     if(!preset.value) return;
@@ -265,6 +365,7 @@
   });
 
   refreshCounts();
+  refreshReports();
 })();
 </script>
 {% endblock %}

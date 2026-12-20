@@ -201,7 +201,7 @@ def _recommendation_digest(start, end, label, limit=6):
     }
 
 
-def _smart_fallback(question):
+def _smart_fallback(question, user=None):
     """When no rule matched, use whatever the question DID mention rather than
     repeating the same static menu at everyone.
 
@@ -221,7 +221,13 @@ def _smart_fallback(question):
                 "link_label": f"Open {fund.name} ledger", "_fallback": True}
 
     from members.models import Member
-    for m in Member.objects.all()[:400]:
+    from core.rights import has_right
+    # matching a first name to a member's full name would tell someone who
+    # may not see individual giving who is on the books, and offer prompts
+    # they would only be refused
+    members = (Member.objects.all()[:400]
+               if user is None or has_right(user, "view_member_statements") else [])
+    for m in members:
         first = (m.name or "").split()[0].lower() if m.name else ""
         if len(first) > 3 and first in t:
             return {"text": f"I'm not sure what you're asking about {m.name}. "
@@ -727,7 +733,7 @@ _ROUTE_INTENTS = {
 }
 
 
-def _llm_route(question, cfg):
+def _llm_route(question, cfg, user=None):
     """Use the LLM purely to classify a free-text question into one known report
     intent (plus an optional fund and period), then hand back to the rule engine
     with a canonical phrasing. Returns an answer dict, or None if it can't route."""
@@ -757,7 +763,7 @@ def _llm_route(question, cfg):
         return None
     canonical = _ROUTE_INTENTS[intent].format(
         fund=(obj.get("fund") or "").strip(), period=(obj.get("period") or "").strip()).strip()
-    routed = _answer_rules(canonical)
+    routed = _answer_rules(canonical, user)
     if routed.get("_fallback"):
         return None
     routed.pop("_fallback", None)
@@ -807,7 +813,7 @@ def answer(question, user=None, history=None):
     # rule engine still has something to match.
     if _looks_like_followup(question, history) and cfg.llm_enabled and cfg.llm_api_key:
         try:
-            routed = _llm_route(question, cfg)
+            routed = _llm_route(question, cfg, user)
         except Exception:
             routed = None
         if routed:
@@ -826,7 +832,7 @@ def answer(question, user=None, history=None):
         if cfg.llm_enabled and cfg.llm_api_key:
             # first let the LLM pick the right report from natural phrasing…
             try:
-                routed = _llm_route(question, cfg)
+                routed = _llm_route(question, cfg, user)
             except Exception:
                 routed = None
             if routed:
@@ -1185,7 +1191,10 @@ def _answer_rules(question, user=None):
         from cashbook.models import Expense
         rcv = Transaction.objects.filter(_credit_filter(None, None)).order_by("-date", "-id")[:4]
         exp = Expense.objects.order_by("-date", "-id")[:4]
-        rows = [(f"↓ {r.date:%d/%m} {r.payer_name or r.reference or 'Receipt'}", _money(r.amount)) for r in rcv]
+        from core.rights import display_giver
+        rows = [(f"↓ {r.date:%d/%m} "
+                 f"{(display_giver(user, r.payer_name) if user is not None else r.payer_name) or r.reference or 'Receipt'}",
+                 _money(r.amount)) for r in rcv]
         rows += [(f"↑ {x.date:%d/%m} {x.description}", _money(x.amount)) for x in exp]
         return {"text": "Most recent receipts (↓) and payments (↑):", "rows": rows}
 
@@ -1223,8 +1232,15 @@ def _answer_rules(question, user=None):
 
     # top givers
     if "top giver" in t or "top giving" in t or "biggest giver" in t or "who gave the most" in t:
+        from core.rights import has_right
         rows = (Transaction.objects.filter(_credit_filter(start, end), member__isnull=False)
                 .values("member__name").annotate(t=Sum("amount")).order_by("-t")[:10])
+        if user is not None and not has_right(user, "view_giver_identity"):
+            # the amounts, ranked, but not who gave them
+            return {"text": f"Top gifts by giver in {label} (names are hidden for "
+                            f"your account):",
+                    "rows": [(f"Giver {i}", _money(r["t"]))
+                             for i, r in enumerate(rows, 1)] or [("—", "no giving")]}
         return {"text": f"Top givers in {label}:",
                 "rows": [(r["member__name"], _money(r["t"])) for r in rows] or [("—", "no giving")]}
 
@@ -1233,6 +1249,13 @@ def _answer_rules(question, user=None):
     if not m:
         m = re.search(r"(?:giving for|statement for|contributions? (?:of|for))\s+(.+)$", t)
     if m:
+        from core.rights import has_right
+        if user is not None and not has_right(user, "view_member_statements"):
+            return {"text": "One person's giving is only shown to someone with the "
+                            "“See individual member giving statements” right. "
+                            "Ask about a fund or a period instead.",
+                    "suggestions": ["Total collections this month",
+                                    "Tithe last month"]}
         name = m.group(1).strip().strip("?").title()
         member = (Member.objects.filter(name__icontains=name).first()
                   or Member.objects.filter(name__icontains=name.split()[0]).first())
@@ -1304,7 +1327,7 @@ def _answer_rules(question, user=None):
         return {"text": f"Total received{where} in {label}: {_money(total)} across {agg['n'] or 0} entries.",
                 "link": report_url("report_collections_summary"), "link_label": "Collections summary"}
 
-    return _smart_fallback(q)
+    return _smart_fallback(q, user)
 
 
 SUGGESTIONS = [
@@ -1346,6 +1369,16 @@ SUGGESTION_GROUPS = [
         "How does this month compare to last month?",
         "Is giving up or down this year?"]},
 ]
+
+
+def suggestions_for(user):
+    """The grouped prompts, without ones this user would only be refused."""
+    from core.rights import has_right
+    groups = suggestion_groups_for_site()
+    if user is not None and not has_right(user, "view_giver_identity"):
+        for g in groups:
+            g["items"] = [i for i in g["items"] if "giver" not in i.lower()]
+    return [g for g in groups if g["items"]]
 
 
 def suggestion_groups_for_site():

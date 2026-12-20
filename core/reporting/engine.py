@@ -210,6 +210,19 @@ class Filter:
 # Report — a registered composition
 # ===========================================================================
 
+#: extra access checks, ``fn(report, user) -> bool``, that every report must
+#: pass on top of its own ``permission``. An app registers one at startup
+#: (reports.apps registers the profile "Report access" scope) so the page,
+#: every export, the library and the menu all apply it the same way.
+_ACCESS_CHECKS = []
+
+
+def add_access_check(fn):
+    """Register an access check every report must also pass (idempotent)."""
+    if fn not in _ACCESS_CHECKS:
+        _ACCESS_CHECKS.append(fn)
+
+
 @dataclass
 class Report:
     key: str
@@ -262,6 +275,11 @@ class Report:
     def resolve_filters(self, request):
         return {f.name: f.resolve(request) for f in self.filters}
 
+    def allows(self, user):
+        """The report's own permission and every registered access check."""
+        return bool(self.permission(user)) and all(
+            check(self, user) for check in _ACCESS_CHECKS)
+
     def build_context(self, request):
         if self.period_from_request:
             if self.resolve_period is not None:
@@ -281,7 +299,7 @@ class Report:
         """Run the pipeline: check permission → resolve filters → build ONE
         shared context → build each visible section. Returns a RenderedReport.
         Permission is enforced here; the view is a thin wrapper."""
-        if not self.permission(request.user):
+        if not self.allows(request.user):
             raise PermissionDenied_(self.key)
         filters = self.resolve_filters(request)
         ctx = self.build_context(request)
@@ -380,7 +398,7 @@ class ReportRegistry:
                       key=lambda r: (r.category, r.title))
 
     def visible_to(self, user):
-        return [r for r in self.all() if r.permission(user)]
+        return [r for r in self.all() if r.allows(user)]
 
 
 registry = ReportRegistry()

@@ -1,22 +1,45 @@
 {% extends 'base.html' %}{% load treasury_extras %}
 {% block title %}Users &amp; roles · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="eyebrow">Administration · {{ SITE_NAME }}</div><h1>Users &amp; roles</h1><div class="sub">Who can sign in, and what they may do — {{ total_count }} account{{ total_count|pluralize }}</div></div>
-<a class="btn" href="{% url 'user_create' %}">＋ New user</a></div>
-<div class="role-key">
-  <span><b>Treasurer</b> — full access, approvals, user management</span>
-  <span><b>Assistant</b> — data entry, imports, no approvals</span>
-  <span><b>Auditor</b> — read-only access to everything</span>
+<div class="page-head"><div><div class="eyebrow">Administration · {{ SITE_NAME }}</div><h1>Users &amp; roles</h1><div class="sub">Who can sign in, what they may do, and whether each account is in good order — {{ total_count }} account{{ total_count|pluralize }}</div></div>
+<div class="ul-head-actions">
+  <a class="btn btn-ghost btn-sm" href="{% url 'profile_list' %}">Profiles &amp; rights</a>
+  <a class="btn btn-ghost btn-sm" href="?{{ export_qs.urlencode }}" title="Download this list (with its filters) for an access review">⇩ CSV</a>
+  <a class="btn" href="{% url 'user_create' %}">＋ New user</a>
+</div></div>
+
+{# ---- account health: each figure opens its filter ---- #}
+<div class="ul-health" aria-label="Account health">
+  {% for h in health %}
+  <a class="ul-stat{% if h.warn and h.n %} ul-warn{% endif %}{% if status_filter == h.key %} ul-on{% endif %}" href="?status={{ h.key }}">
+    <span class="ul-n mono">{{ h.n }}</span><span class="ul-l">{{ h.label }}</span></a>
+  {% endfor %}
 </div>
 
+{# ---- roles: what each gives by default, with how many hold it ---- #}
+<details class="card u-mb ul-roles"{% if not filtered %} open{% endif %}>
+  <summary class="hd"><h3>Roles</h3><span class="muted u-xs">What each role gives by default. A permission profile replaces these defaults for the people on it.</span></summary>
+  <div class="bd ul-role-grid">
+    <a class="ul-role{% if role_filter == 'Treasurer' %} ul-on{% endif %}" href="?role=Treasurer"><b>Treasurer</b><span class="ul-rc mono">{{ role_counts.Treasurer|default:0 }}</span><span class="muted u-xs">Full access, approvals and user management.</span></a>
+    <a class="ul-role{% if role_filter == 'Assistant' %} ul-on{% endif %}" href="?role=Assistant"><b>Assistant</b><span class="ul-rc mono">{{ role_counts.Assistant|default:0 }}</span><span class="muted u-xs">Data entry and imports, no approvals.</span></a>
+    <a class="ul-role{% if role_filter == 'Auditor' %} ul-on{% endif %}" href="?role=Auditor"><b>Auditor</b><span class="ul-rc mono">{{ role_counts.Auditor|default:0 }}</span><span class="muted u-xs">Read-only access to everything.</span></a>
+    {% for r in all_roles %}{% if r != 'Treasurer' and r != 'Assistant' and r != 'Auditor' %}
+    <a class="ul-role{% if role_filter == r %} ul-on{% endif %}" href="?role={{ r|urlencode }}"><b>{{ r }}</b><span class="ul-rc mono">{{ role_counts|get_item:r|default:0 }}</span><span class="muted u-xs">{% if r == 'Leader' %}Their own departments only.{% elif r == 'Elder' %}The elder dashboard and executive overview.{% elif r == 'Member' %}The member portal: their own giving and statements.{% else %}See Profiles &amp; rights.{% endif %}</span></a>
+    {% endif %}{% endfor %}
+  </div>
+</details>
+
 <form method="get" class="ws-toolbar">
-  <div class="f grow"><label for="id_q">Search</label><input type="text" name="q" id="id_q" value="{{ q }}" class="field" placeholder="Username, name, email, phone…"></div>
+  <div class="f grow"><label for="id_q">Search</label><input type="search" name="q" id="id_q" value="{{ q }}" class="field" placeholder="Username, name, email, phone, position…"></div>
   <div class="f"><label for="id_role">Role</label><select name="role" id="id_role" class="field--select"><option value="">All</option>{% for r in all_roles %}<option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="id_access">Access from</label><select name="access" id="id_access" class="field--select">
+    <option value="">Anything</option>
+    <option value="defaults" {% if access_filter == "defaults" %}selected{% endif %}>Role defaults (no profile)</option>
+    {% for p in all_profiles %}<option value="{{ p.id }}" {% if access_filter == p.id|stringformat:"s" %}selected{% endif %}>Profile: {{ p.name }}</option>{% endfor %}
+  </select></div>
   <div class="f"><label for="id_status">Status</label><select name="status" id="id_status" class="field--select">
     <option value="">All</option>
-    <option value="active" {% if status_filter == "active" %}selected{% endif %}>Active</option>
-    <option value="inactive" {% if status_filter == "inactive" %}selected{% endif %}>Deactivated</option>
-    <option value="locked" {% if status_filter == "locked" %}selected{% endif %}>Suspended</option>
+    {% for key, label in statuses %}<option value="{{ key }}" {% if status_filter == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
   </select></div>
   <div class="f"><label for="id_sort">Sort</label><select name="sort" id="id_sort" class="field--select">
     <option value="username" {% if sort == "username" %}selected{% endif %}>Username (A–Z)</option>
@@ -27,34 +50,95 @@
     <option value="date_joined" {% if sort == "date_joined" %}selected{% endif %}>Oldest accounts</option>
   </select></div>
   <button class="btn btn-sm">Apply</button>
-  {% if q or role_filter or status_filter %}<a class="btn btn-sm btn-ghost" href="{% url 'user_list' %}">Clear</a>{% endif %}
+  {% if filtered %}<a class="btn btn-sm btn-ghost" href="{% url 'user_list' %}">Clear</a>{% endif %}
 </form>
 
-{% if users %}
-<div class="table-wrap"><table class="ledger">
-  <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">2FA</th><th scope="col">Last login</th><th scope="col"></th></tr></thead>
+{% if rows %}
+<p class="muted u-xs u-mb-sm">{% if filtered %}{{ paginator.count }} of {{ total_count }} accounts match.{% else %}{{ paginator.count }} account{{ paginator.count|pluralize }}.{% endif %}</p>
+<div class="table-wrap"><table class="ledger ul-table">
+  <thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Status</th><th scope="col">2FA</th><th scope="col">Last signed in</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
   <tbody>
-  {% for u in users %}
-    <tr>
-      <td class="mono">{{ u.username }}</td>
-      <td>{{ u.get_full_name|default:"—" }}</td>
-      <td>{% if u.is_superuser %}<span class="pill pill-green">Superuser</span>{% else %}{{ roles_by_user|get_item:u.id }}{% endif %}</td>
+  {% for r in rows %}{% with u=r.u %}
+    <tr class="{% if not u.is_active or r.locked %}ul-off{% endif %}">
+      <td>
+        <div class="ul-person">
+          <span class="ul-av" aria-hidden="true">{{ r.initials }}</span>
+          <div>
+            <a class="link" href="{% url 'user_edit' u.id %}"><strong>{{ u.get_full_name|default:u.username }}</strong></a>{% if r.is_me %} <span class="pill pill-blue">you</span>{% endif %}
+            <div class="muted u-xs"><span class="mono">{{ u.username }}</span>{% if u.profile.position %} · {{ u.profile.position }}{% endif %}{% if u.email %} · {{ u.email }}{% endif %}{% if u.profile.phone %} · {{ u.profile.phone }}{% endif %}</div>
+          </div>
+        </div>
+      </td>
+      <td>{% if u.is_superuser %}<span class="pill pill-green">Superuser</span>{% else %}{% for role in r.roles %}<span class="pill pill-grey">{{ role }}</span> {% empty %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
+      <td>
+        {% if u.is_superuser %}<span class="muted u-xs">Every right</span>
+        {% else %}
+          {% for p in r.profiles %}<a class="pill pill-amber" href="{% url 'profile_edit' p.id %}" title="Permission profile">{{ p.name }}</a> {% empty %}<span class="muted u-xs">Role defaults</span>{% endfor %}
+        {% endif %}
+        <div class="ul-rights" title="{{ r.n_rights }} of {{ n_rights }} rights"><span class="ul-bar" aria-hidden="true"><span style="width:{% widthratio r.n_rights n_rights 100 %}%"></span></span><span class="mono u-xs">{{ r.n_rights }}/{{ n_rights }}</span></div>
+      </td>
       <td>
         {% if not u.is_active %}<span class="pill pill-red">Deactivated</span>
-        {% elif u.id in locked_ids %}<span class="pill pill-red">Suspended</span>
+        {% elif r.locked %}<span class="pill pill-red" title="{{ u.profile.locked_reason }}">Suspended</span>
         {% else %}<span class="pill pill-grey">Active</span>{% endif %}
       </td>
-      <td>{% if u.id in two_fa_ids %}<span class="pill pill-green">On</span>{% else %}<span class="muted u-xs">—</span>{% endif %}</td>
-      <td class="mono u-xs">{{ u.last_login|date:"d M Y"|default:"Never" }}</td>
-      <td class="num"><a class="link" href="{% url 'user_edit' u.id %}">Manage →</a></td>
+      <td>{% if r.two_fa %}<span class="pill pill-green">On</span>{% elif u.is_active %}<span class="ul-no2fa u-xs" title="No second factor on this account">Off</span>{% else %}<span class="muted u-xs">—</span>{% endif %}</td>
+      <td class="u-xs">
+        {% if u.last_login %}<span class="mono">{{ u.last_login|date:"d M Y" }}</span><div class="{% if r.dormant %}ul-dormant{% else %}muted{% endif %}">{{ u.last_login|timesince }} ago</div>
+        {% else %}<span class="muted">Never</span>{% endif %}
+      </td>
+      <td class="num ul-actions">
+        <a class="link" href="{% url 'user_edit' u.id %}">Manage</a>
+        {% if not r.is_me and u.is_active %}
+          {% if r.locked %}
+          · <form method="post" action="{% url 'user_account_action' u.id 'unlock' %}" class="u-inline">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="link">Reinstate</button></form>
+          {% else %}
+          · <form method="post" action="{% url 'user_account_action' u.id 'lock' %}" class="u-inline" onsubmit="var why=prompt('Suspend {{ u.username|escapejs }}? They will not be able to sign in until reinstated.\n\nReason (optional):'); if(why===null) return false; this.reason.value=why; return true;">{% csrf_token %}<input type="hidden" name="reason" value=""><input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="link link-warn">Suspend</button></form>
+          {% endif %}
+        {% endif %}
+        · <a class="link" href="{% url 'user_clone' u.id %}" title="New account with the same role and profiles">Copy</a>
+      </td>
     </tr>
-  {% endfor %}
+  {% endwith %}{% endfor %}
   </tbody>
 </table></div>
 
 {% include 'partials/pagination.html' %}
 {% else %}
 <div class="ws-empty"><div class="we-mark">◷</div><div class="we-title">No users match</div>
-  <div class="we-hint">{% if q or role_filter or status_filter %}Try clearing your search or filters.{% else %}Create the first user account to get started.{% endif %}</div></div>
+  <div class="we-hint">{% if filtered %}Try clearing your search or filters.{% else %}Create the first user account to get started.{% endif %}</div></div>
 {% endif %}
+
+<p class="help u-mt">“Not signed in for {{ dormant_days }}+ days” lists active accounts nobody has used lately — worth deactivating if the person has moved on. Suspending blocks sign-in at once and is undone with Reinstate; deactivating (under Manage) retires the account.</p>
+
+<style>
+.ul-head-actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.ul-health{display:flex;flex-wrap:wrap;gap:.6rem;margin:0 0 1rem}
+.ul-stat{display:flex;flex-direction:column;gap:.1rem;min-width:130px;padding:.6rem .85rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);text-decoration:none;color:var(--ink)}
+.ul-stat:hover{border-color:var(--forest)}
+.ul-stat .ul-n{font-size:1.35rem;font-weight:700;line-height:1.1}
+.ul-stat .ul-l{font-size:.74rem;color:var(--ink-soft)}
+.ul-warn{border-color:var(--brass,#b8862b);background:var(--brass-tint,#fbf4e4)}
+.ul-on{outline:2px solid var(--forest);outline-offset:-1px}
+.ul-roles summary{cursor:pointer;list-style:none;display:flex;gap:.75rem;align-items:baseline;flex-wrap:wrap}
+.ul-role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.6rem}
+.ul-role{display:grid;grid-template-columns:1fr auto;gap:.15rem .5rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:var(--radius);text-decoration:none;color:var(--ink)}
+.ul-role:hover{border-color:var(--forest)}
+.ul-role .muted{grid-column:1/-1}
+.ul-rc{font-weight:700;color:var(--forest)}
+.ul-person{display:flex;gap:.6rem;align-items:center}
+.ul-av{flex:none;display:inline-grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--forest);color:#fff;font-size:.72rem;font-weight:700;letter-spacing:.03em}
+.ul-off .ul-av{background:var(--ink-soft);opacity:.6}
+.ul-off td{color:var(--ink-soft)}
+.ul-rights{display:flex;align-items:center;gap:.4rem;margin-top:.3rem}
+.ul-bar{width:70px;height:5px;border-radius:99px;background:var(--line);overflow:hidden}
+.ul-bar span{display:block;height:100%;background:var(--forest)}
+.ul-no2fa{color:var(--brass-deep,#8a6216);font-weight:600}
+.ul-dormant{color:var(--brass-deep,#8a6216);font-weight:600}
+.ul-actions{white-space:nowrap}
+.ul-actions button.link{background:none;border:0;padding:0;font:inherit;color:var(--forest);cursor:pointer}
+.ul-actions button.link-warn{color:var(--brass-deep,#8a6216)}
+.ul-actions button.link:hover{text-decoration:underline}
+@media (max-width:760px){.ul-stat{min-width:calc(50% - .3rem)}}
+</style>
 {% endblock %}

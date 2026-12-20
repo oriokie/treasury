@@ -6,6 +6,7 @@
   <div class="btn-row">
     <a class="btn btn-sm" href="{% url 'profile_create' %}">＋ New profile</a>
     <a class="btn btn-sm btn-ghost" href="#matrix">Rights matrix</a>
+    <a class="btn btn-sm btn-ghost" href="#reports">Reports matrix</a>
     <a class="btn btn-sm btn-ghost" href="#role-only">People on role defaults</a>
   </div>
   <a class="btn btn-sm btn-ghost" href="{% url 'user_list' %}">Users & roles</a>
@@ -19,6 +20,7 @@
       <li><b>Someone with one or more profiles</b> holds exactly the rights those profiles tick. Their role's default rights stop applying, so sensitive data (full phone numbers, giver names, member statements), report downloads, the audit log and the menus follow the profile.</li>
       <li><b>Someone with no profile</b> holds their role's default rights, shown in the first columns of the matrix below.</li>
       <li><b>Pages a role opens stay open</b> whatever the profile says. A right adds the pages it names on top, e.g. an auditor given “Record giving” can enter cash, and an assistant given “Approve / reject expenses” can approve.</li>
+      <li><b>Reports</b> are the exception: a profile with “View reports” can be limited to some groups of the reports menu, and then its people open only those groups, whatever their role. The <a class="link" href="#reports">reports matrix</a> shows what each role and profile opens.</li>
     </ol>
   </div>
 </details>
@@ -26,7 +28,7 @@
 <div class="card u-mb"><div class="hd"><h3>Profiles</h3><span class="muted u-xs">{{ rows|length }} profile{{ rows|length|pluralize }} · {{ n_rights }} rights in all</span></div>
 <div class="bd bd-flush">
   <table class="ledger pl-table">
-    <thead><tr><th scope="col">Profile</th><th scope="col">Rights</th><th scope="col">People</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Profile</th><th scope="col">Rights</th><th scope="col">Reports</th><th scope="col">People</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
     {% for r in rows %}{% with p=r.profile %}
       <tr>
@@ -36,6 +38,14 @@
             <span class="pl-bar" aria-hidden="true"><span style="width:{% widthratio r.n n_rights 100 %}%"></span></span></div>
           <div class="pl-groups">{% for g in r.groups %}{% if g.on %}<span class="pl-g" title="{{ g.on }} of {{ g.of }} {{ g.name }} rights">{{ g.name }} {{ g.on }}/{{ g.of }}</span>{% endif %}{% endfor %}</div>
         </td>
+        <td class="pl-reports">
+          {% if r.reports %}
+          <div class="pl-count"><span class="mono">{{ r.reports }} / {{ total_reports }}</span>
+            <span class="pl-bar" aria-hidden="true"><span style="width:{% widthratio r.reports total_reports 100 %}%"></span></span></div>
+          <div class="muted u-xs">{{ p.report_scope_label }}</div>
+          {% if p.report_groups is not None %}<div class="pl-groups">{% for g in r.report_groups %}<span class="pl-g pl-g-rep" title="{{ g.n }} of {{ g.of }} reports in {{ g.title }}">{{ g.icon }} {{ g.title }} {{ g.n }}/{{ g.of }}</span>{% endfor %}</div>{% endif %}
+          {% else %}<span class="muted u-xs">No reports{% if "view_reports" not in p.rights %} (no “View reports”){% endif %}</span>{% endif %}
+        </td>
         <td>{% for u in p.users.all %}<span class="pill pill-blue">{{ u.username }}</span> {% empty %}<span class="muted">Nobody yet</span>{% endfor %}</td>
         <td class="num pl-actions">
           <a class="link" href="{% url 'profile_edit' p.id %}">Edit</a>
@@ -43,7 +53,7 @@
           {% if not p.is_system %} · <form method="post" action="{% url 'profile_delete' p.id %}" class="u-inline" onsubmit="return confirm('Delete this profile? Its people fall back to their role\'s default rights.');">{% csrf_token %}<button class="link link-danger">Delete</button></form>{% endif %}
         </td>
       </tr>
-    {% endwith %}{% empty %}<tr><td colspan="4" class="empty">No profiles yet. Everyone is on their role's default rights.</td></tr>{% endfor %}
+    {% endwith %}{% empty %}<tr><td colspan="5" class="empty">No profiles yet. Everyone is on their role's default rights.</td></tr>{% endfor %}
     </tbody>
   </table>
 </div></div>
@@ -82,7 +92,32 @@
   </table>
 </div></div>
 
+<div class="card u-mt" id="reports"><div class="hd"><h3>Reports matrix</h3>
+  <span class="muted u-xs">Reports and documents on the reports menu each role and profile opens, by group · {{ total_reports }} in all</span></div>
+<div class="bd bd-flush pl-matrix-wrap">
+  <table class="ledger pl-matrix pl-rmatrix">
+    <thead><tr><th scope="col">Report group</th>
+      {% for c in columns %}<th scope="col" class="pl-col{% if c.kind == 'role' %} pl-col-role{% endif %}">{% if c.kind == 'profile' %}<a class="link" href="{% url 'profile_edit' c.id %}">{{ c.name }}</a>{% else %}{{ c.name }}<div class="muted u-xs">role default</div>{% endif %}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for g in report_matrix %}
+      <tr><th scope="row"><span class="pl-label">{{ g.icon }} {{ g.title }}</span></th>
+        {% for c in g.cells %}<td class="pl-cell{% if c.n %} pl-on{% endif %}{% if c.n and c.n < c.of %} pl-part{% endif %}">{% if c.n %}<span class="mono">{{ c.n }}/{{ c.of }}</span>{% else %}<span aria-label="none">–</span>{% endif %}</td>{% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+    <tfoot><tr><th scope="row">All groups</th>{% for n in report_totals %}<td class="pl-cell pl-total mono">{{ n }}</td>{% endfor %}</tr></tfoot>
+  </table>
+</div>
+<div class="bd pl-foot muted u-xs">A profile is shown as held by someone with no office role. Treasurers, assistants and auditors also open general reports through their role, unless a profile they hold limits its report groups. Open a profile to see each report it opens.</div>
+</div>
+
 <style>
+.pl-g-rep{background:var(--parchment,#f7f5ef);color:var(--ink)}
+.pl-reports{min-width:180px}
+.pl-part{color:var(--amber,#a16207)}
+.pl-cell.pl-total{font-weight:700;color:var(--ink)}
+.pl-rmatrix tfoot th,.pl-rmatrix tfoot td{border-top:2px solid var(--line)}
+.pl-foot{border-top:1px solid var(--line)}
 .pl-how summary{cursor:pointer;list-style:none}
 .pl-steps{margin:0;padding-left:1.2rem;font-size:.88rem;line-height:1.5}
 .pl-steps li{margin-bottom:.35rem}

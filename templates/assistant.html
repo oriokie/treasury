@@ -18,13 +18,16 @@
       <span class="asst-provider muted u-xs">{{ llm_provider_label }}</span>
       {% endif %}
       <a class="btn btn-ghost btn-sm" href="{% url 'settings' %}?tab=assistant">Settings</a>
+      <button type="button" class="btn btn-ghost btn-sm" id="copyChatBtn" title="Copy the whole conversation as text" hidden>Copy chat</button>
       <button type="button" class="btn btn-ghost btn-sm" id="clearBtn" title="Clear conversation">Clear chat</button>
     </div>
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="asst-howto no-print">
+<details class="asst-how no-print" id="asstHow">
+  <summary>How the assistant answers</summary>
+<div class="asst-howto">
   <div class="asst-howto-item">
     <span class="tag tag-rules">Live books</span>
     Exact totals from the ledger — used whenever a question matches a known report.
@@ -33,12 +36,17 @@
     <span class="tag tag-ai">AI assist</span>
     {% if llm_on %}Used for freer wording and follow-ups (e.g. “and last month?”). Each reply is tagged so you can see which path answered.{% elif llm_enabled_flag %}Switched on in settings, but no API key is saved yet — add one under Settings → Assistant.{% else %}Off right now — enable under Settings → Assistant (xAI Grok recommended) to unlock freer chat.{% endif %}
   </div>
+  <div class="asst-howto-item">
+    <span class="tag tag-fallback">Your rights</span>
+    Answers follow your access: giver names, one person's giving and reports you can't open stay hidden, exactly as on the pages themselves.
+  </div>
 </div>
+</details>
 
 {% if ctx_report_key %}
 <div class="asst-context no-print" id="ctxBanner">
   <span class="asst-context-ic">◎</span>
-  <span>Answering about <strong>{{ ctx_report_key }}</strong>{% if ctx_element %} · {{ ctx_element }}{% endif %}{% if ctx_start %} · {{ ctx_start }} to {{ ctx_end }}{% endif %}</span>
+  <span>Answering about <strong>{{ ctx_report_title }}</strong>{% if ctx_element %} · {{ ctx_element }}{% endif %}{% if ctx_start %} · {{ ctx_start }} to {{ ctx_end }}{% endif %}</span>
   <button type="button" class="btn-link u-xs" id="clearCtx">use general mode</button>
 </div>
 {% endif %}
@@ -68,13 +76,13 @@
     <div class="asst-composer">
       <div class="chips" id="chips" hidden></div>
       <form class="asst-input" id="askForm" autocomplete="off">
-        <input id="q" class="field" autocomplete="off"
+        <textarea id="q" class="field" rows="1" maxlength="1000" autocomplete="off"
                placeholder="Ask a question, or follow up on the last answer…"
-               aria-label="Your question">
-        <button class="btn" id="send" type="submit">Send</button>
+               aria-label="Your question"></textarea>
+        <button class="btn" id="send" type="submit" aria-label="Send">Send <span aria-hidden="true">↵</span></button>
       </form>
       <div class="asst-foot">
-        <span id="asstFootHint">Each answer shows whether it came from the live books or AI assist.</span>
+        <span id="asstFootHint">Enter to send · Shift+Enter for a new line · each answer shows where it came from</span>
         <span class="muted"> · Read-only</span>
       </div>
     </div>
@@ -85,6 +93,7 @@
 const askUrl="{% url 'assistant_ask' %}";
 const KEY="asst_history_v2";
 const LLM_ON={% if llm_on %}true{% else %}false{% endif %};
+const USER_MARK="{{ request.user.first_name.0|default:request.user.username.0|default:'U'|upper|escapejs }}";
 const REPORT_CTX={
   report_key:"{{ ctx_report_key|escapejs }}",
   element:"{{ ctx_element|escapejs }}",
@@ -92,13 +101,42 @@ const REPORT_CTX={
 };
 let ctxActive=!!REPORT_CTX.report_key;
 const log=document.getElementById("log"), qinput=document.getElementById("q"),
-      empty=document.getElementById("empty"), chipsBar=document.getElementById("chips");
+      empty=document.getElementById("empty"), chipsBar=document.getElementById("chips"),
+      sendBtn=document.getElementById("send"), copyChatBtn=document.getElementById("copyChatBtn");
 const csrftoken=(document.cookie.match(/csrftoken=([^;]+)/)||[])[1];
 let history=[];
 let asking=false;
 
 function esc(s){const d=document.createElement("div");d.textContent=(s==null?"":s);return d.innerHTML;}
 function hideEmpty(){ if(empty){ empty.style.display="none"; } }
+function stamp(t){ const d=t?new Date(t):new Date(); return d.toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); }
+
+// Light, safe formatting for answers (AI replies often use it): the text is
+// escaped first, then **bold**, `code`, bullet and numbered lines, paragraphs.
+function fmt(text){
+  const lines=esc(text||"").split(/\n/);
+  let html="", list=null;
+  const inline=s=>s.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>")
+                   .replace(/`([^`]+)`/g,"<code>$1</code>");
+  const close=()=>{ if(list){ html+="</"+list+">"; list=null; } };
+  lines.forEach(raw=>{
+    const line=raw.trim();
+    let m;
+    if((m=line.match(/^(?:[-*•])\s+(.*)$/))){
+      if(list!=="ul"){ close(); html+="<ul>"; list="ul"; }
+      html+="<li>"+inline(m[1])+"</li>";
+    } else if((m=line.match(/^\d+[.)]\s+(.*)$/))){
+      if(list!=="ol"){ close(); html+="<ol>"; list="ol"; }
+      html+="<li>"+inline(m[1])+"</li>";
+    } else if(!line){
+      close(); html+='<span class="b-gap"></span>';
+    } else {
+      close(); html+="<p>"+inline(line)+"</p>";
+    }
+  });
+  close();
+  return html;
+}
 
 function sourceBadge(d){
   const src=d.source||"";
@@ -107,38 +145,39 @@ function sourceBadge(d){
   let cls="tag-rules";
   if(src==="ai" || src==="ai_routed") cls="tag-ai";
   else if(src==="fallback") cls="tag-fallback";
-  return '<div class="b-meta"><span class="tag '+cls+'">'
-    +esc(label||src)+'</span></div>';
+  return '<span class="tag '+cls+'">'+esc(label||src)+'</span>';
 }
 
 function bubbleHTML(d){
-  let html=sourceBadge(d);
-  html+='<div class="b-text">'+esc(d.text)+'</div>';
+  let html='<div class="b-meta">'+sourceBadge(d)+'<span class="b-time">'+esc(stamp(d._at))+'</span></div>';
+  html+='<div class="b-text">'+fmt(d.text)+'</div>';
   if(d.note){ html+='<div class="b-note">'+esc(d.note)+'</div>'; }
   if(d.rows && d.rows.length){
     html+='<table class="b-table">'+d.rows.map(r=>
-      `<tr><td>${esc(r[0])}</td><td class="num mono">${esc(r[1])}</td></tr>`).join("")+'</table>';
+      `<tr${/^\s*total\b/i.test(String(r[0]))?' class="b-total"':''}><td>${esc(r[0])}</td><td class="num mono">${esc(r[1])}</td></tr>`).join("")+'</table>';
   }
   const links=[];
   if(d.links && d.links.length){ d.links.forEach(l=>links.push(l)); }
   if(d.link){ links.push({url:d.link,label:d.link_label||"Open"}); }
-  if(links.length){
-    html+='<div class="b-links">'+links.map(l=>
-      `<a class="btn btn-xs" href="${esc(l.url)}">${esc(l.label)} →</a>`).join("")+'</div>';
-  }
+  html+='<div class="b-actions">';
+  links.forEach(l=>{ html+=`<a class="btn btn-xs" href="${esc(l.url)}">${esc(l.label)} →</a>`; });
+  if(d._retry){ html+=`<button type="button" class="btn btn-xs btn-ghost" data-retry="${esc(d._retry)}">Try again</button>`; }
+  else { html+='<button type="button" class="btn btn-xs btn-ghost b-copy" data-copy>Copy</button>'; }
+  html+='</div>';
   return html;
 }
 function add(role, innerHTML){
   hideEmpty();
   const m=document.createElement("div"); m.className="msg "+role;
-  const mark = role==="user" ? "{{ request.user.first_name.0|default:'U'|upper }}" : "₳";
+  const mark = role==="user" ? esc(USER_MARK) : "₳";
   m.innerHTML='<div class="avatar" aria-hidden="true">'+mark+'</div><div class="bubble">'+innerHTML+'</div>';
   log.appendChild(m); log.scrollTop=log.scrollHeight;
   return m;
 }
-function renderUser(text){ add("user", '<div class="b-text">'+esc(text)+'</div>'); }
+function renderUser(text){ add("user", '<div class="b-text">'+fmt(text)+'</div>'); }
 function renderBot(d){
-  add("bot", bubbleHTML(d));
+  const m=add("bot", bubbleHTML(d));
+  m._answer=d;
   if(d.suggestions && d.suggestions.length){
     chipsBar.hidden=false; chipsBar.innerHTML="";
     d.suggestions.slice(0,6).forEach(s=>{
@@ -148,20 +187,29 @@ function renderBot(d){
   } else {
     chipsBar.hidden=true; chipsBar.innerHTML="";
   }
+  return m;
 }
-function persist(){ try{ sessionStorage.setItem(KEY, JSON.stringify(history)); }catch(e){} }
+function answerText(d){
+  let out=(d.text||"");
+  (d.rows||[]).forEach(r=>{ out+="\n  "+r[0]+"  "+r[1]; });
+  if(d.note){ out+="\n"+d.note; }
+  return out;
+}
+function persist(){
+  try{ sessionStorage.setItem(KEY, JSON.stringify(history)); }catch(e){}
+  copyChatBtn.hidden=!history.length;
+}
 function restore(){
   try{ history=JSON.parse(sessionStorage.getItem(KEY)||"[]"); }catch(e){ history=[]; }
-  if(history.length){
-    history.forEach(turn=>{ renderUser(turn.q); renderBot(turn.d); });
-  }
+  history.forEach(turn=>{ renderUser(turn.q); renderBot(turn.d); });
+  copyChatBtn.hidden=!history.length;
 }
+function grow(){ qinput.style.height="auto"; qinput.style.height=Math.min(qinput.scrollHeight,160)+"px"; }
 
 async function ask(text){
   text=(text||"").trim(); if(!text || asking) return;
-  asking=true;
-  document.getElementById("send").disabled=true;
-  renderUser(text); qinput.value=""; chipsBar.hidden=true;
+  asking=true; sendBtn.disabled=true; log.setAttribute("aria-busy","true");
+  renderUser(text); qinput.value=""; grow(); chipsBar.hidden=true;
   const typing=add("bot", '<div class="typing" aria-label="Thinking"><span></span><span></span><span></span></div>');
   try{
     const body={q:text, history: history.slice(-6).map(t=>({
@@ -172,24 +220,47 @@ async function ask(text){
       if(REPORT_CTX.period && REPORT_CTX.period.start){ body.period=REPORT_CTX.period; }
     }
     const r=await fetch(askUrl,{method:"POST",
-      headers:{"Content-Type":"application/json","X-CSRFToken":csrftoken},
+      headers:{"Content-Type":"application/json","X-CSRFToken":csrftoken,"Accept":"application/json"},
       body:JSON.stringify(body)});
+    const type=r.headers.get("content-type")||"";
+    if(!r.ok || type.indexOf("json")<0){
+      const signedOut = r.redirected && /login|signin/.test(r.url);
+      throw new Error(signedOut ? "signed-out" : (r.status===403 ? "forbidden" : "server"));
+    }
     const d=await r.json();
+    d._at=Date.now();
     typing.remove(); renderBot(d);
     history.push({q:text, d:d}); persist();
   }catch(e){
-    typing.remove(); renderBot({text:"Sorry — something went wrong reaching the assistant.",
-      source:"fallback", source_label:"Error"});
+    typing.remove();
+    const why = e.message==="signed-out" ? "Your session has ended — sign in again, then ask once more."
+              : e.message==="forbidden" ? "You don't have access to the assistant any more."
+              : "Sorry — I couldn't reach the assistant. Check your connection and try again.";
+    renderBot({text:why, source:"fallback", source_label:"Not answered", _retry:text, _at:Date.now()});
   } finally {
-    asking=false;
-    document.getElementById("send").disabled=false;
+    asking=false; sendBtn.disabled=false; log.removeAttribute("aria-busy");
     qinput.focus();
   }
 }
 
+function copy(text, btn){
+  const done=()=>{ if(btn){ const t=btn.textContent; btn.textContent="Copied ✓"; setTimeout(()=>btn.textContent=t,1400); } };
+  if(navigator.clipboard && window.isSecureContext){ navigator.clipboard.writeText(text).then(done).catch(()=>{}); return; }
+  const ta=document.createElement("textarea"); ta.value=text; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand("copy"); done(); }catch(e){} ta.remove();
+}
+
 document.getElementById("askForm").addEventListener("submit",e=>{ e.preventDefault(); ask(qinput.value); });
 document.addEventListener("click",e=>{
-  const c=e.target.closest(".chip"); if(c){ ask(c.dataset.q || c.textContent); }
+  const c=e.target.closest(".chip"); if(c){ ask(c.dataset.q || c.textContent); return; }
+  const rt=e.target.closest("[data-retry]");
+  if(rt){ const q=rt.dataset.retry; rt.closest(".msg").remove();
+          const last=log.querySelector(".msg.user:last-of-type"); if(last) last.remove(); ask(q); return; }
+  const cp=e.target.closest("[data-copy]");
+  if(cp){ const m=cp.closest(".msg"); if(m && m._answer) copy(answerText(m._answer), cp); }
+});
+copyChatBtn.addEventListener("click",()=>{
+  copy(history.map(t=>"You: "+t.q+"\nAssistant: "+answerText(t.d)).join("\n\n"), copyChatBtn);
 });
 document.getElementById("clearBtn").addEventListener("click",()=>{
   history=[]; persist();
@@ -201,17 +272,29 @@ document.getElementById("clearBtn").addEventListener("click",()=>{
 const clearCtxBtn=document.getElementById("clearCtx");
 if(clearCtxBtn){ clearCtxBtn.addEventListener("click",()=>{
   ctxActive=false;
-  const b=document.getElementById("ctxBanner"); if(b){ b.style.opacity=".55"; b.querySelector("span:nth-child(2)").innerHTML="General mode — context cleared"; }
+  const b=document.getElementById("ctxBanner"); if(b){ b.style.opacity=".55"; b.querySelector("span:nth-child(2)").textContent="General mode — context cleared"; clearCtxBtn.remove(); }
 }); }
+qinput.addEventListener("input",grow);
 qinput.addEventListener("keydown",e=>{
-  if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); ask(qinput.value); }
+  if(e.key==="Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); ask(qinput.value); }
 });
+const how=document.getElementById("asstHow");
+if(how){
+  // Closed until someone opens it; then it stays the way they left it.
+  try{ how.open = localStorage.getItem("asst_how_open")==="1"; }catch(e){}
+  how.addEventListener("toggle",()=>{ try{ localStorage.setItem("asst_how_open", how.open?"1":"0"); }catch(e){} });
+}
 restore(); qinput.focus();
 {% if ctx_prefill %}ask("{{ ctx_prefill|escapejs }}");{% endif %}
 </script>
 
 <style>
-.asst-howto{display:grid;grid-template-columns:1fr 1fr;gap:.65rem;max-width:920px;margin:0 auto 1rem}
+.asst-how{max-width:920px;margin:0 auto .9rem}
+.asst-how>summary{cursor:pointer;font-size:.8rem;color:var(--muted);list-style:none;display:inline-flex;gap:.35rem;align-items:center}
+.asst-how>summary::before{content:"▸";transition:transform var(--t,.15s)}
+.asst-how[open]>summary::before{transform:rotate(90deg)}
+.asst-how[open]>summary{margin-bottom:.55rem}
+.asst-howto{display:grid;grid-template-columns:repeat(3,1fr);gap:.65rem}
 .asst-howto-item{display:flex;gap:.55rem;align-items:flex-start;padding:.7rem .85rem;
   border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);
   box-shadow:var(--shadow-sm);font-size:.84rem;color:var(--ink-soft);line-height:1.4}
@@ -263,14 +346,24 @@ restore(); qinput.focus();
   box-shadow:var(--shadow-sm)}
 .msg.bot .bubble{background:var(--paper);border:1px solid var(--line);color:var(--ink);border-bottom-left-radius:5px}
 .msg.user .bubble{background:linear-gradient(135deg,var(--forest),var(--forest-2));color:#fff;border-bottom-right-radius:5px}
-.b-meta{margin-bottom:.35rem}
+.b-meta{margin-bottom:.35rem;display:flex;align-items:center;gap:.5rem}
+.b-time{font-size:.68rem;color:var(--muted)}
+.b-text p{margin:0 0 .35rem}.b-text p:last-child{margin-bottom:0}
+.b-text ul,.b-text ol{margin:.2rem 0 .45rem 1.1rem;padding:0}
+.b-text li{margin:.12rem 0}
+.b-text code{font-family:var(--font-mono,monospace);font-size:.85em;background:var(--paper-2);padding:0 .25rem;border-radius:4px}
+.b-gap{display:block;height:.25rem}
+.msg.user .b-text code{background:rgba(255,255,255,.18)}
+.b-actions{margin-top:.6rem;display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+.b-copy{opacity:0;transition:opacity var(--t,.15s)}
+.msg.bot:hover .b-copy,.b-copy:focus{opacity:1}
+@media(hover:none){.b-copy{opacity:1}}
 .msg.user .b-meta{display:none}
 .b-note{font-size:.82rem;opacity:.8;margin-top:.3rem}
 .b-table{width:100%;margin-top:.55rem;border-collapse:collapse;font-size:.88rem}
 .b-table td{padding:.28rem .15rem;border-top:1px solid rgba(0,0,0,.08)}
 .b-table td.num{text-align:right;white-space:nowrap;padding-left:1rem}
-.msg.bot .b-table tr:last-child td{border-top:2px solid var(--forest-soft);font-weight:600}
-.b-links{margin-top:.65rem;display:flex;gap:.4rem;flex-wrap:wrap}
+.msg.bot .b-table tr.b-total td{border-top:2px solid var(--forest-soft);font-weight:600}
 .btn-xs{padding:.22rem .6rem;font-size:.78rem;border-radius:7px}
 .typing{display:flex;gap:.25rem;padding:.2rem 0}
 .typing span{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.5;animation:bob 1s infinite}
@@ -285,12 +378,15 @@ restore(); qinput.focus();
   border-radius:var(--radius-pill);padding:.35rem .35rem .35rem 1.1rem;box-shadow:var(--shadow-sm);
   transition:border-color var(--t),box-shadow var(--t)}
 .asst-input:focus-within{border-color:var(--forest);box-shadow:var(--ring),var(--shadow-sm)}
-.asst-input .field{flex:1;border:none;background:none;box-shadow:none;padding:.55rem 0;font-size:.95rem}
-.asst-input .field:focus{box-shadow:none;border:none}
+.asst-input .field{flex:1;border:none;background:none;box-shadow:none;padding:.55rem 0;font-size:.95rem;
+  resize:none;line-height:1.4;max-height:160px;font-family:inherit}
+.asst-input{align-items:flex-end}
+.asst-input .field:focus,.asst-input .field:focus-visible{box-shadow:none;border:none;outline:none}
 .asst-input .btn{border-radius:var(--radius-pill);padding:.5rem 1.2rem}
 .asst-foot{font-size:.74rem;color:var(--muted);margin-top:.45rem;text-align:center}
 @media(max-width:720px){
   .asst-howto,.asst-groups{grid-template-columns:1fr}
+  .asst-input{border-radius:var(--radius)}
   .bubble{max-width:88%}
   .asst-shell{height:calc(100vh - 320px);min-height:420px}
 }

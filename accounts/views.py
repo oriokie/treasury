@@ -13,34 +13,68 @@ from .forms import (NewUserForm, EditRoleForm, UserProfileDetailsForm,
 
 
 from core.utils import PrefPaginationMixin
+import datetime as dt
+
+
+DORMANT_DAYS = 90
 
 
 class UserListView(PrefPaginationMixin, TreasurerRequiredMixin, ListView):
+    """Everyone who can sign in: who they are, what they hold (role defaults
+    or a permission profile), whether the account is healthy (status, 2FA,
+    when it was last used), and quick actions. ``?export=csv`` downloads the
+    filtered list for an access review."""
     right = "manage_profiles"
     model = User
     template_name = "accounts/user_list.html"
     context_object_name = "users"
     paginate_by = 50
 
+    STATUSES = (("active", "Active"), ("inactive", "Deactivated"),
+                ("locked", "Suspended"), ("no2fa", "Active without 2FA"),
+                ("dormant", f"Not signed in for {DORMANT_DAYS}+ days"),
+                ("never", "Never signed in"))
+
+    @staticmethod
+    def _dormant_cutoff():
+        from django.utils import timezone
+        return timezone.now() - dt.timedelta(days=DORMANT_DAYS)
+
+    def _status_q(self, status):
+        """The filter for one status, shared by the list and its counts."""
+        from django.db.models import Q
+        active = Q(is_active=True) & ~Q(profile__locked=True)
+        return {
+            # a user whose UserProfile row was never created is not locked
+            "active": active,
+            "inactive": Q(is_active=False),
+            "locked": Q(profile__locked=True),
+            "no2fa": active & ~Q(two_factor__confirmed=True),
+            "dormant": active & Q(last_login__lt=self._dormant_cutoff()),
+            "never": active & Q(last_login__isnull=True),
+        }.get(status)
+
     def get_queryset(self):
         from django.db.models import Q
-        qs = (User.objects.all().select_related("profile")
-              .prefetch_related("groups").order_by("username"))
+        qs = (User.objects.all().select_related("profile", "two_factor")
+              .prefetch_related("groups", "profiles").order_by("username"))
         q = (self.request.GET.get("q") or "").strip()
         if q:
             qs = qs.filter(Q(username__icontains=q) | Q(first_name__icontains=q)
                           | Q(last_name__icontains=q) | Q(email__icontains=q)
-                          | Q(profile__phone__icontains=q))
+                          | Q(profile__phone__icontains=q)
+                          | Q(profile__position__icontains=q))
         role = self.request.GET.get("role") or ""
         if role:
             qs = qs.filter(groups__name=role)
-        status = self.request.GET.get("status") or ""
-        if status == "active":
-            qs = qs.filter(is_active=True, profile__locked=False)
-        elif status == "inactive":
-            qs = qs.filter(is_active=False)
-        elif status == "locked":
-            qs = qs.filter(profile__locked=True)
+        access = self.request.GET.get("access") or ""
+        if access == "defaults":
+            qs = qs.filter(profiles__isnull=True)
+        elif access.isdigit():
+            qs = qs.filter(profiles__id=int(access))
+        status_q = self._status_q(self.request.GET.get("status") or "")
+        if status_q is not None:
+            qs = qs.filter(status_q)
         sort = self.request.GET.get("sort") or "username"
         allowed_sorts = {"username", "-username", "last_login", "-last_login",
                          "date_joined", "-date_joined"}
@@ -48,11 +82,55 @@ class UserListView(PrefPaginationMixin, TreasurerRequiredMixin, ListView):
             qs = qs.order_by(sort)
         return qs.distinct()
 
+    def get(self, request, *args, **kwargs):
+        if request.GET.get("export") == "csv":
+            return self._csv()
+        return super().get(request, *args, **kwargs)
+
+    def _csv(self):
+        from core.rights import user_rights
+        from reports.exports import csv_response
+        users = list(self.get_queryset())
+        two_fa = self._two_fa_ids(users)
+        rows = [[u.username, u.get_full_name(), u.email,
+                 getattr(getattr(u, "profile", None), "phone", ""),
+                 ", ".join(self._roles(u)),
+                 ", ".join(p.name for p in u.profiles.all()) or "Role defaults",
+                 len(user_rights(u)), self._status_label(u),
+                 "Yes" if u.id in two_fa else "No",
+                 u.last_login.strftime("%Y-%m-%d %H:%M") if u.last_login else "Never",
+                 u.date_joined.strftime("%Y-%m-%d")] for u in users]
+        return csv_response("users.csv",
+                            ["Username", "Name", "Email", "Phone", "Roles",
+                             "Access", "Rights held", "Status", "2FA",
+                             "Last login", "Created"], rows)
+
+    @staticmethod
+    def _roles(u):
+        from core.roles import TREASURER, ASSISTANT, AUDITOR
+        if u.is_superuser:
+            return ["Superuser"] + sorted([TREASURER, ASSISTANT, AUDITOR])
+        return sorted(g.name for g in u.groups.all())
+
+    @staticmethod
+    def _status_label(u):
+        if not u.is_active:
+            return "Deactivated"
+        if getattr(u, "profile", None) and u.profile.locked:
+            return "Suspended"
+        return "Active"
+
+    @staticmethod
+    def _two_fa_ids(users):
+        # two_factor is select_related with the rows, so this costs no query
+        return {u.id for u in users
+                if getattr(getattr(u, "two_factor", None), "confirmed", False)}
+
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        from core.roles import ALL_ROLES
-        from .models import UserAdminLogEntry
-        from core.roles import TREASURER, ASSISTANT, AUDITOR
+        from core.roles import ALL_ROLES, TREASURER, ASSISTANT, AUDITOR
+        from core.rights import RIGHT_KEYS, user_rights
+        from django.db.models import Q
         users = ctx["users"]
         superuser_roles = ", ".join(sorted([TREASURER, ASSISTANT, AUDITOR]))
         ctx["roles_by_user"] = {
@@ -61,15 +139,53 @@ class UserListView(PrefPaginationMixin, TreasurerRequiredMixin, ListView):
             for u in users}
         ctx["locked_ids"] = {u.id for u in users
                              if getattr(u, "profile", None) and u.profile.locked}
-        ctx["two_fa_ids"] = set(User.objects.filter(
-            pk__in=[u.id for u in users], two_factor__confirmed=True)
-            .values_list("id", flat=True))
+        ctx["two_fa_ids"] = self._two_fa_ids(users)
+        cutoff = self._dormant_cutoff()
+        ctx["rows"] = [{
+            "u": u,
+            "roles": self._roles(u),
+            "profiles": list(u.profiles.all()),
+            "n_rights": len(user_rights(u)),
+            "locked": u.id in ctx["locked_ids"],
+            "two_fa": u.id in ctx["two_fa_ids"],
+            "dormant": bool(u.is_active and u.last_login and u.last_login < cutoff),
+            "initials": ((u.first_name[:1] + u.last_name[:1])
+                         or u.username[:2]).upper(),
+            "is_me": u.pk == self.request.user.pk,
+        } for u in users]
+        ctx["n_rights"] = len(RIGHT_KEYS)
+        # account health at a glance; each figure opens the matching filter
+        # one query for the total, every health figure and the role counts
+        from django.db.models import Count
+        shown = [(k, label) for k, label in self.STATUSES if k != "never"]
+        role_aliases = {f"role_{i}": r for i, r in enumerate(ALL_ROLES)}
+        counts = User.objects.aggregate(
+            total=Count("pk", distinct=True),
+            **{k: Count("pk", filter=self._status_q(k), distinct=True)
+               for k, _ in shown},
+            **{a: Count("pk", distinct=True,
+                        filter=Q(is_active=True, groups__name=r))
+               for a, r in role_aliases.items()})
+        ctx["health"] = [{"key": k, "label": label, "n": counts[k],
+                          "warn": k in ("no2fa", "dormant", "locked")}
+                         for k, label in shown]
+        ctx["role_counts"] = {r: counts[a] for a, r in role_aliases.items()}
         ctx["all_roles"] = ALL_ROLES
+        from .models import Profile
+        ctx["all_profiles"] = Profile.objects.order_by("name")
+        ctx["statuses"] = self.STATUSES
+        ctx["dormant_days"] = DORMANT_DAYS
         ctx["q"] = self.request.GET.get("q", "")
         ctx["role_filter"] = self.request.GET.get("role", "")
         ctx["status_filter"] = self.request.GET.get("status", "")
+        ctx["access_filter"] = self.request.GET.get("access", "")
         ctx["sort"] = self.request.GET.get("sort", "username")
-        ctx["total_count"] = User.objects.count()
+        ctx["filtered"] = any(ctx[k] for k in ("q", "role_filter",
+                                               "status_filter", "access_filter"))
+        ctx["total_count"] = counts["total"]
+        ctx["export_qs"] = self.request.GET.copy()
+        ctx["export_qs"]["export"] = "csv"
+        ctx["export_qs"].pop("page", None)
         return ctx
 
 
@@ -110,12 +226,24 @@ class UserAccountActionView(TreasurerRequiredMixin, View):
         if user == request.user and action in self.SELF_BLOCKED:
             messages.error(request, "You can't perform that action on your own "
                 "account — ask another administrator.")
-            return redirect("user_edit", pk=user.pk)
+            return self._back(request, redirect("user_edit", pk=user.pk))
         handler = getattr(self, f"_do_{action}", None)
         if handler is None:
             messages.error(request, "Unknown action.")
-            return redirect("user_edit", pk=user.pk)
-        return handler(request, user)
+            return self._back(request, redirect("user_edit", pk=user.pk))
+        return self._back(request, handler(request, user))
+
+    @staticmethod
+    def _back(request, response):
+        """Return to the page the action was taken from (the users list's
+        quick actions send ``next``) when it is a safe, same-site address."""
+        from django.utils.http import url_has_allowed_host_and_scheme
+        nxt = request.POST.get("next") or ""
+        if nxt and url_has_allowed_host_and_scheme(
+                nxt, allowed_hosts={request.get_host()},
+                require_https=request.is_secure()):
+            return redirect(nxt)
+        return response
 
     def _do_lock(self, request, user):
         reason = (request.POST.get("reason") or "").strip()[:200]
@@ -486,7 +614,27 @@ class ProfileListView(RightRequiredMixin, View):
                        "controls": R.RIGHT_CONTROLS.get(k, ""),
                        "cells": [k in c["rights"] for c in columns]}
                       for k, label in items]} for g, items in grouped]
+        # the reports each column opens, worked out with the very checks the
+        # reports themselves apply (see reports.report_access)
+        from reports import report_access as RA
+        previews = ([RA.role_preview(role, rights)
+                     for role, rights in R.role_defaults()]
+                    + [RA.profile_preview(p.rights, p.report_groups)
+                       for p in profiles])
+        total_reports = sum(RA.report_totals().values())
+        report_matrix = [{
+            "key": g.key, "title": g.title, "icon": g.icon,
+            "cells": [col[i] for col in previews],
+        } for i, g in enumerate(RA.CHOOSABLE)]
+        report_totals = [sum(cell["n"] for cell in col) for col in previews]
+        n_roles = len(R.role_defaults())
+        for row, col in zip(rows, previews[n_roles:]):
+            row["reports"] = sum(cell["n"] for cell in col)
+            row["report_groups"] = [cell for cell in col if cell["n"]]
         return render(request, "accounts/profile_list.html", {
+            "report_matrix": report_matrix,
+            "report_totals": report_totals,
+            "total_reports": total_reports,
             "rows": rows,
             "profiles": profiles,
             "n_rights": len(R.RIGHT_KEYS),
@@ -513,8 +661,11 @@ class ProfileCloneView(RightRequiredMixin, View):
         while Profile.objects.filter(name=name).exists():
             name = candidate(f" (copy {n})")
             n += 1
-        copy = Profile.objects.create(name=name, description=src.description,
-                                      rights=list(src.rights or []))
+        copy = Profile.objects.create(
+            name=name, description=src.description,
+            rights=list(src.rights or []),
+            report_groups=(None if src.report_groups is None
+                           else list(src.report_groups)))
         messages.success(request, f"Copied “{src.name}”. Rename it and choose "
                                   f"who it applies to.")
         return redirect("profile_edit", pk=copy.pk)
@@ -527,10 +678,23 @@ class ProfileEditView(RightRequiredMixin, View):
         return get_object_or_404(Profile, pk=pk) if pk else None
 
     def get(self, request, pk=None):
+        from reports import report_access as RA
         profile = self._get(pk)
         grouped = R.grouped_rights()
         total_rights = sum(len(items) for _g, items in grouped)
+        chosen = profile.report_groups if profile else None
+        needs = RA.group_needs()
+        preview = RA.profile_preview(profile.rights if profile else [],
+                                     chosen)
+        report_groups = [{
+            **row,
+            "group": next(g for g in RA.CHOOSABLE if g.key == row["key"]),
+            "checked": chosen is None or row["key"] in chosen,
+            "needs": needs[row["key"]],
+        } for row in preview]
         return render(request, "accounts/profile_form.html", {
+            "report_groups": report_groups,
+            "reports_narrowed": chosen is not None,
             "profile": profile,
             "grouped_rights": [(g, [(k, label, R.RIGHT_CONTROLS.get(k, ""))
                                     for k, label in items])
@@ -557,6 +721,12 @@ class ProfileEditView(RightRequiredMixin, View):
         profile.name = name
         profile.description = (request.POST.get("description") or "").strip()[:200]
         profile.rights = chosen
+        if request.POST.get("report_access") == "some":
+            from reports.report_access import CHOOSABLE_KEYS
+            profile.report_groups = [k for k in CHOOSABLE_KEYS
+                                     if request.POST.get(f"report_group_{k}")]
+        else:
+            profile.report_groups = None
         try:
             profile.save()
         except Exception:
