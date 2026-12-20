@@ -104,7 +104,9 @@ if not DEBUG:
 
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    # the Django admin, branded and completed for the treasury (every model
+    # reachable, with useful columns); see core/admin_site.py
+    "core.admin_site.TreasuryAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
