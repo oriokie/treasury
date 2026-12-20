@@ -135,3 +135,32 @@ class PrintPageTests(TestCase):
         self.assertNotIn('"', out)
         self.assertNotIn("</style>", out)
         self.assertIn("Treasurer\\27 s", out)
+
+
+class PrintStylesheetTests(TestCase):
+    """The print rules in app.css: the app's chrome must stay off paper."""
+
+    def test_sidebar_toolbar_and_buttons_are_hidden_when_printing(self):
+        import re
+        from django.conf import settings
+        css = (settings.BASE_DIR / "static" / "css" / "app.css").read_text()
+        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        blocks, at = [], css.find("@media print{")
+        while at != -1:                          # each print block, braces matched
+            start = at + len("@media print{")
+            depth = 1
+            i = start
+            while depth:
+                depth += {"{": 1, "}": -1}.get(css[i], 0)
+                i += 1
+            blocks.append(css[start:i - 1])
+            at = css.find("@media print{", i)
+        hidden = set()
+        for block in blocks:
+            for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", block):
+                if re.search(r"display:\s*none", body):
+                    hidden.update(s.strip() for s in selectors.split(","))
+        for chrome in (".sidebar", ".topbar", ".filters", ".btn", "form.toolbar",
+                       ".rpt-actions", ".ask-ai-link"):
+            self.assertIn(chrome, hidden)
+        self.assertNotIn(".page-head", hidden)
