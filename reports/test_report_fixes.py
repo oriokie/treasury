@@ -35,9 +35,9 @@ class TrustPayableSplitTests(TestCase):
         self.c = Client(); self.c.force_login(u)
 
     def test_split_ties_and_balances(self):
-        b = self.c.get("/reports/financial-position/").content.decode()
-        self.assertIn("Receipted (firmly due to remit)", b)
-        self.assertIn("Not yet receipted (allocated, awaiting receipt)", b)
+        b = self.c.get("/reports/financial-position/", follow=True).content.decode()
+        self.assertIn("Trust funds payable — receipted", b)
+        self.assertIn("Trust funds payable — not yet receipted", b)
         self.assertIn("Balanced", b)   # identity still holds
         # the suspense line shows only when there are unallocated bank receipts
         self.assertNotIn("Out of balance", b)
@@ -50,19 +50,19 @@ class IncomeStatementCasingTests(TestCase):
         self.c = Client(); self.c.force_login(u)
 
     def test_revenue_not_uppercase(self):
-        b = self.c.get("/reports/income-statement/").content.decode()
-        self.assertIn(">Revenue<", b)
-        self.assertNotIn(">REVENUE<", b)
+        b = self.c.get("/reports/income-statement/", follow=True).content.decode()
+        self.assertIn("Total revenue", b)
+        self.assertNotIn("TOTAL REVENUE", b)
 
     def test_period_selector_present(self):
         for url in ["/reports/income-statement/", "/reports/changes-in-net-assets/"]:
-            b = self.c.get(url).content.decode()
+            b = self.c.get(url, follow=True).content.decode()
             self.assertIn('name="start"', b)
             self.assertIn("This quarter", b)
 
     def test_period_preset_works(self):
         self.assertEqual(
-            self.c.get("/reports/income-statement/?period=year").status_code, 200)
+            self.c.get("/reports/income-statement/?period=year", follow=True).status_code, 200)
 
 
 class HistoricalMonthDeleteTests(TestCase):
@@ -76,7 +76,7 @@ class HistoricalMonthDeleteTests(TestCase):
             "year": "2024", "month": "3", "collection": "100", "trust_fund": "60",
             "expenditure": "40"})
         hm = HistoricalMonth.objects.get(year=2024, month=3)
-        b = self.c.get("/reports/annual/historical/").content.decode()
+        b = self.c.get("/reports/annual/historical/", follow=True).content.decode()
         self.assertIn("hist-year", b)            # expandable per-year view
         self.c.post("/reports/annual/historical/",
                     {"action": "delete_month", "pk": str(hm.pk)})

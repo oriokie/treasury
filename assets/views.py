@@ -42,6 +42,7 @@ class AssetListView(ReadAccessMixin, ListView):
 
 
 class AssetCreate(TreasurerRequiredMixin, CreateView):
+    right = "manage_assets"
     model = FixedAsset
     form_class = FixedAssetForm
     template_name = "assets/form.html"
@@ -77,6 +78,7 @@ class AssetCreate(TreasurerRequiredMixin, CreateView):
 
 
 class AssetUpdate(TreasurerRequiredMixin, UpdateView):
+    right = "manage_assets"
     model = FixedAsset
     form_class = FixedAssetForm
     template_name = "assets/form.html"
@@ -88,6 +90,7 @@ class AssetUpdate(TreasurerRequiredMixin, UpdateView):
 
 
 class AssetDisposeView(TreasurerRequiredMixin, View):
+    right = "manage_assets"
     def post(self, request, pk):
         from django.db import transaction as db_tx
         from giving.models import Transaction
@@ -206,6 +209,7 @@ class AssetDisposeView(TreasurerRequiredMixin, View):
 
 class DepreciationRulesView(TreasurerRequiredMixin, View):
     """Manage per-category depreciation rules (linked from settings)."""
+    right = "manage_assets"
     template_name = "assets/depreciation_rules.html"
 
     def get(self, request):
@@ -286,6 +290,7 @@ class AssetDetailView(ReadAccessMixin, DetailView):
 
 
 class AssetAttachmentUpload(DataEntryRequiredMixin, View):
+    right = "manage_assets"
     def post(self, request, pk):
         a = get_object_or_404(FixedAsset, pk=pk)
         f = request.FILES.get("file")
@@ -299,6 +304,7 @@ class AssetAttachmentUpload(DataEntryRequiredMixin, View):
 
 
 class AssetAttachmentDelete(DataEntryRequiredMixin, View):
+    right = "manage_assets"
     def post(self, request, pk, att):
         x = get_object_or_404(AssetAttachment, pk=att, asset_id=pk)
         x.file.delete(save=False)
@@ -315,6 +321,7 @@ class AssetAccumulateView(TreasurerRequiredMixin, View):
     Re-running is therefore safe — already-included expenses are skipped, so the
     cost can't be double-counted. The asset detail page lists exactly which
     expenses make up the cost. Manual editing of the cost stays available."""
+    right = "manage_assets"
     def post(self, request, pk):
         import datetime as dt
         from decimal import Decimal
@@ -473,6 +480,7 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
     added to that asset's cost — the same "accumulate" behaviour used for
     construction, kept in one place.
     """
+    right = "manage_assets"
     def get(self, request, pk):
         from cashbook.models import Expense
         exp = get_object_or_404(Expense, pk=pk)
@@ -553,6 +561,7 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
 class AssetTransitionView(TreasurerRequiredMixin, View):
     """Move an asset along its lifecycle. Every rule lives in the lifecycle
     service, so this view only reports what it decides."""
+    right = "manage_assets"
     def post(self, request, pk):
         from .services import lifecycle
         a = get_object_or_404(FixedAsset, pk=pk)
@@ -571,6 +580,7 @@ class AssetTransitionView(TreasurerRequiredMixin, View):
 class AssetAssignView(TreasurerRequiredMixin, View):
     """Issue an asset to a custodian. An asset can only be in one pair of hands
     at a time, so an open assignment must be closed before another opens."""
+    right = "manage_assets"
     def post(self, request, pk):
         from django.contrib.auth.models import User
         from .models import AssetAssignment, AssetEvent, Location
@@ -608,6 +618,7 @@ class AssetAssignView(TreasurerRequiredMixin, View):
 
 class AssetCheckInView(TreasurerRequiredMixin, View):
     """Take an asset back into the church's own hands."""
+    right = "manage_assets"
     def post(self, request, pk):
         from .models import AssetEvent
         from .services import lifecycle
@@ -634,6 +645,7 @@ class AssetCheckInView(TreasurerRequiredMixin, View):
 class AssetTransferCreateView(TreasurerRequiredMixin, View):
     """Request a move of location and/or owning fund. A fund change is an
     accounting event, so it waits for approval before it posts."""
+    right = "manage_assets"
     def post(self, request, pk):
         from departments.models import Department
         from .models import AssetTransfer, Location
@@ -663,6 +675,7 @@ class AssetTransferCreateView(TreasurerRequiredMixin, View):
 class AssetTransferDecideView(TreasurerRequiredMixin, View):
     """Approve or reject a transfer. Approving is what actually moves the asset,
     and posts the inter-fund equity move when the owning fund changes."""
+    right = "manage_assets"
     def post(self, request, pk):
         from django.db import transaction as db_tx
         from django.utils import timezone
@@ -773,6 +786,7 @@ class AssetImportView(TreasurerRequiredMixin, View):
     checked and shown back for confirmation. Every asset imported gets an
     acquisition record, so the register still knows where each one came from.
     """
+    right = "manage_assets"
     HEADERS = {
         "name": ["name", "asset", "description", "item", "particulars"],
         "category": ["category", "class", "type"],

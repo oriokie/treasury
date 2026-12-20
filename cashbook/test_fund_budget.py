@@ -91,5 +91,5 @@ class FundBudgetTests(TestCase):
         self.assertEqual(self.camp.year_goal, Decimal("600000"))
 
     def test_link_on_fund_report(self):
-        b = self.c.get(f"/reports/fund/{self.camp.id}/").content.decode()
+        b = self.c.get(f"/reports/fund/{self.camp.id}/", follow=True).content.decode()
         self.assertIn("Budget &amp; goals", b)

@@ -74,17 +74,22 @@ class ReportPagesRenderTests(ReportDataMixin, TestCase):
                 url = reverse(name)
             except Exception:
                 continue  # route not present in this build
-            resp = self.client.get(url + f"?period=ANNUAL&year={yr}")
+            # a retired page redirects to its registry report: follow it
+            resp = self.client.get(url + f"?period=ANNUAL&year={yr}", follow=True)
             if resp.status_code != 200:
                 failures.append((name, resp.status_code))
         self.assertEqual(failures, [], f"reports not returning 200: {failures}")
 
     def test_fund_ledger_renders(self):
-        r = self.client.get(reverse("report_fund", args=[self.local.pk]))
+        r = self.client.get(reverse("report_fund", args=[self.local.pk]), follow=True)
         self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.redirect_chain[-1][0],
+                         reverse("engine_report", args=["fund_ledger_v2"])
+                         + f"?fund={self.local.pk}")
 
     def test_member_statement_renders(self):
-        r = self.client.get(reverse("report_member", args=[self.member.pk]))
+        r = self.client.get(reverse("report_member", args=[self.member.pk]),
+                            follow=True)
         self.assertEqual(r.status_code, 200)
 
 
@@ -112,7 +117,7 @@ class ReportExportTests(ReportDataMixin, TestCase):
 class ReportAccessControlTests(ReportDataMixin, TestCase):
     def test_auditor_can_read_reports(self):
         self.client.force_login(self.auditor)
-        r = self.client.get(reverse("report_financial_position"))
+        r = self.client.get(reverse("report_financial_position"), follow=True)
         self.assertEqual(r.status_code, 200)
 
     def test_anonymous_redirected_to_login(self):
@@ -128,15 +133,18 @@ class ReportFigureTests(ReportDataMixin, TestCase):
 
     def test_ie_income_is_local_only(self):
         yr = dt.date.today().year
-        r = self.client.get(reverse("report_ie") + f"?period=ANNUAL&year={yr}")
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(yr, 1, 1), dt.date(yr, 12, 31))
         # local income 500; trust 2500 excluded from income
-        self.assertEqual(r.context["income"], Decimal("500"))
-        self.assertEqual(r.context["trust_collected"], Decimal("2500"))
-        self.assertEqual(r.context["expense"], Decimal("120"))
+        self.assertEqual(ctx["income"], Decimal("500"))
+        self.assertEqual(ctx["trust_collected"], Decimal("2500"))
+        self.assertEqual(ctx["expense"], Decimal("120"))
 
     def test_trust_report_to_remit(self):
-        r = self.client.get(reverse("report_trust"))
-        rows = {row["department"].id: row for row in r.context["rows"]}
+        from reports.services import balances
+        start, end = dt.date.today().replace(day=1), dt.date.today()
+        rows = {row["department"].id: row
+                for row in balances.trust_summary(start, end)}
         row = rows[self.trust.id]
         # the 2,500 is a raw BANK credit with no receipt issued yet, so it is
         # recognised as UNRECEIPTED trust (a separate liability), not yet due to
@@ -146,8 +154,8 @@ class ReportFigureTests(ReportDataMixin, TestCase):
         self.assertEqual(row["total_liability"], Decimal("2500"))
 
     def test_sofp_balances(self):
-        r = self.client.get(reverse("report_financial_position"))
-        self.assertTrue(r.context["balanced"])
+        from reports.registry_test_utils import position
+        self.assertTrue(position(self.treasurer)["balanced"])
 
 
 class RemittanceCalendarTests(TestCase):

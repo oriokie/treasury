@@ -24,8 +24,11 @@ class _Batch(RegistryCase, TestCase):
 class MonthlyTests(_Batch):
     def test_totals_equal_legacy(self):
         r = self.render("monthly_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_monthly"),
-                                 {"start": S, "end": E}).context
+        # what the retired page showed, from the services it called
+        rows = balances.department_summary(S_D, E_D)
+        trust_total, local_total = balances.receipts_by_type(rows)
+        legacy = {"rows": rows, "totals": balances.totals(rows),
+                  "trust_total": trust_total, "local_total": local_total}
         table = self.section(r, "fund_summary_table")
         for k in ("opening", "receipts", "expenses", "closing"):
             self.assertEqual(table.total.cells[k], legacy["totals"][k])
@@ -47,8 +50,7 @@ class MonthlyTests(_Batch):
 class OfferingSummaryTests(_Batch):
     def test_totals_equal_legacy(self):
         r = self.render("offering_summary_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_offering"),
-                                 {"start": S, "end": E}).context
+        legacy = balances.offering_summary(S_D, E_D)   # the retired page's data
         sec = r.sections[0]
         self.assertEqual(sec.total.cells["total"],
                          sum(x["total"] for x in legacy["rows"].values()))
@@ -64,8 +66,8 @@ class OfferingSummaryTests(_Batch):
 class GivingByGroupTests(_Batch):
     def test_totals_equal_legacy(self):
         r = self.render("giving_by_group_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_by_group"),
-                                 {"start": S, "end": E}).context
+        rows, grand = balances.group_giving_rows(balances.giving_by_group(S_D, E_D))
+        legacy = {"rows": rows, "grand_total": grand}   # the retired page's data
         sec = r.sections[0]
         self.assertEqual(sec.total.cells["total"], legacy["grand_total"])
         self.assertEqual([x.cells["group"] for x in sec.rows],
@@ -102,8 +104,7 @@ class TrustMonthlyTests(_Batch):
 class CollectionsDetailTests(_Batch):
     def test_totals_equal_legacy(self):
         r = self.render("collections_detail_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_collections_detail"),
-                                 {"start": S, "end": E}).context["d"]
+        legacy = monthly.collections_detail(S_D, E_D)   # the retired page's data
         sec = self.section(r, "collections_by_fund")
         self.assertEqual(sec.total.cells["amount"], legacy["tot_collections"])
         self.assertEqual(sec.total.cells["n"], legacy["n_receipts"])
@@ -130,9 +131,6 @@ class EnvelopeSabbathTests(_Batch):
         self.assertEqual(len(sec.rows), len(legacy["rows"]))
         self.assertEqual(self.kv(self.section(r, "sabbath_totals"))["Trust funds"],
                          legacy["trust_total"])
-        page = self.client.get(reverse("report_envelope_sabbath"),
-                               {"date": "2026-03-07"}).context["d"]
-        self.assertEqual(page["grand_total"], legacy["grand_total"])
 
     def test_page_and_xlsx(self):
         self.assertPageRenders("envelope_sabbath_v2", date="2026-03-07")
@@ -144,8 +142,14 @@ class EnvelopeSabbathTests(_Batch):
 class PastorTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("pastor_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_pastor"),
-                                 {"start": S, "end": E}).context
+        from reports.services.member_giving import active_member_count, giver_count
+        legacy = {   # what the retired page showed, from the services it called
+            "tithe": balances.tithe_total(S_D, E_D),
+            "by_group": balances.giving_by_group(S_D, E_D),
+            "by_channel": balances.income_by_channel(S_D, E_D),
+            "total_income": balances.totals(balances.department_summary(S_D, E_D)),
+            "active_members": active_member_count(),
+            "givers": giver_count(S_D, E_D)}
         head = self.kv(self.section(r, "pastor_headline"))
         self.assertEqual(head["Total giving"], legacy["total_income"]["receipts"])
         self.assertEqual(head["Tithe"], legacy["tithe"])

@@ -239,18 +239,16 @@ class LedgerIntegrityTests(FinancialFixture):
 class FinancialPositionTests(FinancialFixture):
 
     def _ctx(self, as_of="2026-12-31"):
-        from django.test import RequestFactory
-        from reports.views import FinancialPositionView
-        req = RequestFactory().get(f"/reports/financial-position/?as_of={as_of}")
-        req.user = self.user
-        resp = FinancialPositionView.as_view()(req)
-        return resp.context_data
+        from reports.registry_test_utils import position
+        return position(self.user, as_of=as_of)
 
     def test_assets_equal_liabilities_plus_net_assets(self):
         c = self._ctx()
+        liab_and_na = c["total_liabilities"] + c["net_assets"]
         self.assertEqual(
-            c["total_assets"], c["total_liab_and_na"],
-            f"Assets {c['total_assets']} != Liab+NA {c['total_liab_and_na']}")
+            c["total_assets"], liab_and_na,
+            f"Assets {c['total_assets']} != Liab+NA {liab_and_na}")
+        self.assertTrue(c["balanced"])
 
     def test_trust_payable_equals_unremitted_tithe(self):
         # 50,000 tithe − 40,000 remitted = 10,000 still payable to the field
@@ -269,21 +267,16 @@ class FinancialPositionTests(FinancialFixture):
 class CashFlowTests(FinancialFixture):
 
     def _ctx(self, start="2026-01-01", end="2026-12-31"):
-        from django.test import RequestFactory
-        from reports.views import StatementOfCashFlowsView
-        req = RequestFactory().get(
-            f"/reports/cash-flows/?start={start}&end={end}")
-        req.user = self.user
-        resp = StatementOfCashFlowsView.as_view()(req)
-        return resp.context_data
+        from reports.registry_test_utils import cash_flows
+        return cash_flows(self.user, start=start, end=end)
 
     def test_opening_plus_net_change_equals_closing(self):
         c = self._ctx()
         self.assertEqual(
-            c["cash_open"] + c["net_change"], c["cash_close"],
-            f"open {c['cash_open']} + change {c['net_change']} "
-            f"!= close {c['cash_close']}")
-        self.assertEqual(c["cash_end_calc"], c["cash_close"])
+            c["opening"] + c["net_change"], c["closing"],
+            f"open {c['opening']} + change {c['net_change']} "
+            f"!= close {c['closing']}")
+        self.assertTrue(c["ties"])
 
     def test_net_change_equals_receipts_less_payments(self):
         c = self._ctx()
@@ -294,13 +287,13 @@ class CashFlowTests(FinancialFixture):
     def test_categories_sum_to_net_change(self):
         c = self._ctx()
         self.assertEqual(
-            c["net_operating"] + c["net_investing"] + c["net_financing"],
+            c["operating"] + c["investing"] + c["financing"],
             c["net_change"])
 
     def test_capital_is_investing_not_operating(self):
         c = self._ctx()
         self.assertEqual(c["capital"], D("9000"))
-        self.assertEqual(c["net_investing"], D("-9000"))
+        self.assertEqual(c["investing"], D("-9000"))
 
 
 # ===========================================================================

@@ -1,0 +1,8 @@
+<div class="wf-row">
+  <a class="btn btn-ghost btn-sm" href="{% url 'budget' %}?year={{ next_year }}">{{ next_year }} budget</a>
+  {% if is_treasurer and not next_approved %}
+  <form method="post" action="{% url 'report_budget_estimates' %}?year={{ year }}" onsubmit="return confirm('Copy every {{ year }} budget line into {{ next_year }} for funds that have none yet?');">{% csrf_token %}
+    <input type="hidden" name="year" value="{{ year }}">
+    <button name="action" value="start_next" class="btn btn-sm btn-brass">Copy {{ year }} lines into {{ next_year }}</button></form>
+  {% elif next_approved %}<span class="help">The {{ next_year }} budget is approved; change it fund by fund so each change is recorded as a revision.</span>{% endif %}
+</div>

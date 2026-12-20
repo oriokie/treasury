@@ -41,14 +41,14 @@ class FundLedgerBroughtForwardTests(TestCase):
 
     def test_fund_ledger_shows_true_opening_not_zero(self):
         c = Client(); c.force_login(self.tr)
-        r = c.get(f"/reports/fund/{self.d.id}/?start=2026-06-01&end=2026-06-30")
+        r = c.get(f"/reports/fund/{self.d.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         self.assertEqual(r.status_code, 200)
         b = r.content.decode()
         self.assertIn("4,000.00", b)  # opening, not 0.00
 
     def test_closing_carries_from_true_opening(self):
         c = Client(); c.force_login(self.tr)
-        r = c.get(f"/reports/fund/{self.d.id}/?start=2026-06-01&end=2026-06-30")
+        r = c.get(f"/reports/fund/{self.d.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         b = r.content.decode()
         # 4000 opening + 2000 June receipts = 6000 closing
         self.assertIn("6,000.00", b)
@@ -77,7 +77,7 @@ class SubAccountBroughtForwardAndCollectionOnlyTests(TestCase):
 
     def test_subaccount_opening_is_brought_forward(self):
         c = Client(); c.force_login(self.tr)
-        r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30")
+        r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         b = r.content.decode()
         # sub opening = 500 founding + 1000 prior receipts = 1500
         self.assertIn("1,500.00", b)
@@ -98,7 +98,7 @@ class CollectionOnlyPaymentsColumnTests(TestCase):
 
     def test_payments_column_hidden_when_all_collection_only(self):
         c = Client(); c.force_login(self.tr)
-        r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30")
+        r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         b = r.content.decode()
         self.assertNotIn(">Payments</th>", b)
 
@@ -106,13 +106,13 @@ class CollectionOnlyPaymentsColumnTests(TestCase):
         Department.objects.create(name="NormalSub", fund_type="LOCAL",
             category="DEVELOPMENT", parent=self.parent, collection_only=False)
         c = Client(); c.force_login(self.tr)
-        r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30")
+        r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         b = r.content.decode()
         self.assertIn(">Payments</th>", b)
 
     def test_xlsx_export_respects_flag(self):
         c = Client(); c.force_login(self.tr)
         r = c.get(f"/reports/fund/{self.parent.id}/?export=subgroups&"
-                  "start=2026-06-01&end=2026-06-30")
+                  "start=2026-06-01&end=2026-06-30", follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertIn("spreadsheet", r["Content-Type"])

@@ -791,5 +791,5 @@ class AuditTrailTests(_Seed):
         self.assertIn(EnvelopeBatch.Status.POSTED, statuses)
 
     def test_batch_appears_in_audit_log_report(self):
-        from reports.views import AuditLogView
-        self.assertIn("Envelope batch", AuditLogView()._models())
+        from reports.services.audit_trail import audit_models
+        self.assertIn("Envelope batch", audit_models())

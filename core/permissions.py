@@ -11,9 +11,21 @@ class RoleRequiredMixin(LoginRequiredMixin, UserPassesTestMixin):
 
     allow_check = staticmethod(lambda u: u.is_authenticated)
     permission_message = "You don't have permission to do that."
+    #: The right (core.rights) that also opens this view. The role check still
+    #: admits everyone it always did; the right lets a profile grant the same
+    #: page to someone whose role alone would be turned away, e.g. an auditor
+    #: given "Record giving". Without it the right was a label on /profiles/
+    #: that changed nothing.
+    right = None
 
     def test_func(self):
-        return self.allow_check(self.request.user)
+        user = self.request.user
+        if self.allow_check(user):
+            return True
+        if self.right:
+            from .rights import has_right
+            return has_right(user, self.right)
+        return False
 
     def handle_no_permission(self):
         if self.request.user.is_authenticated:

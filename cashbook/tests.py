@@ -293,9 +293,8 @@ class AccrualOverlayTests(TestCase):
             amount=5000, department=self.fund, category="MATERIALS", recorded_by=self.u)
         Accrual.objects.create(date=dt.date.today(), description="util",
             amount=3000, department=self.fund, category="UTILITIES", recorded_by=self.u)
-        r = self.client.get(reverse("report_financial_position"))
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.context["balanced"])
+        from reports.registry_test_utils import position
+        self.assertTrue(position(self.u)["balanced"])
 
 
 class AttachmentTests(TestCase):

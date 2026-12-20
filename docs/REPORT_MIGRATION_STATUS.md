@@ -23,16 +23,16 @@ drill-down, filters, permissions and a dependency map.
 | **Statement of Fund Balances** | `fund_balances_v2` | total == total closing cash; from `fund_summary` (Phase 7) |
 | **Budget vs Actual** | `budget_vs_actual_v2` | totals equal the canonical `budget_vs_actual` service the legacy view uses (Phase 7) |
 | **Reporting Consistency Audit** | `consistency_audit` | new cross-report reconciliation (Phase 7) |
-| **Collections Summary** | `collections_summary_v2` | reads `collections_summary_monthly`, the same credit/expense basis as the legacy `/reports/collections-summary/`; totals proven equal in `reports/test_registry_collection_reports.py`. Legacy page kept (parallel run) |
-| **Envelope Offering Summary** | `envelope_summary_v2` | reads the new `envelope_offering_summary` metric (`reports.services.envelope_reports.offering_summary_for_period`): a whole month uses the month's Saturdays, any other range every Sabbath its weeks touch — as the legacy `/reports/envelopes/summary/`. Legacy page kept (parallel run). The pending-remittance picker and the signed Excel workbook are on the registry version too, from the shared `reports/services/envelope_summary.py` (the Excel download is byte-for-byte the same cells as the legacy page's) |
+| **Collections Summary** | `collections_summary_v2` | reads `collections_summary_monthly`, the same credit/expense basis as the legacy `/reports/collections-summary/`; totals proven equal in `reports/test_registry_collection_reports.py`. Legacy page retired (redirects here) |
+| **Envelope Offering Summary** | `envelope_summary_v2` | reads the new `envelope_offering_summary` metric (`reports.services.envelope_reports.offering_summary_for_period`): a whole month uses the month's Saturdays, any other range every Sabbath its weeks touch — as the legacy `/reports/envelopes/summary/`. Legacy page retired (redirects here). The pending-remittance picker and the signed Excel workbook are on the registry version too, from the shared `reports/services/envelope_summary.py` (the Excel download is byte-for-byte the same cells as the legacy page's) |
 
 Demonstrations: `fund_overview`, `board_pack_demo` (component-library demos).
 
 ### 1a. The remaining `reports/urls.py` reports (Dec 2026)
 
 Every remaining report page in `reports/urls.py` now has a registry version
-under `/reports/r/<key>/`. The legacy pages are **kept, with their URLs
-unchanged**. Each registry version reads its figures only through
+under `/reports/r/<key>/`. The legacy pages have since been **retired**: their
+URLs redirect to these reports (section 3). Each registry version reads its figures only through
 `ReportContext.metric(...)`, and every metric forwards to the **same service
 function the legacy page calls**. Where a legacy view computed something
 inline, that code was moved verbatim into a service, and the legacy view now
@@ -40,7 +40,8 @@ calls that service too (listed under *Moved* below). No financial calculation
 was changed.
 
 Equivalence is proven per report in a batch test module. Each test renders
-the registry report and the legacy page for the same dates and filters, and
+the registry report and reads the service the legacy page called (before
+retirement: the legacy page itself) for the same dates and filters, and
 asserts the totals (and row counts where useful) are equal. Each test also
 renders the HTML page and downloads the `.xlsx`, opening it with openpyxl to
 check the sheet names, header row and bold total row.
@@ -122,7 +123,8 @@ summaries (legacy and registry) count **unconfirmed** credits in income, which
 is the legacy basis. Most other reports count confirmed credits only. This was
 left as it is on purpose, and the treasurer should decide whether it is wanted.
 
-**Kept on the legacy pages only** (actions and forms, not reports): the
+**Kept as pages** (actions and forms, not reports; several are also linked
+from the registry report's action panel, see section 3): the
 remit-trust action form, remittance batches and the remittance calendar, the
 deadline countdown on the remittance dashboard, the bank opening-balance form,
 the development-group builder, the email-all and thank-you SMS actions, the
@@ -190,42 +192,103 @@ inconsistency, not a definitional drift.
 
 ---
 
-## 3. Legacy retirement plan
+## 3. Legacy retirement (done, Dec 2026)
 
-**Principle (unchanged from the phase brief):** retire a legacy implementation
-only after functional equivalence is proven, and preserve existing URLs,
-permissions and export behaviour throughout.
+Every migrated legacy report page has been **retired**: its view and template
+are deleted and its URL redirects to the registry report.
 
-**Current stance — parallel run, nothing deleted yet.** The engine reports run
-alongside the legacy views. The legacy URLs (`/reports/income-statement/`,
-`/reports/cash-flows/`, `/ledger/trial-balance/`, the Monthly/Board report, etc.)
-are **untouched**, so no user-facing behaviour or scripted export has changed.
-This is deliberate: the migrated reports have proven *figure* equivalence, but
-their on-screen HTML and their CSV/Excel byte-layout differ from the legacy
-templates, and a church may rely on the exact legacy layout. Swapping the URLs
-before the treasurer has validated the new presentation would be premature.
+**How a retired URL behaves.** `reports/legacy_redirects.py::retired(key, …)`
+keeps each old path *and its URL name*, and answers with a 302 to
+`/reports/r/<key>/`. It keeps the query string, so bookmarks, emailed links and
+scripted exports carry on working. On the way it turns a path id into the
+registry filter (`/reports/fund/7/` → `?fund=7`), renames old query names, and
+maps old `?export=` values. `/reports/loans/` (the old loan hub) redirects to
+the Loans group on `/reports/#loans`.
 
-**Retirement sequence (for a later, deliberate step):**
+**Links inside the app skip the hop.** `report_url(name, *args, **query)` (and
+the `{% report_url %}` template tag) turns a retired URL name straight into its
+engine URL. It is used by the sidebar, the dashboard, fund and member links,
+global search, the assistant's answers, drilldown links in registry tables, and
+the redirects after a form is posted. A name that was never retired reverses as
+usual.
 
-1. **Adopt** each engine report as the primary link in the reports index (done
-   for the migrated statements — the index now links them).
-2. **Observe** a review period where treasurers use the engine reports and
-   confirm the presentation and exports meet their needs.
-3. **Redirect** the legacy URL to the engine report via a thin adapter (keeping
-   the URL name so templates/bookmarks keep working), once the church signs off.
-4. **Delete** the superseded view + template, recording it in the "retired"
-   table below.
+**Pages kept, and why.** These are working documents or forms rather than
+reports, so they stay pages:
 
-No legacy report has been deleted in Phase 7 — the retirement is staged behind
-human validation by design.
+| Page | Why it stays |
+|---|---|
+| Budget document (`budget_document`) | the board's formal budget, with introduction, approval block, charts and Word export |
+| Budget review (`budget_review`) | review notes and recommendations, with Word export |
+| Remittance dashboard | the remitting workflow (batches, payments, deadlines) |
+| Board report classic + board settings | the editable board pack and its settings |
+| Development-group builder, unassigned queue, e-mail all | data entry for groups |
+| Historical year manager | importing pre-system yearly figures |
+
+The registry reports `budget_document_v2`, `budget_review_v2` and
+`trial_balance_v2` are left off the menu because those pages (or the General
+ledger's trial balance) are the fuller version (`reports/catalogue.py::NOT_LISTED`).
+
+**What the old pages did that the registry now does too.** Retirement waited on
+these, so no reader loses anything:
+
+* **Action panels.** A report can carry an `actions_template`: a panel of the
+  page's buttons and forms rendered above the figures
+  (`templates/reports/actions/*.html`, context from `reports/report_actions.py`).
+  These cover remittance payment, trust remittance, development-group
+  SMS/e-mail and member assignment, fund budget/thank-you SMS/giving by member,
+  budget estimates "start next year", the annual-report historical import, and
+  the bank position's opening-balance prompt.
+* **Accounting presentation.** `Report(accounting=True)` shows negatives in
+  brackets (`money_acct`) as the statements did.
+* **The full Statement of Financial Position.** `financial_position_v2` is now
+  the statement itself: assets with property at net book value, trust payable
+  split into receipted and not yet receipted, loans split current/long-term,
+  payables and accruals, and the "Financed by" funds section. `?as_of=` still
+  works. The note explains each part and says whether the statement balances.
+* **Income statement memo and bridge.** After net assets carried forward,
+  `IncomeExpenditureStatementSection` lists the non-cash items (depreciation,
+  assets donated, disposal gains/losses), then bridges to total net assets per
+  the Statement of Financial Position. A difference is shown as "Not accounted
+  for — investigate".
+* **Drilldowns.** Key-value statement lines can link to the entries behind
+  them (`MetricTable(links=…)`). The cash income & expenditure lines and the
+  monthly summary's receipts and expenses open the drilldown, as before.
+* **Bank position.** The bank figure is labelled with where it came from (live
+  feed, register or statement), and the page says plainly when there is no bank
+  balance to compare against.
+* **Forecast chart.** The cash forecast keeps its projected-position chart.
+* **Period shortcuts.** The engine filter bar has This month / This quarter /
+  This year.
+* **Downloads need the right.** `?export=` on an engine report requires the
+  `export_reports` right, and the download links are hidden without it.
 
 ### Retired reports
+
+Every report in section 1a is retired in the way described above. Removed
+earlier:
 
 | Report | Legacy view | Retired in | Replaced by |
 |---|---|---|---|
 | Monthly Treasurer's Report (`/reports/board/`, Excel + Word exports) | `MonthlyTreasurerReportView`, `MonthlyReportExcelView`, `MonthlyReportWordView`, `reports/services/treasurer.py` | Dec 2026 | `treasurer_report` (Treasurer's Report) |
 | Tithe report (`/reports/tithe/`) | `TitheReportView` | Dec 2026 | the `tithe` metric; Collections detail by fund |
 | Accounts by month (`/reports/accounts-monthly/`) | `MonthlyAccountsView`, `monthly.collections_by_account` / `expenses_by_account` | Dec 2026 | — (removed at the church's request) |
+
+Tests that read a retired page's context now read the same figures from the
+service it called, or from the registry report through
+`reports/registry_test_utils.py` (`position()`, `income_statement()`,
+`cash_flows()`, `report_lines()`).
+
+### The reports menu
+
+`reports/catalogue.py` is the single list behind `/reports/` and the sidebar's
+Reports group. Groups: Treasurer's cycle, Giving & members, Trust &
+remittance, Financial statements, Budget, Cash & bank, Loans, General ledger,
+Oversight & audit, Benevolent, Tools. Each entry says what it is for. An entry
+shows only when the reader may open it: its `need` (treasurer, the
+development-groups setting, or a right) and the registry report's own
+permission check both have to pass. The sidebar shows the twelve reports in
+`SIDEBAR`, then "All reports" and the library. `/reports/` has a search box
+(press "/"), group chips and starred reports.
 
 ---
 

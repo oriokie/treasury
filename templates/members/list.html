@@ -97,7 +97,7 @@ answer, and answering it meant opening every member in turn.{% endcomment %}
           a dash: it is a fact about them, not a missing value.{% endcomment %}
           <td class="muted">{% if m.last_gift %}{{ m.last_gift|date:"d M Y" }}{% else %}Never{% endif %}</td>
           <td><span class="pill {% if m.source == 'AUTO_BANK' %}pill-amber{% else %}pill-grey{% endif %}">{{ m.get_source_display }}</span></td>
-          <td class="num"><a class="link" href="{% url 'report_member' m.id %}">Statement</a></td>
+          <td class="num"><a class="link" href="{% report_url 'report_member' m.id %}">Statement</a></td>
         </tr>
       {% empty %}<tr><td colspan="10" class="empty"><div class="big">☺</div>No members match this filter.</td></tr>{% endfor %}
       </tbody>

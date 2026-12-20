@@ -87,11 +87,13 @@ class DatedInterestTests(TestCase):
         own — this is the assertion that says the fix reached the report."""
         self.client.force_login(self.tr)
         url = reverse("report_loan_liability")
-        r = self.client.get(f"{url}?as_of={self.half.isoformat()}")
+        r = self.client.get(f"{url}?as_of={self.half.isoformat()}", follow=True)
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.context["total_interest"], Decimal("13150.68"))
-        self.assertEqual(r.context["total"], Decimal("113150.68"))
+        total = r.context["rendered"].sections[0].total.cells
+        self.assertEqual(total["outstanding_interest"], Decimal("13150.68"))
+        self.assertEqual(total["total_outstanding"], Decimal("113150.68"))
         csv = self.client.get(
-            f"{url}?as_of={self.half.isoformat()}&export=csv").content.decode()
+            f"{url}?as_of={self.half.isoformat()}&export=csv",
+            follow=True).content.decode()
         self.assertIn("13150.68", csv)
         self.assertNotIn("26301.37", csv)

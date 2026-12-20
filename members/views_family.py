@@ -44,6 +44,7 @@ class HouseholdDetailView(ReadAccessMixin, TemplateView):
 class MemberHouseholdView(DataEntryRequiredMixin, View):
     """Put a member in a household, start a new one with them, or take them
     out. Only the link changes; their giving stays theirs."""
+    right = "manage_members"
 
     def post(self, request, pk):
         member = get_object_or_404(Member, pk=pk)

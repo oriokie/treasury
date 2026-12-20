@@ -19,12 +19,12 @@
     <div class="rpt-actions no-print">
       <a class="btn btn-sm" href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}">✨ Ask AI</a>
       <span class="export-seg">
-        <span class="seg-lbl">Export</span>
+        {% if can.export_reports %}<span class="seg-lbl">Export</span>
         <a href="?{{ querystring }}&export=csv" title="Download as CSV">CSV</a>
         <a href="?{{ querystring }}&export=xlsx" title="Download as Excel">Excel</a>
         <a href="?{{ querystring }}&export=pdf" title="Download as PDF">PDF</a>
         <a href="?{{ querystring }}&export=docx" title="Download as Word">Word</a>
-        {% for key, label in report.export_labels.items %}<a href="?{{ querystring }}&export={{ key }}" title="Download {{ label }}">{{ label }}</a>{% endfor %}
+        {% for key, label in report.export_labels.items %}<a href="?{{ querystring }}&export={{ key }}" title="Download {{ label }}">{{ label }}</a>{% endfor %}{% endif %}
         <button type="button" onclick="window.print()" title="Print this report">Print</button>
       </span>
     </div>
@@ -60,6 +60,13 @@
     {% endif %}
   {% endfor %}
   <button class="btn btn-sm">Apply</button>
+  {% if report.period_from_request and not report.resolve_period %}
+    <span class="period-presets" aria-label="Quick periods">
+      <button class="btn btn-xs btn-ghost" name="period" value="month">This month</button>
+      <button class="btn btn-xs btn-ghost" name="period" value="quarter">This quarter</button>
+      <button class="btn btn-xs btn-ghost" name="period" value="year">This year</button>
+    </span>
+  {% endif %}
 </form>
 <script>
 document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
@@ -73,6 +80,8 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
 });
 </script>
 {% endif %}{% endif %}
+
+{% if actions_html %}<div class="rpt-workflow no-print u-mb">{{ actions_html }}</div>{% endif %}
 
 <div class="engine-grid">
 {% for s in sections %}
@@ -97,7 +106,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
         <div class="stat {% cycle 'accent' 'brass' '' %}">
           <div class="lbl">{{ r.cells.label }}</div>
           {% with disp=r.cells|get_item:'display' %}
-          <div class="val mono">{% if disp %}{{ disp }}{% else %}<span class="ksh">{{ CURRENCY }}</span>{{ r.cells.value|money:0 }}{% endif %}</div>
+          <div class="val mono">{% if disp %}{{ disp }}{% else %}<span class="ksh">{{ CURRENCY }}</span>{% if report.accounting %}{{ r.cells.value|money_acct:0 }}{% else %}{{ r.cells.value|money:0 }}{% endif %}{% endif %}</div>
           {% endwith %}
           {% with sub=r.cells|get_item:'sub' %}{% if sub %}<div class="foot">{{ sub }}</div>{% endif %}{% endwith %}
         </div>{% endfor %}
@@ -127,7 +136,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
          requires and a single emphasis flag cannot express. {% endcomment %}
       <table class="ledger"><tbody>{% for r in s.rows %}<tr class="{% if r.emphasis %}row-emph{% endif %}{% if r.meta.level %} row-{{ r.meta.level }}{% endif %}">
         <td>{{ r.cells.label }}</td>
-        <td class="num mono {% if r.cells.value|is_negative %}neg{% endif %}">{% if r.meta.level == 'heading' %}&nbsp;{% elif r.meta.fmt == 'count' %}{{ r.cells.value }}{% else %}{{ r.cells.value|money }}{% endif %}</td>
+        <td class="num mono {% if r.cells.value|is_negative %}neg{% endif %}">{% if r.url %}<a class="drill" href="{{ r.url }}" title="See the entries behind this figure">{% endif %}{% if r.meta.level == 'heading' %}&nbsp;{% elif r.meta.fmt == 'count' %}{{ r.cells.value }}{% elif report.accounting %}{{ r.cells.value|money_acct }}{% else %}{{ r.cells.value|money }}{% endif %}{% if r.url %}</a>{% endif %}</td>
       </tr>{% endfor %}</tbody></table>
 
     {% elif s.is_empty %}
@@ -147,7 +156,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
             <td class="{% if c.numeric %}num mono{% endif %}{% if c.numeric and v|is_negative %} neg{% endif %}{% if v == None or v == '' %} cell-blank{% endif %}">
               {% if c.drilldown and r.url %}<a class="link" href="{{ r.url }}">{{ v }}</a>
               {% elif v == None or v == '' %}—
-              {% elif c.numeric %}{{ v|money }}
+              {% elif c.numeric %}{% if report.accounting %}{{ v|money_acct }}{% else %}{{ v|money }}{% endif %}
               {% else %}{{ v }}{% endif %}
             </td>
             {% endwith %}
@@ -157,7 +166,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
         {% if s.total %}<tfoot><tr class="row-emph{% if s.total.meta.level %} row-{{ s.total.meta.level }}{% endif %}">
           {% for c in s.columns %}{% with v=s.total.cells|get_item:c.key %}
           <td class="{% if c.numeric %}num mono{% endif %}{% if c.numeric and v|is_negative %} neg{% endif %}">
-            {% if v == None or v == '' %}{% elif c.numeric %}{{ v|money }}{% else %}{{ v }}{% endif %}
+            {% if v == None or v == '' %}{% elif c.numeric %}{% if report.accounting %}{{ v|money_acct }}{% else %}{{ v|money }}{% endif %}{% else %}{{ v }}{% endif %}
           </td>{% endwith %}{% endfor %}
         </tr></tfoot>{% endif %}
       </table></div>

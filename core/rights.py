@@ -96,6 +96,88 @@ RIGHTS = [
 RIGHT_KEYS = [r[0] for r in RIGHTS]
 RIGHT_LABELS = {r[0]: r[1] for r in RIGHTS}
 
+#: What each right actually opens or changes, shown on the profile editor and
+#: the rights matrix. core/test_rights_enforced.py checks that every right is
+#: checked somewhere in the code, so this list cannot describe a dead switch.
+RIGHT_CONTROLS = {
+    "record_giving": "Cash entry: record and delete cash gifts.",
+    "count_envelopes": "Envelope ledgers, envelope batches (draft and submit) "
+                       "and cash-count sessions.",
+    "import_statements": "Upload bank statements, import the M-Pesa register "
+                         "and giving-queue files.",
+    "allocate_transactions": "The giving review queue: allocate and resolve "
+                             "transactions.",
+    "classify_debits": "Classify bank-statement debits as expenses or "
+                       "transfers.",
+    "record_expenses": "Record, edit and import expenses; payables, accruals, "
+                       "prepayments, recurring bills and petty cash.",
+    "manage_members": "Add, edit, merge, import members and their households.",
+    "manage_campaigns": "Giving campaigns and pledge campaigns: create, import, "
+                        "delete.",
+    "allocate_dev_offering": "Allocate unassigned development offering to "
+                             "groups.",
+    "manage_advances": "Staff advances: issue, top up and settle.",
+    "build_dev_groups": "The balanced development-group builder.",
+    "approve_expenses": "Approve or reject expenses (single and bulk).",
+    "second_approve": "Co-approve an expense above the dual-approval "
+                      "threshold.",
+    "mark_paid": "Mark approved expenses paid (single and bulk).",
+    "reverse_transactions": "Reverse giving transactions (single and bulk) "
+                            "and fund transfers.",
+    "manage_remittance": "Remit trust funds; create, approve and pay "
+                         "remittance batches; the remittance calendar.",
+    "manage_transfers": "Make and edit fund transfers.",
+    "view_loans": "The loans register, lenders and loan reports.",
+    "manage_loans": "Record loans, receipts and repayments; manage lenders.",
+    "convert_loans": "Convert a loan to a donation or write it off.",
+    "view_liabilities": "The liability register.",
+    "manage_liabilities": "Record liability transactions.",
+    "view_payments": "The payment register and its reports.",
+    "manage_payments": "Create and issue cheques and other payment "
+                       "instruments.",
+    "approve_payments": "Approve payment instruments.",
+    "clear_payments": "Mark payment instruments cleared.",
+    "void_payments": "Void, cancel or reverse payment instruments.",
+    "view_benevolent": "Benevolent schemes, memberships, cases and reports.",
+    "manage_benevolent": "All day-to-day benevolent work (registration, cases "
+                         "and finance together).",
+    "benevolent_register_members": "Benevolent: enrol, admit, transfer and "
+                                   "reinstate members.",
+    "benevolent_manage_cases": "Benevolent: raise, submit and assess cases; "
+                               "case documents.",
+    "benevolent_manage_finance": "Benevolent: contributions, fees, "
+                                 "adjustments and refunds.",
+    "approve_benevolent": "Benevolent: authorise or refuse a case.",
+    "benevolent_committee": "Benevolent: sit on the committee and vote on "
+                            "cases.",
+    "lock_periods": "Period locks & controls: lock and unlock months.",
+    "manage_funds": "Create, edit, import, consolidate, close and reopen funds.",
+    "manage_budgets": "Fund budgets, budget lines and budget proposals.",
+    "manage_rules": "Allocation rules and allocation settings.",
+    "manage_assets": "The asset register: add, edit, dispose, transfer, "
+                     "depreciate.",
+    "manage_vendors": "The supplier register: add, edit, archive, merge.",
+    "manage_vendor_bank_details": "Change a supplier's bank or M-Pesa payment "
+                                  "details.",
+    "manage_channels": "Settings & setup, including SMS and channels.",
+    "manage_profiles": "Users & roles and Profiles & rights.",
+    "manage_benevolent_schemes": "Benevolent: create schemes and publish "
+                                 "policies.",
+    "manage_benevolent_settings": "Benevolent: settings, profiles and "
+                                  "automation.",
+    "view_reports": "The reports menu and every general report.",
+    "export_reports": "Download reports as Excel, CSV, PDF or Word. Without "
+                      "it, reports are on screen only.",
+    "view_audit": "The audit log report.",
+    "download_backup": "Download the full backup and data export.",
+    "view_fund_budget": "A fund's budget & goals page.",
+    "view_executive_dashboard": "The executive overview.",
+    "view_member_phone_full": "Member phone numbers in full; otherwise masked.",
+    "view_giver_identity": "Givers' names on leader pages; otherwise "
+                           "\"Giver (hidden)\".",
+    "view_member_statements": "The member giving statement report.",
+}
+
 
 def grouped_rights():
     """[(group, [(key, label), ...]), ...] preserving catalogue order."""
@@ -130,7 +212,9 @@ _REPORTS = {"view_reports", "export_reports"}
 
 GROUP_RIGHTS = {
     roles.TREASURER: set(_ALL),                                   # everything
-    roles.ASSISTANT: _DATA_ENTRY | _REPORTS | _SENSITIVE,         # entry + sees identities
+    # view_audit keeps the audit log open to assistants, as it always was,
+    # now that the log checks the right
+    roles.ASSISTANT: _DATA_ENTRY | _REPORTS | _SENSITIVE | {"view_audit"},
     roles.AUDITOR:   _REPORTS | {"view_audit", "download_backup", "view_loans",
                                  "view_liabilities", "view_payments",
                                  "view_benevolent"} | _SENSITIVE,
@@ -201,6 +285,13 @@ def user_rights(user):
     except AttributeError:
         pass
     return set(granted)
+
+
+def role_defaults():
+    """[(role, set of rights)] a user on that role holds with no profile."""
+    return [(role, set(GROUP_RIGHTS[role])) for role in
+            (roles.TREASURER, roles.ASSISTANT, roles.AUDITOR, roles.LEADER,
+             roles.ELDER)]
 
 
 def has_right(user, key):

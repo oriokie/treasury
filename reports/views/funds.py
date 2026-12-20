@@ -16,120 +16,8 @@ import datetime as dt
 from core.models import SiteConfig
 from ..exports import xlsx_response
 from ._shared import PeriodMixin
+from reports.legacy_redirects import report_url
 
-
-class FundLedgerView(PeriodMixin, TemplateView):
-    template_name = "reports/fund_ledger.html"
-
-    def get(self, request, *args, **kwargs):
-        if request.GET.get("export") in ("xlsx", "csv", "subgroups", "subgroups-csv"):
-            return self._export(request, *args, **kwargs)
-        return super().get(request, *args, **kwargs)
-
-    def _export(self, request, *args, **kwargs):
-        from reports.exports import csv_response, xlsx_response
-        from core.models import SiteConfig
-        ctx = self.get_context_data(**kwargs)
-        dept = ctx["department"]
-        mode = request.GET.get("export")
-
-        # subgroup breakdown export (sub-accounts beneath this fund)
-        if mode in ("subgroups", "subgroups-csv"):
-            show_pay = ctx.get("sub_show_payments", True)
-            header = (["ID", "Subgroup", "Type", "Opening", "Receipts", "Payments", "Closing balance"]
-                      if show_pay else
-                      ["ID", "Subgroup", "Type", "Opening", "Receipts", "Closing balance"])
-            rows = []
-            for r in ctx["subgroups"]:
-                sub = r["sub"]
-                row = [sub.id, sub.name, "Trust" if sub.is_trust else "Local",
-                       float(r["opening"]), float(r["receipts"])]
-                if show_pay:
-                    row.append(float(r["payments"]))
-                row.append(float(r["closing"]))
-                rows.append(row)
-            for r in ctx.get("dev_rows", []):
-                g = r["group"]
-                row = [getattr(g, "id", ""), g.name, "Local", "", float(r["receipts"])]
-                if show_pay:
-                    row.append("")
-                row.append(float(r["receipts"]))
-                rows.append(row)
-            total_row = ["", "TOTAL", "", float(ctx["combined_opening"]), ""]
-            if show_pay:
-                total_row.append("")
-            total_row.append(float(ctx["subgroup_total"]))
-            rows.append(total_row)
-            fname = f"fund-{dept.slug or dept.id}-subgroups-{ctx['start']}-{ctx['end']}"
-            if mode == "subgroups-csv":
-                return csv_response(fname + ".csv", header, rows)
-            return xlsx_response(fname + ".xlsx", header, rows,
-                                 title=f"{dept.name} — sub-accounts ({ctx['start']} to {ctx['end']})",
-                                 church=SiteConfig.get().church_name)
-
-        header = ["ID", "Type", "Date", "Description", "Debit", "Credit", "Balance"]
-        rows = [["", "", "", "Opening balance", "", "", float(ctx["opening"])]]
-        for en in ctx["entries"]:
-            rows.append([en.get("ref_id", ""), en.get("src", ""),
-                         en["date"].isoformat(), en["desc"],
-                         float(en["debit"]) if en["debit"] else "",
-                         float(en["credit"]) if en["credit"] else "",
-                         float(en["balance"])])
-        rows.append(["", "", "", "Closing balance", "", "", float(ctx["closing"])])
-        fname = f"fund-{dept.slug or dept.id}-{ctx['start']}-{ctx['end']}"
-        if request.GET["export"] == "csv":
-            return csv_response(fname + ".csv", header, rows)
-        return xlsx_response(fname + ".xlsx", header, rows,
-                             title=f"{dept.name} ledger ({ctx['start']} to {ctx['end']})",
-                             church=SiteConfig.get().church_name)
-
-    def get_context_data(self, **kwargs):
-        from reports.services.fund_ledger import fund_ledger
-        ctx = super().get_context_data(**kwargs)
-        dept = get_object_or_404(Department, pk=kwargs["pk"])
-        # the calculation lives in reports.services.fund_ledger (the
-        # fund_ledger registry metric) — this view only presents it
-        ctx.update(fund_ledger(dept, ctx["start"], ctx["end"]))
-        return ctx
-
-class FundMembersView(PeriodMixin, TemplateView):
-    """Aggregated giving for a fund and all its sub-accounts, grouped by member,
-    so leaders/treasurers can see how much each person has given. Complements the
-    chronological fund ledger (which this links to and from)."""
-    template_name = "reports/fund_members.html"
-
-    def get(self, request, *args, **kwargs):
-        if request.GET.get("export") in ("xlsx", "csv"):
-            return self._export(request, *args, **kwargs)
-        return super().get(request, *args, **kwargs)
-
-    def _fund_ids(self, dept):
-        from reports.services.fund_ledger import fund_and_descendant_ids
-        return fund_and_descendant_ids(dept)
-
-    def get_context_data(self, **kwargs):
-        from reports.services.fund_ledger import fund_giving_by_member
-        ctx = super().get_context_data(**kwargs)
-        dept = get_object_or_404(Department, pk=kwargs["pk"])
-        ctx.update(fund_giving_by_member(dept, ctx["start"], ctx["end"]))
-        return ctx
-
-    def _export(self, request, *args, **kwargs):
-        from reports.exports import csv_response, xlsx_response
-        from core.models import SiteConfig
-        ctx = self.get_context_data(**kwargs)
-        dept = ctx["department"]
-        header = ["Member", "Gifts", "Total"]
-        rows = [[m["name"], m["n"], float(m["total"])] for m in ctx["members"]]
-        if ctx["anon_total"]:
-            rows.append(["(unnamed / loose)", ctx["anon_count"], float(ctx["anon_total"])])
-        rows.append(["TOTAL", "", float(ctx["grand_total"])])
-        fname = f"fund-{dept.slug or dept.id}-by-member-{ctx['start']}-{ctx['end']}"
-        if request.GET["export"] == "csv":
-            return csv_response(fname + ".csv", header, rows)
-        return xlsx_response(fname + ".xlsx", header, rows,
-                             title=f"{dept.name} — giving by member ({ctx['start']} to {ctx['end']})",
-                             church=SiteConfig.get().church_name)
 
 class FundThankSmsView(ReportAccessMixin, TemplateView):
     """Thank contributors to a fund (and its sub-accounts) for a period by SMS.
@@ -201,7 +89,7 @@ class FundThankSmsView(ReportAccessMixin, TemplateView):
         from core.services.sms import send_sms, sms_first_name, _format
         if not is_treasurer(request.user):
             messages.error(request, "Only a treasurer can send the thank-you messages.")
-            return redirect("report_fund", pk=kwargs["pk"])
+            return redirect(report_url("report_fund", kwargs["pk"]))
         dept = get_object_or_404(Department, pk=kwargs["pk"])
         start, end = self._period(request)
         template = request.POST.get("template") or self.DEFAULT_TEMPLATE
@@ -223,7 +111,7 @@ class FundThankSmsView(ReportAccessMixin, TemplateView):
         else:
             messages.error(request, "No messages were sent. "
                                     + ("Check SMS settings." if failed else "No recipients with a phone."))
-        return redirect(f"{reverse('report_fund', kwargs={'pk': dept.id})}?start={start}&end={end}")
+        return redirect(report_url("report_fund", dept.id, start=start, end=end))
 
 class BankOpeningBalanceView(TreasurerRequiredMixin, View):
     """Set the opening bank balance straight from the Bank Position page
@@ -241,44 +129,19 @@ class BankOpeningBalanceView(TreasurerRequiredMixin, View):
         except InvalidOperation:
             messages.error(request, "Enter the opening bank balance as a number, "
                                     "for example 125000 or 0.")
-            return redirect("report_bank_position")
+            return redirect(report_url("report_bank_position"))
         if not amount.is_finite():
             messages.error(request, "Enter the opening bank balance as a number, "
                                     "for example 125000 or 0.")
-            return redirect("report_bank_position")
+            return redirect(report_url("report_bank_position"))
         if amount.as_tuple().exponent < -2 or abs(amount) >= Decimal("1e12"):
             messages.error(request, "Enter the balance to at most two decimal places.")
-            return redirect("report_bank_position")
+            return redirect(report_url("report_bank_position"))
         cfg = SiteConfig.get()
         cfg.opening_bank_balance = amount
         cfg.opening_bank_balance_confirmed = True
         cfg.save()
         messages.success(request, f"Opening bank balance set to {amount:,.2f}. "
                                   "The system bank balance below now starts from it.")
-        return redirect("report_bank_position")
+        return redirect(report_url("report_bank_position"))
 
-
-class BankPositionView(ReportAccessMixin, TemplateView):
-    """Bank reconciliation: does the system's bank balance agree with the bank?
-
-    The system's bank position = opening bank balance + every confirmed BANK
-    credit − every confirmed BANK debit (expenses paid from the bank appear as
-    debit rows). The bank's own figure is the closing running balance of the most
-    recent imported statement. If the two differ, an entry is on the statement but
-    not in the app (or vice versa) — exactly the un-entered-entry case. We show the
-    gap and list the most likely culprits so the treasurer can chase them.
-    """
-    template_name = "reports/bank_position.html"
-
-    def get_context_data(self, **kwargs):
-        from decimal import Decimal
-        ctx = super().get_context_data(**kwargs)
-        # the calculation lives in reports.services.cash_reports
-        # .bank_position_report (the bank_position_report registry metric,
-        # built on balances.bank_position) — this view only presents it
-        from reports.services.cash_reports import bank_position_report
-        ctx.update(bank_position_report())
-        from core import roles
-        user = getattr(self.request, "user", None)
-        ctx["can_set_opening"] = bool(user and roles.is_treasurer(user))
-        return ctx

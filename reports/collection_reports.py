@@ -181,7 +181,7 @@ def _pending_choices():
     out = []
     for p in (RemittanceDeadline.objects.filter(remitted=False)
               .order_by("year", "period_month", "deadline")[:24]):
-        text = p.get_period_display()
+        text = p.label or p.get_period_display()
         if p.deadline:
             text += f" (due {p.deadline:%d %b %Y})"
         out.append((str(p.id), text))
@@ -307,6 +307,13 @@ def _monthly_headline(data, f):
             ("Closing balance", t["closing"], "grand")]
 
 
+def _monthly_links(ctx, f):
+    """Receipts and expenses open the entries behind them (the drilldown)."""
+    q = rc.period_query(ctx)
+    return {"Receipts": rc.url("report_drill", _args=["receipts"], **q),
+            "Expenses": rc.url("report_drill", _args=["expenses"], **q)}
+
+
 registry.register(Report(
     key="monthly_v2",
     title="Monthly fund summary",
@@ -319,6 +326,7 @@ registry.register(Report(
     sections=[
         MetricTable("monthly_headline", "Summary", "fund_summary",
                     kind="keyvalue", rows=_monthly_headline,
+                    links=_monthly_links,
                     layout=LayoutMeta(order=10, priority=90)),
         fund_summary_table(),
     ],

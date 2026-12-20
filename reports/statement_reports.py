@@ -24,7 +24,7 @@ registry.register(Report(
     description="One member's giving for the period by fund — the same "
                 "statement as the member page and the member portal.",
     category="Members",
-    permission=rc.can_view_reports,
+    permission=rc.can_view_member_statements,
     default_period=rc.month_to_date,
     filters=[rc.member_filter()],
     sections=[MetricTable(
@@ -65,7 +65,7 @@ registry.register(Report(
                 "rules and envelope batches, newest first, with the record's "
                 "reference and amount — the Audit Log on the report registry.",
     category="Control",
-    permission=rc.can_view_reports,
+    permission=rc.can_view_audit,
     default_period=rc.all_time,
     filters=[Filter("model", "Record type", kind="choice",
                     choices=_audit_model_choices),
@@ -80,7 +80,8 @@ registry.register(Report(
                  rc.Column("pk", "Record ID", fmt="id"),
                  rc.text("ref", "Reference"), rc.money("amount", "Amount"),
                  rc.text("type", "Change"), rc.text("user", "By"),
-                 rc.text("obj", "Detail")],
+                 # the detail opens the record itself, as the old log did
+                 rc.text("obj", "Detail", drilldown=True)],
         rows=lambda d, f: [{
             "when": timezone.localtime(r["when"]).strftime("%Y-%m-%d %H:%M:%S"),
             "model": r["model"], "pk": r["pk"] or "", "ref": r["ref"],
@@ -114,6 +115,7 @@ def _net_asset_lines(d):
 
 registry.register(Report(
     key="changes_net_assets_v2",
+    accounting=True,
     title="Statement of changes in net assets",
     description="How general funds, designated development funds and property "
                 "moved over the period: opening, surplus, capital, donated "

@@ -106,6 +106,7 @@ class CampaignDetailView(ReadAccessMixin, TemplateView):
 
 
 class CampaignCreateView(TreasurerRequiredMixin, View):
+    right = "manage_campaigns"
     def get(self, request, pk=None):
         obj = get_object_or_404(PledgeCampaign, pk=pk) if pk else None
         form = CampaignForm(instance=obj)
@@ -224,6 +225,7 @@ class PledgeDetailView(ReadAccessMixin, TemplateView):
 
 
 class PledgeCreateView(DataEntryRequiredMixin, View):
+    right = "manage_campaigns"
     def get(self, request, pk=None):
         obj = get_object_or_404(Pledge, pk=pk) if pk else None
         initial = {}
@@ -1173,6 +1175,7 @@ class PublicPledgeThanksView(View):
 # post to the ledger, so this is purely an informational bulk-entry convenience.
 
 class PledgeImportView(TreasurerRequiredMixin, View):
+    right = "manage_campaigns"
     template_name = "pledges/import.html"
     #: extra context for the review screen, so another view (the leader's
     #: fund-scoped importer) can reuse this one's parsing and review UI while
@@ -1588,6 +1591,7 @@ class PledgeMatchAliasDeleteView(DataEntryRequiredMixin, View):
 class PledgeDeleteView(TreasurerRequiredMixin, View):
     """Delete a pledge. Its payment *links* (PledgePayment) are removed, but the
     underlying contributions stay in the ledger — a pledge link carries no money."""
+    right = "manage_campaigns"
     def post(self, request, pk):
         p = get_object_or_404(Pledge, pk=pk)
         n = p.payments.count()
@@ -1608,6 +1612,7 @@ class PledgeDeleteView(TreasurerRequiredMixin, View):
 class CampaignDeleteView(TreasurerRequiredMixin, View):
     """Delete a pledge campaign. Only allowed when it has no pledges (remove or
     reassign those first), so a campaign with giving history can't vanish."""
+    right = "manage_campaigns"
     def post(self, request, pk):
         from .models import PledgeCampaign
         camp = get_object_or_404(PledgeCampaign, pk=pk)
@@ -1627,6 +1632,7 @@ class CampaignDeleteView(TreasurerRequiredMixin, View):
 # ===========================================================================
 class CampaignItemsView(TreasurerRequiredMixin, View):
     """Manage the item list, import a spreadsheet, and publish the share link."""
+    right = "manage_campaigns"
     template_name = "pledges/campaign_items.html"
 
     def get(self, request, pk):

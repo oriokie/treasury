@@ -178,21 +178,24 @@ class ReportingSuiteTests(TestCase):
 
     def test_pages_render(self):
         from django.urls import reverse
-        for name, q in [("report_daily", "?date=2026-05-30"),
-                        ("report_weekly", "?date=2026-05-30"),
-                        ("report_cash_flow", "?year=2026"),
-                        ("report_pastor", "?year=2026&month=5"),
-                        ("report_conference", "?year=2026&month=5"),
-                        ("report_index", "")]:
-            self.assertEqual(self.client.get(reverse(name) + q).status_code, 200, name)
+        for key, q in [("daily_v2", "?date=2026-05-30"),
+                       ("weekly_v2", "?date=2026-05-30"),
+                       ("cash_flow_monthly_v2", "?year=2026"),
+                       ("pastor_v2", "?year=2026&month=5"),
+                       ("conference_v2", "?year=2026&month=5")]:
+            url = reverse("engine_report", args=[key]) + q
+            self.assertEqual(self.client.get(url).status_code, 200, key)
+        self.assertEqual(self.client.get(reverse("report_index")).status_code, 200)
 
     def test_excel_and_csv_exports(self):
         from django.urls import reverse
-        xls = self.client.get(reverse("report_daily") + "?date=2026-05-30&export=xlsx")
+        xls = self.client.get(reverse("engine_report", args=["daily_v2"])
+                              + "?date=2026-05-30&export=xlsx")
         self.assertEqual(xls.status_code, 200)
         self.assertIn("spreadsheetml", xls["Content-Type"])
-        csvr = self.client.get(reverse("report_cash_flow") + "?year=2026&export=csv")
-        self.assertEqual(csvr["Content-Type"], "text/csv")
+        csvr = self.client.get(reverse("engine_report", args=["cash_flow_monthly_v2"])
+                               + "?year=2026&export=csv")
+        self.assertIn("text/csv", csvr["Content-Type"])
 
 
 class RecurrentCapitalTests(TestCase):
@@ -236,14 +239,16 @@ class RecurrentCapitalTests(TestCase):
     def test_income_statement_splits_recurrent_and_capital(self):
         from django.urls import reverse
         from decimal import Decimal
-        r = self.client.get(reverse("report_income_statement") + "?year=2026&month=5")
-        self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.context["total_income"], Decimal("100000"))
-        self.assertEqual(r.context["total_recurrent"], Decimal("20000"))
-        self.assertEqual(r.context["total_capital"], Decimal("70000"))
+        from reports.registry_test_utils import income_statement
+        self.assertEqual(self.client.get(reverse("engine_report", args=[
+            "income_statement_v2"]) + "?year=2026&month=5").status_code, 200)
+        ctx = income_statement(self.u, year="2026", month="5")
+        self.assertEqual(ctx["total_income"], Decimal("100000"))
+        self.assertEqual(ctx["total_recurrent"], Decimal("20000"))
+        self.assertEqual(ctx["total_capital"], Decimal("70000"))
         # operating = income - recurrent; net = operating - capital
-        self.assertEqual(r.context["operating"], Decimal("80000"))
-        self.assertEqual(r.context["surplus"], Decimal("10000"))
+        self.assertEqual(ctx["operating"], Decimal("80000"))
+        self.assertEqual(ctx["surplus"], Decimal("10000"))
 
 
 class NewStatementsTests(TestCase):
@@ -276,21 +281,23 @@ class NewStatementsTests(TestCase):
         return reverse(name) + "?year=2026&month=5"
 
     def test_cash_flows_reconciles(self):
-        r = self.client.get(self._p("report_cash_flows"))
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.context["ties"])
+        from reports.registry_test_utils import cash_flows
+        ctx = cash_flows(self.u, year="2026", month="5")
+        self.assertTrue(ctx["ties"])
         # net change = receipts (15000) - operating (2000) = 13000
-        self.assertEqual(r.context["net_change"], __import__("decimal").Decimal("13000"))
+        self.assertEqual(ctx["net_change"], __import__("decimal").Decimal("13000"))
 
     def test_changes_in_net_assets_ties_to_position(self):
         from decimal import Decimal
-        r = self.client.get(self._p("report_changes_net_assets"))
-        self.assertEqual(r.status_code, 200)
+        from reports.registry_test_utils import render_report
+        r = render_report("changes_net_assets_v2", self.u, year="2026", month="5")
+        end = next(row.cells for row in r.sections[0].rows
+                   if row.cells["line"] == "Net assets, end")
         # closing total = local closing (10000-2000) + nbv (0) = 8000
-        self.assertEqual(r.context["t_close"], Decimal("8000"))
+        self.assertEqual(end["total"], Decimal("8000"))
         # column sum equals total
-        self.assertEqual(r.context["un"]["closing"] + r.context["al"]["closing"]
-                         + r.context["prop"]["closing"], r.context["t_close"])
+        self.assertEqual(end["general"] + end["designated"] + end["property"],
+                         end["total"])
 
 
 class IssueFixesTests(TestCase):
@@ -325,13 +332,12 @@ class IssueFixesTests(TestCase):
     def test_income_expenditure_excludes_trust_and_remittance(self):
         import datetime as dt
         from django.urls import reverse
-        url = reverse("report_ie") + "?period=ANNUAL&year=2026"
-        r = self.client.get(url)
-        self.assertEqual(r.status_code, 200)
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
         # local income only (4000), remittance excluded from expenditure
-        self.assertEqual(r.context["income"], 4000)
-        self.assertEqual(r.context["trust_collected"], 10000)
-        self.assertEqual(r.context["remittances"], 6000)
+        self.assertEqual(ctx["income"], 4000)
+        self.assertEqual(ctx["trust_collected"], 10000)
+        self.assertEqual(ctx["remittances"], 6000)
 
     def test_offering_summary_spans_multiple_months(self):
         import datetime as dt
@@ -402,16 +408,17 @@ class AdvanceFinancialStatementTests(TestCase):
         import datetime as dt
         from django.urls import reverse
         self.client.login(username="afs", password="x")
-        url = reverse("report_ie") + "?period=ANNUAL&year=%d" % dt.date.today().year
-        r = self.client.get(url)
-        self.assertEqual(r.context["expense"], 0)
+        from reports.services.cash_reports import cash_income_expenditure
+        y = dt.date.today().year
+        ctx = cash_income_expenditure(dt.date(y, 1, 1), dt.date(y, 12, 31))
+        self.assertEqual(ctx["expense"], 0)
 
     def test_outstanding_advance_is_receivable_on_sofp(self):
         from django.urls import reverse
         from decimal import Decimal
         self.client.login(username="afs", password="x")
-        r = self.client.get(reverse("report_financial_position"))
-        ctx = r.context
+        from reports.registry_test_utils import position
+        ctx = position(self.u)
         self.assertEqual(ctx["advances"], Decimal("15000"))
         # reclassified out of cash, totals unchanged, statement balances
         self.assertEqual(ctx["cash_on_hand"], ctx["cash"] - Decimal("15000"))
@@ -575,8 +582,8 @@ class PendingBankReceiptTests(TestCase):
         from decimal import Decimal
         self._txn(department=self.trust, confirmed=False, core_ref="U4")
         self._txn(department=None, allocation_status="REVIEW", amount=Decimal("250"), core_ref="U5")
-        r = self.client.get(reverse("report_financial_position"))
-        ctx = r.context
+        from reports.registry_test_utils import position
+        ctx = position(self.u)
         self.assertEqual(ctx["pending"], Decimal("3250"))
         self.assertTrue(ctx["balanced"])
 
@@ -611,9 +618,10 @@ class AccountingReviewTests(TestCase):
         t = self._credit("1000", self.fund)
         self._credit("4000", self.fund)
         t.reverse(self.u, "error")            # positive contra created
-        r = self.client.get(reverse("report_ie") + "?period=ANNUAL&year=2026")
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
         # income must be 4000, NOT 4000+1000(original)+1000(contra)
-        self.assertEqual(r.context["income"], Decimal("4000"))
+        self.assertEqual(ctx["income"], Decimal("4000"))
 
     def test_capital_excluded_from_ie_expense(self):
         import datetime as dt
@@ -626,17 +634,19 @@ class AccountingReviewTests(TestCase):
         Expense.objects.create(date=dt.date(2026, 5, 4), department=self.fund,
             description="New van", amount=Decimal("1000000"), category="CONSTRUCTION",
             expenditure_type="CAPITAL", status="PAID", recorded_by=self.u, approved_by=self.u)
-        r = self.client.get(reverse("report_ie") + "?period=ANNUAL&year=2026")
-        self.assertEqual(r.context["expense"], Decimal("2000"))     # capital excluded
-        self.assertEqual(r.context["capital"], Decimal("1000000"))  # shown as memo
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        self.assertEqual(ctx["expense"], Decimal("2000"))     # capital excluded
+        self.assertEqual(ctx["capital"], Decimal("1000000"))  # shown as memo
 
     def test_unconfirmed_income_excluded_from_ie(self):
         import datetime as dt
         from django.urls import reverse
         from decimal import Decimal
         self._credit("500", self.fund, confirmed=False)   # held for review
-        r = self.client.get(reverse("report_ie") + "?period=ANNUAL&year=2026")
-        self.assertEqual(r.context["income"], Decimal("0"))
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
+        self.assertEqual(ctx["income"], Decimal("0"))
 
     def test_sofp_balances_with_capital_and_reversal(self):
         import datetime as dt
@@ -649,8 +659,8 @@ class AccountingReviewTests(TestCase):
         Expense.objects.create(date=dt.date(2026, 5, 4), department=self.fund,
             description="Van", amount=Decimal("30000"), category="CONSTRUCTION",
             expenditure_type="CAPITAL", status="PAID", recorded_by=self.u, approved_by=self.u)
-        r = self.client.get(reverse("report_financial_position"))
-        self.assertTrue(r.context["balanced"])
+        from reports.registry_test_utils import position
+        self.assertTrue(position(self.u)["balanced"])
 
 
 class RemittanceExpenseSplitTests(TestCase):
@@ -712,7 +722,8 @@ class FundLedgerExportTests(TestCase):
     def test_xlsx_export(self):
         from django.test import Client
         c = Client(); c.force_login(self.u)
-        r = c.get(f"/reports/fund/{self.dept.id}/?start=2026-01-01&end=2026-06-30&export=xlsx")
+        r = c.get(f"/reports/fund/{self.dept.id}/?start=2026-01-01&end=2026-06-30&export=xlsx",
+                  follow=True)   # the old link lands on the registry download
         self.assertEqual(r.status_code, 200)
         self.assertIn("spreadsheetml", r["Content-Type"])
 

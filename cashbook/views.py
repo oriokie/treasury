@@ -414,6 +414,7 @@ def _budget_warning_response(view, form, pos):
 
 
 class ExpenseCreate(DataEntryRequiredMixin, CreateView):
+    right = "record_expenses"
     model = Expense
     form_class = ExpenseForm
     template_name = "cashbook/form.html"
@@ -705,6 +706,7 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
 
 
 class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
+    right = "record_expenses"
     model = Expense
     form_class = ExpenseForm
     template_name = "cashbook/form.html"
@@ -853,7 +855,23 @@ def _petty_approval_refusal(exp):
     return petty_guard.shortfall([(exp.date, exp.amount + charges)])
 
 
-class ExpenseApprove(TreasurerRequiredMixin, View):
+class _ExpenseDecisionGate:
+    """Expense decisions check the right for the action asked: approving or
+    rejecting needs "Approve / reject expenses", paying "Mark expenses paid",
+    the co-approval "Second approval (high value)". Treasurers pass as before;
+    the rights let a profile hand one of these to someone else."""
+    ACTION_RIGHTS = {"approve": "approve_expenses", "reject": "approve_expenses",
+                     "pay": "mark_paid", "second_approve": "second_approve"}
+
+    def test_func(self):
+        if super().test_func():
+            return True
+        from core.rights import has_right
+        right = self.ACTION_RIGHTS.get(self.request.POST.get("action"))
+        return bool(right) and has_right(self.request.user, right)
+
+
+class ExpenseApprove(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
     def post(self, request, pk):
         from .services.locks import petty_float_lock
         with petty_float_lock():
@@ -919,6 +937,18 @@ class ExpenseApprove(TreasurerRequiredMixin, View):
             messages.success(request, "Expense rejected and the submitter notified.")
             return redirect("expense_list")
         elif action == "pay":
+            # Someone who may only mark expenses paid pays what has already been
+            # approved: they cannot approve it on the way (which would also
+            # record them as its approver and step round "a different
+            # approver"). Treasurers and approvers keep the one-step pay.
+            from core.roles import is_treasurer
+            from core.rights import has_right
+            if (exp.status != Expense.Status.APPROVED
+                    and not is_treasurer(request.user)
+                    and not has_right(request.user, "approve_expenses")):
+                messages.error(request, "Only an approved expense can be marked "
+                                        "paid. Ask an approver to approve it first.")
+                return redirect("expense_list")
             # M1: a high-value expense needs two distinct treasurer approvals before pay
             if needs_two and (not exp.approved_by_id or not exp.second_approved_by_id):
                 messages.error(request,
@@ -1029,6 +1059,7 @@ class TransferListView(ReadAccessMixin, ListView):
 
 
 class TransferCreate(DataEntryRequiredMixin, CreateView):
+    right = "manage_transfers"
     from .models import FundTransfer
     model = FundTransfer
     form_class = FundTransferForm
@@ -1045,6 +1076,7 @@ class TransferCreate(DataEntryRequiredMixin, CreateView):
 
 
 class TransferEdit(DataEntryRequiredMixin, UpdateView):
+    right = "manage_transfers"
     from .models import FundTransfer
     model = FundTransfer
     form_class = FundTransferForm
@@ -1075,6 +1107,7 @@ class TransferEdit(DataEntryRequiredMixin, UpdateView):
 
 
 class TransferReverseView(TreasurerRequiredMixin, View):
+    right = "reverse_transactions"
     def post(self, request, pk):
         from .models import FundTransfer
         tr = get_object_or_404(FundTransfer, pk=pk)
@@ -1283,6 +1316,7 @@ class RecurringDetailView(ReadAccessMixin, View):
 
 
 class RecurringCreate(DataEntryRequiredMixin, CreateView):
+    right = "record_expenses"
     from .models import RecurringExpense
     model = RecurringExpense
     form_class = RecurringExpenseForm
@@ -1321,6 +1355,7 @@ class RecurringCreate(DataEntryRequiredMixin, CreateView):
 
 
 class RecurringUpdate(DataEntryRequiredMixin, UpdateView):
+    right = "record_expenses"
     from .models import RecurringExpense
     model = RecurringExpense
     form_class = RecurringExpenseForm
@@ -1333,6 +1368,7 @@ class RecurringUpdate(DataEntryRequiredMixin, UpdateView):
 
 
 class RecurringToggle(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request, pk):
         from .models import RecurringExpense
         s = get_object_or_404(RecurringExpense, pk=pk)
@@ -1345,6 +1381,7 @@ class RecurringToggle(DataEntryRequiredMixin, View):
 class RecurringDelete(DataEntryRequiredMixin, View):
     """Delete a recurring schedule. Expenses it already generated are kept (they
     are real ledger entries); only the future schedule is removed."""
+    right = "record_expenses"
     def post(self, request, pk):
         from .models import RecurringExpense
         s = get_object_or_404(RecurringExpense, pk=pk)
@@ -1366,6 +1403,7 @@ class RecurringPayEarly(DataEntryRequiredMixin, View):
     as if it was already paid by hand is refused until the treasurer says it is
     a separate payment, or links the earlier one instead.
     """
+    right = "record_expenses"
     def post(self, request, pk):
         from .services.recurring import record_payment, PossibleDuplicate
         from .models import RecurringExpense
@@ -1411,6 +1449,7 @@ class RecurringPayEarly(DataEntryRequiredMixin, View):
 class RecurringPayInstalment(DataEntryRequiredMixin, View):
     """Pay an instalment "Generate due" already raised: issue the cheque (with
     its number), the transfer or the M-Pesa payment, or mark cash handed over."""
+    right = "record_expenses"
     def post(self, request, pk):
         from .services.recurring import pay_instalment
         exp = get_object_or_404(Expense, pk=pk, recurring__isnull=False)
@@ -1440,6 +1479,7 @@ class RecurringPayInstalment(DataEntryRequiredMixin, View):
 class RecurringLinkExisting(DataEntryRequiredMixin, View):
     """"That was this instalment": tie a payment recorded by hand to the
     schedule, so the period is not paid again."""
+    right = "record_expenses"
     def post(self, request, pk):
         from .services.recurring import link_existing
         from .models import RecurringExpense
@@ -1460,6 +1500,7 @@ class RecurringLinkExisting(DataEntryRequiredMixin, View):
 
 class RecurringAdjustInstalment(DataEntryRequiredMixin, View):
     """Move one instalment to another date, skip it, or undo that."""
+    right = "record_expenses"
     def post(self, request, pk):
         from .services.recurring import adjust_instalment
         from .models import RecurringExpense
@@ -1497,6 +1538,7 @@ class RecurringAdjustInstalment(DataEntryRequiredMixin, View):
 
 
 class RecurringGenerate(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request):
         from .services.recurring import generate_due, generate_schedule
         from .models import RecurringExpense
@@ -1685,6 +1727,7 @@ class PettyCashView(ReadAccessMixin, TemplateView):
 
 
 class PettyCashTopUp(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request):
         form = PettyCashTopUpForm(request.POST)
         if form.is_valid():
@@ -1707,6 +1750,7 @@ class PettyCashBankDepositCreate(DataEntryRequiredMixin, View):
     “Petty → bank” to link the two. Recording the float side here stops the
     books disagreeing while that credit is still pending.
     """
+    right = "record_expenses"
 
     def post(self, request):
         from decimal import Decimal
@@ -1792,6 +1836,7 @@ class PettyCashDisburse(DataEntryRequiredMixin, View):
     Kept as a redirect rather than deleted so an old bookmark still lands
     somewhere useful. The form and its template are gone.
     """
+    right = "record_expenses"
 
     def get(self, request):
         return redirect(f"{reverse_lazy('expense_create')}?petty=1")
@@ -1873,6 +1918,7 @@ class ExpenseRaisePayable(DataEntryRequiredMixin, View):
     expense first): the payable tracks what the church still owes; settle it
     when you refund them, or Link expense if this row already is that payment.
     """
+    right = "record_expenses"
 
     def post(self, request, pk):
         exp = get_object_or_404(Expense, pk=pk)
@@ -1897,6 +1943,7 @@ class ExpenseRaisePayable(DataEntryRequiredMixin, View):
 class ExpenseRefundCreate(DataEntryRequiredMixin, View):
     """Record cash returned to the fund against an expense (e.g. unspent change
     from an over-issued purchase). The original expense is never altered."""
+    right = "record_expenses"
     def post(self, request, pk):
         from .models import ExpenseRefund
         from django.core.exceptions import ValidationError
@@ -1995,6 +2042,7 @@ class ExpenseAttachmentUpload(LoginRequiredMixin, View):
 
 
 class ExpenseAttachmentDelete(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request, pk, att):
         a = get_object_or_404(ExpenseAttachment, pk=att, expense_id=pk)
         a.file.delete(save=False)
@@ -2067,6 +2115,7 @@ class AccrualsView(ReadAccessMixin, TemplateView):
 
 
 class PayableCreate(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request):
         form = PayableForm(request.POST)
         if form.is_valid():
@@ -2084,6 +2133,7 @@ class PayableCreate(DataEntryRequiredMixin, View):
 
 
 class AccrualCreate(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request):
         form = AccrualForm(request.POST)
         if form.is_valid():
@@ -2100,6 +2150,7 @@ class AccrualCreate(DataEntryRequiredMixin, View):
 
 
 class PrepaymentCreate(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     def post(self, request):
         form = PrepaymentForm(request.POST)
         if form.is_valid():
@@ -2142,6 +2193,7 @@ class PayableSettle(DataEntryRequiredMixin, View):
     work itself is in `services.payables.settle`, so this view and any other
     caller settle a payable exactly one way.
     """
+    right = "record_expenses"
 
     def post(self, request, pk):
         from .services import payables as payable_svc
@@ -2216,6 +2268,7 @@ class PayableUnlinkPayment(TreasurerRequiredMixin, View):
 class AccrualSettle(DataEntryRequiredMixin, View):
     """Pay an accrual — all of it, or an instalment. Same shape as
     PayableSettle, same service underneath."""
+    right = "record_expenses"
 
     def post(self, request, pk):
         from .services import obligations as obligation_svc
@@ -3147,6 +3200,7 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
     """Bulk-load expenses from a spreadsheet: date, fund, description, amount,
     category, method, claimant, voucher. Honours the approval setting (auto-approve
     when approval isn't required, otherwise lands as pending)."""
+    right = "record_expenses"
     template_name = "cashbook/import.html"
 
     def _scoped_departments(self, user):
@@ -3519,7 +3573,7 @@ class ExpenseImportView(DataEntryRequiredMixin, View):
         return redirect("expense_list")
 
 
-class ExpenseBulkActionView(TreasurerRequiredMixin, View):
+class ExpenseBulkActionView(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
     """Apply one action (approve / reject / pay / delete) to several selected
     expenses at once. Each item is checked against the same guards as the single
     action, and ones that don't qualify are skipped (and counted) rather than
@@ -3863,6 +3917,7 @@ class BudgetItemsJSONView(DataEntryRequiredMixin, View):
     that governs whether there is room for this expense is what is LEFT, not
     what was budgeted at the start of the year. Same definition the fund's
     Budget & goals page reports (cashbook.services.budget_items)."""
+    right = "record_expenses"
     def get(self, request):
         import datetime as dt
         from django.http import JsonResponse
@@ -3888,6 +3943,7 @@ class BudgetItemsJSONView(DataEntryRequiredMixin, View):
 
 class _ObligationEditView(DataEntryRequiredMixin, View):
     """Edit a payable/accrual/prepayment. Settled items are read-only (safe)."""
+    right = "record_expenses"
     model = None
     form_class = None
     title = ""
@@ -3936,6 +3992,7 @@ class PrepaymentEdit(_ObligationEditView):
 
 
 class _ObligationDeleteView(DataEntryRequiredMixin, View):
+    right = "record_expenses"
     model = None
     label = "item"
     def post(self, request, pk):
@@ -3963,6 +4020,7 @@ class SettleAgainstExpenseView(DataEntryRequiredMixin, View):
     """Settle a payable/accrual by linking an expense that was already entered
     (e.g. the treasurer keyed the payment as an expense by mistake), instead of
     creating a second one. Lists unlinked expenses on the same fund to choose from."""
+    right = "record_expenses"
     template_name = "cashbook/settle_existing.html"
 
     def _obj(self, kind, pk):
@@ -5453,6 +5511,7 @@ class ExpenseBatchCreate(DataEntryRequiredMixin, TemplateView):
     spreadsheet import use, so a batch-entered expense is indistinguishable from
     one entered any other way.
     """
+    right = "record_expenses"
     template_name = "cashbook/expense_batch.html"
 
     def get_context_data(self, **kwargs):

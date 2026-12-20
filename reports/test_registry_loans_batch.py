@@ -60,8 +60,34 @@ class _Batch(RegistryCase, TestCase):
         svc.convert_to_donation(self.l2, date=dt.date(2026, 2, 1),
                                 amount=Decimal("1000"), user=self.u)
 
+    LEGACY_KIND = {
+        "report_loan_liability": "liability", "report_loans_outstanding": "outstanding",
+        "report_loan_ageing": "ageing", "report_loan_maturity": "maturity",
+        "report_loans_by_fund": "by_fund", "report_loans_by_lender": "by_lender",
+        "report_loan_repayments": "repayments", "report_loan_interest": "interest",
+        "report_loans_converted": "conversions",
+    }
+
     def legacy(self, name, **query):
-        return self.client.get(reverse(name), query).context
+        """What the retired /reports/loans/ page put in its context: the
+        shared loan service, filtered exactly the way that page filtered (the
+        loan date only when a period was asked for; as-at for the as-at
+        reports). The page is a redirect to the registry report now."""
+        from loans.services import reporting
+        day = lambda v: dt.date.fromisoformat(v) if v else None
+        if name == "report_financing":
+            return reporting.financing_activity(day(query["start"]),
+                                                day(query["end"]))
+        kind = self.LEGACY_KIND[name]
+        use_period = bool(query.get("start") or query.get("end"))
+        filters = {"start": day(query.get("start")) if use_period else None,
+                   "end": day(query.get("end")) if use_period else None,
+                   "fund": str(query["fund"]) if query.get("fund") else None,
+                   "lender": str(query["lender"]) if query.get("lender") else None,
+                   "status": None, "loan_type": None}
+        if kind not in ("repayments", "interest", "conversions"):
+            filters["as_of"] = day(query.get("as_of")) or dt.date.today()
+        return reporting.loan_report(kind, **filters)
 
 
 class CatalogueTests(_Batch):

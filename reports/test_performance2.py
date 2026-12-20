@@ -32,13 +32,13 @@ class AuditLogPerformanceTests(TestCase):
 
     def test_query_count_bounded_not_per_history_row(self):
         with CaptureQueriesContext(connection) as ctx:
-            r = self.c.get("/reports/audit/")
+            r = self.c.get("/reports/r/audit_log_v2/")   # not via the redirect
         self.assertEqual(r.status_code, 200)
         # a handful of bulk queries, not ~1-2 per historical row (120+)
         self.assertLess(len(ctx.captured_queries), 40)
 
     def test_display_strings_still_correct(self):
-        b = self.c.get("/reports/audit/").content.decode()
+        b = self.c.get("/reports/audit/", follow=True).content.decode()
         self.assertIn("auditperf", b)
         self.assertIn(self.d.name, b)
 

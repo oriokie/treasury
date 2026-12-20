@@ -26,11 +26,11 @@ class FundOpeningColumnTests(TestCase):
             category="OFFERING", opening_balance=Decimal("500"), parent=self.parent)
 
     def test_subaccount_opening_shown(self):
-        body = self.c.get(f"/reports/fund/{self.parent.id}/").content.decode()
+        body = self.c.get(f"/reports/fund/{self.parent.id}/", follow=True).content.decode()
         self.assertIn(">Opening</th>", body)
 
     def test_subgroup_export_has_opening(self):
-        r = self.c.get(f"/reports/fund/{self.parent.id}/?export=subgroups-csv")
+        r = self.c.get(f"/reports/fund/{self.parent.id}/?export=subgroups-csv", follow=True)
         self.assertIn("Opening", r.content.decode())
 
 

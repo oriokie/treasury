@@ -27,9 +27,11 @@ class FundSubaccountSortTests(TestCase):
 
     def test_subaccounts_sorted_by_receipts(self):
         from reports.services import balances  # noqa
-        r = self.c.get(f"/reports/fund/{self.parent.id}/?start=2020-01-01&end=2030-12-31")
+        r = self.c.get(f"/reports/fund/{self.parent.id}/?start=2020-01-01&end=2030-12-31", follow=True)
         b = r.content.decode()
         self.assertEqual(r.status_code, 200)
-        self.assertIn("tableToPng('subAccountsTable'", b)
+        self.assertIn("Sub-accounts", b)       # the roll-up section
         # the higher-receipts sub-account appears before the lower one
-        self.assertLess(b.index("Zzz High"), b.index("Aaa Low"))
+        # (inside the roll-up table; the fund picker above lists names A–Z)
+        table = b[b.index("<h3>Sub-accounts</h3>"):]
+        self.assertLess(table.index("Zzz High"), table.index("Aaa Low"))

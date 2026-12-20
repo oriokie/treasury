@@ -3,6 +3,7 @@ pages' for the same year (and as-at date), each renders, and each .xlsx opens.
 The budget document, review and estimates workbooks are the legacy ones,
 cell for cell."""
 import io
+import datetime as dt
 from decimal import Decimal
 
 import openpyxl
@@ -48,8 +49,8 @@ class _Batch(RegistryCase, TestCase):
 class BudgetBoardTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("budget_board_v2", year="2026")
-        legacy = self.client.get(reverse("report_budget_board"),
-                                 {"year": "2026"}).context["totals"]
+        from reports.services import budget as budget_svc
+        legacy = budget_svc.board_budget(2026)["totals"]   # the retired page's
         t = self.section(r, "board_budget").total.cells
         self.assertEqual(t["total"], legacy["budget"])
         self.assertEqual(t["lcb"], legacy["lcb"])
@@ -58,8 +59,8 @@ class BudgetBoardTests(_Batch):
 
     def test_renders_and_exports(self):
         self.assertPageRenders("budget_board_v2", year="2026")
-        legacy = self.client.get(reverse("report_budget_board"),
-                                 {"year": "2026"}).context["totals"]
+        from reports.services import budget as budget_svc
+        legacy = budget_svc.board_budget(2026)["totals"]
         ws = self.workbook("budget_board_v2", year="2026").active
         self.assertHeader(ws, "Department", "Trust?", "Own funds")
         self.assertTotal(ws, "TOTAL", legacy["prior"])   # last column
@@ -109,8 +110,8 @@ class BudgetReviewTests(_Batch):
 class BudgetEstimatesTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("budget_estimates_v2", year="2026", as_of="2026-04-30")
-        legacy = self.client.get(reverse("report_budget_estimates"),
-                                 {"year": "2026", "as_at": "2026-04-30"}).context["t"]
+        from reports.services.budget_estimates import budget_estimates
+        legacy = budget_estimates(2026, dt.date(2026, 4, 30))["totals"]   # retired page's
         t = self.section(r, "budget_estimates").total.cells
         for k in ("budget_income", "outturn_income", "suggest_income",
                   "suggest_expense", "bf_next"):
@@ -118,5 +119,14 @@ class BudgetEstimatesTests(_Batch):
 
     def test_renders_and_workbook_is_the_legacy_one(self):
         self.assertPageRenders("budget_estimates_v2", year="2026", as_of="2026-04-30")
-        self.assertSameWorkbook("budget_estimates_v2", "report_budget_estimates",
-                                year="2026", as_of="2026-04-30")
+        # the retired page's download, built from the same service
+        from reports.services.budget_documents import budget_estimates_xlsx
+        from reports.services.budget_estimates import budget_estimates
+        d = budget_estimates(2026, dt.date(2026, 4, 30))
+        from core.models import SiteConfig
+        old = budget_estimates_xlsx({"d": d, "t": d["totals"], "year": 2026,
+                                     "church": SiteConfig.get().church_name})
+        new = self.client.get(reverse("engine_report", args=["budget_estimates_v2"]),
+                              {"year": "2026", "as_of": "2026-04-30", "export": "xlsx"})
+        self.assertEqual(new.status_code, 200)
+        self.assertEqual(_cells(new.content), _cells(old.content))

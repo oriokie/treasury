@@ -59,13 +59,19 @@ class DrillDownTests(TestCase):
         self.assertEqual(all_rec, balances.totals(list(rows.values()))["receipts"])
 
     def test_income_and_expenditure_rows_total_to_the_report(self):
-        r = self.c.get(reverse("report_ie"), {"start": "2026-03-01", "end": "2026-03-31"})
-        ctx = r.context
-        for key, name in [("ie_income", "income"), ("ie_trust", "trust_collected"),
-                          ("ie_expense", "expense"), ("ie_capital", "capital")]:
+        from reports.registry_test_utils import report_lines
+        r = self.c.get(reverse("report_ie"), {"start": "2026-03-01", "end": "2026-03-31"},
+                       follow=True)
+        lines = report_lines(r.context["rendered"])
+        for key, label in [("ie_income", "Income (local funds)"),
+                           ("ie_trust", "Trust funds collected (not income)"),
+                           ("ie_expense", "Less: expenditure"),
+                           ("ie_capital", "Capital purchases (not expenditure)"),
+                           ("ie_remittances", "Remittances to the field")]:
             with self.subTest(key=key):
-                self.assertEqual(drilldown.rows(key, self.s, self.e)[2], ctx[name])
-        self.assertContains(r, reverse("report_drill", args=["ie_income"]))
+                self.assertEqual(drilldown.rows(key, self.s, self.e)[2], lines[label])
+                self.assertContains(r, reverse("report_drill", args=[key])
+                                    + "?start=2026-03-01&amp;end=2026-03-31")
 
     def test_page_csv_and_links(self):
         r = self.c.get(reverse("report_drill", args=["receipts"]),
@@ -78,7 +84,8 @@ class DrillDownTests(TestCase):
                          {"start": "2026-03-01", "end": "2026-03-31", "export": "csv"})
         self.assertIn("5250", csv.content.decode())
         self.assertEqual(self.c.get(reverse("report_drill", args=["nonsense"])).status_code, 404)
-        m = self.c.get(reverse("report_monthly"), {"start": "2026-03-01", "end": "2026-03-31"})
+        m = self.c.get(reverse("report_monthly"), {"start": "2026-03-01", "end": "2026-03-31"},
+                       follow=True)
         self.assertContains(m, 'class="drill"')
 
     def test_needs_report_access(self):

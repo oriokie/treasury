@@ -45,6 +45,8 @@ from departments.models import Department
 from giving.models import Transaction
 from ledger.models import JournalEntry, JournalLine
 
+from reports.registry_test_utils import report_lines
+
 from .base import BusinessWorkflowTest, WorkflowError
 
 #: The year this workflow runs in. The harness's fixed "today" is 15 July 2026.
@@ -605,7 +607,8 @@ class AssetFromAcquisitionToDisposal(BusinessWorkflowTest):
         start, end = dt.date(YEAR, 7, 1), month_end(YEAR, 7)
         statement = self.visit(self.office, "report_ie",
                                query=f"?start={start}&end={end}")
-        printed = statement.context["disposal_gain_loss"]
+        lines = report_lines(statement.context["rendered"])
+        printed = lines["Gain / (loss) on asset disposals"]
 
         self.assert_agree(
             "the loss on the projector, read four ways",
@@ -622,7 +625,7 @@ class AssetFromAcquisitionToDisposal(BusinessWorkflowTest):
         # better off, but the statement's income line must not show it.
         self.assert_fund_balance(self.youth_fund, PROCEEDS, end)
         self.assertEqual(
-            statement.context["income"], Decimal("0"),
+            lines["Income (local funds)"], Decimal("0"),
             "the proceeds of selling an asset were reported as income")
 
         # And the carrying value that the loss was struck against is the same
@@ -681,13 +684,14 @@ class AssetFromAcquisitionToDisposal(BusinessWorkflowTest):
         start = dt.date(YEAR, 2, 1)
         statement = self.visit(self.office, "report_ie",
                                query=f"?start={start}&end={february}")
+        lines = report_lines(statement.context["rendered"])
         self.assert_agree(
             "the donated piano as the statement reports it",
-            statement=money(statement.context["donated_assets"]),
+            statement=money(lines["Donated assets"]),
             the_metric=money(
                 metrics.non_cash_items(start, february)["donated_assets"]),
             fair_value=money("650000"))
-        self.assertEqual(statement.context["income"], Decimal("0"),
+        self.assertEqual(lines["Income (local funds)"], Decimal("0"),
                          "a gift in kind was counted as cash income")
 
     # -- the pages the workflow lands on --------------------------------------

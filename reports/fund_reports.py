@@ -17,6 +17,7 @@ from decimal import Decimal
 from core.reporting import Report, registry
 from core.reporting.layout import LayoutMeta
 from reports import registry_common as rc
+from reports import report_actions as ra
 from reports.registry_common import MetricTable
 
 
@@ -94,6 +95,8 @@ class _SubaccountTable(MetricTable):
 
 registry.register(Report(
     key="fund_ledger_v2",
+    actions_template="reports/actions/fund_ledger.html",
+    actions=ra.fund,
     title="Fund ledger",
     description="One fund's ledger for the period — opening balance, every "
                 "receipt, payment, refund and transfer with a running balance, "
@@ -148,6 +151,8 @@ def _member_rows(d, f):
 
 registry.register(Report(
     key="fund_members_v2",
+    actions_template="reports/actions/fund_members.html",
+    actions=ra.fund,
     title="Fund giving by member",
     description="Giving to a fund and all its sub-accounts for the period, "
                 "member by member — the Fund Members page on the report "
@@ -209,6 +214,8 @@ def _dev_detailed_xlsx(rendered, request):
 
 registry.register(Report(
     key="dev_groups_v2",
+    actions_template="reports/actions/dev_groups.html",
+    actions=ra.dev_groups,
     title="Development groups",
     description="Collected against target for every development group, and "
                 "the contributions still waiting for a group — the "
@@ -250,6 +257,8 @@ registry.register(Report(
 
 registry.register(Report(
     key="dev_group_members_v2",
+    actions_template="reports/actions/dev_group_members.html",
+    actions=ra.dev_group_members,
     title="Development group members",
     description="Each member's contributions to one development group for "
                 "the period — the group leader's reconciliation, on the "

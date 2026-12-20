@@ -41,6 +41,12 @@
                placeholder="Filter rights by name…">
       </div>
       <div class="pf-bulk">
+        <label class="pf-preset">Start from
+          <select id="rightPreset" class="field pf-preset-select" aria-label="Start from a role's rights">
+            <option value="">a role…</option>
+            {% for role, keys in presets %}<option value="{{ keys|join:',' }}">{{ role }}</option>{% endfor %}
+          </select>
+        </label>
         <button type="button" class="btn btn-ghost btn-sm" data-all="1">Select all</button>
         <button type="button" class="btn btn-ghost btn-sm" data-all="0">Clear all</button>
       </div>
@@ -56,10 +62,10 @@
           </label>
         </header>
         <div class="pf-rights-list">
-          {% for key, label in items %}
-          <label class="pf-right" data-right data-label="{{ label|lower }}">
+          {% for key, label, controls in items %}
+          <label class="pf-right" data-right data-key="{{ key }}" data-label="{{ label|lower }} {{ controls|lower }}">
             <input type="checkbox" name="right_{{ key }}" {% if key in granted %}checked{% endif %}>
-            <span class="pf-right-label">{{ label }}</span>
+            <span class="pf-right-label">{{ label }}{% if controls %}<small>{{ controls }}</small>{% endif %}</span>
           </label>
           {% endfor %}
         </div>
@@ -81,9 +87,16 @@
       </div>
     </div>
     <div class="bd">
-      <p class="help u-mt-0">Selected people gain every right ticked on the left, on top of whatever their
-        role already allows. Unticking someone here only removes this bundle — it never takes away
-        access their role grants them.</p>
+      <p class="help u-mt-0">How a profile works for the people ticked here:</p>
+      <ul class="help pf-how">
+        <li><b>Pages and actions</b> their role already opens stay open. A ticked right adds the
+          pages it names, e.g. an auditor given “Record giving” can enter cash.</li>
+        <li><b>Everything else comes from the profile alone.</b> Once someone has a profile, their
+          role's default rights no longer apply: phone numbers, giver names, member statements,
+          report downloads, the audit log and every menu that checks a right follow what is
+          ticked on the left. Tick those if they should keep them.</li>
+        <li>Someone on two profiles holds every right either grants.</li>
+      </ul>
       <div class="pf-people-list" id="userList">
         {% for u in all_users %}
         <label class="pf-person" data-person data-name="{{ u.username|lower }}{% if u.get_full_name %} {{ u.get_full_name|lower }}{% endif %}">
@@ -144,7 +157,14 @@
 .pf-right:hover,.pf-person:hover{background:var(--forest-tint)}
 .pf-right input,.pf-person input{flex:none;width:1rem;height:1rem;accent-color:var(--forest)}
 .pf-right input:checked ~ .pf-right-label{color:var(--forest-deep);font-weight:600}
-.pf-right-label{font-size:.86rem;line-height:1.25}
+.pf-right-label{font-size:.86rem;line-height:1.25;display:flex;flex-direction:column}
+.pf-right-label small{font-size:.72rem;color:var(--muted);font-weight:400;margin-top:.1rem}
+.pf-right{align-items:flex-start}
+.pf-right input{margin-top:.15rem}
+.pf-preset-select{width:auto;padding:.25rem .5rem;font-size:.8rem}
+.pf-preset{display:inline-flex;align-items:center;gap:.35rem;font-size:.78rem;color:var(--muted)}
+.pf-how{margin:.2rem 0 .8rem 1.1rem;padding:0;font-size:.8rem;line-height:1.45}
+.pf-how li{margin-bottom:.3rem}
 .pf-people-list{display:flex;flex-direction:column;gap:.1rem;max-height:min(52vh,460px);overflow-y:auto}
 .pf-person{gap:.6rem}
 .pf-avatar{flex:none;width:1.7rem;height:1.7rem;border-radius:50%;display:grid;place-items:center;
@@ -209,6 +229,15 @@
   });
 
   rightBoxes.concat(userBoxes).forEach(function(b){ b.addEventListener("change",refreshCounts); });
+
+  var preset=document.getElementById("rightPreset");
+  preset && preset.addEventListener("change",function(){
+    if(!preset.value) return;
+    var keys=preset.value.split(",");
+    rightBoxes.forEach(function(b){ b.checked=keys.indexOf(b.name.slice(6))>-1; });
+    preset.value="";
+    refreshCounts();
+  });
 
   var rs=document.getElementById("rightSearch");
   rs && rs.addEventListener("input",function(){

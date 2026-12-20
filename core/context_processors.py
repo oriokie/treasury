@@ -93,6 +93,15 @@ def site_context(request):
     _granted = _rights.user_rights(user) if user else set()
     ctx["rights"] = _granted
     ctx["can"] = {k: (k in _granted) for k in _rights.RIGHT_KEYS}
+    # The Reports group in the sidebar: the catalogue's short list, so the
+    # sidebar and the /reports/ page never disagree about names or links.
+    ctx["report_nav"] = []
+    if ctx["is_staff_role"] and ctx["can"].get("view_reports"):
+        try:
+            from reports.catalogue import sidebar_items
+            ctx["report_nav"] = sidebar_items(user)
+        except Exception:  # noqa: BLE001 — the sidebar must always render
+            pass
     # per-user workspace preferences (appearance, a11y, tables, notifications)
     try:
         from .models import UserPreference

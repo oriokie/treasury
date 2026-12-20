@@ -73,23 +73,29 @@ class FinancialStatementTests(TestCase):
 
     def test_income_statement_surplus_excludes_trust(self):
         from django.urls import reverse
-        r = self.client.get(reverse("report_income_statement") + "?year=2026&month=5")
-        self.assertEqual(r.status_code, 200)
+        from django.contrib.auth.models import User
+        from reports.registry_test_utils import income_statement
+        from reports.services import balances
+        ctx = income_statement(User.objects.get(username="fs"), year="2026", month="5")
         # local income 5000 - expenses 1200 = 3800 surplus; trust 9000 excluded
-        self.assertEqual(r.context["total_income"], Decimal("5000"))
-        self.assertEqual(r.context["surplus"], Decimal("3800"))
-        self.assertEqual(r.context["trust_collected"], Decimal("9000"))
+        self.assertEqual(ctx["total_income"], Decimal("5000"))
+        self.assertEqual(ctx["surplus"], Decimal("3800"))
+        import datetime as dt
+        trust = sum((r["receipts"] for r in balances.department_summary(
+            dt.date(2026, 5, 1), dt.date(2026, 5, 31)) if r["is_trust"]), Decimal(0))
+        self.assertEqual(trust, Decimal("9000"))
 
     def test_financial_position_balances(self):
         from django.urls import reverse
-        r = self.client.get(reverse("report_financial_position") + "?as_of=2026-05-31")
-        self.assertEqual(r.status_code, 200)
+        from django.contrib.auth.models import User
+        from reports.registry_test_utils import position
+        ctx = position(User.objects.get(username="fs"), as_of="2026-05-31")
         # classified Net Assets format: assets == liabilities + net assets
-        self.assertEqual(r.context["total_assets"], r.context["total_liab_and_na"])
-        self.assertTrue(r.context["balanced"])
-        self.assertEqual(r.context["net_assets"],
-                         r.context["unallocated"] + r.context["allocated"] + r.context["nbv"])
-        self.assertEqual(r.context["nbv"], Decimal("100000.00"))
+        self.assertEqual(ctx["total_assets"], ctx["total_liabilities"] + ctx["net_assets"])
+        self.assertTrue(ctx["balanced"])
+        self.assertEqual(ctx["net_assets"],
+                         ctx["unallocated"] + ctx["allocated"] + ctx["nbv"])
+        self.assertEqual(ctx["nbv"], Decimal("100000.00"))
 
 
 class DisposalAccountingTests(TestCase):
@@ -114,12 +120,13 @@ class DisposalAccountingTests(TestCase):
         self.client.post(reverse("asset_dispose", args=[self.asset.pk]), {
             "disposed_on": "2026-05-10", "proceeds": "120000",
             "method": "SOLD", "fund": str(self.fund.pk)})
-        r = self.client.get(reverse("report_ie") + "?period=ANNUAL&year=2026")
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(2026, 1, 1), dt.date(2026, 12, 31))
         # income must NOT include the 120k proceeds
-        self.assertEqual(r.context["income"], Decimal("0"))
+        self.assertEqual(ctx["income"], Decimal("0"))
         # only the 20k gain is in the result
-        self.assertEqual(r.context["disposal_gain_loss"], Decimal("20000"))
-        self.assertEqual(r.context["net"], Decimal("20000"))
+        self.assertEqual(ctx["disposal_gain_loss"], Decimal("20000"))
+        self.assertEqual(ctx["net"], Decimal("20000"))
 
     def test_proceeds_still_in_fund_cash(self):
         import datetime as dt
@@ -137,8 +144,8 @@ class DisposalAccountingTests(TestCase):
         self.client.post(reverse("asset_dispose", args=[self.asset.pk]), {
             "disposed_on": "2026-05-10", "proceeds": "120000",
             "method": "SOLD", "fund": str(self.fund.pk)})
-        r = self.client.get(reverse("report_financial_position"))
-        self.assertTrue(r.context["balanced"])
+        from reports.registry_test_utils import position
+        self.assertTrue(position(self.u)["balanced"])
 
 
 class AssetViewTests(TestCase):

@@ -163,7 +163,7 @@ class NewMetricValueTests(_Seed):
         pos = metrics.bank_position()
         c = self.client
         c.force_login(_treasurer("tm_bp"))
-        r = c.get(reverse("report_bank_position"))
+        r = c.get(reverse("report_bank_position"), follow=True)
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.context["system_balance"], pos["system_balance"])
         self.assertEqual(r.context["opening"], pos["opening"])

@@ -47,8 +47,8 @@ class FundMembersTests(TestCase):
         tr.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
         d = Department.objects.create(name="Giving", fund_type="LOCAL", category="OFFERING")
         c = Client(); c.force_login(tr)
-        self.assertEqual(c.get(f"/reports/fund/{d.id}/members/").status_code, 200)
-        self.assertEqual(c.get(f"/reports/fund/{d.id}/members/?export=xlsx").status_code, 200)
+        self.assertEqual(c.get(f"/reports/fund/{d.id}/members/", follow=True).status_code, 200)
+        self.assertEqual(c.get(f"/reports/fund/{d.id}/members/?export=xlsx", follow=True).status_code, 200)
 
 
 class ReconExportTests(TestCase):

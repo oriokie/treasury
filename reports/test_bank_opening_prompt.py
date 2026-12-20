@@ -13,6 +13,7 @@ from django.urls import reverse
 
 from core.models import SiteConfig
 from core.roles import AUDITOR, TREASURER
+from reports.legacy_redirects import report_url
 from reports.services.balances import bank_position
 
 
@@ -25,7 +26,7 @@ class BankOpeningPromptTests(TestCase):
 
     def _page(self, user):
         self.client.force_login(user)
-        return self.client.get(reverse("report_bank_position"))
+        return self.client.get(reverse("report_bank_position"), follow=True)
 
     def test_prompt_shows_while_never_set(self):
         r = self._page(self.treasurer)
@@ -41,7 +42,7 @@ class BankOpeningPromptTests(TestCase):
         self.client.force_login(self.treasurer)
         r = self.client.post(reverse("report_bank_opening"),
                              {"opening_bank_balance": "125,000.50"})
-        self.assertRedirects(r, reverse("report_bank_position"))
+        self.assertRedirects(r, report_url("report_bank_position"))
         cfg = SiteConfig.get()
         self.assertEqual(cfg.opening_bank_balance, Decimal("125000.50"))
         self.assertTrue(cfg.opening_bank_balance_confirmed)
@@ -54,7 +55,7 @@ class BankOpeningPromptTests(TestCase):
         for raw in ("NaN", "sNaN", "Infinity", "-inf"):
             r = self.client.post(reverse("report_bank_opening"),
                                  {"opening_bank_balance": raw})
-            self.assertRedirects(r, reverse("report_bank_position"),
+            self.assertRedirects(r, report_url("report_bank_position"),
                                  fetch_redirect_response=False)
         cfg = SiteConfig.get()
         self.assertEqual(cfg.opening_bank_balance, before)

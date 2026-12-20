@@ -1,9 +1,0 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
-{% block title %}{{ member.name }} statement · {{ SITE_NAME }}{% endblock %}
-{% block content %}
-{% include "ui/print_header.html" with title="Member Giving Statement" %}
-<div class="page-head"><div><h1>{{ member.name }}</h1><div class="sub">Giving statement · {{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</div></div>
-<button class="btn btn-ghost no-print" onclick="window.print()">⎙ Print</button></div>
-{% include 'partials/period_filter.html' %}
-<div style="margin-top:1rem;max-width:620px">{% include "reports/_giving_statement.html" %}</div>
-{% endblock %}

@@ -23,6 +23,7 @@ from core.roles import TREASURER
 from departments.models import Department
 from giving.models import Transaction
 from ledger.services import posting
+from reports.registry_test_utils import income_statement, position
 
 
 class StatementBase(TestCase):
@@ -85,19 +86,29 @@ class AssetFigureConsistencyTests(StatementBase):
 
 
 class IncomeExpenditureAssetTests(StatementBase):
+    def _ie(self):
+        """The cash income & expenditure statement for the year: the figures
+        from the service it is built on, and the registry page itself."""
+        from reports.services.cash_reports import cash_income_expenditure
+        ctx = cash_income_expenditure(dt.date(self.year, 1, 1),
+                                      dt.date(self.year, 12, 31))
+        page = self.client.get(reverse("engine_report",
+                                       args=["income_expenditure_cash_v2"]),
+                               {"period": "ANNUAL", "year": self.year})
+        return ctx, page
+
     def test_depreciation_is_reported_even_though_it_is_not_a_payment(self):
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
-        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": self.year})
-        self.assertGreater(r.context["depreciation"], Decimal("0"))
+        ctx, r = self._ie()
+        self.assertGreater(ctx["depreciation"], Decimal("0"))
         self.assertContains(r, "Non-cash items")
         self.assertContains(r, "Depreciation")
 
     def test_depreciation_does_not_disturb_the_cash_figures(self):
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
-        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": self.year})
-        ctx = r.context
+        ctx, _page = self._ie()
         self.assertEqual(ctx["net"], ctx["income"] - ctx["expense"] + ctx["disposal_gain_loss"])
         self.assertEqual(ctx["net_after_noncash"],
                          ctx["net"] + ctx["donated_assets"] - ctx["depreciation"])
@@ -107,16 +118,16 @@ class IncomeExpenditureAssetTests(StatementBase):
         depreciation beside income that only runs to date."""
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
-        r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": self.year})
+        ctx, _page = self._ie()
         to_date = metrics.depreciation_expense(dt.date(self.year, 1, 1), dt.date.today())
-        self.assertEqual(r.context["depreciation"], to_date)
+        self.assertEqual(ctx["depreciation"], to_date)
 
 
 class ChangesInNetAssetsTests(StatementBase):
     def _movement(self):
-        r = self.client.get(reverse("report_changes_net_assets"),
-                            {"period": "ANNUAL", "year": self.year})
-        return r.context["prop"]
+        from reports.services.net_assets import changes_in_net_assets
+        return changes_in_net_assets(dt.date(self.year, 1, 1),
+                                     dt.date(self.year, 12, 31))["prop"]
 
     def test_the_movement_in_fixed_assets_ties(self):
         self._asset("Old pews", "500000", dt.date(self.year - 3, 1, 1))
@@ -185,28 +196,31 @@ class NetAssetsArticulationTests(StatementBase):
     def test_the_bridge_ties_to_the_financial_position(self):
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
-        q = {"period": "ANNUAL", "year": self.year}
-        inc = self.client.get(reverse("report_income_statement"), q).context
-        pos = self.client.get(reverse("report_financial_position"), q).context
+        q = {"period": "ANNUAL", "year": str(self.year)}
+        inc = income_statement(self.tr, **q)
+        pos = position(self.tr, **q)
         self.assertEqual(inc["na_total"], pos["net_assets"],
                          "the income statement's bridge must reach the same net "
                          "assets the financial position reports")
-        self.assertEqual(inc["na_unexplained"], Decimal("0"),
+        self.assertNotIn("Not accounted for — investigate", inc["lines"],
                          "the funds figure must match the one the metric used")
 
     def test_the_bridge_starts_from_the_funds_and_adds_the_asset_register(self):
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
-        q = {"period": "ANNUAL", "year": self.year}
-        inc = self.client.get(reverse("report_income_statement"), q).context
-        bridged = inc["na_close"] + sum(a for _l, a in inc["na_bridge"])
+        inc = income_statement(self.tr, period="ANNUAL", year=str(self.year))
+        bridge = ("Fixed assets at written-down value", "Prepayments not yet expired",
+                  "Less amounts owed to suppliers", "Less expenses accrued",
+                  "Less loans still to repay")
+        self.assertIn("Fixed assets at written-down value", inc["lines"])
+        bridged = inc["na_close"] + sum(inc["lines"].get(label, Decimal(0))
+                                        for label in bridge)
         self.assertEqual(bridged, inc["na_total"])
 
     def test_the_financial_position_reads_the_registered_definition(self):
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
-        q = {"period": "ANNUAL", "year": self.year}
-        pos = self.client.get(reverse("report_financial_position"), q).context
+        pos = position(self.tr, period="ANNUAL", year=str(self.year))
         # compare at the date the statement itself used, not one we assumed
         self.assertEqual(pos["net_assets"], metrics.net_assets(pos["as_of"])["total"])
         self.assertTrue(pos["balanced"], "assets must still equal liabilities plus net assets")

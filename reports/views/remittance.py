@@ -20,6 +20,7 @@ from ..services.remittance import (                          # noqa: E402
     repost_to_ledger as _repost_to_ledger,
     remittance_dashboard_rows)
 from ._shared import PeriodMixin
+from reports.legacy_redirects import report_url
 
 
 def _locked_period(dates):
@@ -38,35 +39,6 @@ def _refuse_locked(request, lock, what="record this remittance"):
 
 
 
-class TrustFundView(PeriodMixin, TemplateView):
-    template_name = "reports/trust.html"
-
-    def get_context_data(self, **kwargs):
-        from cashbook.models import RemittanceBatch
-        ctx = super().get_context_data(**kwargs)
-        from ..services.remittance import recent_batches
-        ctx["rows"] = balances.trust_summary(ctx["start"], ctx["end"])
-        t = balances.sum_columns(ctx["rows"], *balances.TRUST_COLUMNS)
-        ctx["total_to_remit"] = t["to_remit"]
-        ctx["total_unreceipted"] = t["unreceipted"]
-        ctx["total_liability"] = t["total_liability"]
-        ctx["batches"] = recent_batches(25)
-        ctx["remitted_total"] = t["remitted"]
-        return ctx
-
-class RemittanceView(PeriodMixin, TemplateView):
-    template_name = "reports/remittance.html"
-
-    def get_context_data(self, **kwargs):
-        ctx = super().get_context_data(**kwargs)
-        ctx["rows"] = balances.trust_summary(ctx["start"], ctx["end"])
-        t = balances.sum_columns(ctx["rows"], "to_remit", "unreceipted")
-        ctx["total"] = t["to_remit"]
-        ctx["total_unreceipted"] = t["unreceipted"]
-        from statements.models import BankAccount
-        ctx["bank_accounts"] = BankAccount.objects.all()
-        return ctx
-
 class RemitTrustView(TreasurerRequiredMixin, View):
     """Remit the amount still outstanding for each trust fund in the period as a
     single field payment. This now uses the same payment architecture as the
@@ -74,6 +46,7 @@ class RemitTrustView(TreasurerRequiredMixin, View):
     against it, and settles the whole batch with one PaymentInstrument (cheque,
     EFT, RTGS, M-Pesa, etc.). The instrument is the settlement record; it posts
     no separate accounting entries."""
+    right = "manage_remittance"
 
     def post(self, request):
         import datetime as _dt
@@ -86,7 +59,7 @@ class RemitTrustView(TreasurerRequiredMixin, View):
             e = _dt.date.fromisoformat(request.POST["end"])
         except (KeyError, ValueError):
             messages.error(request, "Pick a valid period to remit.")
-            return redirect("report_remittance")
+            return redirect(report_url("report_remittance"))
         field = SiteConfig.get().field_name or "the field"
 
         method = (request.POST.get("method") or "CHEQUE").upper()
@@ -104,14 +77,14 @@ class RemitTrustView(TreasurerRequiredMixin, View):
         lock = _locked_period([paid])
         if lock:
             _refuse_locked(request, lock)
-            return redirect(f"{reverse('report_remittance')}?start={s}&end={e}")
+            return redirect(report_url("report_remittance", start=s, end=e))
 
         rows = balances.trust_summary(s, e)
         outstanding = [(r["department"], r["to_remit"]) for r in rows
                        if r["to_remit"] and r["to_remit"] > 0]
         if not outstanding:
             messages.info(request, "Nothing outstanding to remit for this period.")
-            return redirect(f"{reverse('report_remittance')}?start={s}&end={e}")
+            return redirect(report_url("report_remittance", start=s, end=e))
 
         total = sum((amt for _, amt in outstanding), Decimal(0))
         # All of it or none of it. The batch, the instrument that settles it and
@@ -166,7 +139,7 @@ class RemitTrustView(TreasurerRequiredMixin, View):
                      f"{inst.get_method_display()} {reference}." if reference else
                      f"Remitted {len(outstanding)} trust fund(s) totalling "
                      f"KES {total:,.2f} to {field} by {inst.get_method_display()}.")
-        return redirect(f"{reverse('report_remittance')}?start={s}&end={e}")
+        return redirect(report_url("report_remittance", start=s, end=e))
 
 def _remit_period(request):
     """Resolve a remittance period from the request: ?month=YYYY-MM, or
@@ -243,6 +216,7 @@ class RemittanceDashboardView(ReportAccessMixin, TemplateView):
 class RemittanceBatchCreateView(TreasurerRequiredMixin, View):
     """Generate a DRAFT batch. POST 'all'=1 to include every outstanding trust
     fund, or one or more 'fund' ids for a per-fund wizard."""
+    right = "manage_remittance"
     def post(self, request):
         start, end, month = _remit_period(request)
         rows = {r["department"].id: r for r in remittance_dashboard_rows(start, end)}
@@ -309,6 +283,7 @@ class RemittanceBatchDetailView(ReportAccessMixin, TemplateView):
         return ctx
 
 class RemittanceBatchApproveView(TreasurerRequiredMixin, View):
+    right = "manage_remittance"
     def post(self, request, pk):
         batch = get_object_or_404(RemittanceBatch, pk=pk)
         if batch.status != RemittanceBatch.Status.DRAFT:
@@ -330,6 +305,7 @@ class RemittanceBatchRemitView(TreasurerRequiredMixin, View):
     """Mark a batch as sent — only once settlement instruments cover the total.
     The instrument(s) are the settlement record for the trust liability;
     bank reconciliation later only flips them to Cleared (no extra journals)."""
+    right = "manage_remittance"
     def post(self, request, pk):
         batch = get_object_or_404(RemittanceBatch, pk=pk)
         if batch.status != RemittanceBatch.Status.APPROVED:
@@ -374,6 +350,7 @@ class RemittanceBatchIssuePaymentView(TreasurerRequiredMixin, View):
     Amounts may be posted together or incrementally until they equal the batch
     total. Posts no journal entries — the batch's remittance expenses already
     account for the liability; this only records how it is being paid."""
+    right = "manage_remittance"
     def post(self, request, pk):
         from django.db import transaction
         from cashbook.models import PaymentInstrument
@@ -577,6 +554,7 @@ class RemittanceCalendarGenerateView(TreasurerRequiredMixin, View):
     """Auto-generate a year's monthly remittance deadlines. The default deadline
     is the 1st of the following month (adjustable afterwards). Existing periods
     are left untouched."""
+    right = "manage_remittance"
 
     def post(self, request):
         from cashbook.models import RemittanceDeadline
@@ -609,6 +587,7 @@ class RemittanceCalendarGenerateView(TreasurerRequiredMixin, View):
 
 class RemittanceDeadlineUpdateView(TreasurerRequiredMixin, View):
     """Edit one deadline's date/label/notes, or toggle its remitted flag."""
+    right = "manage_remittance"
 
     def post(self, request, pk):
         from cashbook.models import RemittanceDeadline

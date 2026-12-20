@@ -44,8 +44,9 @@ class _Batch(RegistryCase, TestCase):
 class FundLedgerTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("fund_ledger_v2", start=S, end=E, fund=self.lcb.id)
-        legacy = self.client.get(reverse("report_fund", args=[self.lcb.id]),
-                                 {"start": S, "end": E}).context
+        from reports.services.fund_ledger import fund_ledger
+        legacy = fund_ledger(self.lcb, dt.date(2026, 3, 1),   # the retired page's data
+                             dt.date(2026, 4, 30))
         entries = self.section(r, "fund_ledger_entries")
         self.assertEqual(entries.total.cells["balance"], legacy["closing"])
         self.assertEqual(len(entries.rows), len(legacy["entries"]) + 1)
@@ -68,10 +69,9 @@ class FundLedgerTests(_Batch):
                           "Credit", "Balance")
         self.assertHeader(ws, "ID", "Subgroup", "Type", "Opening", "Receipts")
         self.assertIsNotNone(self.find_row(ws, "Fund: Local Church Budget"))
-        legacy = openpyxl.load_workbook(io.BytesIO(self.client.get(
-            reverse("report_fund", args=[self.lcb.id]),
-            {"start": S, "end": E, "export": "xlsx"}).content)).active
-        closing = self.find_row(legacy, "Closing balance")[-1]
+        from reports.services.fund_ledger import fund_ledger
+        closing = fund_ledger(self.lcb, dt.date(2026, 3, 1),
+                              dt.date(2026, 4, 30))["closing"]
         self.assertTotal(ws, "Closing balance", closing)
         dates = [c.value for row in ws.iter_rows() for c in row
                  if isinstance(c.value, dt.datetime)]
@@ -81,9 +81,9 @@ class FundLedgerTests(_Batch):
 class FundMembersTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("fund_members_v2", start=S, end=E, fund=self.lcb.id)
-        legacy = self.client.get(
-            reverse("report_fund_members", args=[self.lcb.id]),
-            {"start": S, "end": E}).context
+        from reports.services.fund_ledger import fund_giving_by_member
+        legacy = fund_giving_by_member(self.lcb, dt.date(2026, 3, 1),
+                                       dt.date(2026, 4, 30))
         sec = self.section(r, "fund_members")
         self.assertEqual(sec.total.cells["total"], legacy["grand_total"])
         self.assertEqual(sec.total.cells["total"], Decimal("550"))  # incl. sub
@@ -101,8 +101,12 @@ class FundMembersTests(_Batch):
 class DevGroupsTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("dev_groups_v2", start=S, end=E)
-        legacy = self.client.get(reverse("report_dev_groups"),
-                                 {"start": S, "end": E}).context
+        from reports.services import balances
+        from reports.services.devgroup_reports import unassigned_summary
+        s_d, e_d = dt.date(2026, 3, 1), dt.date(2026, 4, 30)
+        un = unassigned_summary()
+        legacy = {"rows": balances.dev_group_progress(s_d, e_d),
+                  "unassigned_count": un["count"], "unassigned_total": un["total"]}
         sec = self.section(r, "dev_group_progress")
         self.assertEqual(sec.total.cells["collected"],
                          sum(x["collected"] for x in legacy["rows"]))
@@ -121,22 +125,23 @@ class DevGroupsTests(_Batch):
     def test_detailed_workbook_is_the_legacy_one(self):
         url = reverse("engine_report", args=["dev_groups_v2"])
         new = self.client.get(url, {"export": "detail", "start": S, "end": E})
-        old = self.client.get(reverse("dev_groups_excel"), {"start": S, "end": E})
-        self.assertEqual(new["Content-Disposition"], old["Content-Disposition"])
+        from reports.services.devgroup_reports import DETAILED_FILENAME
+        self.assertIn(DETAILED_FILENAME, new["Content-Disposition"])
         a = openpyxl.load_workbook(io.BytesIO(new.content))
-        b = openpyxl.load_workbook(io.BytesIO(old.content))
-        self.assertEqual(a.sheetnames, b.sheetnames)
         self.assertEqual(a.sheetnames, ["Summary", "G1"])
-        for name in a.sheetnames:
-            self.assertEqual(list(a[name].values), list(b[name].values))
+        # the old Excel link lands on the same workbook
+        old = self.client.get(reverse("dev_groups_excel"), {"start": S, "end": E})
+        self.assertRedirects(old, f"{url}?start={S}&end={E}&export=detail",
+                             fetch_redirect_response=False)
 
 
 class DevGroupMembersTests(_Batch):
     def test_figures_equal_legacy(self):
         r = self.render("dev_group_members_v2", start=S, end=E, group=self.g1.id)
-        legacy = self.client.get(
-            reverse("report_dev_group_members", args=[self.g1.id]),
-            {"start": S, "end": E}).context
+        from reports.services import balances
+        data = balances.dev_group_members(self.g1, dt.date(2026, 3, 1),
+                                          dt.date(2026, 4, 30))
+        legacy = {"rows": data["rows"], "grand_total": data["total"]}
         sec = r.sections[0]
         self.assertEqual(sec.total.cells["total"], legacy["grand_total"])
         self.assertEqual(len(sec.rows), len(legacy["rows"]))
@@ -148,3 +153,21 @@ class DevGroupMembersTests(_Batch):
                            group=self.g1.id).active
         self.assertHeader(ws, "Member", "Phone", "Contributions", "Total")
         self.assertTotal(ws, "TOTAL", Decimal("200"))
+
+
+class StaleSelectionTests(_Batch):
+    """A bookmark to a fund or group that has since been deleted asks for a
+    new choice instead of raising."""
+
+    def test_stale_fund_and_group_ask_again(self):
+        for key, query, section in (
+                ("fund_ledger_v2", {"fund": 999999}, "fund_ledger_entries"),
+                ("fund_members_v2", {"fund": 999999}, "fund_members"),
+                ("dev_group_members_v2", {"group": 999999},
+                 "dev_group_member_rows")):
+            with self.subTest(key=key):
+                self.assertPageRenders(key, start=S, end=E, **query)
+                s = self.section(self.render(key, start=S, end=E, **query),
+                                 section)
+                self.assertEqual(s.kind, "info")
+                self.assertIn("no longer exists", s.extra["text"])

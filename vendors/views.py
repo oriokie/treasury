@@ -126,6 +126,7 @@ class VendorSaveView(DataEntryRequiredMixin, View):
     supplier profile is a page of small forms and a view per form would be a
     dozen near-identical classes; the branch here is flat and readable.
     """
+    right = "manage_vendors"
 
     def get(self, request, pk=None):
         # `/vendors/new/` is linked from payables guidance and elsewhere, but
@@ -330,6 +331,7 @@ class VendorSaveView(DataEntryRequiredMixin, View):
 
 
 class VendorArchiveView(TreasurerRequiredMixin, View):
+    right = "manage_vendors"
     def post(self, request, pk):
         vendor = get_object_or_404(Vendor, pk=pk)
         if request.POST.get("action") == "restore":
@@ -344,6 +346,7 @@ class VendorArchiveView(TreasurerRequiredMixin, View):
 
 
 class VendorMergeView(TreasurerRequiredMixin, View):
+    right = "manage_vendors"
     def post(self, request, pk):
         source = get_object_or_404(Vendor, pk=pk)
         target = get_object_or_404(Vendor, pk=request.POST.get("target"))

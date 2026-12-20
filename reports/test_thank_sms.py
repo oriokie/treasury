@@ -54,5 +54,5 @@ class ThankSmsTests(TestCase):
         self.assertIn("1,500", cap[0][1])
 
     def test_button_on_fund_report(self):
-        b = self.c.get(f"/reports/fund/{self.parent.id}/").content.decode()
+        b = self.c.get(f"/reports/fund/{self.parent.id}/", follow=True).content.decode()
         self.assertIn("Thank contributors", b)

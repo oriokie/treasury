@@ -247,6 +247,15 @@ class Report:
     #: Excel layout: "auto" (a sheet per section when there are several large
     #: tables), "single" (one sheet) or "per_section".
     xlsx_sheets: str = "auto"
+    #: optional work done from the report (a form or links, e.g. "Remit &
+    #: pay"): a template shown under the filters, rendered with
+    #: ``actions(request, rendered)`` (a dict) plus ``report``, ``rendered``
+    #: and ``filters``. Never figures: those stay in the sections.
+    actions_template: str = ""
+    actions: Optional[Callable] = None
+    #: formal statements show negatives the accountant's way, "(1,234.50)"
+    #: (``money_acct``), instead of a leading minus
+    accounting: bool = False
 
     # ---- rendering pipeline ----
 

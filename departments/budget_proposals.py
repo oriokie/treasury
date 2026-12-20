@@ -428,6 +428,7 @@ class BudgetProposalDetailView(ReadAccessMixin, TemplateView):
 
 
 class BudgetProposalActionView(TreasurerRequiredMixin, View):
+    right = "manage_budgets"
     def post(self, request, pk):
         p = get_object_or_404(BudgetProposal, pk=pk)
         action = request.POST.get("action")

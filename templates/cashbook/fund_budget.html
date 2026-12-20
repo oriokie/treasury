@@ -4,7 +4,7 @@
 <div class="page-head"><div><div class="eyebrow">Funds · {{ SITE_NAME }}</div><h1>{{ dept.name }} — budget &amp; goals</h1>
   <div class="sub">Camp/fund budget by item and the goals it's tracked against</div></div>
   <div class="btn-row no-print">
-    <a class="btn btn-ghost btn-sm" href="{% url 'report_fund' dept.id %}">← Fund ledger</a>
+    <a class="btn btn-ghost btn-sm" href="{% report_url 'report_fund' dept.id %}">← Fund ledger</a>
     <form method="get" class="u-inline"><select name="year" class="field--select" onchange="this.form.submit()">
       {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
     </select></form>

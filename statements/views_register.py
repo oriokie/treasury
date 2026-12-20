@@ -166,6 +166,7 @@ class RegisterImportView(DataEntryRequiredMixin, View):
     it is safe to re-run over any period, as often as you like: re-importing
     January every month adds only what is new.
     """
+    right = "import_statements"
     template_name = "statements/register_import.html"
 
     def get(self, request):

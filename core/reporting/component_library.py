@@ -113,7 +113,8 @@ class FundSummaryComponent(ComponentSection):
         for r in rows_data:
             dept = r["department"]
             try:
-                url = reverse("report_fund", args=[dept.id])
+                from reports.legacy_redirects import report_url
+                url = report_url("report_fund", dept.id)
             except Exception:  # noqa: BLE001
                 url = None
             cells = {"fund": dept.name, "opening": _n(r["opening"]),

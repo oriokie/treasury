@@ -218,3 +218,12 @@ def portal_claim_open():
         return enabled()
     except Exception:  # noqa: BLE001 — the sign-in page must always render
         return False
+
+
+@register.simple_tag(name="report_url")
+def report_url_tag(name, *args, **query):
+    """``{% report_url 'report_fund' dept.id start=s %}``: the report a
+    (possibly retired) URL name now shows, linked directly rather than
+    through the retired page's redirect."""
+    from reports.legacy_redirects import report_url
+    return report_url(name, *args, **query)

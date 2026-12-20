@@ -1,24 +1,127 @@
 {% extends "base.html" %}
 {% block title %}Profiles & rights{% endblock %}
 {% block content %}
-{% include "ui/page_header.html" with title="Profiles & rights" subtitle="Bundles of rights you can assign to users. A user with a profile is governed by it; a user with none keeps their role-based access." %}
+{% include "ui/page_header.html" with title="Profiles & rights" subtitle="Bundles of rights you can give to people. Someone with a profile is governed by it; someone with none keeps their role's default rights." %}
 <div class="u-row-between u-mb">
-  <a class="btn btn-sm" href="{% url 'profile_create' %}">＋ New profile</a>
+  <div class="btn-row">
+    <a class="btn btn-sm" href="{% url 'profile_create' %}">＋ New profile</a>
+    <a class="btn btn-sm btn-ghost" href="#matrix">Rights matrix</a>
+    <a class="btn btn-sm btn-ghost" href="#role-only">People on role defaults</a>
+  </div>
   <a class="btn btn-sm btn-ghost" href="{% url 'user_list' %}">Users & roles</a>
 </div>
-<div class="card"><div class="bd bd-flush">
-  <table class="ledger">
-    <thead><tr><th scope="col">Profile</th><th scope="col">Rights</th><th scope="col">Users</th><th scope="col"></th></tr></thead>
+
+<details class="card u-mb pl-how" open>
+  <summary class="hd"><h3>How rights work</h3></summary>
+  <div class="bd">
+    <ol class="pl-steps">
+      <li><b>Superusers</b> hold every right.</li>
+      <li><b>Someone with one or more profiles</b> holds exactly the rights those profiles tick. Their role's default rights stop applying, so sensitive data (full phone numbers, giver names, member statements), report downloads, the audit log and the menus follow the profile.</li>
+      <li><b>Someone with no profile</b> holds their role's default rights, shown in the first columns of the matrix below.</li>
+      <li><b>Pages a role opens stay open</b> whatever the profile says. A right adds the pages it names on top, e.g. an auditor given “Record giving” can enter cash, and an assistant given “Approve / reject expenses” can approve.</li>
+    </ol>
+  </div>
+</details>
+
+<div class="card u-mb"><div class="hd"><h3>Profiles</h3><span class="muted u-xs">{{ rows|length }} profile{{ rows|length|pluralize }} · {{ n_rights }} rights in all</span></div>
+<div class="bd bd-flush">
+  <table class="ledger pl-table">
+    <thead><tr><th scope="col">Profile</th><th scope="col">Rights</th><th scope="col">People</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
-    {% for p in profiles %}
+    {% for r in rows %}{% with p=r.profile %}
       <tr>
-        <td><strong>{{ p.name }}</strong>{% if p.is_system %} <span class="pill pill-grey">default</span>{% endif %}<div class="muted u-xs">{{ p.description }}</div></td>
-        <td class="mono">{{ p.rights|length }} / {{ n_rights }}</td>
-        <td>{% for u in p.users.all %}<span class="pill pill-blue">{{ u.username }}</span> {% empty %}<span class="muted">—</span>{% endfor %}</td>
-        <td class="num"><a class="link" href="{% url 'profile_edit' p.id %}">Edit</a>{% if not p.is_system %} · <form method="post" action="{% url 'profile_delete' p.id %}" class="u-inline" onsubmit="return confirm('Delete this profile? Its users fall back to their role.');">{% csrf_token %}<button class="link link-danger">Delete</button></form>{% endif %}</td>
+        <td><a class="link" href="{% url 'profile_edit' p.id %}"><strong>{{ p.name }}</strong></a>{% if p.is_system %} <span class="pill pill-grey">built-in</span>{% endif %}<div class="muted u-xs">{{ p.description }}</div></td>
+        <td>
+          <div class="pl-count"><span class="mono">{{ r.n }} / {{ n_rights }}</span>
+            <span class="pl-bar" aria-hidden="true"><span style="width:{% widthratio r.n n_rights 100 %}%"></span></span></div>
+          <div class="pl-groups">{% for g in r.groups %}{% if g.on %}<span class="pl-g" title="{{ g.on }} of {{ g.of }} {{ g.name }} rights">{{ g.name }} {{ g.on }}/{{ g.of }}</span>{% endif %}{% endfor %}</div>
+        </td>
+        <td>{% for u in p.users.all %}<span class="pill pill-blue">{{ u.username }}</span> {% empty %}<span class="muted">Nobody yet</span>{% endfor %}</td>
+        <td class="num pl-actions">
+          <a class="link" href="{% url 'profile_edit' p.id %}">Edit</a>
+          · <form method="post" action="{% url 'profile_clone' p.id %}" class="u-inline">{% csrf_token %}<button class="link">Duplicate</button></form>
+          {% if not p.is_system %} · <form method="post" action="{% url 'profile_delete' p.id %}" class="u-inline" onsubmit="return confirm('Delete this profile? Its people fall back to their role\'s default rights.');">{% csrf_token %}<button class="link link-danger">Delete</button></form>{% endif %}
+        </td>
       </tr>
-    {% empty %}<tr><td colspan="4" class="empty">No profiles yet.</td></tr>{% endfor %}
+    {% endwith %}{% empty %}<tr><td colspan="4" class="empty">No profiles yet. Everyone is on their role's default rights.</td></tr>{% endfor %}
     </tbody>
   </table>
 </div></div>
+
+<div class="card u-mb" id="role-only"><div class="hd"><h3>People on role defaults</h3><span class="muted u-xs">Active users with no profile</span></div>
+<div class="bd bd-flush">
+  <table class="ledger">
+    <thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col" class="num">Rights held</th></tr></thead>
+    <tbody>
+    {% for r in role_only %}
+      <tr><td>{{ r.user.username }}{% if r.user.get_full_name %} <span class="muted u-xs">{{ r.user.get_full_name }}</span>{% endif %}</td>
+        <td>{% if r.superuser %}<span class="pill pill-amber">superuser</span> {% endif %}{% for role in r.roles %}<span class="pill pill-grey">{{ role }}</span> {% empty %}{% if not r.superuser %}<span class="muted">No role</span>{% endif %}{% endfor %}</td>
+        <td class="num mono">{{ r.n }} / {{ n_rights }}</td></tr>
+    {% empty %}<tr><td colspan="3" class="empty">Everyone active has a profile.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div></div>
+
+<div class="card" id="matrix"><div class="hd"><h3>Rights matrix</h3>
+  <input type="search" id="matrixFilter" class="field pl-filter" placeholder="Filter rights…" aria-label="Filter rights" autocomplete="off"></div>
+<div class="bd bd-flush pl-matrix-wrap">
+  <table class="ledger pl-matrix">
+    <thead><tr><th scope="col">Right <span class="muted u-xs">and what it controls</span></th>
+      {% for c in columns %}<th scope="col" class="pl-col{% if c.kind == 'role' %} pl-col-role{% endif %}">{% if c.kind == 'profile' %}<a class="link" href="{% url 'profile_edit' c.id %}">{{ c.name }}</a>{% else %}{{ c.name }}<div class="muted u-xs">role default</div>{% endif %}</th>{% endfor %}</tr></thead>
+    {% for g in matrix %}
+    <tbody data-mgroup>
+      <tr class="pl-grouprow"><th scope="rowgroup" colspan="{{ columns|length|add:1 }}">{{ g.group }}</th></tr>
+      {% for r in g.rights %}
+      <tr data-mrow data-text="{{ r.label|lower }} {{ r.controls|lower }} {{ r.key }}">
+        <th scope="row"><span class="pl-label">{{ r.label }}</span><div class="muted u-xs">{{ r.controls }}</div></th>
+        {% for on in r.cells %}<td class="pl-cell{% if on %} pl-on{% endif %}">{% if on %}<span aria-label="granted">✓</span>{% else %}<span class="sr-only">not granted</span>{% endif %}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+</div></div>
+
+<style>
+.pl-how summary{cursor:pointer;list-style:none}
+.pl-steps{margin:0;padding-left:1.2rem;font-size:.88rem;line-height:1.5}
+.pl-steps li{margin-bottom:.35rem}
+.pl-count{display:flex;align-items:center;gap:.5rem}
+.pl-bar{flex:1;max-width:120px;height:6px;border-radius:99px;background:var(--line);overflow:hidden}
+.pl-bar span{display:block;height:100%;background:var(--forest)}
+.pl-groups{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}
+.pl-g{font-size:.7rem;padding:.05rem .4rem;border-radius:99px;background:var(--forest-tint,#eef4f1);color:var(--forest-deep,#1f4a3a)}
+.pl-actions{white-space:nowrap}
+.pl-filter{max-width:220px;margin-left:auto;padding:.3rem .6rem;font-size:.82rem}
+.pl-matrix-wrap{overflow:auto;max-height:75vh}
+.pl-matrix th[scope=row]{min-width:260px;font-weight:600;text-align:left;
+  text-transform:none;letter-spacing:normal;font-size:.85rem;color:var(--ink);
+  position:sticky;left:0;background:var(--paper);z-index:1}
+.pl-matrix th[scope=row] .muted{font-weight:400}
+.pl-matrix thead th:first-child{left:0;z-index:3}
+.pl-actions button.link:not(.link-danger){background:none;border:0;padding:0;font:inherit;
+  color:var(--forest);cursor:pointer;text-decoration:none}
+.pl-actions button.link:hover{text-decoration:underline}
+.pl-matrix thead th{position:sticky;top:0;background:var(--paper);z-index:2;vertical-align:bottom}
+.pl-col{text-align:center;font-size:.78rem;min-width:84px}
+.pl-col-role{background:var(--parchment,#f7f5ef)}
+.pl-grouprow th{background:var(--forest-tint,#eef4f1);text-transform:uppercase;font-size:.72rem;letter-spacing:.04em;color:var(--forest-deep,#1f4a3a)}
+.pl-cell{text-align:center;color:var(--line)}
+.pl-on{color:var(--forest);font-weight:700}
+</style>
+<script>
+(function(){
+  var f=document.getElementById("matrixFilter");
+  f && f.addEventListener("input",function(){
+    var q=f.value.trim().toLowerCase();
+    document.querySelectorAll("[data-mgroup]").forEach(function(g){
+      var shown=0;
+      g.querySelectorAll("[data-mrow]").forEach(function(r){
+        var hit=!q || r.dataset.text.indexOf(q)>-1; r.hidden=!hit; if(hit) shown++;
+      });
+      g.hidden=shown===0;
+    });
+  });
+})();
+</script>
 {% endblock %}

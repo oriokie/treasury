@@ -70,6 +70,20 @@ class EngineReportView(ReportAccessMixin, TemplateView):
 
         church = SiteConfig.get().church_name
         export = request.GET.get("export")
+        if export:
+            # downloading a file is its own right ("Export reports"), so a
+            # profile can let someone read reports on screen but not take them
+            # away; every staff role holds it by default
+            from core.rights import has_right
+            if not has_right(request.user, "export_reports"):
+                from django.contrib import messages
+                from django.shortcuts import redirect
+                messages.error(request, "Downloading reports needs the "
+                                        "'Export reports' right.")
+                q = request.GET.copy()
+                q.pop("export", None)
+                return redirect(f"{request.path}?{q.urlencode()}" if q
+                                else request.path)
         # a report's own extra download (e.g. a detailed workbook)
         if export and export in getattr(report, "export_labels", {}) \
                 and export in getattr(report, "exporters", {}):
@@ -95,6 +109,7 @@ class EngineReportView(ReportAccessMixin, TemplateView):
         return self.render_to_response({
             "report": report,
             "rendered": rendered,
+            "actions_html": self._actions_html(request, report, rendered),
             "sections": rendered.sections,
             "filters": rendered.filters,
             "querystring": request.GET.urlencode(),
@@ -103,6 +118,19 @@ class EngineReportView(ReportAccessMixin, TemplateView):
             "is_favourite": self._is_favourite(request, key),
             **self._grouped_context(rendered),
         }, template=self._template_for(report))
+
+    @staticmethod
+    def _actions_html(request, report, rendered):
+        """The report's actions panel (forms and links for work done from the
+        report), or "" when it has none."""
+        tpl = getattr(report, "actions_template", "")
+        if not tpl:
+            return ""
+        from django.template.loader import render_to_string
+        extra = report.actions(request, rendered) if report.actions else {}
+        return render_to_string(tpl, {"report": report, "rendered": rendered,
+                                      "filters": rendered.filters,
+                                      **(extra or {})}, request=request)
 
     def render_to_response(self, context, template=None, **kwargs):
         if template:

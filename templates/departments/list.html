@@ -22,7 +22,7 @@
       <td class="muted">{{ node.fund.get_category_display }}</td>
       <td class="num mono">{{ node.fund.opening_balance|money }}</td>
       <td class="num mono muted">{% if node.fund.annual_budget %}{{ node.fund.annual_budget|money:0 }}{% else %}—{% endif %}</td>
-      <td class="num"><a class="link" href="{% url 'report_fund' node.fund.id %}">Ledger</a>{% if is_treasurer %} · <a class="link" href="{% url 'department_edit' node.fund.id %}">Edit</a>{% if node.subs %} · <a class="link" href="{% url 'department_consolidate' node.fund.id %}">Consolidate</a>{% endif %}{% if node.fund.status == 'ACTIVE' %} · <form method="post" action="{% url 'department_close' node.fund.id %}" class="u-inline" onsubmit="return confirm('Close {{ node.fund.name|escapejs }}? Only possible at a zero balance.');">{% csrf_token %}<button class="link">Close</button></form>{% else %} · <form method="post" action="{% url 'department_reopen' node.fund.id %}" class="u-inline">{% csrf_token %}<button class="link">Reopen</button></form>{% endif %}{% endif %}</td>
+      <td class="num"><a class="link" href="{% report_url 'report_fund' node.fund.id %}">Ledger</a>{% if is_treasurer %} · <a class="link" href="{% url 'department_edit' node.fund.id %}">Edit</a>{% if node.subs %} · <a class="link" href="{% url 'department_consolidate' node.fund.id %}">Consolidate</a>{% endif %}{% if node.fund.status == 'ACTIVE' %} · <form method="post" action="{% url 'department_close' node.fund.id %}" class="u-inline" onsubmit="return confirm('Close {{ node.fund.name|escapejs }}? Only possible at a zero balance.');">{% csrf_token %}<button class="link">Close</button></form>{% else %} · <form method="post" action="{% url 'department_reopen' node.fund.id %}" class="u-inline">{% csrf_token %}<button class="link">Reopen</button></form>{% endif %}{% endif %}</td>
     </tr>
     {% for s in node.subs %}
     <tr>
@@ -31,7 +31,7 @@
       <td class="muted">sub-account</td>
       <td class="num mono">{{ s.opening_balance|money }}</td>
       <td class="num mono muted">{% if s.annual_budget %}{{ s.annual_budget|money:0 }}{% else %}—{% endif %}</td>
-      <td class="num"><a class="link" href="{% url 'report_fund' s.id %}">Ledger</a>{% if is_treasurer %} · <a class="link" href="{% url 'department_edit' s.id %}">Edit</a>{% if s.status == 'ACTIVE' %} · <form method="post" action="{% url 'department_close' s.id %}" class="u-inline" onsubmit="return confirm('Close {{ s.name|escapejs }}? Only possible at a zero balance.');">{% csrf_token %}<button class="link">Close</button></form>{% else %} · <form method="post" action="{% url 'department_reopen' s.id %}" class="u-inline">{% csrf_token %}<button class="link">Reopen</button></form>{% endif %}{% endif %}</td>
+      <td class="num"><a class="link" href="{% report_url 'report_fund' s.id %}">Ledger</a>{% if is_treasurer %} · <a class="link" href="{% url 'department_edit' s.id %}">Edit</a>{% if s.status == 'ACTIVE' %} · <form method="post" action="{% url 'department_close' s.id %}" class="u-inline" onsubmit="return confirm('Close {{ s.name|escapejs }}? Only possible at a zero balance.');">{% csrf_token %}<button class="link">Close</button></form>{% else %} · <form method="post" action="{% url 'department_reopen' s.id %}" class="u-inline">{% csrf_token %}<button class="link">Reopen</button></form>{% endif %}{% endif %}</td>
     </tr>
     {% endfor %}
     {% for g in node.dev_groups %}
@@ -41,7 +41,7 @@
       <td class="muted">sub-account</td>
       <td class="num mono muted">—</td>
       <td class="num mono muted">{% if g.target %}{{ g.target|money:0 }}{% else %}—{% endif %}</td>
-      <td class="num"><a class="link" href="{% url 'report_dev_groups' %}">Progress</a>{% if is_treasurer %} · <a class="link" href="{% url 'dev_group_sms_one' g.id %}">SMS</a> · <a class="link" href="{% url 'dev_group_edit' g.id %}">Edit</a> · <a class="link" href="{% url 'dev_group_delete' g.id %}">Delete</a>{% endif %}</td>
+      <td class="num"><a class="link" href="{% report_url 'report_dev_groups' %}">Progress</a>{% if is_treasurer %} · <a class="link" href="{% url 'dev_group_sms_one' g.id %}">SMS</a> · <a class="link" href="{% url 'dev_group_edit' g.id %}">Edit</a> · <a class="link" href="{% url 'dev_group_delete' g.id %}">Delete</a>{% endif %}</td>
     </tr>
     {% endfor %}
     {% if node.dev_groups and is_treasurer %}

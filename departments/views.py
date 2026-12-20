@@ -36,6 +36,7 @@ class DepartmentListView(ReadAccessMixin, ListView):
 
 
 class DepartmentCreateView(TreasurerRequiredMixin, CreateView):
+    right = "manage_funds"
     model = Department
     form_class = DepartmentForm
     template_name = "departments/form.html"
@@ -47,6 +48,7 @@ class DepartmentCreateView(TreasurerRequiredMixin, CreateView):
 
 
 class DepartmentUpdateView(TreasurerRequiredMixin, UpdateView):
+    right = "manage_funds"
     model = Department
     form_class = DepartmentForm
     template_name = "departments/form.html"
@@ -193,6 +195,7 @@ class BudgetView(TreasurerRequiredMixin, View):
     here is the DERIVED opening for the year: founding + every movement before
     1 January, the same figure every report brings forward.
     """
+    right = "manage_budgets"
     template_name = "departments/budget.html"
 
     def _ordered(self):
@@ -255,6 +258,7 @@ class BudgetView(TreasurerRequiredMixin, View):
 class BudgetLinesView(TreasurerRequiredMixin, View):
     """Manage one fund's annual budget: its projected income lines and its
     planned expense lines, each with the months the money falls in."""
+    right = "manage_budgets"
     template_name = "departments/budget_lines.html"
 
     def get(self, request, pk):
@@ -483,6 +487,7 @@ class BudgetYearView(TreasurerRequiredMixin, View):
     """One year's budget as a document: its introduction, objectives, sources
     of funding and committee; the checks to clear before approval; board
     approval; and the revisions made since."""
+    right = "manage_budgets"
     template_name = "departments/budget_year.html"
     TEXT_FIELDS = ("introduction", "objectives", "funding_sources", "committee",
                    "closing_note")
@@ -601,6 +606,7 @@ class BulkFundImportView(TreasurerRequiredMixin, View):
                         the review/mapping table with a prompt for unmatched funds.
     Step 2 (POST apply): create departments as chosen and write budgets.
     """
+    right = "manage_funds"
     template_name = "departments/bulk_import.html"
 
     MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
@@ -840,6 +846,7 @@ class BudgetTemplateDownloadView(TreasurerRequiredMixin, View):
     When the year already has lines they are written out, so the template can
     be used to edit a budget in Excel and load it back.
     """
+    right = "manage_budgets"
 
     MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
               "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -1265,6 +1272,7 @@ class FundStructureImportView(TreasurerRequiredMixin, View):
     fund as Parent makes the row a sub-account of it. Parents are created before
     children so order in the sheet doesn't matter.
     """
+    right = "manage_funds"
     template_name = "departments/fund_import.html"
 
     def get(self, request):
@@ -1532,6 +1540,7 @@ class ConsolidateView(TreasurerRequiredMixin, View):
     """Transfer every non-zero child (collection account) balance under a parent
     into the parent in one operation, with proper transfer records and audit.
     Children end at zero; their history stays intact."""
+    right = "manage_funds"
     template_name = "departments/consolidate.html"
 
     def get(self, request, pk):
@@ -1577,6 +1586,7 @@ class CloseAccountView(TreasurerRequiredMixin, View):
     """Close an account once its purpose is complete. Only allowed at a zero
     balance. Closing a parent fund also closes its sub-accounts (a sub-account
     cannot outlive its parent) — provided every one of them is also at zero."""
+    right = "manage_funds"
     def post(self, request, pk):
         dept = get_object_or_404(Department, pk=pk)
         active_subs = list(dept.subgroups.filter(status=Department.Status.ACTIVE))
@@ -1615,6 +1625,7 @@ class CloseAccountView(TreasurerRequiredMixin, View):
 
 class ArchiveAccountView(TreasurerRequiredMixin, View):
     """Archive a closed account (tidies it out of the main lists; still in reports)."""
+    right = "manage_funds"
     def post(self, request, pk):
         dept = get_object_or_404(Department, pk=pk)
         prev = dept.status
@@ -1629,6 +1640,7 @@ class ReopenAccountView(TreasurerRequiredMixin, View):
     """Reopen a closed/archived account back to active. Keeps the parent/sub
     relationship consistent: reopening a sub also reopens a closed parent, and
     reopening a parent reopens the sub-accounts that were closed alongside it."""
+    right = "manage_funds"
     def post(self, request, pk):
         dept = get_object_or_404(Department, pk=pk)
 

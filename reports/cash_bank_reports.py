@@ -23,8 +23,10 @@ import datetime as dt
 from decimal import Decimal
 
 from core.reporting import Report, registry
+from core.reporting.component_library import ChartComponent
 from core.reporting.layout import LayoutMeta
 from reports import registry_common as rc
+from reports import report_actions as ra
 from reports.registry_common import MetricTable
 
 
@@ -122,6 +124,20 @@ def _ie_statement(d, f):
     return pairs
 
 
+_IE_DRILLS = {"Income (local funds)": "ie_income",
+              "Less: expenditure": "ie_expense",
+              "Trust funds collected (not income)": "ie_trust",
+              "Capital purchases (not expenditure)": "ie_capital",
+              "Remittances to the field": "ie_remittances"}
+
+
+def _ie_links(ctx, filters):
+    """Each cash I&E line opens the drilldown of the entries that make it."""
+    q = rc.period_query(ctx)
+    return {label: rc.url("report_drill", _args=[key], **q)
+            for label, key in _IE_DRILLS.items()}
+
+
 class _DonatedAssets(MetricTable):
     """Assets donated in kind — only when there are any."""
 
@@ -132,6 +148,7 @@ class _DonatedAssets(MetricTable):
 
 registry.register(Report(
     key="income_expenditure_cash_v2",
+    accounting=True,
     title="Income & expenditure (cash)",
     description="Local income against expenditure for the period on a cash "
                 "basis, with non-cash items and the trust, capital and "
@@ -143,7 +160,7 @@ registry.register(Report(
     sections=[
         MetricTable("ie_cash_statement", "Income & expenditure",
                     "cash_income_expenditure", kind="keyvalue",
-                    rows=_ie_statement,
+                    rows=_ie_statement, links=_ie_links,
                     note="Trust money is collected for the field and is a "
                          "liability, not income; capital purchases are assets. "
                          "Both are shown as memoranda.", layout=_order(10)),
@@ -373,9 +390,17 @@ def _bank_pairs(d, f):
              ("Less: bank payments / debits", d["bank_debits"]),
              ("Less: bank-paid expenses (not on a debit row)",
               d["bank_expenses"]),
-             ("System bank balance", d["system_balance"], "subtotal"),
-             ("Balance per bank", d["statement_balance"]),
-             ("Difference", d["difference"], "grand")]
+             ("System bank balance", d["system_balance"], "subtotal")]
+    # the bank's own figure, named by where it came from: the live feed and
+    # the imported register are both the bank's word, so say which
+    source = {"live": "Bank balance from the live feed",
+              "register": "Bank balance per the register"}.get(
+        d.get("balance_source"), "Bank statement closing balance")
+    pairs.append((source, d["statement_balance"]))
+    cleared = d.get("cleared_balance")
+    if cleared is not None and cleared != d["statement_balance"]:
+        pairs.append(("Of which cleared and available", cleared))
+    pairs.append(("Difference", d["difference"], "grand"))
     if d.get("live_balance"):
         pairs += [("Live cleared balance (bank feed)", d["live_balance"]["balance"]),
                   ("Difference from live balance", d["live_difference"])]
@@ -384,6 +409,8 @@ def _bank_pairs(d, f):
 
 registry.register(Report(
     key="bank_position_v2",
+    actions_template="reports/actions/bank_position.html",
+    actions=ra.bank_position,
     title="Bank position",
     description="Does the system's bank balance agree with the bank? The "
                 "system balance, the bank's figure, the difference and the "
@@ -414,6 +441,7 @@ registry.register(Report(
 
 registry.register(Report(
     key="annual_v2",
+    actions_template="reports/actions/annual.html",
     title="Annual summary",
     description="Income and expenditure for every year on record, the "
                 "historical reference years and monthly seasonality — the "
@@ -483,6 +511,22 @@ def _forecast_rows(d, f):
         yield cells
 
 
+def _forecast_chart(ctx):
+    """The projected position now and at each horizon — the old page's chart.
+    Each point is the horizon's own figure; nothing is recomputed here."""
+    from core.reporting.charts import ChartSpec
+    h = ctx.metric("cash_forecast")
+    if not h:
+        return None
+    first = next(iter(h.values()))
+    labels = ["Now"] + list(h)
+    values = [float(first["opening"])] + [float(x["projected"]) for x in h.values()]
+    return ChartSpec(key="forecast_chart", chart_type="line", labels=labels,
+                     datasets=[{"label": "Projected cash", "data": values,
+                                "fill": True}],
+                     title="Projected position", metrics_used=["cash_forecast"])
+
+
 registry.register(Report(
     key="forecast_v2",
     title="Cash forecast",
@@ -492,9 +536,12 @@ registry.register(Report(
     category="Cash & bank",
     permission=rc.can_view_reports,
     period_from_request=False,
-    sections=[MetricTable("forecast_horizons", "Forecast", "cash_forecast",
+    sections=[ChartComponent(_forecast_chart, key="forecastChart",
+                             title="Projected position", layout=_order(5, 80)),
+              MetricTable("forecast_horizons", "Forecast", "cash_forecast",
                           columns=_forecast_columns, rows=_forecast_rows,
                           note="Giving and other spending are projected from "
                                "the last six months; recurring expenses and "
-                               "pledges from their schedules.")],
+                               "pledges from their schedules.",
+                          layout=_order(10))],
 ))

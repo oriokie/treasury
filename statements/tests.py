@@ -610,4 +610,4 @@ class BankPositionReportTests(TestCase):
         g, _ = Group.objects.get_or_create(name="Treasurer")
         u.groups.add(g)
         c = Client(); c.force_login(u)
-        self.assertEqual(c.get("/reports/bank-position/").status_code, 200)
+        self.assertEqual(c.get("/reports/bank-position/", follow=True).status_code, 200)

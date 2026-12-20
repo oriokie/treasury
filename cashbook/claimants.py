@@ -262,6 +262,7 @@ class ClaimantSearchView(DataEntryRequiredMixin, View):
     """Typeahead for the expense form's claimant box: register entries first,
     then members who are not on the register yet. Free text is still allowed;
     this only suggests."""
+    right = "record_expenses"
 
     def get(self, request):
         q = (request.GET.get("q") or "").strip()

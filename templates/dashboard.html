@@ -41,7 +41,7 @@
   <a class="qa" href="{% url 'cash_new' %}"><span class="qa-ic">＋</span><span>Cash entry</span></a>
   <a class="qa" href="{% url 'expense_create' %}"><span class="qa-ic">⊟</span><span>New expense</span></a>
   <a class="qa" href="{% url 'statement_upload' %}"><span class="qa-ic">⬆</span><span>Import statement</span></a>
-  <a class="qa" href="{% url 'report_collections_summary' %}"><span class="qa-ic">∑</span><span>Collections summary</span></a>
+  <a class="qa" href="{% report_url 'report_collections_summary' %}"><span class="qa-ic">∑</span><span>Collections summary</span></a>
 </div>
 {% endif %}
 
@@ -108,7 +108,7 @@
     <tbody>
     {% for r in local_rows %}
       <tr>
-        <td><a href="{% url 'report_fund' r.department.id %}">{{ r.department.name }}</a></td>
+        <td><a href="{% report_url 'report_fund' r.department.id %}">{{ r.department.name }}</a></td>
         <td class="num mono">{{ r.opening|money }}</td>
         <td class="num mono">{{ r.receipts|money }}</td>
         {% if local_show_expenses %}<td class="num mono">{{ r.expenses|money }}</td>{% endif %}

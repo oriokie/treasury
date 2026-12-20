@@ -1,0 +1,37 @@
+{% load treasury_extras %}
+{% comment %}Bank position: set the opening bank balance where it was never set, and
+warn when the imported statement's own running balance is broken.{% endcomment %}
+{% if not opening_configured %}
+<div class="alert alert-amber u-mb no-print" id="openingPrompt" role="status">
+  <div>
+    <div class="alert-title">Set the opening bank balance first</div>
+    <div>The system bank balance below starts from the bank's balance at the start of the year, which hasn't been set. Until it is, the difference includes that whole opening amount and isn't a real gap.</div>
+    {% if can_set_opening %}
+    <form method="post" action="{% url 'report_bank_opening' %}" class="u-mt-sm" style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">{% csrf_token %}
+      <div class="form-row u-m-0"><label for="openingBankBalance">Bank balance at the start of the year ({{ CURRENCY }})</label>
+        <input class="field mono" id="openingBankBalance" type="text" inputmode="decimal" name="opening_bank_balance" value="{{ opening|floatformat:2 }}" required></div>
+      <button class="btn btn-save">Save opening balance</button>
+    </form>
+    <div class="help u-mt-sm">If the balance really was zero, save 0 and this note goes away. You can change it later in <a href="{% url 'settings' %}?tab=channels#opening-cash">Settings</a>.</div>
+    {% else %}
+    <div class="help u-mt-sm">Ask a treasurer to set it on this page or in Settings.</div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% comment %} Gated on having a bank figure at all, not on a statement import:
+   the live feed states the balance with every transaction it pushes. {% endcomment %}
+{% if statement_balance == None %}
+<div class="info-panel u-mb">{% if balance_note %}{{ balance_note }}{% else %}No bank balance to compare against yet.{% endif %}
+  Import a bank statement, or turn on the bank feed so the balance arrives with each transaction.</div>
+{% elif statement_date %}
+<p class="help u-mb">The bank's figure is {% if balance_source == 'live' %}from the live feed{% elif balance_source == 'register' %}per the register{% else %}the statement's closing balance{% endif %}, at {{ statement_date|date:"d M Y" }}{% if balance_stale_days %} · {{ balance_stale_days }} day{{ balance_stale_days|pluralize }} before this date{% endif %}.{% if stmt %} Statement <strong>{{ stmt.filename }}</strong> covers {{ stmt.stmt_first_date|date:"d M Y" }} – {{ stmt.stmt_last_date|date:"d M Y" }}.{% endif %}
+  {% if not difference %}<span class="pill pill-green">✓ The system agrees with the bank.</span>{% endif %}</p>
+{% endif %}
+{% if difference %}{% if stmt_integrity == 'BROKEN' %}
+<div class="card" style="margin-top:1rem;border-color:var(--danger)"><div class="bd">
+  <strong>Statement integrity check failed.</strong>
+  <p class="help" style="white-space:pre-wrap;margin-top:.4rem">{{ stmt_integrity_detail }}</p>
+  <p class="help">A broken running balance on the statement itself usually means a row was missing or duplicated in the imported file — re-import a clean copy.</p>
+</div></div>
+{% endif %}{% endif %}

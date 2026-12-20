@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Historical comparison years</h1>
   <div class="sub">Prior-year totals for trend comparison. Closed years are captured automatically; add earlier years (e.g. 2025) by hand here.</div></div>
-  <a class="btn btn-ghost" href="{% url 'report_annual' %}">← Back to annual report</a></div>
+  <a class="btn btn-ghost" href="{% report_url 'report_annual' %}">← Back to annual report</a></div>
 
 <div class="card u-mt"><div class="hd">Monthly history <span class="muted">(for month-on-month trends)</span></div><div class="bd">
   <p class="help u-mt-0">Enter figures per month to unlock seasonality and trend analysis. When a year has monthly rows, its yearly totals below are computed from them automatically.</p>
