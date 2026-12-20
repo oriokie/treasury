@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.53
+
+Automated patch release covering: Fix three review findings: pay-only right, trust budgets, profile copy names; Enforce every right and improve the profiles page; Rebuild the reports menu and sidebar from one catalogue; Retire the legacy report pages that moved to the report registry; Ask again when a report's chosen fund, group or member no longer exists.
+
 ## 3.56.52
 
 Automated patch release: Move remaining reports/urls.py reports onto the Generic Report Engine.
