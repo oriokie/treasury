@@ -99,6 +99,15 @@ class UserListPerformanceTests(TestCase):
         # well below "one query per user" (15+ users) — a handful of fixed,
         # bulk queries regardless of how many users are on the page
         self.assertLess(len(ctx.captured_queries), 30)
+        # and doubling the users on the page adds no query at all
+        with CaptureQueriesContext(connection) as warm:
+            self.c.get("/users/")
+        for i in range(15):
+            u = User.objects.create_user(f"perftest_more{i}", password="x")
+            u.groups.add(Group.objects.get_or_create(name="Assistant")[0])
+        with CaptureQueriesContext(connection) as more:
+            self.c.get("/users/")
+        self.assertEqual(len(more.captured_queries), len(warm.captured_queries))
 
     def test_roles_column_still_correct(self):
         from core.roles import user_roles
