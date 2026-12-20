@@ -42,13 +42,23 @@ def _build_admin(model, base):
                                   m.FileField, m.UUIDField)) and not (
             isinstance(f, m.CharField) and (f.max_length or 0) > 200)
 
-    ranked = sorted(
-        (f for f in fields if short(f)),
-        key=lambda f: (0 if f.choices or isinstance(f, (m.DecimalField,
-                                                       m.DateField)) else
-                       1 if isinstance(f, (m.CharField, m.ForeignKey)) else 2))
+    def rank(f):
+        stamp = isinstance(f, m.DateField) and (f.auto_now or f.auto_now_add)
+        if stamp:                       # created/updated stamps: last resort
+            return 3
+        if f.choices or isinstance(f, (m.DecimalField, m.DateField)):
+            return 0                    # amounts, dates, statuses
+        if isinstance(f, (m.CharField, m.ForeignKey, m.BooleanField)):
+            return 1                    # names, references, links, flags
+        return 2
+
+    ranked = sorted((f for f in fields if short(f)), key=rank)
     shown = [f for f in fields if f in ranked[:6]]          # model order
-    list_display = ["__str__"] + [f.name for f in shown]
+    # The fields say more than a long __str__ (which can push an amount off
+    # the screen); fall back to it only when the model has little to show.
+    list_display = [f.name for f in shown]
+    if len(list_display) < 2:
+        list_display.insert(0, "__str__")
     list_filter = [f.name for f in fields
                    if (f.choices or isinstance(f, m.BooleanField))][:5]
     search = [f.name for f in fields

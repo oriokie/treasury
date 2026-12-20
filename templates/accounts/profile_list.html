@@ -43,7 +43,7 @@
           <div class="pl-count"><span class="mono">{{ r.reports }} / {{ total_reports }}</span>
             <span class="pl-bar" aria-hidden="true"><span style="width:{% widthratio r.reports total_reports 100 %}%"></span></span></div>
           <div class="muted u-xs">{{ p.report_scope_label }}</div>
-          <div class="pl-groups">{% for g in r.report_groups %}<span class="pl-g pl-g-rep" title="{{ g.n }} of {{ g.of }} reports in {{ g.title }}">{{ g.icon }} {{ g.title }} {{ g.n }}/{{ g.of }}</span>{% endfor %}</div>
+          {% if p.report_groups is not None %}<div class="pl-groups">{% for g in r.report_groups %}<span class="pl-g pl-g-rep" title="{{ g.n }} of {{ g.of }} reports in {{ g.title }}">{{ g.icon }} {{ g.title }} {{ g.n }}/{{ g.of }}</span>{% endfor %}</div>{% endif %}
           {% else %}<span class="muted u-xs">No reports{% if "view_reports" not in p.rights %} (no “View reports”){% endif %}</span>{% endif %}
         </td>
         <td>{% for u in p.users.all %}<span class="pill pill-blue">{{ u.username }}</span> {% empty %}<span class="muted">Nobody yet</span>{% endfor %}</td>
@@ -115,7 +115,7 @@
 .pl-g-rep{background:var(--parchment,#f7f5ef);color:var(--ink)}
 .pl-reports{min-width:180px}
 .pl-part{color:var(--amber,#a16207)}
-.pl-total{font-weight:700;color:var(--ink)}
+.pl-cell.pl-total{font-weight:700;color:var(--ink)}
 .pl-rmatrix tfoot th,.pl-rmatrix tfoot td{border-top:2px solid var(--line)}
 .pl-foot{border-top:1px solid var(--line)}
 .pl-how summary{cursor:pointer;list-style:none}

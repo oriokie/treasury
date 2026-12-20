@@ -154,7 +154,7 @@ function bubbleHTML(d){
   if(d.note){ html+='<div class="b-note">'+esc(d.note)+'</div>'; }
   if(d.rows && d.rows.length){
     html+='<table class="b-table">'+d.rows.map(r=>
-      `<tr><td>${esc(r[0])}</td><td class="num mono">${esc(r[1])}</td></tr>`).join("")+'</table>';
+      `<tr${/^\s*total\b/i.test(String(r[0]))?' class="b-total"':''}><td>${esc(r[0])}</td><td class="num mono">${esc(r[1])}</td></tr>`).join("")+'</table>';
   }
   const links=[];
   if(d.links && d.links.length){ d.links.forEach(l=>links.push(l)); }
@@ -280,8 +280,9 @@ qinput.addEventListener("keydown",e=>{
 });
 const how=document.getElementById("asstHow");
 if(how){
-  try{ how.open = localStorage.getItem("asst_how_closed")!=="1"; }catch(e){}
-  how.addEventListener("toggle",()=>{ try{ localStorage.setItem("asst_how_closed", how.open?"0":"1"); }catch(e){} });
+  // Closed until someone opens it; then it stays the way they left it.
+  try{ how.open = localStorage.getItem("asst_how_open")==="1"; }catch(e){}
+  how.addEventListener("toggle",()=>{ try{ localStorage.setItem("asst_how_open", how.open?"1":"0"); }catch(e){} });
 }
 restore(); qinput.focus();
 {% if ctx_prefill %}ask("{{ ctx_prefill|escapejs }}");{% endif %}
@@ -362,7 +363,7 @@ restore(); qinput.focus();
 .b-table{width:100%;margin-top:.55rem;border-collapse:collapse;font-size:.88rem}
 .b-table td{padding:.28rem .15rem;border-top:1px solid rgba(0,0,0,.08)}
 .b-table td.num{text-align:right;white-space:nowrap;padding-left:1rem}
-.msg.bot .b-table tr:last-child td{border-top:2px solid var(--forest-soft);font-weight:600}
+.msg.bot .b-table tr.b-total td{border-top:2px solid var(--forest-soft);font-weight:600}
 .btn-xs{padding:.22rem .6rem;font-size:.78rem;border-radius:7px}
 .typing{display:flex;gap:.25rem;padding:.2rem 0}
 .typing span{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.5;animation:bob 1s infinite}
@@ -380,7 +381,7 @@ restore(); qinput.focus();
 .asst-input .field{flex:1;border:none;background:none;box-shadow:none;padding:.55rem 0;font-size:.95rem;
   resize:none;line-height:1.4;max-height:160px;font-family:inherit}
 .asst-input{align-items:flex-end}
-.asst-input .field:focus{box-shadow:none;border:none}
+.asst-input .field:focus,.asst-input .field:focus-visible{box-shadow:none;border:none;outline:none}
 .asst-input .btn{border-radius:var(--radius-pill);padding:.5rem 1.2rem}
 .asst-foot{font-size:.74rem;color:var(--muted);margin-top:.45rem;text-align:center}
 @media(max-width:720px){
