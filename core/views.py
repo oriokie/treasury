@@ -681,10 +681,14 @@ class AssistantView(ReadAccessMixin, View):
     element, q) let a report's 'Ask AI' button open the assistant already aware
     of what the user was looking at."""
     def get(self, request):
-        from .services.assistant import SUGGESTIONS, suggestion_groups_for_site
+        from .services.assistant import SUGGESTIONS, suggestions_for
         from core.models import SiteConfig
+        from core.reporting import registry
         cfg = SiteConfig.get()
         report_key = request.GET.get("report_key", "")
+        report = registry.get(report_key) if report_key else None
+        if report is not None and not report.allows(request.user):
+            report_key, report = "", None      # not theirs to ask about
         provider_label = ""
         if cfg.llm_enabled:
             try:
@@ -695,12 +699,13 @@ class AssistantView(ReadAccessMixin, View):
                 provider_label = f"{provider_label} · {cfg.llm_model}"
         ctx = {
             "suggestions": SUGGESTIONS,
-            "suggestion_groups": suggestion_groups_for_site(),
+            "suggestion_groups": suggestions_for(request.user),
             "llm_on": bool(cfg.llm_enabled and cfg.llm_api_key),
             "llm_enabled_flag": cfg.llm_enabled,
             "llm_has_key": bool(cfg.llm_api_key),
             "llm_provider_label": provider_label,
             "ctx_report_key": report_key,
+            "ctx_report_title": report.title if report is not None else report_key,
             "ctx_start": request.GET.get("start", ""),
             "ctx_end": request.GET.get("end", ""),
             "ctx_element": request.GET.get("element", ""),
@@ -721,7 +726,8 @@ class AssistantAskView(ReadAccessMixin, View):
         except Exception:
             from core.utils import log_exception as _lx; _lx('core/views.py')
             payload = {"q": request.POST.get("q", "")}
-        q = payload.get("q", "")
+        # one question, not a document: also bounds what reaches an AI provider
+        q = str(payload.get("q", "") or "")[:1000]
         report_key = payload.get("report_key")
         period = payload.get("period")
         element = payload.get("element")
@@ -729,6 +735,14 @@ class AssistantAskView(ReadAccessMixin, View):
         history = payload.get("history") or []
         if not isinstance(history, list):
             history = []
+        if report_key:
+            from core.reporting import registry
+            report = registry.get(report_key)
+            if report is not None and not report.allows(request.user):
+                return JsonResponse({
+                    "text": "That report isn't one you can open, so I can't "
+                            "answer about it.",
+                    "source": "fallback", "source_label": "No access"})
         try:
             if report_key or element:
                 # report-context-aware answering via the Knowledge Service
