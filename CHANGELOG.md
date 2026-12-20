@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.54
+
+Automated patch release covering: Test that printing hides the app's chrome; Polish: admin auto columns, profiles report pills, assistant input; Report PDF and print: laid out like a printed statement; Assistant: answers follow your rights; clearer, more usable chat; Admin: branded, every model reachable, security records read-only; Profiles & rights: report access per profile, and a reports matrix; Users page: access overview, account health filters, CSV, quick suspend.
+
 ## 3.56.53
 
 Automated patch release covering: Fix three review findings: pay-only right, trust budgets, profile copy names; Enforce every right and improve the profiles page; Rebuild the reports menu and sidebar from one catalogue; Retire the legacy report pages that moved to the report registry; Ask again when a report's chosen fund, group or member no longer exists.
