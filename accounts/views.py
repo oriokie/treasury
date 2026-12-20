@@ -614,7 +614,27 @@ class ProfileListView(RightRequiredMixin, View):
                        "controls": R.RIGHT_CONTROLS.get(k, ""),
                        "cells": [k in c["rights"] for c in columns]}
                       for k, label in items]} for g, items in grouped]
+        # the reports each column opens, worked out with the very checks the
+        # reports themselves apply (see reports.report_access)
+        from reports import report_access as RA
+        previews = ([RA.role_preview(role, rights)
+                     for role, rights in R.role_defaults()]
+                    + [RA.profile_preview(p.rights, p.report_groups)
+                       for p in profiles])
+        total_reports = sum(RA.report_totals().values())
+        report_matrix = [{
+            "key": g.key, "title": g.title, "icon": g.icon,
+            "cells": [col[i] for col in previews],
+        } for i, g in enumerate(RA.CHOOSABLE)]
+        report_totals = [sum(cell["n"] for cell in col) for col in previews]
+        n_roles = len(R.role_defaults())
+        for row, col in zip(rows, previews[n_roles:]):
+            row["reports"] = sum(cell["n"] for cell in col)
+            row["report_groups"] = [cell for cell in col if cell["n"]]
         return render(request, "accounts/profile_list.html", {
+            "report_matrix": report_matrix,
+            "report_totals": report_totals,
+            "total_reports": total_reports,
             "rows": rows,
             "profiles": profiles,
             "n_rights": len(R.RIGHT_KEYS),
@@ -641,8 +661,11 @@ class ProfileCloneView(RightRequiredMixin, View):
         while Profile.objects.filter(name=name).exists():
             name = candidate(f" (copy {n})")
             n += 1
-        copy = Profile.objects.create(name=name, description=src.description,
-                                      rights=list(src.rights or []))
+        copy = Profile.objects.create(
+            name=name, description=src.description,
+            rights=list(src.rights or []),
+            report_groups=(None if src.report_groups is None
+                           else list(src.report_groups)))
         messages.success(request, f"Copied “{src.name}”. Rename it and choose "
                                   f"who it applies to.")
         return redirect("profile_edit", pk=copy.pk)
@@ -655,10 +678,23 @@ class ProfileEditView(RightRequiredMixin, View):
         return get_object_or_404(Profile, pk=pk) if pk else None
 
     def get(self, request, pk=None):
+        from reports import report_access as RA
         profile = self._get(pk)
         grouped = R.grouped_rights()
         total_rights = sum(len(items) for _g, items in grouped)
+        chosen = profile.report_groups if profile else None
+        needs = RA.group_needs()
+        preview = RA.profile_preview(profile.rights if profile else [],
+                                     chosen)
+        report_groups = [{
+            **row,
+            "group": next(g for g in RA.CHOOSABLE if g.key == row["key"]),
+            "checked": chosen is None or row["key"] in chosen,
+            "needs": needs[row["key"]],
+        } for row in preview]
         return render(request, "accounts/profile_form.html", {
+            "report_groups": report_groups,
+            "reports_narrowed": chosen is not None,
             "profile": profile,
             "grouped_rights": [(g, [(k, label, R.RIGHT_CONTROLS.get(k, ""))
                                     for k, label in items])
@@ -685,6 +721,12 @@ class ProfileEditView(RightRequiredMixin, View):
         profile.name = name
         profile.description = (request.POST.get("description") or "").strip()[:200]
         profile.rights = chosen
+        if request.POST.get("report_access") == "some":
+            from reports.report_access import CHOOSABLE_KEYS
+            profile.report_groups = [k for k in CHOOSABLE_KEYS
+                                     if request.POST.get(f"report_group_{k}")]
+        else:
+            profile.report_groups = None
         try:
             profile.save()
         except Exception:

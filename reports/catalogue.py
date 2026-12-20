@@ -9,6 +9,7 @@ board document), or a tool. ``need`` lists what the user must have to see it:
 ``right:<key>`` (a right from core.rights).
 """
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from django.urls import NoReverseMatch, reverse
 
@@ -286,28 +287,59 @@ def _allowed(need, user, rights, cfg):
     return True
 
 
-def _report_permits(item, user):
-    """A registry report's own permission check, so the library never lists a
-    report that would refuse this reader."""
-    if not item.engine:
+@lru_cache(maxsize=None)
+def _view_class(url_name):
+    from django.urls import resolve
+    try:
+        return getattr(resolve(reverse(url_name)).func, "view_class", None)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _view_permits(url_name, user):
+    """A named page's own permission check (its ``test_func``), so the menu
+    never lists a page that would turn this reader away. A page whose check
+    cannot be asked this way stays listed, as before."""
+    try:
+        cls = _view_class(url_name)
+        test = getattr(cls, "test_func", None) if cls else None
+        if test is None:
+            return True
+        view = cls()
+        view.request = type("MenuProbe", (), {"user": user, "GET": {},
+                                              "method": "GET"})()
+        view.args, view.kwargs = (), {}
+        return bool(view.test_func())
+    except Exception:  # noqa: BLE001 — never hide an entry on an odd view
         return True
+
+
+def _report_permits(item, user):
+    """A registry report's own permission check (or a page's), so the library
+    never lists a report that would refuse this reader."""
+    if not item.engine:
+        return _view_permits(item.url, user) if item.url else True
     from core.reporting import registry
     report = registry.get(item.engine)
-    return report is None or report.permission(user)
+    return report is None or report.allows(user)
 
 
 def for_user(user):
     """The groups and items this user may see, each item with its ``href``."""
     from core.models import SiteConfig
     from core.rights import user_rights
+    from .report_access import item_allowed
     rights = user_rights(user)
     cfg = SiteConfig.get()
     out = []
     for g in GROUPS:
         if not _allowed(g.need, user, rights, cfg):
             continue
+        # a profile's report access hides reports outside its chosen groups;
+        # workflows and tools in the group keep following their own rights
         items = [i for i in g.items if _allowed(i.need, user, rights, cfg)
-                 and i.href and _report_permits(i, user)]
+                 and i.href and _report_permits(i, user)
+                 and item_allowed(i, g.key, user)]
         if items:
             out.append({"group": g, "items": items})
     return out
