@@ -3,15 +3,33 @@
 {% block content %}
 
 {# ---- Report masthead: set like the head of a printed statement ---------- #}
+{% comment %}Printed pages: the church above the title, what was filtered below it,
+and page furniture (title, page numbers) in the page margins.{% endcomment %}
+<style>
+@media print{
+  @page{
+    {% if print_wide %}size:A4 landscape;{% endif %}
+    @top-left{content:"{{ CHURCH_NAME|css_str }}";font:600 8pt/1 system-ui,sans-serif;color:#1f5f4f}
+    @top-right{content:"{{ report.title|css_str }}{% if print_period %} · {{ print_period|css_str }}{% endif %}";font:8pt/1 system-ui,sans-serif;color:#555}
+    @bottom-left{content:"Printed {% now 'd M Y H:i' %}{% if request.user.is_authenticated %} by {{ request.user.get_full_name|default:request.user.username|css_str }}{% endif %}";font:7.5pt/1 system-ui,sans-serif;color:#555}
+    @bottom-right{content:"Page " counter(page) " of " counter(pages);font:7.5pt/1 system-ui,sans-serif;color:#555}
+  }
+  {% if print_wide %}table:is(.ledger,.table){font-size:6.8pt;width:100%}
+  table:is(.ledger,.table) :is(th,td){padding:.12rem .2rem!important;white-space:nowrap}
+  table:is(.ledger,.table) :is(th,td):first-child{white-space:normal}{% endif %}
+}
+</style>
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap">
     <div>
       <div class="eyebrow">{{ report.category|default:"Report" }} · {{ SITE_NAME }}</div>
+      <div class="rpt-print rpt-print-church">{{ CHURCH_NAME }}{% if FIELD_NAME %}<span>{{ FIELD_NAME }}</span>{% endif %}</div>
       <h1>{{ report.title }}</h1>
       {% if report.description %}<div class="desc">{{ report.description }}</div>{% endif %}
       {% if rendered.context.start %}
       <div class="period">{{ rendered.context.start|date:"d M Y" }} — {{ rendered.context.end|date:"d M Y" }}</div>
       {% endif %}
+      {% if print_filters %}<div class="rpt-filters-line">{% for label, value in print_filters %}<span><b>{{ label }}:</b> {{ value }}</span>{% endfor %}</div>{% endif %}
     </div>
     {% if preview_mode %}
     <div class="rpt-actions no-print"><span class="pill pill-amber">Unsaved preview — exports and filters work after you save</span></div>
@@ -194,6 +212,10 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
 </div></details>
 {% endif %}
 
+{% if print_mode %}
+<script>window.addEventListener("load",function(){ setTimeout(function(){ window.print(); },350); });</script>
+{% endif %}
+
 {% if chart_json %}
 <script src="{% static 'vendor/chart.umd.js' %}"></script>
 <script id="engine-charts" type="application/json">{{ chart_json|safe }}</script>
@@ -205,6 +227,10 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
     if(!cv) return;
     try { new Chart(cv, data[key]); } catch(e){ console.error('chart', key, e); }
   });
+  // redraw charts at paper width before printing, and back after
+  function fit(){ (window.Chart && Chart.instances ? Object.values(Chart.instances) : []).forEach(function(c){ c.resize(); }); }
+  window.addEventListener("beforeprint", fit);
+  window.addEventListener("afterprint", fit);
 })();
 </script>
 {% endif %}

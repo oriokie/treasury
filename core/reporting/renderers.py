@@ -314,149 +314,21 @@ class PrintRenderer(HtmlRenderer):
 
 
 class PdfRenderer(Renderer):
-    """PDF via ReportLab, honouring export visibility. Renders each tabular
-    section as a heading + table; non-tabular commentary/info as paragraphs.
-    Kept intentionally simple — a faithful, dependency-light export, not a
-    pixel-perfect redesign."""
+    """PDF via ReportLab, honouring export visibility, laid out like a
+    printed statement (see core/reporting/pdf.py)."""
     fmt = "pdf"
     label = "PDF"
 
     def render(self, rendered, *, church=None, request=None):
-        import io
         from django.http import HttpResponse
-        from reportlab.lib import colors
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-        from reportlab.lib.units import mm
-        from reportlab.platypus import (SimpleDocTemplate, Table, TableStyle,
-                                        Paragraph, Spacer, HRFlowable,
-                                        PageBreak)
-        buf = io.BytesIO()
-        brand = resolve_branding(church)
-        primary = colors.HexColor(brand.get("primary_colour") or "#1f5f4f")
-
-        def _footer(canvas, doc):
-            canvas.saveState()
-            canvas.setFont("Helvetica", 8)
-            canvas.setFillColor(colors.HexColor("#666666"))
-            title = rendered.report.title
-            canvas.drawString(18 * mm, 12 * mm, title)
-            canvas.drawRightString(
-                A4[0] - 18 * mm, 12 * mm, f"Page {doc.page}")
-            if brand.get("church_name"):
-                canvas.drawCentredString(A4[0] / 2, 12 * mm,
-                                         brand["church_name"])
-            canvas.restoreState()
-
-        doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=18 * mm,
-                                bottomMargin=20 * mm)
-        styles = getSampleStyleSheet()
-        h_group = ParagraphStyle(
-            "GroupHead", parent=styles["Heading1"], textColor=primary,
-            fontSize=15, spaceBefore=4, spaceAfter=6)
-        story = []
-        # ---- cover ----
-        if brand.get("header_text"):
-            story.append(Paragraph(brand["header_text"], styles["Normal"]))
-        if brand.get("church_name"):
-            story.append(Paragraph(f"<b>{brand['church_name']}</b>",
-                                   styles["Title"]))
-        if brand.get("conference") or brand.get("region"):
-            story.append(Paragraph(
-                " · ".join(x for x in (brand.get("conference"),
-                                       brand.get("region")) if x),
-                styles["Normal"]))
-        story.append(Spacer(1, 2 * mm))
-        story.append(Paragraph(rendered.report.title, styles["Heading1"]))
-        if rendered.context.start and rendered.context.end:
-            story.append(Paragraph(
-                f"For the period {rendered.context.start:%d %B %Y} – "
-                f"{rendered.context.end:%d %B %Y}", styles["Normal"]))
-        health_line = _cover_health_line(rendered)
-        if health_line:
-            story.append(Spacer(1, 1 * mm))
-            story.append(Paragraph(f"<b>{health_line}</b>", styles["Normal"]))
-        story.append(Spacer(1, 2 * mm))
-        story.append(HRFlowable(width="100%", thickness=1.2, color=primary,
-                                spaceAfter=6))
-        # ---- grouped sections ----
-        current_group = None
-        for s in rendered.sections:
-            if not _visible_in(s, "pdf"):
-                continue
-            grp = _section_group(s)
-            if grp and grp != current_group:
-                if current_group is not None and _section_breaks(s):
-                    story.append(PageBreak())
-                current_group = grp
-                story.append(Paragraph(grp, h_group))
-                story.append(HRFlowable(width="100%", thickness=0.6,
-                                        color=colors.HexColor("#c79241"),
-                                        spaceAfter=6))
-            if s.kind == "heading":
-                story.append(Paragraph(s.extra.get("text", ""), styles["Heading1"]))
-                continue
-            story.append(Paragraph(s.title, styles["Heading2"]))
-            if s.kind in ("commentary", "info"):
-                for para in (s.extra.get("text", "") or "").split("\n\n"):
-                    if para.strip():
-                        story.append(Paragraph(para.strip().replace("\n", "<br/>"),
-                                               styles["Normal"]))
-            elif s.kind == "chart":
-                # server-side PNG of the same registry-sourced figures the
-                # on-screen Chart.js draws (recommendation #28)
-                from reports.services.chart_image import render_chart_config
-                _, png = render_chart_config(s.extra.get("chart"), s.title)
-                if png:
-                    import io as _io
-                    from reportlab.platypus import Image as RLImage
-                    from PIL import Image as PILImage
-                    w_px, h_px = PILImage.open(_io.BytesIO(png)).size
-                    disp_w = min(170 * mm, A4[0] - 36 * mm)
-                    story.append(RLImage(_io.BytesIO(png), width=disp_w,
-                                         height=disp_w * h_px / w_px))
-                else:
-                    story.append(Paragraph("<i>[chart available on screen]</i>",
-                                           styles["Italic"]))
-            else:
-                flat = _flatten(s)
-                if flat:
-                    _, header, rows = flat
-                    data = [header] + [[_fmt_cell(c) for c in r] for r in rows]
-                    t = Table(data, hAlign="LEFT")
-                    t.setStyle(TableStyle([
-                        ("BACKGROUND", (0, 0), (-1, 0), primary),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                        ("FONTSIZE", (0, 0), (-1, -1), 8),
-                        ("GRID", (0, 0), (-1, -1), 0.25, colors.grey),
-                        ("ROWBACKGROUNDS", (0, 1), (-1, -1),
-                         [colors.white, colors.HexColor("#f4f1ea")]),
-                    ]))
-                    story.append(t)
-            # The section's commentary — generated, AI-drafted or the
-            # treasurer's own. A printed pack the board takes away must carry
-            # the same explanation the screen showed, so it travels with every
-            # export rather than living only in HTML. Commentary sections have
-            # already printed their text above.
-            if s.note:
-                story.append(Paragraph(f"<i>{s.note}</i>", styles["Italic"]))
-            explanation = (s.extra.get("explanation") or "").strip()
-            if explanation and explanation != s.note \
-                    and s.kind not in ("commentary", "info"):
-                for para in explanation.split("\n\n"):
-                    if para.strip():
-                        story.append(Paragraph(
-                            para.strip().replace("\n", "<br/>"), styles["Normal"]))
-            story.append(Spacer(1, 5 * mm))
-        if brand.get("certification_statement"):
-            story.append(Spacer(1, 6 * mm))
-            story.append(Paragraph(f"<i>{brand['certification_statement']}</i>",
-                                   styles["Normal"]))
-        if brand.get("footer_text"):
-            story.append(Spacer(1, 4 * mm))
-            story.append(Paragraph(brand["footer_text"], styles["Normal"]))
-        doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
-        resp = HttpResponse(buf.getvalue(), content_type="application/pdf")
+        from .pdf import render_pdf
+        content = render_pdf(
+            rendered, church=church, request=request,
+            branding=resolve_branding(church), visible_in=_visible_in,
+            group_of=_section_group, breaks_before=_section_breaks,
+            health_line=_cover_health_line(rendered),
+            period=period_label(rendered), filters=filter_labels(rendered))
+        resp = HttpResponse(content, content_type="application/pdf")
         resp["Content-Disposition"] = \
             f'attachment; filename="{rendered.report.key}.pdf"'
         return resp
@@ -643,12 +515,6 @@ class DocxRenderer(Renderer):
         resp["Content-Disposition"] = \
             f'attachment; filename="{rendered.report.key}.docx"'
         return resp
-
-
-def _fmt_cell(v):
-    if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
-        return f"{v:,.2f}"
-    return str(v) if v is not None else ""
 
 
 # ===========================================================================

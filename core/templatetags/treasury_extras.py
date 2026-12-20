@@ -227,3 +227,19 @@ def report_url_tag(name, *args, **query):
     through the retired page's redirect."""
     from reports.legacy_redirects import report_url
     return report_url(name, *args, **query)
+
+
+@register.filter
+def css_str(value):
+    """Text for inside a double-quoted CSS string (e.g. the printed page's
+    margin boxes): quotes, backslashes, line breaks and "<" become CSS escapes,
+    so a title like “Treasurer's Report” prints as written and no text can
+    close the <style> element."""
+    from django.utils.safestring import mark_safe
+    out = []
+    for ch in "" if value is None else str(value):
+        if ch in '"\\<>&\'' or ord(ch) < 32:
+            out.append("\\%x " % ord(ch))
+        else:
+            out.append(ch)
+    return mark_safe("".join(out))
