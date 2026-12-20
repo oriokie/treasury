@@ -801,27 +801,41 @@ class BudgetVsActualSection(ComponentSection):
         except (TypeError, ValueError):
             year = (ctx.end or _dt.date.today()).year
         period = (filters.get("period") or "ANNUAL").upper()
+        # trust funds included, as the retired Budget vs Actual page did
         data = budget_svc.budget_vs_actual(year, period,
                                            filters.get("month"),
-                                           filters.get("quarter"))
+                                           filters.get("quarter"),
+                                           include_trust=True)
+
+        def pct(v):
+            return round(float(v), 1) if v is not None else ""
+
         cols = [Column("fund", "Fund"),
+                Column("income_budget", "Projected income", numeric=True),
+                Column("income_actual", "Actual income", numeric=True),
+                Column("income_pct", "Income %", numeric=True),
                 Column("budget", "Budget", numeric=True),
                 Column("actual", "Actual", numeric=True),
                 Column("variance", "Variance", numeric=True),
                 Column("variance_pct", "Variance %", numeric=True)]
         rows = []
         for r in data["rows"]:
-            vp = r["variance_pct"]
             rows.append(Row(cells={
-                "fund": r["department"].name, "budget": _n(r["budget"]),
+                "fund": r["department"].name,
+                "income_budget": _n(r["income_budget"]),
+                "income_actual": _n(r["income_actual"]),
+                "income_pct": pct(r["income_pct"]),
+                "budget": _n(r["budget"]),
                 "actual": _n(r["actual"]), "variance": _n(r["variance"]),
-                "variance_pct": round(float(vp), 1) if vp is not None else ""}))
+                "variance_pct": pct(r["variance_pct"])}))
         t = data["totals"]
         total = Row(cells={
-            "fund": "TOTAL", "budget": _n(t["budget"]), "actual": _n(t["actual"]),
+            "fund": "TOTAL", "income_budget": _n(t["income_budget"]),
+            "income_actual": _n(t["income_actual"]),
+            "income_pct": pct(t["income_pct"]),
+            "budget": _n(t["budget"]), "actual": _n(t["actual"]),
             "variance": _n(t["variance"]),
-            "variance_pct": round(float(t["variance_pct"]), 1)
-            if t["variance_pct"] is not None else ""}, emphasis=True)
+            "variance_pct": pct(t["variance_pct"])}, emphasis=True)
         return SectionData(key=self.key, title=f"{self.title} — {data['label']}",
                            columns=cols, rows=rows, total=total, kind="table")
 

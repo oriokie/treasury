@@ -113,11 +113,23 @@ class BudgetVsActualEquivalenceTests(_FinancialData):
         self.building.save()
         ctx = _ctx()
         data = BudgetVsActualSection().build(ctx, {"year": 2026, "period": "ANNUAL"})
-        legacy = budget_svc.budget_vs_actual(2026, "ANNUAL", None, None)
-        # total budget/actual match the canonical service the legacy view uses
+        # the retired Budget vs Actual page called the service with trust
+        # funds included; the registry report must show the same figures
+        legacy = budget_svc.budget_vs_actual(2026, "ANNUAL", None, None,
+                                             include_trust=True)
         legacy_total = legacy["totals"]
-        self.assertEqual(data.total.cells["budget"], legacy_total["budget"])
-        self.assertEqual(data.total.cells["actual"], legacy_total["actual"])
+        for key in ("budget", "actual", "income_budget", "income_actual"):
+            self.assertEqual(data.total.cells[key], legacy_total[key], key)
+        self.assertEqual([r.cells["fund"] for r in data.rows],
+                         [r["department"].name for r in legacy["rows"]])
+
+    def test_trust_fund_budget_is_included(self):
+        from reports.financial_statements import BudgetVsActualSection
+        self.tithe.annual_budget = Decimal("12000")
+        self.tithe.save()
+        data = BudgetVsActualSection().build(_ctx(), {"year": 2026,
+                                                      "period": "ANNUAL"})
+        self.assertIn("Tithe", [r.cells["fund"] for r in data.rows])
 
 
 class ConsistencyAuditTests(_FinancialData):

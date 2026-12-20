@@ -937,6 +937,18 @@ class ExpenseApprove(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
             messages.success(request, "Expense rejected and the submitter notified.")
             return redirect("expense_list")
         elif action == "pay":
+            # Someone who may only mark expenses paid pays what has already been
+            # approved: they cannot approve it on the way (which would also
+            # record them as its approver and step round "a different
+            # approver"). Treasurers and approvers keep the one-step pay.
+            from core.roles import is_treasurer
+            from core.rights import has_right
+            if (exp.status != Expense.Status.APPROVED
+                    and not is_treasurer(request.user)
+                    and not has_right(request.user, "approve_expenses")):
+                messages.error(request, "Only an approved expense can be marked "
+                                        "paid. Ask an approver to approve it first.")
+                return redirect("expense_list")
             # M1: a high-value expense needs two distinct treasurer approvals before pay
             if needs_two and (not exp.approved_by_id or not exp.second_approved_by_id):
                 messages.error(request,

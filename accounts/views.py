@@ -503,10 +503,15 @@ class ProfileCloneView(RightRequiredMixin, View):
 
     def post(self, request, pk):
         src = get_object_or_404(Profile, pk=pk)
-        base = f"{src.name} (copy)"[:60]
-        name, n = base, 2
+        limit = Profile._meta.get_field("name").max_length
+
+        def candidate(suffix):
+            # trim the source name, never the suffix, so every try is distinct
+            return src.name[:limit - len(suffix)].rstrip() + suffix
+
+        name, n = candidate(" (copy)"), 2
         while Profile.objects.filter(name=name).exists():
-            name = f"{src.name} (copy {n})"[:60]
+            name = candidate(f" (copy {n})")
             n += 1
         copy = Profile.objects.create(name=name, description=src.description,
                                       rights=list(src.rights or []))

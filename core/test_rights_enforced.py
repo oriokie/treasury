@@ -130,6 +130,25 @@ class ExpenseDecisionRightsTests(TestCase):
         self.assertNotEqual(str(exp.status).lower(), "paid")
         self.assertTrue(_turned_away(resp))
 
+    def test_pay_only_right_pays_approved_expenses_only(self):
+        from cashbook.models import Expense
+        exp = self._expense()
+        _, c = _person("a4", roles.ASSISTANT,
+                       R.GROUP_RIGHTS[roles.ASSISTANT] | {"mark_paid"})
+        # pending: refused, and nobody is recorded as approving it
+        c.post(reverse("expense_approve", args=[exp.pk]), {"action": "pay"})
+        exp.refresh_from_db()
+        self.assertEqual(exp.status, Expense.Status.PENDING)
+        self.assertIsNone(exp.approved_by_id)
+        # once an approver has approved it, the payer can pay it
+        approver = User.objects.create_user("approver1")
+        exp.status, exp.approved_by = Expense.Status.APPROVED, approver
+        exp.save()
+        c.post(reverse("expense_approve", args=[exp.pk]), {"action": "pay"})
+        exp.refresh_from_db()
+        self.assertEqual(exp.status, Expense.Status.PAID)
+        self.assertEqual(exp.approved_by_id, approver.id)
+
 
 class ReportRightsTests(TestCase):
     def test_export_needs_the_export_right(self):
@@ -190,6 +209,19 @@ class ProfilesPageTests(TestCase):
         self.assertEqual(copy.users.count(), 0)
         self.c.post(reverse("profile_clone", args=[src.pk]))
         self.assertTrue(Profile.objects.filter(name="Counters (copy 2)").exists())
+
+    def test_duplicate_of_a_full_length_name_keeps_its_number(self):
+        src = Profile.objects.create(name="N" * 60, rights=[])
+        for _ in range(3):
+            self.c.post(reverse("profile_clone", args=[src.pk]))
+        names = set(Profile.objects.exclude(pk=src.pk)
+                    .filter(name__startswith="N" * 50)
+                    .values_list("name", flat=True))
+        self.assertEqual(len(names), 3)
+        self.assertTrue(all(len(n) <= 60 for n in names))
+        self.assertIn("N" * 53 + " (copy)", names)
+        self.assertIn("N" * 51 + " (copy 2)", names)
+        self.assertIn("N" * 51 + " (copy 3)", names)
 
     def test_editor_offers_role_presets_and_explains_replacement(self):
         body = self.c.get(reverse("profile_create")).content.decode()
