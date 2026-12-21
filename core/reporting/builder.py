@@ -613,14 +613,16 @@ class MetricCardsComponent(ComponentSection):
 
 
 def _table_column(c):
-    return Column(c["key"], c["label"], numeric=c["kind"] != "text")
+    # only money is numeric: the renderers format numeric cells as money, so
+    # counts and percentages travel as ready-formatted display strings
+    return Column(c["key"], c["label"], numeric=c["kind"] == "money")
 
 
 def _cell(v, kind):
     if kind == "percent":
         return f"{_dec(v):,.1f}%"
     if kind == "count":
-        return int(_dec(v))
+        return f"{int(_dec(v)):,}"
     return v
 
 
@@ -740,10 +742,16 @@ class DataChartComponent(ComponentSection):
             options["indexAxis"] = "y"
         spec = ChartSpec(self.key, ctype, labels, datasets, self.title,
                          options=options, metrics_used=list(self.declared_metrics))
-        # the numbers behind the chart travel with it, so exports that can't
-        # draw (CSV) and readers who want the figures still get them
-        return SectionData(key=self.key, title=self.title, columns=[], rows=[],
-                           kind="chart",
+        # the numbers behind the chart travel with it as columns/rows, so the
+        # CSV and Excel exports (which can't draw) still carry the figures;
+        # the HTML page draws the chart and ignores these rows
+        columns = [Column("label", cols[label_col]["label"])] + [
+            Column(v, cols[v]["label"], numeric=True) for v in values]
+        table_rows = [Row(cells={"label": lbl, **{v: Decimal(str(series[i][j]))
+                                                  for i, v in enumerate(values)}})
+                      for j, lbl in enumerate(labels)]
+        return SectionData(key=self.key, title=self.title, columns=columns,
+                           rows=table_rows, kind="chart",
                            extra={"chart": spec.to_config(), "chart_type": ctype,
                                   "metrics_used_chart": spec.metrics_used})
 

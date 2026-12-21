@@ -1811,13 +1811,19 @@
     var raw = localStorage.getItem(draftKey);
     if(raw){
       var d = JSON.parse(raw);
-      var differs = JSON.stringify({s: d.state.sections.map(toWireSection), f: d.state.filters.map(toWireFilter)}) !==
-                    JSON.stringify({s: state.sections.map(toWireSection), f: state.filters.map(toWireFilter)});
+      // compare everything a draft holds: sections, filters, page settings
+      // and the report's own fields (a settings-only edit is still an edit)
+      var draftPs = {}, ps = d.state.page_settings || {};
+      Object.keys(ps).forEach(function(k){ if(ps[k]) draftPs[k] = ps[k]; });
+      var differs = JSON.stringify({s: d.state.sections.map(toWireSection), f: d.state.filters.map(toWireFilter),
+                                    p: draftPs, m: d.meta || metaFields()}) !==
+                    JSON.stringify({s: state.sections.map(toWireSection), f: state.filters.map(toWireFilter),
+                                    p: wirePageSettings(), m: metaFields()});
       if(differs && (Date.now() - d.ts) < 14 * 864e5){
         $("ds-restore-when").textContent = new Date(d.ts).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
         $("ds-restore").hidden = false;
         $("ds-restore-yes").onclick = function(){
-          state.sections = d.state.sections; state.filters = d.state.filters; state.page_settings = d.state.page_settings || {};
+          state.sections = d.state.sections; state.filters = d.state.filters; state.page_settings = clone(d.state.page_settings || {});
           var f = $("designer-form");
           if(d.meta){ ["title","description","category","permission","tags"].forEach(function(k){ if(d.meta[k] != null) f[k].value = d.meta[k]; }); f.enabled.checked = !!d.meta.enabled; }
           renderAll(); afterChange(true); $("ds-restore").hidden = true; toast("Draft restored");

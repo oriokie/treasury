@@ -61,8 +61,11 @@ def resolve_branding(church=None):
 
 def _flatten(section):
     """A table/keyvalue/kpi/signature section -> (title, header, rows) for
-    tabular exports. Non-tabular kinds (chart/commentary/info) return None."""
-    if section.kind in ("chart", "commentary", "info", "heading"):
+    tabular exports. Non-tabular kinds (chart/commentary/info) return None,
+    except a chart that carries its figures as columns/rows (the designer's
+    data charts), which exports those figures."""
+    if section.kind in ("commentary", "info", "heading") or (
+            section.kind == "chart" and not section.columns):
         return None
     header = [c.label for c in section.columns] if section.columns else ["", ""]
     rows = []
@@ -221,7 +224,8 @@ def section_xl_table(section):
     per-column formats from the column definitions, and the row levels
     (heading / subtotal / total) the screen shows."""
     from reports.exports import XlColumn, XlTable, HEADING, SUBTOTAL, TOTAL
-    if section.kind in ("chart", "commentary", "info", "heading"):
+    if section.kind in ("commentary", "info", "heading") or (
+            section.kind == "chart" and not section.columns):
         return None
     if section.columns:
         cols = section.columns

@@ -290,6 +290,26 @@ class SaveAndPreviewTests(_Funds):
             r = self.client.get(url + f"?start=2026-01-01&end=2026-12-31&export={fmt}")
             self.assertEqual(r.status_code, 200, fmt)
 
+    def test_chart_figures_reach_csv_and_percent_cells_stay_visible(self):
+        self.client.post(reverse("designer_new"), {
+            "title": "Mixed", "key": "mixed", "enabled": "on", "filters": "[]",
+            "sections": json.dumps([
+                {"component": "data_chart", "title": "Balances chart",
+                 "params": {"dataset": "funds", "label_column": "fund",
+                            "value_columns": ["opening"]}},
+                {"component": "data_table", "params": {"dataset": "income_channels"}}])})
+        url = reverse("engine_report", args=["def__mixed"]) + "?start=2026-01-01&end=2026-12-31"
+        csv = self.client.get(url + "&export=csv").content.decode()
+        self.assertIn("Balances chart", csv)
+        self.assertIn("Building", csv)
+        self.assertIn("5000", csv.replace(",", ""))
+        # a count column is a display string, not money with ".00"
+        t = _render(_build([{"component": "data_table", "params": {
+            "dataset": "budget"}}]))[0]
+        self.assertFalse(next(c for c in t.columns if c.key == "pct").numeric)
+        page = self.client.get(url).content.decode()
+        self.assertIn('id="chart_data_chart_1"', page)
+
     def test_duplicate_key_is_refused_not_a_500(self):
         self._post()
         r = self._post()
