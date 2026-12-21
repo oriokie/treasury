@@ -384,6 +384,15 @@ def full_excel_export_response(year=None):
             c.number_format = fmt
         return c
 
+    def _text(ws, value):
+        """Text that starts with "=" kept as text. openpyxl would otherwise
+        write it as a formula, so a member's portal message or a statement
+        narration could be evaluated (or pull in an external link) when the
+        workbook is opened."""
+        c = WriteOnlyCell(ws, value=value)
+        c.data_type = "s"
+        return c
+
     def _creators(model):
         """Audit-only map pk -> username of whoever first created the row, read
         from simple-history's create record. Deliberately NOT shown in the UI or
@@ -422,7 +431,9 @@ def full_excel_export_response(year=None):
         for row in rows:
             ws.append([_cell(ws, v, fmt=MONEY)
                        if ci in money and isinstance(v, (int, float))
-                       and not isinstance(v, bool) else v
+                       and not isinstance(v, bool)
+                       else _text(ws, v) if isinstance(v, str) and v[:1] == "="
+                       else v
                        for ci, v in enumerate(row, 1)])
             count += 1
         if total_row:
@@ -1025,6 +1036,14 @@ def database_restore(uploaded_file):
         if isinstance(archive, str):
             return False, archive
         if archive is not None:
+            # Read every member through its checksum before anything live is
+            # touched: a damaged archive must be refused whole, not discovered
+            # half-way through, after the database has already been replaced.
+            bad = archive["zip"].testzip()
+            if bad:
+                return False, (f"That backup archive is damaged ({bad} does not "
+                               f"read back correctly), so nothing has been "
+                               f"restored and your data is untouched.")
             db_member = archive["database"]
             with archive["zip"].open(db_member) as src, open(tmp.name + ".db", "wb") as out:
                 shutil.copyfileobj(src, out)
@@ -1116,14 +1135,22 @@ def _restore_media(zf):
             logger.warning("Restore: refused archive path %r", name)
             skipped += 1
             continue
+        # Written beside the destination and swapped in, so a failure part-way
+        # leaves the existing file as it was rather than truncated.
+        part = dest + ".restore-part"
         try:
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            with zf.open(info) as src, open(dest, "wb") as out:
+            with zf.open(info) as src, open(part, "wb") as out:
                 shutil.copyfileobj(src, out)
+            os.replace(part, dest)
             restored += 1
-        except OSError:
+        except Exception:  # noqa: BLE001 — OSError, or a bad member
             logger.exception("Restore: could not write %s", dest)
             skipped += 1
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
     return restored, skipped
 
 

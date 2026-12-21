@@ -141,6 +141,18 @@ class RestoreFromArchiveTests(_MediaMixin, TestCase):
         self.assertFalse(os.path.exists(
             os.path.join(self.media, "receipts", "2026", "r2.pdf")))
 
+    def test_a_damaged_archive_is_refused_before_anything_changes(self):
+        data = bytearray(self._zip())
+        i = data.find(b"%PDF second")
+        data[i] = ord("X")  # breaks that member's CRC
+        existing = os.path.join(self.media, "receipts", "2026", "r1.pdf")
+        (ok, message), calls = self._restore(bytes(data))
+        self.assertFalse(ok)
+        self.assertIn("damaged", message)
+        self.assertEqual(calls, [])
+        with open(existing, "rb") as fh:
+            self.assertEqual(fh.read(), b"%PDF-1.4 receipt")
+
     def test_a_newer_archive_is_refused(self):
         (ok, message), calls = self._restore(self._zip(manifest={
             "format": bk.FULL_BACKUP_FORMAT, "format_version": 99,
@@ -220,9 +232,22 @@ class DataExportHasEveryTableTests(TestCase):
                        "bank_feed_password", "offsite_backup_password"):
             self.assertNotIn(secret, names)
         self.assertIn("church_name", names)
+        from vendors.models import Vendor
+        self.assertIn("tax_pin",
+                      {f.name for f in excel_tables.exported_fields(Vendor)[0]})
         user_fields = {f.name for f in excel_tables.exported_fields(User)[0]}
         self.assertNotIn("password", user_fields)
         self.assertIn("username", user_fields)
+
+    def test_text_that_looks_like_a_formula_stays_text(self):
+        from members.models import Member
+        Member.objects.create(name="=HYPERLINK(\"http://x\",\"y\")")
+        book = openpyxl.load_workbook(
+            io.BytesIO(self.client.get(reverse("data_export")).content))
+        ws = book["Members"]
+        cell = next(c for row in ws.iter_rows(min_row=2) for c in row
+                    if isinstance(c.value, str) and "HYPERLINK" in c.value.upper())
+        self.assertEqual(cell.data_type, "s")
 
     def test_pledges_sheet_is_back(self):
         from departments.models import Department

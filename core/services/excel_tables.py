@@ -43,11 +43,13 @@ EXCLUDED_MODELS = {
     "benevolent.portalclaimcode",
 }
 
+# Field names that hold a credential. Not every PIN is one: a vendor's
+# `tax_pin` is a KRA tax identifier and belongs in the export.
 # Field names that hold a credential. Matched against the field's name, so a
 # new `foo_api_key` or `bar_token` setting is kept out without a code change.
 SECRET_FIELD = re.compile(
     r"(^password$|_password$|secret|(^|_)token$|api_key|passkey|consumer_key"
-    r"|_hash$|^pin$|_pin$|recovery_codes|^otp_)",
+    r"|_hash$|^pin$|telegram_pin|recovery_codes|^otp_)",
     re.I,
 )
 
