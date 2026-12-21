@@ -111,11 +111,63 @@ class SuggestedBalanceTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIsNotNone(r.context["form"].initial.get("statement_date"))
 
-    def test_it_defaults_to_the_end_of_last_month(self):
+    def test_it_defaults_to_today(self):
+        from django.utils import timezone
         r = self.client.get(reverse("reconciliation_new"))
         chosen = r.context["form"].initial["statement_date"]
-        today = dt.date.today()
-        self.assertEqual(chosen, today.replace(day=1) - dt.timedelta(days=1))
+        self.assertEqual(chosen, timezone.localdate())
+
+    def _with_balances(self, reg_as_at, live_as_at=None):
+        from unittest.mock import patch
+        def src(as_at):
+            if as_at is None:
+                return lambda on, account=None: {
+                    "balance": None, "as_at": None, "stale_days": None, "reason": ""}
+            return lambda on, account=None: (
+                {"balance": Decimal("52000"), "as_at": as_at,
+                 "stale_days": (on - as_at).days, "reason": ""}
+                if as_at <= on else
+                {"balance": None, "as_at": None, "stale_days": None, "reason": ""})
+        return (patch("statements.services.register.balance_asof",
+                      side_effect=src(reg_as_at)),
+                patch("statements.services.register.live_balance_asof",
+                      side_effect=src(live_as_at)))
+
+    def test_todays_balance_keeps_today(self):
+        from statements.views import default_statement_date
+        today = dt.date(2026, 12, 21)
+        a, b = self._with_balances(today)
+        with a, b:
+            on, balance, _note = default_statement_date(today)
+        self.assertEqual((on, balance), (today, Decimal("52000")))
+
+    def test_a_recent_balance_sets_the_date_to_match_it(self):
+        """No balance for today but one from Friday: open on Friday, so the
+        date and the pre-filled balance describe the same moment."""
+        from statements.views import default_statement_date
+        today, fri = dt.date(2026, 12, 21), dt.date(2026, 12, 18)
+        a, b = self._with_balances(fri)
+        with a, b:
+            on, balance, note = default_statement_date(today)
+        self.assertEqual((on, balance), (fri, Decimal("52000")))
+        self.assertNotIn("day(s) before", note)
+
+    def test_the_fresher_of_register_and_feed_wins(self):
+        from statements.views import default_statement_date
+        today = dt.date(2026, 12, 21)
+        a, b = self._with_balances(dt.date(2026, 12, 10), dt.date(2026, 12, 19))
+        with a, b:
+            on, _balance, _note = default_statement_date(today)
+        self.assertEqual(on, dt.date(2026, 12, 19))
+
+    def test_an_old_balance_does_not_drag_the_date_back(self):
+        from statements.views import default_statement_date
+        today = dt.date(2026, 12, 21)
+        a, b = self._with_balances(dt.date(2026, 9, 30))
+        with a, b:
+            on, balance, note = default_statement_date(today)
+        self.assertEqual((on, balance), (today, Decimal("52000")))
+        self.assertIn("day(s) before", note)
 
     def test_a_requested_date_is_honoured(self):
         r = self.client.get(reverse("reconciliation_new"),
