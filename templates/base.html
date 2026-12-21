@@ -447,6 +447,67 @@
     });
   });
 
+  // --- row action menus (⋮) inside tables: float above the table ---
+  // A table's scroll wrapper (.ws-table / .table-wrap, overflow:auto) clips an
+  // absolutely positioned menu, so on the last rows of a page the menu was cut
+  // off and only reachable by scrolling inside the table. When a menu in a
+  // table opens, pin it to the viewport (position:fixed) beside its ⋮ button,
+  // and open it upward when there isn't room below.
+  function ddMenu(d){ return d.querySelector(":scope > .dd-menu"); }
+  function ddUnfloat(m){
+    m.classList.remove("dd-float","dd-up");
+    ["top","left","right","maxHeight"].forEach(function(k){ m.style[k]=""; });
+  }
+  function ddPlace(d){
+    var m=ddMenu(d), s=d.querySelector(":scope > summary");
+    if(!m||!s) return;
+    var r=s.getBoundingClientRect(), box=d.closest(".ws-table,.table-wrap");
+    if(box){
+      var b=box.getBoundingClientRect();
+      // The button has scrolled out of its table: close rather than float loose.
+      if(r.bottom<b.top||r.top>b.bottom){ d.open=false; ddUnfloat(m); return; }
+    }
+    m.classList.add("dd-float"); m.classList.remove("dd-up");
+    m.style.maxHeight=""; m.style.top="0px"; m.style.left="0px"; m.style.right="auto";
+    var gap=6, pad=8, vw=document.documentElement.clientWidth, vh=window.innerHeight,
+        mh=m.offsetHeight, mw=m.offsetWidth,
+        below=vh-r.bottom-gap-pad, above=r.top-gap-pad,
+        up=mh>below && above>below, room=up?above:below;
+    if(mh>room){ m.style.maxHeight=Math.max(room,120)+"px"; mh=m.offsetHeight; }
+    var top=up ? r.top-gap-mh : r.bottom+gap,
+        left=m.classList.contains("dd-right") ? r.right-mw : r.left;
+    left=Math.max(pad,Math.min(left,vw-mw-pad));
+    // position:fixed is relative to the viewport only when no ancestor has a
+    // transform. .content keeps one from its "rise" entry animation (fill:
+    // both), which makes it the containing block, so subtract that block's
+    // viewport offset, measured with a probe at fixed 0,0 beside the menu.
+    var o=ddFixedOrigin(m);
+    m.style.top=(Math.max(pad,top)-o.top)+"px"; m.style.left=(left-o.left)+"px";
+    if(up) m.classList.add("dd-up");
+  }
+  function ddFixedOrigin(m){
+    var p=document.createElement("span");
+    p.style.cssText="position:fixed;top:0;left:0;width:0;height:0;visibility:hidden";
+    m.parentNode.insertBefore(p,m);
+    var r=p.getBoundingClientRect(); p.remove();
+    return {top:r.top,left:r.left};
+  }
+  document.addEventListener("toggle",function(e){
+    var d=e.target;
+    if(!(d instanceof HTMLDetailsElement)||!d.classList.contains("dd")||!d.closest("td")) return;
+    var m=ddMenu(d); if(!m) return;
+    if(d.open) ddPlace(d); else ddUnfloat(m);
+  },true);
+  function ddReplaceOpen(e){
+    document.querySelectorAll("td details.dd[open]").forEach(function(d){
+      var m=ddMenu(d);
+      if(e&&e.target&&m&&m.contains&&e.target.nodeType===1&&m.contains(e.target)) return; // scrolling the menu itself
+      ddPlace(d);
+    });
+  }
+  window.addEventListener("scroll",ddReplaceOpen,true);
+  window.addEventListener("resize",function(){ ddReplaceOpen(null); });
+
   // --- command palette ---
   var pal=document.getElementById("palette"), inp=document.getElementById("paletteInput"),
       list=document.getElementById("paletteList"), items=[], sel=0;
