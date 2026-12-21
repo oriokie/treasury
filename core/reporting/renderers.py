@@ -437,7 +437,9 @@ class DocxRenderer(Renderer):
             elif s.kind == "signature":
                 # The Adoption group heading is the only label — a second
                 # "SIGNATURES" caps line is furniture the printed pack drops.
-                doc.signatures([str(r.cells.get("role", "")) for r in s.rows])
+                doc.signatures([str(r.cells.get("role", "")) for r in s.rows],
+                               names=[str(r.cells.get("name") or "")
+                                      for r in s.rows])
             elif s.kind == "chart":
                 doc.section_title(s.title)
                 from reports.services.chart_image import render_chart_config

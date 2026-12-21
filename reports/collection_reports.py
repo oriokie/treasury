@@ -209,7 +209,9 @@ def _pending_choices():
             continue
         if len(out) >= 24:
             break
-        text = p.label or p.get_period_display()
+        start, end = p.window()
+        text = (f"{p.label or p.get_period_display()} · "
+                f"{start:%d %b} – {end:%d %b %Y}")
         if p.deadline:
             text += f" (due {p.deadline:%d %b %Y})"
         out.append((str(p.id), text))
@@ -234,7 +236,7 @@ def _envelope_label(rendered, request):
     from reports.services.envelope_summary import summary_period
     s, e = rendered.context.start, rendered.context.end
     p = summary_period(request)
-    if p["mode"] == "month" and p["start"] == s and p["end"] == e:
+    if p["mode"] in ("month", "pending") and p["start"] == s and p["end"] == e:
         return p["label"]
     if (s.day == 1 and s.year == e.year and s.month == e.month
             and e.day == calendar.monthrange(e.year, e.month)[1]):

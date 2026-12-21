@@ -219,11 +219,19 @@ class EnvelopePendingAndSignedExcelTests(_Data):
         self.assertContains(r, "due 15 Dec 2026")
         self.assertNotContains(r, "October 2026")
 
-    def test_picking_a_pending_period_shows_its_month(self):
+    def test_picking_a_pending_period_shows_its_remittance_window(self):
+        # October's remittance (due Sun 15 Nov) reported on Sabbath 14 Nov;
+        # November's (due Tue 15 Dec) reports on Sabbath 12 Dec. November's
+        # window is therefore 15 Nov – 12 Dec, not the calendar month.
         rendered = self._render("envelope_summary_v2", pending=str(self.pending.id))
-        self.assertEqual(rendered.context.start, dt.date(2026, 11, 1))
-        self.assertEqual(rendered.context.end, dt.date(2026, 11, 30))
-        self.assertEqual(rendered.sections[0].total.cells["total"], Decimal("300"))
+        self.assertEqual(rendered.context.start, dt.date(2026, 11, 15))
+        self.assertEqual(rendered.context.end, dt.date(2026, 12, 12))
+        # 28 Nov (200) and 5 Dec (300); 14 Nov's 100 went with October
+        self.assertEqual(rendered.sections[0].total.cells["total"], Decimal("500"))
+
+    def test_picker_shows_each_window(self):
+        r = self.client.get(self.url())
+        self.assertContains(r, "15 Nov – 12 Dec 2026")
 
     def test_dates_typed_by_hand_win_over_the_picker(self):
         rendered = self._render("envelope_summary_v2", pending=str(self.pending.id),
@@ -314,8 +322,9 @@ class EnvelopeSummaryFixesTests(_Data):
         rendered = self._render("envelope_summary_v2", start="2026-12-01",
                                 end="2026-12-31", pending=str(self.pending.id),
                                 pending_was="")
+        # no earlier remittance on the calendar: the window opens on 1 Nov
         self.assertEqual(rendered.context.start, dt.date(2026, 11, 1))
-        self.assertEqual(rendered.context.end, dt.date(2026, 11, 30))
+        self.assertEqual(rendered.context.end, dt.date(2026, 12, 12))
 
     def test_dates_edited_after_the_pick_still_win(self):
         p = str(self.pending.id)
@@ -379,3 +388,17 @@ class EnvelopeSummaryFixesTests(_Data):
         r = self.client.get(self.url(), {"start": "2026-11-01",
                                          "end": "2026-11-30", "export": "csv"})
         self.assertNotIn("Head Treasurer", r.content.decode())
+
+    def test_word_signing_block_carries_the_names(self):
+        import io
+        import zipfile
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.sig_elder = "Elder Kamau"
+        cfg.save()
+        r = self.client.get(self.url(), {"start": "2026-11-01",
+                                         "end": "2026-11-30", "export": "docx"})
+        xml = zipfile.ZipFile(io.BytesIO(r.content)).read(
+            "word/document.xml").decode()
+        self.assertIn("First Church Elder", xml)
+        self.assertIn("Elder Kamau", xml)

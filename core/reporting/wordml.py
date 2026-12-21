@@ -430,15 +430,19 @@ class WordDoc:
             + "</w:tblGrid>" + "".join(body_rows) + "</w:tbl>")
         self.para("", space_after=40)
 
-    def signatures(self, roles):
+    def signatures(self, roles, names=None):
         """Adoption lines: a rule to sign on, the role, and a prompt — one cell
         per signatory, side by side as on the printed pack. No section title —
         the Adoption group heading is enough, matching the screen."""
         if not roles:
             return
         w = CONTENT_W // len(roles)
+        names = list(names or [])
         tcs = []
-        for role in roles:
+        for i, role in enumerate(roles):
+            name = names[i] if i < len(names) else ""
+            prompt = (run(name, size=14, color=INK) if name else
+                      run('Name, signature & date', size=13, color=MUTED))
             cell = (
                 f'<w:p><w:pPr><w:spacing w:before="360" w:after="30"/>'
                 f"<w:pBdr>{_border('bottom', sz=6, color=INK)}</w:pBdr>"
@@ -446,7 +450,7 @@ class WordDoc:
                 f'<w:p><w:pPr><w:spacing w:before="30" w:after="0"/></w:pPr>'
                 f"{run(role, size=15, bold=True, color=INK)}</w:p>"
                 f'<w:p><w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr>'
-                f"{run('Name, signature & date', size=13, color=MUTED)}</w:p>")
+                f"{prompt}</w:p>")
             tcs.append(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/>'
                        f"</w:tcPr>{cell}</w:tc>")
         self._body.append(

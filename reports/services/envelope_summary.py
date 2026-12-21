@@ -17,8 +17,10 @@ def summary_period(request):
       2. ``?start=&end=`` — arbitrary inclusive range (spillover periods such as
          12 Nov – 12 Dec), so a pending-period pick can still be refined by
          hand afterwards.
-      3. ``?pending=<RemittanceDeadline id>`` — calendar month of a period not
-         yet remitted.
+      3. ``?pending=<RemittanceDeadline id>`` — the remittance window of a
+         period not yet remitted: the day after the previous remittance's
+         reporting Sabbath through this one's (``RemittanceDeadline.window``),
+         which need not be a calendar month (e.g. 15 Nov – 12 Dec).
       4. ``?year=&month=`` — calendar month (legacy default).
     """
     today = dt.date.today()
@@ -51,18 +53,21 @@ def summary_period(request):
         }
 
     if pending:
-        year, month = pending.year, pending.period_month
-    else:
-        try:
-            year = int(request.GET.get("year", today.year))
-            month = int(request.GET.get("month", today.month))
-        except ValueError:
-            year, month = today.year, today.month
+        w_start, w_end = pending.window()
+        return {
+            "mode": "pending", "start": w_start, "end": w_end,
+            "year": pending.year, "month": pending.period_month,
+            "pending": pending,
+            "label": pending.label or pending.get_period_display(),
+        }
+    try:
+        year = int(request.GET.get("year", today.year))
+        month = int(request.GET.get("month", today.month))
+    except ValueError:
+        year, month = today.year, today.month
     month = min(max(month, 1), 12)
     last = calendar.monthrange(year, month)[1]
     label = dt.date(year, month, 1).strftime("%B %Y")
-    if pending and pending.label:
-        label = pending.label
     return {
         "mode": "month", "start": dt.date(year, month, 1),
         "end": dt.date(year, month, last),
