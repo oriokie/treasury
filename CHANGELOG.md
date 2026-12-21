@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.58
+
+Automated patch release covering: Backups review fixes: check archive before restoring, keep tax PINs, keep formula-like text inert; Backups: full backup includes uploaded files; Excel export covers every table.
+
 ## 3.56.57
 
 Automated patch release: Settings → Setup pages: grouped link tiles with icons and descriptions.
