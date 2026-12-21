@@ -532,8 +532,8 @@
         <a class="btn btn-ghost" href="{% url 'data_export' %}">⤓ Export all data (Excel)</a>
       </div>
       <div class="help lh-loose">
-        The <strong>full backup</strong> is a complete, restorable snapshot of the database (a SQLite file or a SQL dump, depending on your database) — keep it somewhere safe; it contains all financial records.<br>
-        The <strong>Excel export</strong> is a multi-sheet workbook (members, transactions, expenses, funds, reconciliations) for analysis or archival — it can't be restored back into the app.
+        The <strong>full backup</strong> is a single .zip holding a complete, restorable snapshot of the database together with every uploaded file (expense receipts, payment slips, statements, asset, loan and vendor documents, benevolent case papers). Restore it below to bring everything back — keep it somewhere safe; it contains all financial records.<br>
+        The <strong>Excel export</strong> is a workbook with the report sheets (fund balances, trust funds, cash book, envelope schedules…) followed by a sheet for every table the app keeps, listed on its first Contents sheet. Passwords and API keys are left out. It is for reading and archiving — it can't be restored back into the app.
       </div>
 
       <div class="u-bt u-mt-sm u-pt-sm">
@@ -576,9 +576,9 @@
   {% csrf_token %}
   <div class="hd text-danger">⚠ Restore from backup</div>
   <div class="bd">
-    <p class="help u-mt-0">Restoring <strong>replaces all current data</strong> with the contents of a backup file. The app takes a safety copy of the current database first, but use this only to recover from a problem. Treasurer only.</p>
+    <p class="help u-mt-0">Restoring <strong>replaces all current data</strong> with the contents of a backup file — the full backup .zip (database and uploaded files), or an older .sqlite3 / .sql backup. The app takes a safety copy of the current database first, but use this only to recover from a problem. Treasurer only.</p>
     <div class="form-row u-my-sm"><label for="id_backup_file">Backup file</label>
-      <input type="file" name="backup_file" id="id_backup_file" class="field" accept=".sqlite3,.sql" required></div>
+      <input type="file" name="backup_file" id="id_backup_file" class="field" accept=".zip,.sqlite3,.sql" required></div>
     <div class="form-row u-my-sm"><label for="id_restore_confirm">Type <span class="mono">RESTORE</span> to confirm</label>
       <input type="text" name="confirm" id="id_restore_confirm" class="field mono" placeholder="RESTORE" autocomplete="off" required></div>
     <button class="btn" style="background:var(--danger);border-color:var(--danger)">Restore database</button>

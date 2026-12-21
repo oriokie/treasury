@@ -14,6 +14,10 @@ Flags:
     --keep N      how many recent backups to retain (default 30)
     --email       also email the backup to SiteConfig.backup_email if set
     --no-encrypt  write the raw dump (NOT recommended; default is encrypted)
+    --with-files  write the full backup (.zip of the database AND every
+                  uploaded file — receipts, slips, statements, documents),
+                  the same archive Settings → Download full backup gives.
+                  Larger; mind mailbox limits if combined with --email.
 """
 import datetime as dt
 import os
@@ -22,7 +26,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
-from core.services.backup import database_backup_bytes
+from core.services.backup import database_backup_bytes, full_backup_bytes
 from core.fields import encrypt
 
 
@@ -40,6 +44,8 @@ class Command(BaseCommand):
                             help="Also upload the backup to off-site storage if configured.")
         parser.add_argument("--no-encrypt", action="store_true",
                             help="Write the raw dump instead of encrypting it.")
+        parser.add_argument("--with-files", action="store_true",
+                            help="Back up uploaded files too (full backup .zip).")
 
     def handle(self, *args, **opts):
         out_dir = Path(opts["out"]) if opts["out"] else (
@@ -47,7 +53,10 @@ class Command(BaseCommand):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            filename, data = database_backup_bytes()
+            if opts.get("with_files"):
+                filename, data = full_backup_bytes()
+            else:
+                filename, data = database_backup_bytes()
         except RuntimeError as e:
             self.stderr.write(self.style.ERROR(f"Backup failed: {e}"))
             return
@@ -84,7 +93,8 @@ class Command(BaseCommand):
     def _rotate(self, out_dir, keep):
         backups = sorted(
             [p for p in out_dir.iterdir()
-             if p.is_file() and p.name.startswith("treasury-backup-")],
+             if p.is_file() and p.name.startswith(
+                 ("treasury-backup-", "treasury-full-backup-"))],
             key=lambda p: p.stat().st_mtime, reverse=True)
         for old in backups[keep:]:
             try:
