@@ -243,10 +243,10 @@
 .ds-app [hidden],.ds-toast[hidden],.ds-modal[hidden]{display:none!important}
 /* the builder uses the whole width of the window */
 .content{max-width:none}
-.ds-app{--ds-bar-h:58px}
+.ds-app{--ds-bar-h:58px;--ds-top:62px}
 
 /* ---- top bar ---- */
-.ds-bar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:.8rem;
+.ds-bar{position:sticky;top:calc(var(--ds-top) + .4rem);z-index:15;display:flex;align-items:center;justify-content:space-between;gap:.8rem;
   flex-wrap:wrap;padding:.55rem .75rem;margin:-.4rem 0 .8rem;background:var(--paper);border:1px solid var(--line);
   border-radius:var(--radius);box-shadow:var(--shadow-sm)}
 .ds-bar-left,.ds-bar-right{display:flex;align-items:center;gap:.55rem;min-width:0}
@@ -283,7 +283,7 @@
 .ds-work[data-view="edit"] .ds-preview{display:none}
 .ds-work[data-view="preview"]{grid-template-columns:minmax(0,1fr)}
 .ds-work[data-view="preview"] .ds-palette,.ds-work[data-view="preview"] .ds-editor{display:none}
-.ds-palette,.ds-preview{position:sticky;top:calc(var(--ds-bar-h) + .6rem);max-height:calc(100vh - var(--ds-bar-h) - 1.2rem)}
+.ds-palette,.ds-preview{position:sticky;top:calc(var(--ds-top) + var(--ds-bar-h) + 1.2rem);max-height:calc(100vh - var(--ds-top) - var(--ds-bar-h) - 1.8rem)}
 
 /* ---- palette ---- */
 .ds-palette{display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
@@ -431,7 +431,7 @@
 
 /* ---- preview ---- */
 .ds-preview{display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;
-  height:calc(100vh - var(--ds-bar-h) - 1.2rem);min-height:480px}
+  height:calc(100vh - var(--ds-top) - var(--ds-bar-h) - 1.8rem);min-height:480px}
 .ds-work[data-view="preview"] .ds-preview{position:static;height:calc(100vh - var(--ds-bar-h) - 3rem)}
 .ds-preview-bar{display:flex;align-items:center;gap:.4rem;padding:.45rem .6rem;border-bottom:1px solid var(--line);flex-wrap:wrap;background:var(--paper-2)}
 .ds-preview-title{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:.2rem}
@@ -1773,6 +1773,10 @@
   window.addEventListener("beforeunload", function(e){
     if(!submitting && updateStatus()){ e.preventDefault(); e.returnValue = ""; }
   });
+
+  // stick below the app's own top bar, whatever height it has here
+  var appTop = document.querySelector(".topbar");
+  if(appTop) $("designer-form").style.setProperty("--ds-top", appTop.offsetHeight + "px");
 
   /* ======================================================================
      boot

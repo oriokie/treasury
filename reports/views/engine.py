@@ -189,10 +189,21 @@ class EngineReportView(ReportAccessMixin, TemplateView):
                       if s.kind == "table" and s.columns), default=0)
         out.update({"print_filters": filter_labels(rendered),
                     "print_period": period_label(rendered),
-                    "print_wide": _print_wide(rendered.report, widest)})
+                    "print_wide": EngineReportView._print_wide(rendered.report, widest)})
         if getattr(rendered.report, "html_template", None):
             out.update(EngineReportView._cover_health(rendered))
         return out
+
+    @staticmethod
+    def _print_wide(report, widest_table):
+        """Landscape paper: when the report asks for it, or (left on auto)
+        when a table is wider than portrait comfortably holds."""
+        orientation = getattr(report, "print_orientation", "") or ""
+        if orientation == "landscape":
+            return True
+        if orientation == "portrait":
+            return False
+        return widest_table > 7
 
     @staticmethod
     def _as_reported_at(request, report):
@@ -285,17 +296,6 @@ class EngineReportView(ReportAccessMixin, TemplateView):
             if s.kind == "chart" and s.extra.get("chart"):
                 charts[s.key] = s.extra["chart"]
         return json.dumps(charts) if charts else ""
-
-def _print_wide(report, widest_table):
-    """Landscape paper: when the report asks for it, or (left on auto) when a
-    table is wider than portrait comfortably holds."""
-    orientation = getattr(report, "print_orientation", "") or ""
-    if orientation == "landscape":
-        return True
-    if orientation == "portrait":
-        return False
-    return widest_table > 7
-
 
 class ComponentCatalogueView(ReportAccessMixin, TemplateView):
     """The report component library catalogue — every reusable component the
