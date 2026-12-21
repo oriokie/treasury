@@ -477,8 +477,20 @@
     var top=up ? r.top-gap-mh : r.bottom+gap,
         left=m.classList.contains("dd-right") ? r.right-mw : r.left;
     left=Math.max(pad,Math.min(left,vw-mw-pad));
-    m.style.top=Math.max(pad,top)+"px"; m.style.left=left+"px";
+    // position:fixed is relative to the viewport only when no ancestor has a
+    // transform. .content keeps one from its "rise" entry animation (fill:
+    // both), which makes it the containing block, so subtract that block's
+    // viewport offset, measured with a probe at fixed 0,0 beside the menu.
+    var o=ddFixedOrigin(m);
+    m.style.top=(Math.max(pad,top)-o.top)+"px"; m.style.left=(left-o.left)+"px";
     if(up) m.classList.add("dd-up");
+  }
+  function ddFixedOrigin(m){
+    var p=document.createElement("span");
+    p.style.cssText="position:fixed;top:0;left:0;width:0;height:0;visibility:hidden";
+    m.parentNode.insertBefore(p,m);
+    var r=p.getBoundingClientRect(); p.remove();
+    return {top:r.top,left:r.left};
   }
   document.addEventListener("toggle",function(e){
     var d=e.target;
