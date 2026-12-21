@@ -26,6 +26,7 @@ rather than an object) that made this hardening necessary.
 from __future__ import annotations
 
 import dataclasses
+import datetime as _dt
 
 from core import roles
 from core.reporting import Filter, Report, registry
@@ -79,6 +80,51 @@ def _get_filters_raw(definition):
     raw = definition.filters if hasattr(definition, "filters") \
         else (definition.get("filters") if isinstance(definition, dict) else None)
     return raw if isinstance(raw, list) else []
+
+
+def _attr(definition, name, default=None):
+    """A field off a ReportDefinition or an equivalent dict (the preview)."""
+    if isinstance(definition, dict):
+        return definition.get(name, default)
+    return getattr(definition, name, default)
+
+
+def _get_page_settings(definition):
+    raw = definition.page_settings if hasattr(definition, "page_settings") \
+        else (definition.get("page_settings") if isinstance(definition, dict) else None)
+    return raw if isinstance(raw, dict) else {}
+
+
+def _month_start(d):
+    return d.replace(day=1)
+
+
+def _last_month(today):
+    end = _month_start(today) - _dt.timedelta(days=1)
+    return _month_start(end), end
+
+
+def _quarter(today):
+    m = 3 * ((today.month - 1) // 3) + 1
+    return today.replace(month=m, day=1), today
+
+
+#: page_settings["default_period"] -> fn(today) -> (start, end): the dates a
+#: designed report opens on when the link names no period.
+DEFAULT_PERIODS = {
+    "month": lambda t: (_month_start(t), t),
+    "last_month": _last_month,
+    "quarter": _quarter,
+    "year": lambda t: (t.replace(month=1, day=1), t),
+    "last_year": lambda t: (_dt.date(t.year - 1, 1, 1), _dt.date(t.year - 1, 12, 31)),
+}
+
+PAGE_SETTING_CHOICES = {
+    "default_period": {"": "This month to date (standard)", "month": "This month to date",
+                       "last_month": "Last full month", "quarter": "This quarter to date",
+                       "year": "This year to date", "last_year": "Last full year"},
+    "orientation": {"": "Automatic", "portrait": "Portrait", "landscape": "Landscape"},
+}
 
 
 def _params_schema(comp):
@@ -166,6 +212,16 @@ def validate_definition(definition):
                 if err:
                     problems.append(f"Section {i}: '{label}' {err}.")
 
+        vfn = (component_registry._meta.get(comp) or {}).get("validate_params")
+        if vfn is not None:
+            label = (component_registry._meta.get(comp) or {}).get("label", comp)
+            try:
+                for p in vfn(params) or []:
+                    problems.append(f"Section {i} ({label}): {p}.")
+            except Exception as e:  # noqa: BLE001 — this function never raises
+                problems.append(f"Section {i} ({label}): settings couldn't be "
+                                f"checked ({e}).")
+
         if comp == _NARRATIVE_COMPONENT:
             nk = params.get("narrative_key")
             if nk and narrative_registry.get(nk) is None:
@@ -190,6 +246,11 @@ def validate_definition(definition):
             problems.append(f"Section {i}: order must be a whole number "
                             f"(got {order!r}).")
 
+    for name, choices in PAGE_SETTING_CHOICES.items():
+        v = _get_page_settings(definition).get(name)
+        if v not in (None, "") and v not in choices:
+            problems.append(f"Page setting '{name}' has an unknown value {v!r}.")
+
     filters_raw = definition.filters if hasattr(definition, "filters") \
         else (definition.get("filters") if isinstance(definition, dict) else None)
     if filters_raw is not None and not isinstance(filters_raw, list):
@@ -202,7 +263,7 @@ def validate_definition(definition):
     return problems
 
 
-def _build_section(sec):
+def _build_section(sec, index=None):
     """Instantiate one component from a section spec, applying params + layout.
     Disabled sections return None (skipped). Raises ``DefinitionError`` — never
     a raw exception — for anything malformed; ``validate_definition`` should
@@ -237,6 +298,10 @@ def _build_section(sec):
 
     if sec.get("title"):
         params["title"] = sec["title"]
+    # a component that can appear several times in one report (two charts)
+    # needs its own section key per instance — charts are drawn by key
+    if index is not None and (component_registry._meta.get(comp) or {}).get("unique_key"):
+        params.setdefault("key", f"{comp}_{index}")
 
     raw_layout = sec.get("layout")
     if raw_layout:
@@ -278,22 +343,26 @@ def compile_definition(definition):
         raise DefinitionError("; ".join(problems))
 
     sections = []
-    for sec in _get_sections(definition):
-        built = _build_section(sec)
+    for i, sec in enumerate(_get_sections(definition), 1):
+        built = _build_section(sec, index=i)
         if built is not None:
             sections.append(built)
 
     key = definition.engine_key if hasattr(definition, "engine_key") \
         else f"def__{definition['key']}"
-    perm = _permission_fn(getattr(definition, "permission", "reports"))
+    perm = _permission_fn(_attr(definition, "permission", "reports"))
+    settings = _get_page_settings(definition)
+    orientation = settings.get("orientation")
     return Report(
         key=key,
-        title=getattr(definition, "title", None) or definition.get("title", key),
-        description=getattr(definition, "description", "") or "",
-        category=getattr(definition, "category", "Custom") or "Custom",
+        title=_attr(definition, "title") or key,
+        description=_attr(definition, "description") or "",
+        category=_attr(definition, "category") or "Custom",
         permission=perm,
         filters=_build_filters(definition),
         sections=sections,
+        default_period=DEFAULT_PERIODS.get(settings.get("default_period")),
+        print_orientation=orientation if orientation in ("portrait", "landscape") else "",
     )
 
 

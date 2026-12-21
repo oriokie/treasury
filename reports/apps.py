@@ -13,6 +13,7 @@ class ReportsConfig(AppConfig):
         # Register the reusable component library and the component-demo report.
         from core.reporting import component_library  # noqa: F401
         from core.reporting import narrative_library  # noqa: F401
+        from core.reporting import builder  # noqa: F401  (designer: build-your-own components)
         from . import component_demo  # noqa: F401
         from . import financial_statements  # noqa: F401
         from . import board_sections

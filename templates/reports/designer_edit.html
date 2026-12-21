@@ -1,161 +1,487 @@
-{% extends 'base.html' %}{% load humanize %}
-{% block title %}{% if definition %}Edit {{ definition.title }}{% else %}New report{% endif %} · {{ SITE_NAME }}{% endblock %}
+{% extends 'base.html' %}
+{% block title %}{% if definition.pk %}Edit {{ definition.title }}{% else %}New report{% endif %} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
-    <div>
-      <div class="eyebrow">Report designer · {{ SITE_NAME }}</div>
-      <h1>{% if definition %}Edit: {{ definition.title }}{% else %}New report{% endif %}</h1>
-      <div class="desc">Click a component to add it, fill in its fields, drag to reorder. Headings and text blocks are yours to write — no JSON needed.</div>
+<form method="post" id="designer-form" class="ds-app" data-no-busy
+      action="{% if definition.pk %}{% url 'designer_edit' definition.key %}{% else %}{% url 'designer_new' %}{% endif %}">{% csrf_token %}
+
+  {# ---------------- top bar: identity, history, view, save ---------------- #}
+  <div class="ds-bar">
+    <div class="ds-bar-left">
+      <a class="btn-icon" href="{% url 'designer_list' %}" title="All designed reports" aria-label="Back to all designed reports">←</a>
+      <div class="ds-bar-id">
+        <div class="eyebrow">Report builder{% if definition.pk %} · v{{ definition.template_version }}{% endif %}</div>
+        <input type="text" name="title" id="ds-title" class="ds-title-input" value="{{ definition.title|default:'' }}"
+               placeholder="Untitled report" aria-label="Report title" required autocomplete="off">
+      </div>
+      <span class="ds-status" id="ds-status" aria-live="polite"></span>
+      <button type="button" class="ds-issues" id="ds-issues" hidden></button>
     </div>
-    <div class="mast-actions no-print">
-      <a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">← All designed reports</a>
+    <div class="ds-bar-right">
+      <div class="ds-btn-group" role="group" aria-label="History">
+        <button type="button" class="btn-icon" id="ds-undo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button type="button" class="btn-icon" id="ds-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      </div>
+      <div class="ds-seg" role="group" aria-label="View" id="ds-view-seg">
+        <button type="button" data-view="edit">Edit</button>
+        <button type="button" data-view="split" class="ds-seg-split">Split</button>
+        <button type="button" data-view="preview">Preview</button>
+      </div>
+      {% if definition.pk and definition.enabled %}<a class="btn btn-ghost btn-sm" href="{% url 'engine_report' definition.engine_key %}" target="_blank" rel="noopener" title="Open the saved report in a new tab">Open ↗</a>{% endif %}
+      <button class="btn btn-sm" type="submit" id="ds-save" title="Save (Ctrl+S)">Save</button>
     </div>
   </div>
-  <div class="rule" aria-hidden="true"></div>
-</div>
 
-<form method="post" id="designer-form" class="u-mb">{% csrf_token %}
-<div class="ds-layout">
-
-  <div class="ds-main">
-
-    <div class="card"><div class="hd">Report</div><div class="bd">
-      <div class="ds-report-grid">
-        <label class="fld"><span>Title</span>
-          <input type="text" name="title" class="field" value="{{ definition.title|default:'' }}" required></label>
-        {% if not definition %}<label class="fld"><span>Key (blank = from title)</span>
-          <input type="text" name="key" class="field" placeholder="my_report"></label>{% endif %}
-        <label class="fld"><span>Category</span>
-          <input type="text" name="category" class="field" value="{{ definition.category|default:'Custom' }}"></label>
-        <label class="fld"><span>Access</span>
-          <select name="permission" class="field field--select">
-            <option value="reports" {% if definition.permission == 'reports' %}selected{% endif %}>Anyone with report access</option>
-            <option value="treasurer" {% if definition.permission == 'treasurer' %}selected{% endif %}>Treasurer only</option>
-            <option value="admin" {% if definition.permission == 'admin' %}selected{% endif %}>Administrators only</option>
-          </select></label>
-      </div>
-      <label class="fld u-mt-sm"><span>Description</span>
-        <textarea name="description" class="field" rows="2">{{ definition.description|default:'' }}</textarea></label>
-      <label class="check-row u-mt-sm"><input type="checkbox" name="enabled" {% if not definition or definition.enabled %}checked{% endif %}> Live (registered &amp; rendered at /reports/r/def__&lt;key&gt;/)</label>
-    </div></div>
-
-    <div class="card ds-sections-card"><div class="hd">
-      <span>Sections</span><span class="ds-section-count u-xs" id="ds-section-count"></span>
-    </div><div class="bd">
-      <p class="help u-mt-0">Add components from the palette on the right. Drag <span class="mono">⋮⋮</span> to reorder — position on this list is the section's order in the report, so there's no order number to manage by hand.</p>
-      <div id="ds-sections-list" class="ds-sections-list"></div>
-      <p class="empty" id="ds-empty-state"><span class="big">＋</span>No sections yet — add one from the component palette on the right.</p>
-    </div></div>
-
-    <div class="card"><div class="hd">Filters <span class="u-xs help" style="font-weight:400">optional controls shown above the report (e.g. a Consolidate checkbox)</span></div><div class="bd">
-      <div id="ds-filters-list" class="ds-filters-list"></div>
-      <button type="button" class="btn btn-ghost btn-sm u-mt-sm" id="ds-add-filter">+ Add filter</button>
-    </div></div>
-
-    <details class="card ds-advanced"><summary class="hd">Advanced: raw JSON</summary>
-      <div class="bd">
-        <p class="help u-mt-0">The builder above and this JSON always describe the same report — most people never need to open this. Hand-edit here and click Apply to update the builder above.</p>
-        <label class="fld"><span>Sections (JSON)</span>
-          <textarea id="ds-sections-json" name="sections" class="field mono" rows="12" spellcheck="false"></textarea></label>
-        <label class="fld"><span>Filters (JSON)</span>
-          <textarea id="ds-filters-json" name="filters" class="field mono" rows="4" spellcheck="false"></textarea></label>
-        <div class="btn-row"><button type="button" class="btn btn-ghost btn-sm" id="ds-apply-json">Apply JSON to builder</button></div>
-      </div>
-    </details>
-
-    <div class="btn-row u-mt"><button class="btn">Save</button>
-      <button class="btn btn-ghost" type="submit" formaction="{% url 'designer_preview' %}"
-              formtarget="_blank" formnovalidate
-              title="Open the report as it currently stands in a new tab — nothing is saved">Preview without saving</button>
-      {% if definition and definition.enabled %}<a class="btn btn-ghost" href="{% url 'engine_report' definition.engine_key %}" target="_blank">Open saved report</a>{% endif %}</div>
+  <div class="ds-restore" id="ds-restore" hidden>
+    <span>You have unsaved changes to this report from <b id="ds-restore-when"></b>.</span>
+    <button type="button" class="btn btn-xs" id="ds-restore-yes">Restore them</button>
+    <button type="button" class="btn btn-xs btn-ghost" id="ds-restore-no">Discard</button>
   </div>
 
-  <div class="ds-palette">
-    <div class="card ds-palette-card"><div class="hd">Component palette</div><div class="bd">
-      <input type="text" id="ds-palette-search" class="field u-mt-0" placeholder="Search components…">
+  <div class="ds-work" id="ds-work" data-view="split">
+
+    {# ---------------- palette ---------------- #}
+    <aside class="ds-palette" aria-label="Components">
+      <div class="ds-palette-head">
+        <input type="search" id="ds-palette-search" class="field" placeholder="Search components…" aria-label="Search components">
+        <p class="help u-xs u-mt-xs">Click to add, or drag into the report.</p>
+      </div>
+      <div class="ds-palette-body">
       {% for category, comps in palette.components.items %}
-      <div class="ds-palette-group">
+      <div class="ds-palette-group{% if category == 'Build your own' %} ds-palette-group--hero{% endif %}">
         <div class="ds-palette-group-title">{{ category }}</div>
         {% for c in comps %}
-        <button type="button" class="ds-palette-item" data-key="{{ c.key }}" title="{{ c.description }}">
-          <span>{{ c.label }}</span><span class="ds-palette-item-add" aria-hidden="true">+</span>
+        <button type="button" class="ds-palette-item" data-key="{{ c.key }}" draggable="true"
+                title="{{ c.description|default:c.label }}">
+          <span class="ds-palette-ic" aria-hidden="true"></span>
+          <span class="ds-palette-txt"><span class="ds-palette-lbl">{{ c.label }}</span>
+            {% if c.description %}<span class="ds-palette-desc">{{ c.description|truncatechars:90 }}</span>{% endif %}</span>
+          <span class="ds-palette-item-add" aria-hidden="true">+</span>
         </button>
         {% endfor %}
       </div>
       {% endfor %}
-      <p class="help u-mt">Some advanced components (charts, appendices) are built in code and aren't offered here — see the <a class="link" href="{% url 'component_catalogue' %}">component catalogue</a> for the full list.</p>
-    </div></div>
+      <p class="help u-xs">Code-only components (custom Python charts, appendices) live in the <a class="link" href="{% url 'component_catalogue' %}">component catalogue</a>.</p>
+      </div>
+    </aside>
+
+    {# ---------------- editor ---------------- #}
+    <section class="ds-editor" aria-label="Report editor">
+      <div class="ds-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="sections" aria-selected="true">Sections <span class="ds-tab-count" id="ds-section-count"></span></button>
+        <button type="button" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+        <button type="button" role="tab" data-tab="filters" aria-selected="false">Filters <span class="ds-tab-count" id="ds-filter-count"></span></button>
+        <button type="button" role="tab" data-tab="json" aria-selected="false">JSON</button>
+      </div>
+
+      {# -- sections -- #}
+      <div class="ds-pane" data-pane="sections">
+        <div class="ds-list-tools">
+          <button type="button" class="btn btn-xs btn-ghost" id="ds-expand-all">Expand all</button>
+          <button type="button" class="btn btn-xs btn-ghost" id="ds-collapse-all">Collapse all</button>
+          <span class="help u-xs ds-kbd-hint">Drag <span class="mono">⋮⋮</span> or press <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> to reorder</span>
+        </div>
+        <div id="ds-sections-list" class="ds-sections-list"></div>
+        <div class="ds-empty" id="ds-empty-state">
+          <div class="ds-empty-ic" aria-hidden="true">＋</div>
+          <div class="ds-empty-title">Your report is empty</div>
+          <p>Add a component from the palette, or start from a ready-made layout.</p>
+          <div class="ds-empty-actions">
+            <button type="button" class="btn btn-sm" data-quick="metric_cards">+ KPI cards</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-quick="data_chart">+ Chart</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-quick="data_table">+ Table</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="ds-open-gallery">Browse templates</button>
+          </div>
+        </div>
+      </div>
+
+      {# -- settings -- #}
+      <div class="ds-pane" data-pane="settings" hidden>
+        <div class="ds-grid2">
+          {% if not definition.pk %}<label class="fld"><span>Key <em class="help">(blank = from title)</em></span>
+            <input type="text" name="key" class="field mono" placeholder="my_report" pattern="[-a-zA-Z0-9_]*"></label>{% endif %}
+          <label class="fld"><span>Category</span>
+            <input type="text" name="category" class="field" list="ds-category-list" value="{{ definition.category|default:'Custom' }}"></label>
+          <datalist id="ds-category-list"><option>Custom</option><option>Monthly</option><option>Board</option><option>Funds</option><option>Giving</option><option>Trust</option></datalist>
+          <label class="fld"><span>Who can open it</span>
+            <select name="permission" class="field field--select">
+              <option value="reports" {% if definition.permission == 'reports' %}selected{% endif %}>Anyone with report access</option>
+              <option value="treasurer" {% if definition.permission == 'treasurer' %}selected{% endif %}>Treasurer only</option>
+              <option value="admin" {% if definition.permission == 'admin' %}selected{% endif %}>Administrators only</option>
+            </select></label>
+          <label class="fld"><span>Tags <em class="help">(comma separated)</em></span>
+            <input type="text" name="tags" id="ds-tags" class="field" placeholder="board, monthly"></label>
+          <label class="fld"><span>Opens on period</span>
+            <select id="ds-default-period" class="field field--select">
+              {% for v, l in palette.page_choices.default_period.items %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+            </select></label>
+          <label class="fld"><span>Printed paper</span>
+            <select id="ds-orientation" class="field field--select">
+              {% for v, l in palette.page_choices.orientation.items %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
+            </select></label>
+        </div>
+        <label class="fld u-mt-sm"><span>Description <em class="help">(shown under the title)</em></span>
+          <textarea name="description" id="ds-description" class="field" rows="2">{{ definition.description|default:'' }}</textarea></label>
+        <label class="check-row u-mt-sm"><input type="checkbox" name="enabled" {% if not definition.pk or definition.enabled %}checked{% endif %}>
+          Live — listed in the report library and opens at <span class="mono u-xs">/reports/r/def__{{ definition.key|default:'&lt;key&gt;' }}/</span></label>
+        <input type="hidden" name="page_settings" id="ds-page-settings">
+        {% if definition.pk %}
+        <div class="ds-danger u-mt">
+          <div><b>Delete this report</b><div class="help u-xs">Removes the design. Saved snapshots are kept.</div></div>
+          <button type="submit" class="btn btn-sm btn-ghost ds-btn-danger" form="ds-delete-form">Delete…</button>
+        </div>
+        {% endif %}
+      </div>
+
+      {# -- filters -- #}
+      <div class="ds-pane" data-pane="filters" hidden>
+        <p class="help u-mt-0">Filters are controls shown above the report, next to the dates. A <b>choice</b> filter
+          can drive your tables and charts: in a section's conditions, type <span class="mono">@name</span> as the value
+          (e.g. <span class="mono">@fund_type</span>) and the reader's pick is used; when they leave it blank the condition is ignored.
+          A yes/no filter named <span class="mono">consolidated</span> rolls sub-accounts into their parent fund.</p>
+        <div id="ds-filters-list" class="ds-filters-list"></div>
+        <div class="btn-row u-mt-sm">
+          <button type="button" class="btn btn-ghost btn-sm" id="ds-add-filter">+ Add filter</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="ds-add-consolidated">+ "Consolidate sub-accounts" switch</button>
+        </div>
+      </div>
+
+      {# -- raw JSON -- #}
+      <div class="ds-pane" data-pane="json" hidden>
+        <p class="help u-mt-0">The builder and this JSON always describe the same report. Edit here and press <b>Apply</b>,
+          or move a design between churches with <b>Download</b> and <b>Import</b>.</p>
+        <label class="fld"><span>Sections</span>
+          <textarea id="ds-sections-json" name="sections" class="field mono" rows="14" spellcheck="false"></textarea></label>
+        <label class="fld"><span>Filters</span>
+          <textarea id="ds-filters-json" name="filters" class="field mono" rows="5" spellcheck="false"></textarea></label>
+        <div class="btn-row">
+          <button type="button" class="btn btn-ghost btn-sm" id="ds-apply-json">Apply JSON to builder</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="ds-download">Download design (.json)</button>
+          <label class="btn btn-ghost btn-sm ds-file-btn">Import design…<input type="file" id="ds-import" accept="application/json,.json" hidden></label>
+        </div>
+        <p class="ds-json-error" id="ds-json-error" role="alert" hidden></p>
+      </div>
+    </section>
+
+    {# ---------------- live preview ---------------- #}
+    <section class="ds-preview" aria-label="Live preview">
+      <div class="ds-preview-bar">
+        <span class="ds-preview-title">Live preview</span>
+        <select id="ds-preview-period" class="field field--select ds-preview-period" aria-label="Preview period">
+          <option value="default">Report's default period</option>
+          <option value="month">This month</option>
+          <option value="last_month">Last month</option>
+          <option value="quarter">This quarter</option>
+          <option value="year">This year</option>
+          <option value="last_year">Last year</option>
+          <option value="custom">Custom dates…</option>
+        </select>
+        <span class="ds-preview-custom" id="ds-preview-custom" hidden>
+          <input type="date" id="ds-preview-start" class="field" aria-label="Preview from">
+          <input type="date" id="ds-preview-end" class="field" aria-label="Preview to">
+        </span>
+        <span class="ds-preview-spacer"></span>
+        <span class="ds-preview-state" id="ds-preview-state"></span>
+        <button type="button" class="btn-icon" id="ds-preview-refresh" title="Refresh preview" aria-label="Refresh preview">⟳</button>
+        <button type="button" class="btn-icon" id="ds-preview-tab" title="Open preview in a new tab" aria-label="Open preview in a new tab">↗</button>
+      </div>
+      <div class="ds-preview-frame-wrap">
+        <iframe name="ds-preview-frame" id="ds-preview-frame" title="Report preview" class="ds-preview-frame"></iframe>
+        <div class="ds-preview-loading" id="ds-preview-loading" hidden><span></span></div>
+      </div>
+    </section>
   </div>
-
-</div>
 </form>
 
-{% if definition %}
-<form method="post" action="{% url 'designer_delete' definition.key %}" onsubmit="return confirm('Delete this report definition?')">{% csrf_token %}
-  <button class="btn-link u-xs" style="color:#b04a4a">Delete this report</button>
+{# the preview is posted from this separate form so it never touches the save form #}
+<form method="post" id="ds-preview-form" action="{% url 'designer_preview' %}" target="ds-preview-frame" data-no-busy hidden>{% csrf_token %}
+  <input type="hidden" name="title"><input type="hidden" name="description"><input type="hidden" name="category">
+  <input type="hidden" name="sections"><input type="hidden" name="filters"><input type="hidden" name="page_settings">
+  <input type="hidden" name="preview_start"><input type="hidden" name="preview_end"><input type="hidden" name="preview_period">
+  <input type="hidden" name="embed" value="1">
 </form>
+{% if definition.pk %}
+<form method="post" id="ds-delete-form" action="{% url 'designer_delete' definition.key %}" hidden
+      onsubmit="return confirm('Delete “{{ definition.title|escapejs }}”? This cannot be undone.')">{% csrf_token %}</form>
 {% endif %}
+
+{# ---------------- template gallery (new reports) ---------------- #}
+<div class="ds-modal" id="ds-gallery" hidden role="dialog" aria-modal="true" aria-labelledby="ds-gallery-title">
+  <div class="ds-modal-card">
+    <div class="ds-modal-head">
+      <h2 id="ds-gallery-title">Start a new report</h2>
+      <button type="button" class="btn-icon" data-close aria-label="Close">✕</button>
+    </div>
+    <p class="help u-mt-0">Pick a starting layout — everything in it can be changed — or start blank.</p>
+    <div class="ds-gallery-grid">
+      {% for t in palette.templates %}
+      <a class="ds-gallery-item" href="{% if t.key == 'blank' %}#{% else %}{% url 'designer_new' %}?template={{ t.key }}{% endif %}"{% if t.key == 'blank' %} data-close{% endif %}>
+        <span class="ds-gallery-ic" aria-hidden="true">{{ t.icon }}</span>
+        <span class="ds-gallery-lbl">{{ t.label }}</span>
+        <span class="ds-gallery-desc">{{ t.description }}</span>
+        {% if t.count %}<span class="pill pill-muted pill-xs">{{ t.count }} section{{ t.count|pluralize }}</span>{% endif %}
+      </a>
+      {% endfor %}
+      <label class="ds-gallery-item ds-gallery-import">
+        <span class="ds-gallery-ic" aria-hidden="true">⇪</span>
+        <span class="ds-gallery-lbl">Import a design</span>
+        <span class="ds-gallery-desc">Load a .json design downloaded from another report or church.</span>
+        <input type="file" id="ds-import-gallery" accept="application/json,.json" hidden>
+      </label>
+    </div>
+  </div>
+</div>
+
+<div class="ds-toast" id="ds-toast" role="status" aria-live="polite" hidden></div>
 
 {{ sections_data|json_script:"ds-initial-sections" }}
 {{ filters_data|json_script:"ds-initial-filters" }}
+{{ meta_data|json_script:"ds-initial-meta" }}
 {{ palette|json_script:"ds-palette-data" }}
 
 <style>
-.ds-layout{display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap}
-.ds-main{flex:1 1 620px;min-width:0}
-.ds-palette{flex:0 0 300px;min-width:260px}
-.ds-palette-card{position:sticky;top:.75rem;max-height:calc(100vh - 1.5rem);overflow:auto}
-.ds-report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.7rem .9rem}
+/* [hidden] must win over the display rules below */
+.ds-app [hidden],.ds-toast[hidden],.ds-modal[hidden]{display:none!important}
+/* the builder uses the whole width of the window */
+.content{max-width:none}
+.ds-app{--ds-bar-h:58px;--ds-top:62px}
 
-.ds-section-count{font-weight:400;color:var(--muted)}
-.ds-sections-list{display:flex;flex-direction:column;gap:.6rem}
-#ds-empty-state{display:none}
-.ds-sections-list:empty + #ds-empty-state{display:block}
+/* ---- top bar ---- */
+.ds-bar{position:sticky;top:calc(var(--ds-top) + .4rem);z-index:15;display:flex;align-items:center;justify-content:space-between;gap:.8rem;
+  flex-wrap:wrap;padding:.55rem .75rem;margin:-.4rem 0 .8rem;background:var(--paper);border:1px solid var(--line);
+  border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+.ds-bar-left,.ds-bar-right{display:flex;align-items:center;gap:.55rem;min-width:0}
+.ds-bar-left{flex:1 1 360px}
+.ds-bar-id{min-width:0;flex:1 1 auto}
+.ds-bar-id .eyebrow{margin:0;font-size:.62rem}
+.ds-title-input{font:600 1.22rem/1.2 var(--font-display);color:var(--ink);border:1px solid transparent;background:transparent;
+  border-radius:8px;padding:.1rem .35rem;margin-left:-.35rem;width:100%;max-width:560px}
+.ds-title-input:hover{border-color:var(--line)}
+.ds-title-input:focus{outline:none;border-color:var(--forest);box-shadow:var(--ring);background:var(--paper)}
+.ds-status{font-size:.72rem;color:var(--muted);white-space:nowrap}
+.ds-status.is-dirty{color:var(--amber);font-weight:600}
+.ds-issues{font:inherit;font-size:.72rem;font-weight:700;color:var(--danger);background:var(--danger-soft);border:0;
+  border-radius:var(--radius-pill);padding:.2rem .6rem;cursor:pointer;white-space:nowrap}
+.ds-btn-group{display:inline-flex;gap:.25rem}
+.btn-icon{background:transparent;border:1px solid var(--line-strong);border-radius:8px;min-width:1.9rem;height:1.9rem;
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:.88rem;color:var(--ink-soft);
+  padding:0 .3rem;text-decoration:none;transition:all var(--t)}
+.btn-icon:hover:not(:disabled){background:var(--forest-soft);color:var(--forest-deep);border-color:var(--forest-soft)}
+.btn-icon:disabled{opacity:.35;cursor:default}
+.btn-icon-danger:hover:not(:disabled){background:var(--danger-soft);color:var(--danger);border-color:var(--danger-soft)}
+.ds-seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:9px;overflow:hidden}
+.ds-seg button{font:inherit;font-size:.76rem;font-weight:600;background:var(--paper);color:var(--ink-soft);border:0;
+  padding:.36rem .7rem;cursor:pointer}
+.ds-seg button+button{border-left:1px solid var(--line-strong)}
+.ds-seg button[aria-pressed="true"]{background:var(--forest);color:#fff}
 
-.ds-sec{border:1px solid var(--line);border-radius:var(--radius-sm,10px);background:var(--paper);overflow:hidden}
-.ds-sec.dragging{opacity:.45}
-.ds-sec-disabled{opacity:.6}
-.ds-sec-head{display:flex;align-items:center;gap:.55rem;padding:.55rem .7rem;background:#f7f4ec;
-  border-bottom:1px solid var(--line);cursor:grab}
-.ds-sec-head:active{cursor:grabbing}
-.ds-grip{color:var(--muted);font-size:.85rem;letter-spacing:-2px;flex:0 0 auto}
-.ds-sec-titlewrap{display:flex;flex-direction:column;gap:.05rem;min-width:0;flex:1 1 auto}
-.ds-sec-comp{font-weight:600;font-size:.9rem;color:var(--ink)}
-.ds-sec-key{color:var(--muted)}
-.ds-sec-head-actions{display:flex;align-items:center;gap:.4rem;flex:0 0 auto}
-.btn-icon{background:transparent;border:1px solid var(--line-strong);border-radius:7px;width:1.7rem;height:1.7rem;
-  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:.82rem;color:var(--ink-soft);padding:0}
-.btn-icon:hover{background:var(--forest-soft);color:var(--forest-deep);border-color:var(--forest-soft)}
-.btn-icon-danger:hover{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-soft)}
-.ds-sec-body{padding:.7rem .8rem .8rem}
-.ds-sec-row{display:flex;gap:.7rem;flex-wrap:wrap}
-.ds-sec-row .fld{flex:1 1 220px;min-width:0}
-.ds-width-fld{flex:0 0 170px}
-.ds-params-row{margin-top:.55rem;padding-top:.55rem;border-top:1px dashed var(--line)}
-.ds-more{margin-top:.6rem}
-.ds-more summary{cursor:pointer;font-size:.78rem;color:var(--forest);font-weight:600;list-style:revert}
-.ds-more-body{display:flex;flex-direction:column;gap:.35rem;margin-top:.5rem;padding-top:.5rem;border-top:1px dashed var(--line)}
+.ds-restore{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;padding:.55rem .8rem;margin-bottom:.8rem;
+  background:var(--amber-soft);color:var(--amber);border-radius:var(--radius-sm);font-size:.84rem}
+
+/* ---- three-column workspace ---- */
+.ds-work{display:grid;gap:.85rem;align-items:start;grid-template-columns:250px minmax(0,1fr) minmax(0,1fr)}
+.ds-work[data-view="edit"]{grid-template-columns:250px minmax(0,1fr)}
+.ds-work[data-view="edit"] .ds-preview{display:none}
+.ds-work[data-view="preview"]{grid-template-columns:minmax(0,1fr)}
+.ds-work[data-view="preview"] .ds-palette,.ds-work[data-view="preview"] .ds-editor{display:none}
+.ds-palette,.ds-preview{position:sticky;top:calc(var(--ds-top) + var(--ds-bar-h) + 1.2rem);max-height:calc(100vh - var(--ds-top) - var(--ds-bar-h) - 1.8rem)}
+
+/* ---- palette ---- */
+.ds-palette{display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.ds-palette-head{padding:.7rem .7rem .5rem;border-bottom:1px solid var(--line)}
+.ds-palette-head .field{margin:0}
+.ds-palette-body{overflow:auto;padding:.6rem .6rem .8rem}
+.ds-palette-group{margin-bottom:.85rem}
+.ds-palette-group-title{font-size:.66rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 .35rem .15rem}
+.ds-palette-group--hero{background:var(--forest-tint);border:1px solid var(--forest-soft);border-radius:10px;padding:.5rem .45rem .2rem}
+.ds-palette-group--hero .ds-palette-group-title{color:var(--forest)}
+.ds-palette-item{display:flex;align-items:flex-start;gap:.5rem;width:100%;text-align:left;padding:.42rem .5rem;margin-bottom:.3rem;
+  border:1px solid var(--line);border-radius:8px;background:var(--paper);cursor:pointer;font:inherit;font-size:.8rem;color:var(--ink);
+  transition:background var(--t),border-color var(--t),transform var(--t)}
+.ds-palette-item:hover{background:var(--forest-soft);border-color:#bcd6c8}
+.ds-palette-item:active{transform:scale(.98)}
+.ds-palette-item.dragging{opacity:.5}
+.ds-palette-ic{flex:0 0 1.45rem;height:1.45rem;border-radius:6px;background:var(--forest-soft);color:var(--forest);display:inline-flex;
+  align-items:center;justify-content:center;font-size:.8rem;font-weight:700}
+.ds-palette-txt{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:.08rem}
+.ds-palette-lbl{font-weight:600;line-height:1.25}
+.ds-palette-desc{font-size:.69rem;color:var(--muted);line-height:1.3}
+.ds-palette-item:not(:hover) .ds-palette-desc{display:none}
+.ds-palette-group--hero .ds-palette-desc{display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ds-palette-item-add{color:var(--forest);font-weight:700;padding-top:.05rem}
+
+/* ---- editor ---- */
+.ds-editor{min-width:0}
+.ds-tabs{display:flex;gap:.2rem;border-bottom:1px solid var(--line);margin-bottom:.75rem;overflow-x:auto}
+.ds-tabs button{font:inherit;font-size:.82rem;font-weight:600;color:var(--muted);background:none;border:0;
+  border-bottom:2px solid transparent;padding:.45rem .75rem;cursor:pointer;white-space:nowrap}
+.ds-tabs button[aria-selected="true"]{color:var(--forest-deep);border-bottom-color:var(--forest)}
+.ds-tab-count{font-size:.66rem;background:var(--forest-tint);color:var(--muted);border-radius:var(--radius-pill);padding:.02rem .4rem;margin-left:.15rem}
+.ds-tab-count:empty{display:none}
+.ds-pane{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:.85rem}
+.ds-pane[data-pane="sections"]{background:transparent;border:0;padding:0}
+.ds-list-tools{display:flex;align-items:center;gap:.4rem;margin-bottom:.55rem;flex-wrap:wrap}
+.ds-kbd-hint{margin-left:auto}
+.ds-kbd-hint kbd{font-size:.64rem}
+.ds-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.65rem .9rem}
+
+.ds-sections-list{display:flex;flex-direction:column;gap:.5rem;min-height:2rem}
+.ds-sections-list.is-drop-target{outline:2px dashed var(--forest-soft);outline-offset:4px;border-radius:var(--radius)}
+.ds-drop-line{height:3px;border-radius:3px;background:var(--forest);margin:-.15rem 0;box-shadow:0 0 0 3px var(--forest-soft)}
+
+.ds-sec{border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper);overflow:hidden;
+  transition:box-shadow var(--t),border-color var(--t)}
+.ds-sec:hover{border-color:var(--line-strong)}
+.ds-sec.is-selected{border-color:var(--forest);box-shadow:var(--ring)}
+.ds-sec.has-issue{border-color:#e0b4ae}
+.ds-sec.dragging{opacity:.4}
+.ds-sec.is-flash{animation:ds-flash 1.2s ease}
+@keyframes ds-flash{0%{box-shadow:0 0 0 4px rgba(176,125,44,.45)}100%{box-shadow:0 0 0 0 rgba(176,125,44,0)}}
+.ds-sec-off .ds-sec-head{opacity:.55}
+.ds-sec-head{display:flex;align-items:center;gap:.5rem;padding:.45rem .55rem;background:var(--card-head);cursor:pointer;user-select:none}
+.ds-grip{color:var(--muted);font-size:.85rem;letter-spacing:-2px;cursor:grab;padding:.2rem .1rem}
+.ds-grip:active{cursor:grabbing}
+.ds-sec-ic{flex:0 0 1.6rem;height:1.6rem;border-radius:7px;background:var(--paper);border:1px solid var(--line);color:var(--forest);
+  display:inline-flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:700}
+.ds-sec-titlewrap{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.ds-sec-name{font-weight:600;font-size:.86rem;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-sec-sum{font-size:.7rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ds-chip{font-size:.62rem;font-weight:700;letter-spacing:.02em;padding:.08rem .4rem;border-radius:var(--radius-pill);
+  background:var(--paper);border:1px solid var(--line);color:var(--ink-soft);white-space:nowrap}
+.ds-chip-warn{background:var(--danger-soft);border-color:transparent;color:var(--danger)}
+.ds-sec-actions{display:flex;align-items:center;gap:.22rem;flex:0 0 auto}
+.ds-sec-actions .btn-icon{min-width:1.6rem;height:1.6rem;font-size:.76rem}
+@media (hover:hover) and (min-width:761px){
+  .ds-sec-actions .ds-act-move{display:none}
+  .ds-sec:hover .ds-act-move,.ds-sec:focus-within .ds-act-move{display:inline-flex}
+}
+.ds-chev{transition:transform var(--t);color:var(--muted);font-size:.7rem;width:1rem;text-align:center}
+.ds-sec.is-open .ds-chev{transform:rotate(90deg)}
+.ds-sec-body{display:none;padding:.75rem .8rem .85rem;border-top:1px solid var(--line)}
+.ds-sec.is-open .ds-sec-body{display:block}
+.ds-row{display:flex;gap:.65rem;flex-wrap:wrap;align-items:flex-end}
+.ds-row>.fld{flex:1 1 200px;min-width:0}
+.ds-row>.fld.ds-narrow{flex:0 1 150px}
+.ds-block{margin-top:.75rem;padding-top:.7rem;border-top:1px dashed var(--line)}
+.ds-block-title{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:.45rem;
+  display:flex;align-items:center;gap:.5rem}
+.ds-block-title .help{text-transform:none;letter-spacing:0;font-weight:400}
+
+/* width picker: a 12-column ruler */
+.ds-width{display:flex;gap:.2rem;flex-wrap:wrap}
+.ds-width button{font:inherit;font-size:.7rem;font-weight:600;border:1px solid var(--line-strong);background:var(--paper);
+  color:var(--ink-soft);border-radius:7px;padding:.28rem .5rem;cursor:pointer;display:inline-flex;align-items:center;gap:.3rem}
+.ds-width button i{display:inline-block;height:.5rem;border-radius:2px;background:var(--line-strong)}
+.ds-width button[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:#fff}
+.ds-width button[aria-pressed="true"] i{background:rgba(255,255,255,.7)}
+
+.ds-more{margin-top:.7rem}
+.ds-more summary{cursor:pointer;font-size:.76rem;color:var(--forest);font-weight:600}
+.ds-more-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.3rem .8rem;margin-top:.5rem;padding-top:.5rem;border-top:1px dashed var(--line)}
 .ds-toggle{gap:.45rem}
+.ds-merge{display:flex;gap:.25rem;flex-wrap:wrap;margin-top:.3rem;align-items:center}
+.ds-merge button{font:inherit;font-size:.66rem;font-family:"IBM Plex Mono",monospace;border:1px dashed var(--line-strong);background:var(--paper-2);
+  color:var(--ink-soft);border-radius:6px;padding:.1rem .35rem;cursor:pointer}
+.ds-merge button:hover{border-color:var(--forest);color:var(--forest)}
 
-.ds-filter-row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;padding:.4rem 0;border-bottom:1px solid var(--line)}
-.ds-filter-row:last-child{border-bottom:none}
-.ds-filter-row .field{flex:1 1 140px;min-width:0}
+/* repeating rows: KPI cards, conditions, filters */
+.ds-rep{display:flex;flex-direction:column;gap:.4rem}
+.ds-rep-row{display:flex;gap:.4rem;align-items:flex-start;flex-wrap:wrap;padding:.5rem;border:1px solid var(--line);border-radius:8px;background:var(--paper-2)}
+.ds-rep-row .field{margin:0;flex:1 1 140px;min-width:0;font-size:.82rem}
+.ds-rep-row .ds-rep-num{flex:0 0 auto;font-size:.68rem;font-weight:700;color:var(--muted);padding:.5rem .1rem 0}
+.ds-rep-row .ds-rep-actions{display:flex;gap:.2rem;flex:0 0 auto;padding-top:.15rem}
+.ds-rep-row .ds-rep-actions .btn-icon{min-width:1.6rem;height:1.6rem;font-size:.74rem}
+.ds-rep-line{display:flex;gap:.4rem;flex-wrap:wrap;width:100%;align-items:center}
+.ds-rep-line .help{font-size:.7rem}
+.ds-card-main{flex:1 1 calc(100% - 6rem);display:flex;flex-direction:column;gap:.35rem;min-width:0}
+.ds-calc{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;padding:.35rem .45rem;border-radius:7px;background:var(--forest-tint)}
 
-.ds-palette-item{display:flex;align-items:center;justify-content:space-between;gap:.4rem;width:100%;
-  text-align:left;padding:.4rem .6rem;margin-bottom:.28rem;border:1px solid var(--line);border-radius:8px;
-  background:var(--paper);cursor:pointer;font-size:.82rem;color:var(--ink)}
-.ds-palette-item:hover{background:var(--forest-soft);border-color:var(--forest-soft)}
-.ds-palette-item-add{color:var(--forest);font-weight:700}
-.ds-palette-group{margin-bottom:.9rem}
-.ds-palette-group-title{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;
-  color:var(--muted);margin-bottom:.35rem}
+/* column chips */
+.ds-cols{display:flex;gap:.3rem;flex-wrap:wrap;align-items:center}
+.ds-colchip{display:inline-flex;align-items:center;gap:.15rem;font-size:.74rem;font-weight:600;background:var(--forest-soft);color:var(--forest-deep);
+  border-radius:var(--radius-pill);padding:.14rem .2rem .14rem .55rem}
+.ds-colchip button{border:0;background:transparent;color:inherit;cursor:pointer;font-size:.72rem;padding:0 .22rem;border-radius:50%;line-height:1.3}
+.ds-colchip button:hover{background:rgba(0,0,0,.08)}
+.ds-colchip button:disabled{opacity:.25;cursor:default}
+.ds-cols select{width:auto;flex:0 0 auto;font-size:.76rem;padding:.2rem 1.6rem .2rem .5rem;margin:0}
 
-.ds-advanced summary{cursor:pointer;list-style:revert}
+/* chart type picker */
+.ds-ctypes{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:.35rem}
+.ds-ctypes button{font:inherit;font-size:.7rem;font-weight:600;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink-soft);
+  border-radius:8px;padding:.45rem .3rem .35rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:.2rem}
+.ds-ctypes button svg{width:30px;height:22px}
+.ds-ctypes button[aria-pressed="true"]{border-color:var(--forest);background:var(--forest-soft);color:var(--forest-deep)}
+.ds-checks{display:flex;gap:.3rem .8rem;flex-wrap:wrap}
+.ds-checks label{font-size:.78rem;display:inline-flex;gap:.3rem;align-items:center;cursor:pointer}
+.ds-ds-desc{font-size:.72rem;color:var(--muted);margin-top:.2rem}
 
-@media (max-width: 900px){
-  .ds-palette{flex-basis:100%}
-  .ds-palette-card{position:static;max-height:none}
+.ds-empty{display:none;text-align:center;padding:2.2rem 1rem;border:2px dashed var(--line-strong);border-radius:var(--radius);background:var(--paper)}
+.ds-sections-list:empty + .ds-empty{display:block}
+.ds-empty-ic{font-size:2rem;color:var(--forest);line-height:1}
+.ds-empty-title{font:600 1.1rem var(--font-display);margin:.35rem 0 .2rem}
+.ds-empty p{color:var(--muted);margin:.2rem 0 .9rem}
+.ds-empty-actions{display:flex;gap:.4rem;justify-content:center;flex-wrap:wrap}
+
+.ds-filter-row .field{flex:1 1 130px}
+.ds-filter-row textarea.field{flex-basis:100%}
+.ds-danger{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.7rem .8rem;border:1px solid var(--danger-soft);border-radius:var(--radius-sm)}
+.ds-btn-danger{color:var(--danger)!important;border-color:var(--danger-soft)!important}
+.ds-btn-danger:hover{background:var(--danger-soft)!important}
+.ds-file-btn{cursor:pointer}
+.ds-json-error{color:var(--danger);font-size:.8rem;margin:.5rem 0 0}
+
+/* ---- preview ---- */
+.ds-preview{display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;
+  height:calc(100vh - var(--ds-top) - var(--ds-bar-h) - 1.8rem);min-height:480px}
+.ds-work[data-view="preview"] .ds-preview{position:static;height:calc(100vh - var(--ds-bar-h) - 3rem)}
+.ds-preview-bar{display:flex;align-items:center;gap:.4rem;padding:.45rem .6rem;border-bottom:1px solid var(--line);flex-wrap:wrap;background:var(--paper-2)}
+.ds-preview-title{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-right:.2rem}
+.ds-preview-bar .field{margin:0;width:auto;font-size:.78rem;padding-top:.25rem;padding-bottom:.25rem}
+.ds-preview-custom{display:inline-flex;gap:.3rem}
+.ds-preview-spacer{flex:1 1 auto}
+.ds-preview-state{font-size:.7rem;color:var(--muted)}
+.ds-preview-frame-wrap{position:relative;flex:1 1 auto;background:var(--parchment)}
+.ds-preview-frame{position:absolute;inset:0;width:100%;height:100%;border:0;background:var(--parchment)}
+.ds-preview-loading{position:absolute;left:0;right:0;top:0;height:3px;overflow:hidden}
+.ds-preview-loading span{position:absolute;height:100%;width:35%;background:var(--forest);animation:ds-load 1s ease-in-out infinite}
+@keyframes ds-load{0%{left:-35%}100%{left:100%}}
+
+/* ---- gallery modal & toast ---- */
+.ds-modal{position:fixed;inset:0;z-index:90;background:rgba(20,33,28,.45);display:flex;align-items:center;justify-content:center;padding:1rem}
+.ds-modal[hidden]{display:none}
+.ds-modal-card{background:var(--paper);border-radius:var(--radius-lg);box-shadow:var(--shadow-lg);width:min(880px,100%);max-height:90vh;overflow:auto;padding:1.2rem 1.3rem 1.4rem}
+.ds-modal-head{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.ds-modal-head h2{margin:0}
+.ds-gallery-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.7rem;margin-top:.8rem}
+.ds-gallery-item{display:flex;flex-direction:column;gap:.3rem;align-items:flex-start;padding:.9rem;border:1px solid var(--line);border-radius:var(--radius);
+  background:var(--paper);color:var(--ink);cursor:pointer;transition:all var(--t);text-decoration:none}
+.ds-gallery-item:hover{border-color:var(--forest);box-shadow:var(--shadow);transform:translateY(-1px);color:var(--ink)}
+.ds-gallery-ic{width:2.2rem;height:2.2rem;border-radius:9px;background:var(--forest-soft);color:var(--forest);display:inline-flex;align-items:center;justify-content:center;font-size:1.15rem}
+.ds-gallery-lbl{font-weight:700}
+.ds-gallery-desc{font-size:.78rem;color:var(--muted);line-height:1.4;flex:1 1 auto}
+.ds-toast{position:fixed;bottom:1.2rem;left:50%;transform:translateX(-50%);z-index:95;background:var(--forest-deep);color:#fff;padding:.55rem 1rem;
+  border-radius:var(--radius-pill);font-size:.82rem;box-shadow:var(--shadow-lg);display:flex;gap:.7rem;align-items:center}
+.ds-toast button{font:inherit;font-size:.78rem;font-weight:700;color:#fff;background:rgba(255,255,255,.16);border:0;border-radius:var(--radius-pill);padding:.15rem .6rem;cursor:pointer}
+
+/* ---- responsive ---- */
+@media (max-width: 1280px){
+  .ds-work{grid-template-columns:220px minmax(0,1fr) minmax(0,1fr)}
+  .ds-work[data-view="edit"]{grid-template-columns:220px minmax(0,1fr)}
+}
+@media (max-width: 1100px){
+  .ds-seg-split{display:none}
+  .ds-work,.ds-work[data-view="split"]{grid-template-columns:200px minmax(0,1fr)}
+  .ds-work[data-view="split"] .ds-preview{display:none}
+}
+@media (max-width: 760px){
+  .ds-work,.ds-work[data-view="split"],.ds-work[data-view="edit"]{grid-template-columns:minmax(0,1fr)}
+  .ds-palette{position:static;max-height:none}
+  .ds-palette-body{max-height:240px}
+  .ds-bar{position:static}
+  .ds-kbd-hint{display:none}
+  .ds-preview{position:static}
+  .ds-sec-head{flex-wrap:wrap}
+  .ds-sec-titlewrap{flex-basis:calc(100% - 7rem)}
+  .ds-sec-actions{order:9;margin-left:auto}
 }
 </style>
 
@@ -163,6 +489,9 @@
 (function(){
   "use strict";
 
+  /* ======================================================================
+     helpers
+     ====================================================================== */
   function $(id){ return document.getElementById(id); }
   function el(tag, cls, text){
     var e = document.createElement(tag);
@@ -170,7 +499,18 @@
     if(text != null) e.textContent = text;
     return e;
   }
-  function labeledField(labelText, inputEl, extraCls){
+  function opt(value, label, selected){
+    var o = el("option", null, label); o.value = value;
+    if(selected) o.selected = true;
+    return o;
+  }
+  function btn(cls, text, title, onClick){
+    var b = el("button", cls, text); b.type = "button";
+    if(title){ b.title = title; b.setAttribute("aria-label", title); }
+    if(onClick) b.addEventListener("click", function(e){ e.stopPropagation(); onClick(e); });
+    return b;
+  }
+  function fld(labelText, inputEl, extraCls){
     var wrap = el("label", "fld" + (extraCls ? (" " + extraCls) : ""));
     wrap.appendChild(el("span", null, labelText));
     wrap.appendChild(inputEl);
@@ -182,323 +522,86 @@
     try { var v = JSON.parse(node.textContent); return v == null ? fallback : v; }
     catch(e){ return fallback; }
   }
+  function clone(o){ return JSON.parse(JSON.stringify(o)); }
+  function debounce(fn, ms){
+    var t; return function(){ var a = arguments; clearTimeout(t); t = setTimeout(function(){ fn.apply(null, a); }, ms); };
+  }
+  function isObj(v){ return v && typeof v === "object" && !Array.isArray(v); }
 
   var LAYOUT_DEFAULTS = {width:12, order:100, priority:50, group:"", collapsed:false,
     collapsible:true, hide_if_empty:true, responsive:"stack", print_visible:true,
     page_break_before:false, export_visible:true, export_formats:[], extra:{}};
-  var WIDTH_OPTIONS = [[12,"Full width"],[9,"Three-quarters"],[8,"Two-thirds"],
-    [6,"Half"],[4,"Third"],[3,"Quarter"],[2,"Sixth"]];
-  var FILTER_KINDS = ["text","date","month","choice","fund","bool"];
+  var WIDTHS = [[12,"Full"],[9,"¾"],[8,"⅔"],[6,"½"],[4,"⅓"],[3,"¼"]];
+  var FILTER_KINDS = [["choice","Choice (drop-down)"],["bool","Yes / no"],["text","Text"],["date","Date"]];
+  var MERGE_FIELDS = ["{period_start}","{period_end}","{church}","{today}"];
+  var CATEGORY_ICONS = {"Build your own":"✦","Text":"¶","Summary":"◆","Financial":"₪","Reconciliation":"⇄",
+    "Analysis":"↗","Narrative":"✎","Formal":"✍","Benevolent":"♥","Intelligence":"✧","Trust":"⛨","Funds":"▥","Oversight":"◉"};
+  var COMPONENT_ICONS = {metric_cards:"▦", data_table:"▤", data_chart:"▮", heading:"H", commentary:"¶", info_panel:"ⓘ",
+    narrative:"✎", signature_block:"✍", kpi_cards:"▦"};
 
-  var PALETTE = parseJsonScript("ds-palette-data", {components:{}, narratives:[]});
+  var PALETTE = parseJsonScript("ds-palette-data", {components:{}, narratives:[], builder:{}});
+  var B = PALETTE.builder || {};
   var COMPONENT_META = {};
   Object.keys(PALETTE.components || {}).forEach(function(cat){
     (PALETTE.components[cat] || []).forEach(function(c){ COMPONENT_META[c.key] = c; });
   });
+  var MEASURES = {};
+  Object.keys(B.measures || {}).forEach(function(g){ (B.measures[g] || []).forEach(function(m){ MEASURES[m.key] = m; }); });
+  var DATASETS = {};
+  (B.datasets || []).forEach(function(d){ DATASETS[d.key] = d; });
+  function iconFor(key){
+    var m = COMPONENT_META[key];
+    return COMPONENT_ICONS[key] || (m && CATEGORY_ICONS[m.category]) || "■";
+  }
+  function dsCols(dsKey){ return (DATASETS[dsKey] || {columns:[]}).columns; }
+  function colByKey(dsKey, k){ return dsCols(dsKey).filter(function(c){ return c.key === k; })[0]; }
 
-  // ---- state: the single source of truth the builder renders from ----
-  var sections = [];
-  var filters = [];
+  // palette icons
+  [].slice.call(document.querySelectorAll(".ds-palette-item")).forEach(function(b){
+    b.querySelector(".ds-palette-ic").textContent = iconFor(b.dataset.key);
+  });
+
+  /* ======================================================================
+     state — the single source of truth the builder renders from
+     ====================================================================== */
+  var META = parseJsonScript("ds-initial-meta", {page_settings:{}, tags:[], key:"", version:0, template:""});
+  var state = {sections: [], filters: [], page_settings: isObj(META.page_settings) ? clone(META.page_settings) : {}};
+  var ui = {open: {}, selected: -1};
 
   function normalizeSection(raw){
     // Tolerant of anything a definition might contain — including data saved
-    // before this hardening pass (see reports/services/designer.py). A shape
-    // the builder can't make sense of is simply skipped here; the Advanced
-    // JSON panel below still shows exactly what was loaded, unmodified, so
-    // nothing is silently lost — just not rendered as a card.
-    if(!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    // before the builder existed (see reports/services/designer.py). A shape
+    // the builder can't make sense of is skipped here; the JSON tab still
+    // shows exactly what was loaded, so nothing is silently lost.
+    if(!isObj(raw)) return null;
     var comp = typeof raw.component === "string" ? raw.component : "";
     if(!comp) return null;
-    var rawLayout = (raw.layout && typeof raw.layout === "object" && !Array.isArray(raw.layout)) ? raw.layout : {};
-    var layout = Object.assign({}, LAYOUT_DEFAULTS, rawLayout);
-    var rawParams = (raw.params && typeof raw.params === "object" && !Array.isArray(raw.params)) ? raw.params : {};
     return {
       component: comp,
       title: typeof raw.title === "string" ? raw.title : "",
       enabled: raw.enabled !== false,
-      params: Object.assign({}, rawParams),
-      layout: layout
+      params: isObj(raw.params) ? clone(raw.params) : {},
+      layout: Object.assign({}, LAYOUT_DEFAULTS, isObj(raw.layout) ? raw.layout : {})
     };
   }
-
   function normalizeFilter(raw){
-    if(!raw || typeof raw !== "object" || Array.isArray(raw) || !raw.name) return null;
+    if(!isObj(raw)) return null;
     return {
-      name: String(raw.name),
-      label: raw.label ? String(raw.label) : String(raw.name),
-      kind: FILTER_KINDS.indexOf(raw.kind) > -1 ? raw.kind : "text",
+      name: raw.name ? String(raw.name) : "",
+      label: raw.label ? String(raw.label) : (raw.name ? String(raw.name) : ""),
+      kind: FILTER_KINDS.some(function(k){ return k[0] === raw.kind; }) ? raw.kind : "text",
       default: (raw.default != null) ? raw.default : "",
       choices: Array.isArray(raw.choices) ? raw.choices : []
     };
   }
-
-  (parseJsonScript("ds-initial-sections", []) || []).forEach(function(s){
-    var n = normalizeSection(s); if(n) sections.push(n);
-  });
-  (parseJsonScript("ds-initial-filters", []) || []).forEach(function(f){
-    var n = normalizeFilter(f); if(n) filters.push(n);
-  });
-
-  function reindexOrder(){
-    sections.forEach(function(s, i){ s.layout.order = (i + 1) * 10; });
-  }
-
-  // ---- sections rendering ----
-  var listEl = $("ds-sections-list"), countEl = $("ds-section-count");
-  var dragging = null;
-
-  function paramField(section, field){
-    var value = section.params[field.name];
-    var input;
-    if(field.kind === "textarea"){
-      input = el("textarea", "field"); input.rows = 3; input.value = value != null ? value : "";
-    } else if(field.kind === "select"){
-      input = el("select", "field field--select");
-      input.appendChild(el("option", null, "— choose —")).value = "";
-      var opts = field.source === "narratives" ? (PALETTE.narratives || []) : [];
-      opts.forEach(function(o){
-        var op = el("option", null, o.title || o.key); op.value = o.key;
-        if(value === o.key) op.selected = true;
-        input.appendChild(op);
-      });
-    } else if(field.kind === "number"){
-      input = el("input", "field"); input.type = "number"; input.value = value != null ? value : "";
-    } else {
-      input = el("input", "field"); input.type = "text"; input.value = value != null ? value : "";
-    }
-    function commit(){
-      var v = input.value;
-      if(v === ""){ delete section.params[field.name]; } else { section.params[field.name] = v; }
-      syncHiddenFields();
-    }
-    input.addEventListener("input", commit);
-    input.addEventListener("change", commit);
-    var label = field.label + (field.required ? " *" : "");
-    var fld = labeledField(label, input, "ds-param-fld");
-    if(field.kind === "textarea"){
-      var hint = el("span", "help u-xs",
-        "Blank line = new paragraph. Merge fields: {period_start} {period_end} {church} {today}");
-      fld.appendChild(hint);
-    }
-    return fld;
-  }
-
-  function toggleField(section, key, labelText){
-    var wrap = el("label", "check-row u-xs ds-toggle");
-    var cb = el("input"); cb.type = "checkbox"; cb.checked = !!section.layout[key];
-    cb.addEventListener("change", function(){ section.layout[key] = cb.checked; syncHiddenFields(); });
-    wrap.appendChild(cb);
-    wrap.appendChild(document.createTextNode(labelText));
-    return wrap;
-  }
-
-  function renderSections(){
-    listEl.innerHTML = "";
-    countEl.textContent = sections.length ?
-      (sections.length + (sections.length === 1 ? " section" : " sections")) : "";
-
-    sections.forEach(function(section, idx){
-      var meta = COMPONENT_META[section.component] ||
-        {label: section.component, description: "", params_schema: []};
-
-      var card = el("div", "ds-sec" + (section.enabled === false ? " ds-sec-disabled" : ""));
-      card.draggable = true;
-      card.dataset.idx = String(idx);
-
-      var head = el("div", "ds-sec-head");
-      head.appendChild(el("span", "ds-grip", "⋮⋮"));
-
-      var titleWrap = el("div", "ds-sec-titlewrap");
-      titleWrap.appendChild(el("span", "ds-sec-comp", meta.label));
-      titleWrap.appendChild(el("span", "ds-sec-key mono u-xs", section.component));
-      head.appendChild(titleWrap);
-
-      var headRight = el("div", "ds-sec-head-actions");
-      var enabledLbl = el("label", "check-row u-xs");
-      var enabledCb = el("input"); enabledCb.type = "checkbox"; enabledCb.checked = section.enabled !== false;
-      enabledCb.addEventListener("change", function(){
-        section.enabled = enabledCb.checked;
-        card.classList.toggle("ds-sec-disabled", !enabledCb.checked);
-        syncHiddenFields();
-      });
-      enabledLbl.appendChild(enabledCb);
-      enabledLbl.appendChild(document.createTextNode("Shown"));
-      headRight.appendChild(enabledLbl);
-
-      var dupBtn = el("button", "btn-icon", "⧉"); dupBtn.type = "button"; dupBtn.title = "Duplicate section";
-      dupBtn.addEventListener("click", function(){ duplicateSection(idx); });
-      headRight.appendChild(dupBtn);
-
-      var rmBtn = el("button", "btn-icon btn-icon-danger", "✕"); rmBtn.type = "button"; rmBtn.title = "Remove section";
-      rmBtn.addEventListener("click", function(){ removeSection(idx); });
-      headRight.appendChild(rmBtn);
-
-      head.appendChild(headRight);
-      card.appendChild(head);
-
-      var body = el("div", "ds-sec-body");
-      var row1 = el("div", "ds-sec-row");
-
-      var titleInput = el("input", "field"); titleInput.type = "text"; titleInput.placeholder = meta.label;
-      titleInput.value = section.title || "";
-      titleInput.addEventListener("input", function(){ section.title = titleInput.value; syncHiddenFields(); });
-      row1.appendChild(labeledField("Section title (optional)", titleInput));
-
-      var widthSel = el("select", "field field--select");
-      WIDTH_OPTIONS.forEach(function(w){
-        var op = el("option", null, w[1]); op.value = String(w[0]);
-        if(section.layout.width === w[0]) op.selected = true;
-        widthSel.appendChild(op);
-      });
-      widthSel.addEventListener("change", function(){
-        section.layout.width = parseInt(widthSel.value, 10) || 12;
-        syncHiddenFields();
-      });
-      row1.appendChild(labeledField("Width", widthSel, "ds-width-fld"));
-
-      body.appendChild(row1);
-
-      if(meta.params_schema && meta.params_schema.length){
-        var paramsRow = el("div", "ds-sec-row ds-params-row");
-        meta.params_schema.forEach(function(f){ paramsRow.appendChild(paramField(section, f)); });
-        body.appendChild(paramsRow);
-      }
-
-      var moreDetails = el("details", "ds-more");
-      moreDetails.appendChild(el("summary", null, "More layout options"));
-      var moreBody = el("div", "ds-more-body");
-      moreBody.appendChild(toggleField(section, "collapsible", "Allow collapsing on screen"));
-      moreBody.appendChild(toggleField(section, "collapsed", "Start collapsed"));
-      moreBody.appendChild(toggleField(section, "page_break_before", "Start a new page before this (print/PDF)"));
-      moreBody.appendChild(toggleField(section, "hide_if_empty", "Hide automatically when there's no data"));
-      moreBody.appendChild(toggleField(section, "print_visible", "Visible when printed"));
-      moreBody.appendChild(toggleField(section, "export_visible", "Included in exports (PDF/Word/Excel)"));
-
-      var groupInput = el("input", "field"); groupInput.type = "text"; groupInput.value = section.layout.group || "";
-      groupInput.addEventListener("input", function(){ section.layout.group = groupInput.value; syncHiddenFields(); });
-      moreBody.appendChild(labeledField("Group (optional — clusters related sections under one heading)", groupInput, "u-mt-xs"));
-
-      moreDetails.appendChild(moreBody);
-      body.appendChild(moreDetails);
-
-      card.appendChild(body);
-      listEl.appendChild(card);
-    });
-
-    wireDragAndDrop();
-  }
-
-  function wireDragAndDrop(){
-    [].slice.call(listEl.querySelectorAll(".ds-sec")).forEach(function(card){
-      card.addEventListener("dragstart", function(){ dragging = card; card.classList.add("dragging"); });
-      card.addEventListener("dragend", function(){
-        card.classList.remove("dragging");
-        dragging = null;
-        commitDomOrderToState();
-      });
-    });
-  }
-
-  listEl.addEventListener("dragover", function(e){
-    e.preventDefault();
-    if(!dragging) return;
-    var after = null;
-    var items = [].slice.call(listEl.querySelectorAll(".ds-sec:not(.dragging)"));
-    for(var i = 0; i < items.length; i++){
-      var r = items[i].getBoundingClientRect();
-      if(e.clientY < r.top + r.height / 2){ after = items[i]; break; }
-    }
-    if(after) listEl.insertBefore(dragging, after); else listEl.appendChild(dragging);
-  });
-
-  function commitDomOrderToState(){
-    var newOrder = [].slice.call(listEl.querySelectorAll(".ds-sec")).map(function(card){
-      return sections[parseInt(card.dataset.idx, 10)];
-    });
-    sections = newOrder;
+  function loadInto(sections, filters){
+    state.sections = (sections || []).map(normalizeSection).filter(Boolean);
+    state.filters = (filters || []).map(normalizeFilter).filter(Boolean);
     reindexOrder();
-    renderSections();
-    syncHiddenFields();
   }
+  function reindexOrder(){ state.sections.forEach(function(s, i){ s.layout.order = (i + 1) * 10; }); }
 
-  function addSection(componentKey){
-    var meta = COMPONENT_META[componentKey];
-    if(!meta) return;
-    sections.push({
-      component: componentKey, title: "", enabled: true, params: {},
-      layout: Object.assign({}, LAYOUT_DEFAULTS, {order: (sections.length + 1) * 10})
-    });
-    reindexOrder();
-    renderSections();
-    syncHiddenFields();
-    var newCard = listEl.querySelector('.ds-sec[data-idx="' + (sections.length - 1) + '"]');
-    if(newCard){
-      newCard.scrollIntoView({behavior: "smooth", block: "center"});
-      var firstInput = newCard.querySelector("input[type=text]");
-      if(firstInput) firstInput.focus();
-    }
-  }
-
-  function removeSection(idx){
-    sections.splice(idx, 1);
-    reindexOrder();
-    renderSections();
-    syncHiddenFields();
-  }
-
-  function duplicateSection(idx){
-    var copy = JSON.parse(JSON.stringify(sections[idx]));
-    sections.splice(idx + 1, 0, copy);
-    reindexOrder();
-    renderSections();
-    syncHiddenFields();
-  }
-
-  // ---- filters ----
-  var filtersListEl = $("ds-filters-list");
-
-  function renderFilters(){
-    filtersListEl.innerHTML = "";
-    filters.forEach(function(f, idx){
-      var row = el("div", "ds-filter-row");
-
-      var nameInput = el("input", "field"); nameInput.type = "text";
-      nameInput.placeholder = "name (e.g. consolidated)"; nameInput.value = f.name || "";
-      nameInput.addEventListener("input", function(){ f.name = nameInput.value; syncHiddenFields(); });
-
-      var labelInput = el("input", "field"); labelInput.type = "text";
-      labelInput.placeholder = "Label shown to the user"; labelInput.value = f.label || "";
-      labelInput.addEventListener("input", function(){ f.label = labelInput.value; syncHiddenFields(); });
-
-      var kindSel = el("select", "field field--select");
-      FILTER_KINDS.forEach(function(k){
-        var op = el("option", null, k); op.value = k;
-        if(f.kind === k) op.selected = true;
-        kindSel.appendChild(op);
-      });
-      kindSel.addEventListener("change", function(){ f.kind = kindSel.value; syncHiddenFields(); });
-
-      var defInput = el("input", "field"); defInput.type = "text";
-      defInput.placeholder = "Default (optional)"; defInput.value = (f.default != null) ? f.default : "";
-      defInput.addEventListener("input", function(){ f.default = defInput.value; syncHiddenFields(); });
-
-      var rmBtn = el("button", "btn-icon btn-icon-danger", "✕"); rmBtn.type = "button"; rmBtn.title = "Remove filter";
-      rmBtn.addEventListener("click", function(){ filters.splice(idx, 1); renderFilters(); syncHiddenFields(); });
-
-      [nameInput, labelInput, kindSel, defInput, rmBtn].forEach(function(x){ row.appendChild(x); });
-      filtersListEl.appendChild(row);
-    });
-  }
-
-  $("ds-add-filter").addEventListener("click", function(){
-    filters.push({name: "", label: "", kind: "text", default: "", choices: []});
-    renderFilters();
-    syncHiddenFields();
-  });
-
-  // ---- Advanced JSON <-> builder sync ----
-  var sectionsJsonEl = $("ds-sections-json"), filtersJsonEl = $("ds-filters-json");
-
+  /* wire format: exactly what the server stores */
   function toWireSection(s){
     var out = {component: s.component, params: s.params, layout: s.layout};
     if(s.title) out.title = s.title;
@@ -511,59 +614,1229 @@
     if(f.choices && f.choices.length) out.choices = f.choices;
     return out;
   }
-
-  function syncHiddenFields(){
-    sectionsJsonEl.value = JSON.stringify(sections.map(toWireSection), null, 2);
-    filtersJsonEl.value = JSON.stringify(filters.map(toWireFilter), null, 2);
+  function wirePageSettings(){
+    var out = {};
+    Object.keys(state.page_settings).forEach(function(k){ if(state.page_settings[k]) out[k] = state.page_settings[k]; });
+    return out;
+  }
+  function serialize(){
+    return JSON.stringify({s: state.sections.map(toWireSection), f: state.filters.map(toWireFilter),
+      p: wirePageSettings(), m: metaFields()});
+  }
+  function metaFields(){
+    var f = $("designer-form");
+    return {title: f.title.value, description: f.description.value, category: f.category.value,
+            permission: f.permission.value, tags: f.tags.value, enabled: f.enabled.checked};
   }
 
-  $("ds-apply-json").addEventListener("click", function(){
+  /* ======================================================================
+     history (undo / redo), dirty tracking, local draft
+     ====================================================================== */
+  var history = [], future = [], lastPush = 0, baseline = "";
+  var draftKey = "ds-draft:" + (META.key || ("new:" + (META.template || "blank")));
+
+  function snapshot(){ return {sections: clone(state.sections), filters: clone(state.filters), page_settings: clone(state.page_settings)}; }
+  function restore(snap){
+    state.sections = clone(snap.sections); state.filters = clone(snap.filters); state.page_settings = clone(snap.page_settings);
+    renderAll();
+  }
+  function pushHistory(coalesce){
+    var now = Date.now();
+    var snap = snapshot();
+    var top = history[history.length - 1];
+    if(top && JSON.stringify(top) === JSON.stringify(snap)) return;
+    if(coalesce && now - lastPush < 900 && history.length > 1) history[history.length - 1] = snap;
+    else history.push(snap);
+    if(history.length > 120) history.shift();
+    future = [];
+    lastPush = now;
+    updateHistoryButtons();
+  }
+  function undo(){
+    if(history.length < 2) return;
+    future.push(history.pop());
+    restore(history[history.length - 1]);
+    afterChange(false);
+    toast("Undone");
+  }
+  function redo(){
+    if(!future.length) return;
+    var snap = future.pop();
+    history.push(snap);
+    restore(snap);
+    afterChange(false);
+  }
+  function updateHistoryButtons(){
+    $("ds-undo").disabled = history.length < 2;
+    $("ds-redo").disabled = !future.length;
+  }
+
+  var saveDraft = debounce(function(){
     try {
-      var newSections = JSON.parse(sectionsJsonEl.value || "[]");
-      var newFilters = JSON.parse(filtersJsonEl.value || "[]");
-      if(!Array.isArray(newSections) || !Array.isArray(newFilters)){
-        throw new Error("Both sections and filters must be JSON arrays.");
+      if(serialize() === baseline){ localStorage.removeItem(draftKey); return; }
+      localStorage.setItem(draftKey, JSON.stringify({ts: Date.now(), version: META.version,
+        state: snapshot(), meta: metaFields()}));
+    } catch(e){ /* storage full or blocked: drafts are a convenience */ }
+  }, 700);
+
+  function updateStatus(){
+    var dirty = serialize() !== baseline;
+    var s = $("ds-status");
+    s.textContent = dirty ? "● Unsaved changes" : (META.key ? "All changes saved" : "Not saved yet");
+    s.classList.toggle("is-dirty", dirty);
+    return dirty;
+  }
+
+  /* every edit funnels through here */
+  function afterChange(record, opts){
+    opts = opts || {};
+    if(record !== false) pushHistory(!!opts.coalesce);
+    syncHiddenFields();
+    updateStatus();
+    validateAll();
+    saveDraft();
+    schedulePreview();
+    if(opts.rerender) renderSections();
+  }
+
+  /* ======================================================================
+     client-side checks (the server re-checks everything on save)
+     ====================================================================== */
+  function sectionIssues(s){
+    var out = [];
+    var meta = COMPONENT_META[s.component];
+    if(!meta){ out.push("This component isn't available in the designer."); return out; }
+    (meta.params_schema || []).forEach(function(f){
+      if(!f.required) return;
+      var v = s.params[f.name];
+      if(f.kind === "cards"){
+        if(!Array.isArray(v) || !v.length) out.push("Add at least one figure.");
+      } else if(v == null || v === "") out.push((f.kind === "query" ? "Choose the data to show." : ("'" + f.label + "' is required.")));
+    });
+    if(s.component === "metric_cards" && Array.isArray(s.params.cards)){
+      s.params.cards.forEach(function(c, i){
+        if(!c.measure) out.push("Card " + (i + 1) + ": choose a figure.");
+        if(c.op && !c.measure_b) out.push("Card " + (i + 1) + ": choose the second figure.");
+      });
+    }
+    (s.params.conditions || []).forEach(function(c, i){
+      if(!c.column) out.push("Condition " + (i + 1) + ": choose a column.");
+    });
+    return out;
+  }
+  var issueCount = 0;
+  function validateAll(){
+    issueCount = 0;
+    var firstBad = -1;
+    state.sections.forEach(function(s, i){
+      var n = sectionIssues(s).length;
+      if(n && firstBad < 0) firstBad = i;
+      issueCount += n;
+      var card = listEl.children[i];
+      if(card && card.classList.contains("ds-sec")){
+        card.classList.toggle("has-issue", n > 0);
+        var chip = card.querySelector(".ds-chip-warn");
+        if(chip){ chip.hidden = !n; chip.textContent = n + (n === 1 ? " issue" : " issues"); }
+        var list = card.querySelector(".ds-issue-list");
+        if(list){
+          list.innerHTML = "";
+          sectionIssues(s).forEach(function(t){ list.appendChild(el("li", null, t)); });
+          list.hidden = !n;
+        }
       }
-      sections = newSections.map(normalizeSection).filter(Boolean);
-      filters = newFilters.map(normalizeFilter).filter(Boolean);
-      reindexOrder();
-      renderSections();
-      renderFilters();
-      syncHiddenFields();
-    } catch(e){
-      alert("Could not apply JSON: " + e.message);
+    });
+    state.filters.forEach(function(f){ if(!f.name) issueCount++; });
+    var b = $("ds-issues");
+    b.hidden = !issueCount;
+    b.textContent = issueCount + (issueCount === 1 ? " issue" : " issues") + " to fix";
+    b.onclick = function(){
+      if(firstBad >= 0){ showTab("sections"); openOnly(firstBad); }
+      else showTab("filters");
+    };
+  }
+
+  /* ======================================================================
+     sections list
+     ====================================================================== */
+  var listEl = $("ds-sections-list");
+
+  function summaryFor(s){
+    var p = s.params || {};
+    if(s.component === "heading" || s.component === "commentary" || s.component === "info_panel"){
+      return (p.text || "").replace(/\s+/g, " ").slice(0, 80) || "No text yet";
+    }
+    if(s.component === "metric_cards"){
+      var cards = (p.cards || []).map(function(c){ return c.label || (MEASURES[c.measure] || {}).label || "?"; });
+      return cards.length ? cards.join(" · ") : "No figures yet";
+    }
+    if(s.component === "data_table" || s.component === "data_chart"){
+      var ds = DATASETS[p.dataset];
+      if(!ds) return "No data chosen";
+      var bits = [ds.label];
+      if(s.component === "data_chart" && p.chart_type) bits.push((B.chart_types || {})[p.chart_type] || p.chart_type);
+      if(p.group_by) bits.push("by " + ((colByKey(p.dataset, p.group_by) || {}).label || p.group_by));
+      if((p.conditions || []).length) bits.push(p.conditions.length + " condition" + (p.conditions.length > 1 ? "s" : ""));
+      if(p.limit) bits.push("top " + p.limit);
+      return bits.join(" · ");
+    }
+    if(s.component === "narrative"){
+      var n = (PALETTE.narratives || []).filter(function(x){ return x.key === p.narrative_key; })[0];
+      return n ? n.title : "No narrative chosen";
+    }
+    return (COMPONENT_META[s.component] || {}).description || "";
+  }
+
+  function defaultName(s){
+    var ds = DATASETS[(s.params || {}).dataset];
+    if(ds && s.component === "data_chart") return ds.label + " chart";
+    if(ds && s.component === "data_table") return ds.label;
+    return (COMPONENT_META[s.component] || {label: s.component}).label;
+  }
+
+  function renderSections(){
+    listEl.innerHTML = "";
+    $("ds-section-count").textContent = state.sections.length || "";
+    state.sections.forEach(function(s, idx){ listEl.appendChild(sectionCard(s, idx)); });
+    validateAll();
+  }
+
+  function refreshHead(idx){
+    var card = listEl.children[idx];
+    if(!card) return;
+    var s = state.sections[idx];
+    card.querySelector(".ds-sec-name").textContent = s.title || defaultName(s);
+    card.querySelector(".ds-sec-sum").textContent = summaryFor(s);
+    var wl = WIDTHS.filter(function(w){ return w[0] === s.layout.width; })[0];
+    card.querySelector(".ds-chip-width").textContent = wl ? (wl[0] === 12 ? "Full" : wl[1] + " width") : s.layout.width + "/12";
+  }
+
+  function sectionCard(s, idx){
+    var meta = COMPONENT_META[s.component] || {label: s.component, description: "", params_schema: []};
+    var card = el("div", "ds-sec" + (s.enabled === false ? " ds-sec-off" : "") + (ui.open[idx] ? " is-open" : "") +
+                        (ui.selected === idx ? " is-selected" : ""));
+    card.dataset.idx = String(idx);
+
+    /* --- head --- */
+    var head = el("div", "ds-sec-head");
+    var grip = el("span", "ds-grip", "⋮⋮"); grip.title = "Drag to reorder"; grip.draggable = true;
+    head.appendChild(grip);
+    head.appendChild(el("span", "ds-sec-ic", iconFor(s.component)));
+    var tw = el("div", "ds-sec-titlewrap");
+    tw.appendChild(el("span", "ds-sec-name"));
+    tw.appendChild(el("span", "ds-sec-sum"));
+    head.appendChild(tw);
+    var warn = el("span", "ds-chip ds-chip-warn"); warn.hidden = true; head.appendChild(warn);
+    head.appendChild(el("span", "ds-chip ds-chip-width"));
+    if(s.enabled === false) head.appendChild(el("span", "ds-chip", "Hidden"));
+
+    var actions = el("div", "ds-sec-actions");
+    var up = btn("btn-icon ds-act-move", "↑", "Move up", function(){ moveSection(idx, -1); }); up.disabled = idx === 0;
+    var dn = btn("btn-icon ds-act-move", "↓", "Move down", function(){ moveSection(idx, 1); }); dn.disabled = idx === state.sections.length - 1;
+    actions.appendChild(up); actions.appendChild(dn);
+    actions.appendChild(btn("btn-icon", s.enabled === false ? "◌" : "◉", s.enabled === false ? "Show this section" : "Hide this section", function(){
+      s.enabled = s.enabled === false; afterChange(true, {rerender: true});
+    }));
+    actions.appendChild(btn("btn-icon ds-act-move", "⧉", "Duplicate", function(){ duplicateSection(idx); }));
+    actions.appendChild(btn("btn-icon btn-icon-danger", "✕", "Remove", function(){ removeSection(idx); }));
+    head.appendChild(actions);
+    head.appendChild(el("span", "ds-chev", "▶"));
+    head.addEventListener("click", function(){
+      ui.open[idx] = !card.classList.contains("is-open");
+      card.classList.toggle("is-open", ui.open[idx]);
+      select(idx, true);
+    });
+    card.appendChild(head);
+
+    /* --- body --- */
+    var body = el("div", "ds-sec-body");
+    var issues = el("ul", "ds-issue-list help u-xs"); issues.hidden = true; issues.style.color = "var(--danger)";
+    body.appendChild(issues);
+
+    var row = el("div", "ds-row");
+    if(s.component !== "heading"){
+      var ti = el("input", "field"); ti.type = "text"; ti.placeholder = meta.label; ti.value = s.title || "";
+      ti.addEventListener("input", function(){ s.title = ti.value; refreshHead(idx); afterChange(true, {coalesce: true}); });
+      row.appendChild(fld("Section title", ti));
+    }
+    var widthWrap = el("div", "ds-width"); widthWrap.setAttribute("role", "group"); widthWrap.setAttribute("aria-label", "Width");
+    WIDTHS.forEach(function(w){
+      var b = btn(null, "", "Width: " + (w[0] === 12 ? "full" : w[1]), function(){
+        s.layout.width = w[0];
+        [].slice.call(widthWrap.children).forEach(function(x){ x.setAttribute("aria-pressed", "false"); });
+        b.setAttribute("aria-pressed", "true");
+        refreshHead(idx); afterChange(true);
+      });
+      var bar = el("i"); bar.style.width = (w[0] / 12 * 1.6) + "rem";
+      b.appendChild(bar); b.appendChild(document.createTextNode(w[1]));
+      b.setAttribute("aria-pressed", s.layout.width === w[0] ? "true" : "false");
+      widthWrap.appendChild(b);
+    });
+    var wf = el("div", "fld ds-narrow"); wf.style.flex = "0 1 auto";
+    wf.appendChild(el("span", null, "Width")); wf.appendChild(widthWrap);
+    row.appendChild(wf);
+    body.appendChild(row);
+
+    (meta.params_schema || []).forEach(function(f){
+      var editor = paramEditor(s, idx, f);
+      if(editor) body.appendChild(editor);
+    });
+
+    body.appendChild(moreOptions(s, idx));
+    card.appendChild(body);
+    setTimeout(function(){ refreshHead(idx); }, 0);
+    wireCardDrag(card, grip, idx);
+    return card;
+  }
+
+  function moreOptions(s, idx){
+    var d = el("details", "ds-more");
+    d.appendChild(el("summary", null, "Layout & visibility"));
+    var b = el("div", "ds-more-body");
+    function tog(key, text){
+      var w = el("label", "check-row u-xs ds-toggle");
+      var cb = el("input"); cb.type = "checkbox"; cb.checked = !!s.layout[key];
+      cb.addEventListener("change", function(){ s.layout[key] = cb.checked; afterChange(true); });
+      w.appendChild(cb); w.appendChild(document.createTextNode(text)); return w;
+    }
+    b.appendChild(tog("page_break_before", "Start a new printed page before this"));
+    b.appendChild(tog("hide_if_empty", "Hide when there's no data"));
+    b.appendChild(tog("print_visible", "Show when printed"));
+    b.appendChild(tog("export_visible", "Include in PDF / Word / Excel"));
+    b.appendChild(tog("collapsible", "Reader can collapse it"));
+    b.appendChild(tog("collapsed", "Start collapsed"));
+    var gi = el("input", "field"); gi.type = "text"; gi.value = s.layout.group || ""; gi.placeholder = "e.g. Part 1 — Income";
+    gi.addEventListener("input", function(){ s.layout.group = gi.value; afterChange(true, {coalesce: true}); });
+    var gf = fld("Group (clusters sections under one heading)", gi); gf.style.gridColumn = "1 / -1";
+    b.appendChild(gf);
+    d.appendChild(b);
+    return d;
+  }
+
+  /* ---- param editors ---- */
+  function paramEditor(s, idx, f){
+    if(f.kind === "cards") return cardsEditor(s, idx);
+    if(f.kind === "query") return queryEditor(s, idx);
+    var value = s.params[f.name];
+    var input;
+    if(f.kind === "textarea"){
+      input = el("textarea", "field"); input.rows = 4; input.value = value != null ? value : "";
+    } else if(f.kind === "select"){
+      input = el("select", "field field--select");
+      input.appendChild(opt("", "— choose —"));
+      (f.source === "narratives" ? (PALETTE.narratives || []) : []).forEach(function(o){
+        input.appendChild(opt(o.key, o.title || o.key, value === o.key));
+      });
+    } else {
+      input = el("input", "field"); input.type = f.kind === "number" ? "number" : "text";
+      input.value = value != null ? value : "";
+    }
+    function commit(){
+      if(input.value === "") delete s.params[f.name]; else s.params[f.name] = input.value;
+      refreshHead(idx); afterChange(true, {coalesce: true});
+    }
+    input.addEventListener("input", commit);
+    input.addEventListener("change", commit);
+    var wrap = el("div", "ds-block");
+    var label = f.label + (f.required ? " *" : "");
+    var fl = fld(label, input);
+    wrap.appendChild(fl);
+    if(f.kind === "textarea" || (f.kind === "text" && s.component === "heading")){
+      var mf = el("div", "ds-merge");
+      mf.appendChild(el("span", "help u-xs", "Insert:"));
+      MERGE_FIELDS.forEach(function(tok){
+        mf.appendChild(btn(null, tok, "Insert " + tok, function(){
+          var st = input.selectionStart != null ? input.selectionStart : input.value.length;
+          var en = input.selectionEnd != null ? input.selectionEnd : st;
+          input.value = input.value.slice(0, st) + tok + input.value.slice(en);
+          input.focus(); input.selectionStart = input.selectionEnd = st + tok.length;
+          commit();
+        }));
+      });
+      if(f.kind === "textarea") mf.appendChild(el("span", "help u-xs", "· blank line = new paragraph"));
+      wrap.appendChild(mf);
+    }
+    return wrap;
+  }
+
+  function measureSelect(value, placeholder){
+    var sel = el("select", "field field--select");
+    sel.appendChild(opt("", placeholder || "— choose a figure —"));
+    Object.keys(B.measures || {}).forEach(function(g){
+      var og = el("optgroup"); og.label = g;
+      B.measures[g].forEach(function(m){
+        og.appendChild(opt(m.key, m.label + (m.basis === "as_at" ? "  (at end date)" : ""), value === m.key));
+      });
+      sel.appendChild(og);
+    });
+    return sel;
+  }
+
+  function moveItem(arr, i, d){
+    var j = i + d; if(j < 0 || j >= arr.length) return false;
+    var t = arr[i]; arr[i] = arr[j]; arr[j] = t; return true;
+  }
+
+  function cardsEditor(s, idx){
+    if(!Array.isArray(s.params.cards)) s.params.cards = [];
+    var wrap = el("div", "ds-block");
+    var t = el("div", "ds-block-title", "Figures");
+    t.appendChild(el("span", "help", "each becomes one card"));
+    wrap.appendChild(t);
+    var list = el("div", "ds-rep");
+    wrap.appendChild(list);
+
+    function draw(){
+      list.innerHTML = "";
+      s.params.cards.forEach(function(c, i){
+        var r = el("div", "ds-rep-row");
+        r.appendChild(el("span", "ds-rep-num", String(i + 1)));
+        var main = el("div", "ds-card-main");
+        var l1 = el("div", "ds-rep-line");
+        var ms = measureSelect(c.measure);
+        ms.addEventListener("change", function(){ c.measure = ms.value; refreshHead(idx); afterChange(true); });
+        var lab = el("input", "field"); lab.type = "text"; lab.placeholder = "Label (optional)"; lab.value = c.label || "";
+        lab.addEventListener("input", function(){ if(lab.value) c.label = lab.value; else delete c.label; refreshHead(idx); afterChange(true, {coalesce: true}); });
+        l1.appendChild(ms); l1.appendChild(lab);
+        main.appendChild(l1);
+
+        var l2 = el("div", "ds-rep-line");
+        var cmp = el("select", "field field--select");
+        Object.keys(B.compare || {}).forEach(function(k){ cmp.appendChild(opt(k, B.compare[k], (c.compare || "") === k)); });
+        cmp.addEventListener("change", function(){ if(cmp.value) c.compare = cmp.value; else delete c.compare; afterChange(true); });
+        cmp.style.flex = "0 1 210px";
+        var calcOn = el("label", "check-row u-xs");
+        var cb = el("input"); cb.type = "checkbox"; cb.checked = !!c.op;
+        calcOn.appendChild(cb); calcOn.appendChild(document.createTextNode("Combine with another figure"));
+        l2.appendChild(cmp); l2.appendChild(calcOn);
+        main.appendChild(l2);
+
+        var calc = el("div", "ds-calc"); calc.hidden = !c.op;
+        var ops = el("select", "field field--select"); ops.style.flex = "0 1 140px";
+        Object.keys(B.calc_ops || {}).forEach(function(k){ ops.appendChild(opt(k, B.calc_ops[k], c.op === k)); });
+        var mb = measureSelect(c.measure_b, "— second figure —");
+        ops.addEventListener("change", function(){ c.op = ops.value; afterChange(true); });
+        mb.addEventListener("change", function(){ c.measure_b = mb.value; afterChange(true); });
+        calc.appendChild(el("span", "help u-xs", "This figure"));
+        calc.appendChild(ops); calc.appendChild(mb);
+        cb.addEventListener("change", function(){
+          if(cb.checked){ c.op = ops.value || "pct"; ops.value = c.op; }
+          else { delete c.op; delete c.measure_b; }
+          calc.hidden = !cb.checked; afterChange(true);
+        });
+        main.appendChild(calc);
+        r.appendChild(main);
+
+        var act = el("div", "ds-rep-actions");
+        var u = btn("btn-icon", "↑", "Move card up", function(){ if(moveItem(s.params.cards, i, -1)){ draw(); refreshHead(idx); afterChange(true); } });
+        u.disabled = i === 0;
+        var d = btn("btn-icon", "↓", "Move card down", function(){ if(moveItem(s.params.cards, i, 1)){ draw(); refreshHead(idx); afterChange(true); } });
+        d.disabled = i === s.params.cards.length - 1;
+        act.appendChild(u); act.appendChild(d);
+        act.appendChild(btn("btn-icon btn-icon-danger", "✕", "Remove card", function(){ s.params.cards.splice(i, 1); draw(); refreshHead(idx); afterChange(true); }));
+        r.appendChild(act);
+        list.appendChild(r);
+      });
+    }
+    draw();
+    var add = btn("btn btn-ghost btn-xs u-mt-xs", "+ Add figure", null, function(){
+      s.params.cards.push({measure: ""}); draw(); afterChange(true);
+      var sels = list.querySelectorAll("select"); if(sels.length) sels[sels.length - 4 > 0 ? sels.length - 3 : 0].focus();
+    });
+    wrap.appendChild(add);
+    return wrap;
+  }
+
+  var CHART_ICONS = {
+    bar: '<svg viewBox="0 0 30 22"><rect x="3" y="10" width="5" height="10" rx="1"/><rect x="12" y="4" width="5" height="16" rx="1"/><rect x="21" y="13" width="5" height="7" rx="1"/></svg>',
+    hbar: '<svg viewBox="0 0 30 22"><rect x="2" y="2" width="20" height="5" rx="1"/><rect x="2" y="9" width="26" height="5" rx="1"/><rect x="2" y="16" width="12" height="5" rx="1"/></svg>',
+    stacked: '<svg viewBox="0 0 30 22"><rect x="3" y="8" width="6" height="12" rx="1"/><rect x="3" y="3" width="6" height="5" opacity=".5"/><rect x="12" y="11" width="6" height="9" rx="1"/><rect x="12" y="5" width="6" height="6" opacity=".5"/><rect x="21" y="9" width="6" height="11" rx="1"/><rect x="21" y="6" width="6" height="3" opacity=".5"/></svg>',
+    line: '<svg viewBox="0 0 30 22"><polyline points="2,18 9,10 16,13 23,5 28,8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    area: '<svg viewBox="0 0 30 22"><polygon points="2,20 2,16 9,9 16,12 23,4 28,7 28,20" opacity=".5"/><polyline points="2,16 9,9 16,12 23,4 28,7" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
+    pie: '<svg viewBox="0 0 30 22"><circle cx="15" cy="11" r="9" opacity=".45"/><path d="M15 11 L15 2 A9 9 0 0 1 23.5 14 Z"/></svg>',
+    doughnut: '<svg viewBox="0 0 30 22"><circle cx="15" cy="11" r="7.5" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="3.5"/><path d="M15 3.5 A7.5 7.5 0 0 1 22.3 13" fill="none" stroke="currentColor" stroke-width="3.5"/></svg>'
+  };
+
+  function queryEditor(s, idx){
+    var p = s.params;
+    var isChart = s.component === "data_chart";
+    var wrap = el("div", "ds-block");
+
+    /* data source */
+    var t = el("div", "ds-block-title", "Data"); wrap.appendChild(t);
+    var dsSel = el("select", "field field--select");
+    dsSel.appendChild(opt("", "— choose data —"));
+    (B.datasets || []).forEach(function(d){ dsSel.appendChild(opt(d.key, d.label, p.dataset === d.key)); });
+    var dsDesc = el("div", "ds-ds-desc", (DATASETS[p.dataset] || {}).description || "");
+    var dsF = fld("Data source *", dsSel); dsF.appendChild(dsDesc);
+    wrap.appendChild(dsF);
+    var inner = el("div");
+    wrap.appendChild(inner);
+
+    dsSel.addEventListener("change", function(){
+      // a new source invalidates the column choices made for the old one
+      p.dataset = dsSel.value;
+      ["columns","value_columns","label_column","sort_by","group_by","conditions"].forEach(function(k){ delete p[k]; });
+      if(!p.dataset) delete p.dataset;
+      dsDesc.textContent = (DATASETS[p.dataset] || {}).description || "";
+      if(isChart && p.dataset){
+        var cols = dsCols(p.dataset);
+        var lbl = cols.filter(function(c){ return c.kind === "text"; })[0];
+        var val = colByKey(p.dataset, DATASETS[p.dataset].default_value) || cols.filter(function(c){ return c.kind !== "text"; })[0];
+        if(lbl) p.label_column = lbl.key;
+        if(val) p.value_columns = [val.key];
+      }
+      drawInner(); refreshHead(idx); afterChange(true);
+    });
+
+    function drawInner(){
+      inner.innerHTML = "";
+      if(!p.dataset || !DATASETS[p.dataset]) return;
+      var cols = dsCols(p.dataset);
+      var textCols = cols.filter(function(c){ return c.kind === "text"; });
+      var numCols = cols.filter(function(c){ return c.kind !== "text"; });
+
+      if(isChart){
+        /* chart type */
+        var ctB = el("div", "ds-block");
+        ctB.appendChild(el("div", "ds-block-title", "Chart type"));
+        var ct = el("div", "ds-ctypes");
+        var cur = p.chart_type || "bar";
+        Object.keys(B.chart_types || {}).forEach(function(k){
+          var b = btn(null, "", B.chart_types[k], function(){
+            p.chart_type = k;
+            [].slice.call(ct.children).forEach(function(x){ x.setAttribute("aria-pressed", "false"); });
+            b.setAttribute("aria-pressed", "true");
+            drawInner(); refreshHead(idx); afterChange(true);
+          });
+          b.innerHTML = (CHART_ICONS[k] || "") + "<span></span>";
+          b.querySelector("span").textContent = B.chart_types[k];
+          b.querySelector("svg").setAttribute("fill", "currentColor");
+          b.setAttribute("aria-pressed", cur === k ? "true" : "false");
+          ct.appendChild(b);
+        });
+        ctB.appendChild(ct);
+        inner.appendChild(ctB);
+
+        /* axes */
+        var ax = el("div", "ds-block");
+        ax.appendChild(el("div", "ds-block-title", "What to plot"));
+        var r = el("div", "ds-row");
+        var ls = el("select", "field field--select");
+        textCols.forEach(function(c){ ls.appendChild(opt(c.key, c.label, p.label_column === c.key)); });
+        ls.addEventListener("change", function(){ p.label_column = ls.value; afterChange(true); });
+        r.appendChild(fld("Labels (one bar / slice each)", ls));
+        inner.appendChild(ax); ax.appendChild(r);
+        var pie = p.chart_type === "pie" || p.chart_type === "doughnut";
+        var vb = el("div", "fld");
+        vb.appendChild(el("span", null, pie ? "Value" : "Values (one series each)"));
+        var checks = el("div", "ds-checks");
+        var vals = Array.isArray(p.value_columns) ? p.value_columns : [];
+        numCols.forEach(function(c){
+          var l = el("label"); var cb = el("input"); cb.type = pie ? "radio" : "checkbox"; cb.name = "ds-v-" + idx;
+          cb.checked = vals.indexOf(c.key) > -1;
+          cb.addEventListener("change", function(){
+            if(pie) p.value_columns = [c.key];
+            else {
+              var v = (Array.isArray(p.value_columns) ? p.value_columns : []).filter(function(x){ return x !== c.key; });
+              if(cb.checked){
+                // keep the dataset's column order for the series
+                v.push(c.key);
+                v = numCols.map(function(n){ return n.key; }).filter(function(k){ return v.indexOf(k) > -1; });
+              }
+              p.value_columns = v;
+            }
+            afterChange(true);
+          });
+          l.appendChild(cb); l.appendChild(document.createTextNode(c.label)); checks.appendChild(l);
+        });
+        vb.appendChild(checks);
+        ax.appendChild(vb);
+      } else {
+        /* table columns as ordered chips */
+        var cb2 = el("div", "ds-block");
+        var tt = el("div", "ds-block-title", "Columns"); tt.appendChild(el("span", "help", "in the order shown — none chosen means all"));
+        cb2.appendChild(tt);
+        var chips = el("div", "ds-cols");
+        cb2.appendChild(chips);
+        inner.appendChild(cb2);
+        var drawChips = function(){
+          chips.innerHTML = "";
+          var sel = Array.isArray(p.columns) ? p.columns.filter(function(k){ return colByKey(p.dataset, k); }) : [];
+          sel.forEach(function(k, i){
+            var c = colByKey(p.dataset, k);
+            var chip = el("span", "ds-colchip");
+            var left = btn(null, "‹", "Move " + c.label + " left", function(){ moveItem(p.columns, i, -1); drawChips(); afterChange(true); });
+            left.disabled = i === 0;
+            var right = btn(null, "›", "Move " + c.label + " right", function(){ moveItem(p.columns, i, 1); drawChips(); afterChange(true); });
+            right.disabled = i === sel.length - 1;
+            chip.appendChild(document.createTextNode(c.label));
+            chip.appendChild(left); chip.appendChild(right);
+            chip.appendChild(btn(null, "×", "Remove " + c.label, function(){
+              p.columns.splice(i, 1); if(!p.columns.length) delete p.columns; drawChips(); afterChange(true);
+            }));
+            chips.appendChild(chip);
+          });
+          var rest = cols.filter(function(c){ return sel.indexOf(c.key) < 0; });
+          if(rest.length){
+            var add = el("select", "field field--select");
+            add.appendChild(opt("", sel.length ? "+ add column" : "All columns — or pick…"));
+            rest.forEach(function(c){ add.appendChild(opt(c.key, c.label)); });
+            add.addEventListener("change", function(){
+              if(!add.value) return;
+              if(!Array.isArray(p.columns)) p.columns = [];
+              p.columns.push(add.value); drawChips(); afterChange(true);
+            });
+            chips.appendChild(add);
+          }
+        };
+        drawChips();
+      }
+
+      /* conditions */
+      var cB = el("div", "ds-block");
+      var ctt = el("div", "ds-block-title", "Only include rows where");
+      cB.appendChild(ctt);
+      var condList = el("div", "ds-rep"); cB.appendChild(condList);
+      var filterNames = state.filters.filter(function(f){ return f.name; }).map(function(f){ return "@" + f.name; });
+      var dlId = "ds-dl-" + idx;
+      var dl = el("datalist"); dl.id = dlId;
+      filterNames.forEach(function(n){ dl.appendChild(opt(n, "the reader's " + n.slice(1) + " filter")); });
+      cB.appendChild(dl);
+      var drawConds = function(){
+        condList.innerHTML = "";
+        (p.conditions || []).forEach(function(c, i){
+          var r = el("div", "ds-rep-row");
+          var cs = el("select", "field field--select");
+          cs.appendChild(opt("", "— column —"));
+          cols.forEach(function(cc){ cs.appendChild(opt(cc.key, cc.label, c.column === cc.key)); });
+          var os = el("select", "field field--select"); os.style.flex = "0 1 150px";
+          var vi = el("input", "field"); vi.type = "text"; vi.value = c.value != null ? c.value : ""; vi.setAttribute("list", dlId);
+          var syncOps = function(){
+            var col = colByKey(p.dataset, c.column);
+            var numeric = col && col.kind !== "text";
+            os.innerHTML = "";
+            Object.keys(B.condition_ops || {}).forEach(function(k){
+              if(numeric && (k === "contains" || k === "not_contains")) return;
+              if(!numeric && ["gt","ge","lt","le"].indexOf(k) > -1) return;
+              os.appendChild(opt(k, B.condition_ops[k], (c.op || "eq") === k));
+            });
+            vi.hidden = (c.op === "nonzero");
+            vi.placeholder = numeric ? "number or @filter" : "text or @filter";
+          };
+          syncOps();
+          cs.addEventListener("change", function(){ c.column = cs.value; syncOps(); c.op = os.value; afterChange(true); });
+          os.addEventListener("change", function(){ c.op = os.value; vi.hidden = c.op === "nonzero"; afterChange(true); });
+          vi.addEventListener("input", function(){ c.value = vi.value; afterChange(true, {coalesce: true}); });
+          r.appendChild(cs); r.appendChild(os); r.appendChild(vi);
+          var a = el("div", "ds-rep-actions");
+          a.appendChild(btn("btn-icon btn-icon-danger", "✕", "Remove condition", function(){
+            p.conditions.splice(i, 1); if(!p.conditions.length) delete p.conditions; drawConds(); refreshHead(idx); afterChange(true);
+          }));
+          r.appendChild(a);
+          condList.appendChild(r);
+        });
+      };
+      drawConds();
+      var addC = btn("btn btn-ghost btn-xs u-mt-xs", "+ Add condition", null, function(){
+        if(!Array.isArray(p.conditions)) p.conditions = [];
+        p.conditions.push({column: "", op: "eq", value: ""}); drawConds(); refreshHead(idx); afterChange(true);
+      });
+      cB.appendChild(addC);
+      if(filterNames.length) cB.appendChild(el("div", "help u-xs u-mt-xs", "Tip: use " + filterNames.join(", ") + " as a value to let readers choose."));
+      inner.appendChild(cB);
+
+      /* group, sort, limit */
+      var gB = el("div", "ds-block");
+      gB.appendChild(el("div", "ds-block-title", "Group, sort & limit"));
+      var r2 = el("div", "ds-row");
+      var gs = el("select", "field field--select");
+      gs.appendChild(opt("", "No grouping"));
+      textCols.forEach(function(c){ gs.appendChild(opt(c.key, "Group by " + c.label, p.group_by === c.key)); });
+      var ag = el("select", "field field--select");
+      Object.keys(B.aggregates || {}).forEach(function(k){ ag.appendChild(opt(k, B.aggregates[k], (p.aggregate || "sum") === k)); });
+      ag.disabled = !p.group_by;
+      gs.addEventListener("change", function(){
+        if(gs.value) p.group_by = gs.value; else { delete p.group_by; delete p.aggregate; }
+        ag.disabled = !p.group_by; refreshHead(idx); afterChange(true);
+      });
+      ag.addEventListener("change", function(){ p.aggregate = ag.value; afterChange(true); });
+      r2.appendChild(fld("Grouping", gs));
+      r2.appendChild(fld("Summarise by", ag, "ds-narrow"));
+      gB.appendChild(r2);
+
+      var r3 = el("div", "ds-row u-mt-xs");
+      var ss = el("select", "field field--select");
+      ss.appendChild(opt("", "Source order"));
+      cols.forEach(function(c){ ss.appendChild(opt(c.key, c.label, p.sort_by === c.key)); });
+      var sd = el("select", "field field--select");
+      sd.appendChild(opt("desc", "Largest / Z first", (p.sort_dir || "desc") === "desc"));
+      sd.appendChild(opt("asc", "Smallest / A first", p.sort_dir === "asc"));
+      var li = el("input", "field"); li.type = "number"; li.min = "0"; li.placeholder = "All"; li.value = p.limit || "";
+      ss.addEventListener("change", function(){ if(ss.value) p.sort_by = ss.value; else delete p.sort_by; afterChange(true); });
+      sd.addEventListener("change", function(){ p.sort_dir = sd.value; afterChange(true); });
+      li.addEventListener("input", function(){
+        var n = parseInt(li.value, 10);
+        if(n > 0) p.limit = n; else delete p.limit;
+        refreshHead(idx); afterChange(true, {coalesce: true});
+      });
+      r3.appendChild(fld("Sort by", ss));
+      r3.appendChild(fld("Direction", sd, "ds-narrow"));
+      r3.appendChild(fld("Show top", li, "ds-narrow"));
+      gB.appendChild(r3);
+
+      var r4 = el("div", "ds-checks u-mt-sm");
+      function chk(key, text, dflt){
+        var l = el("label"); var cb = el("input"); cb.type = "checkbox";
+        cb.checked = p[key] == null ? dflt : !!p[key];
+        cb.addEventListener("change", function(){ p[key] = cb.checked; afterChange(true); });
+        l.appendChild(cb); l.appendChild(document.createTextNode(text)); return l;
+      }
+      if(isChart){
+        r4.appendChild(chk("other", "Fold the rest into “All others”", true));
+        r4.appendChild(chk("show_legend", "Show legend", true));
+      } else {
+        r4.appendChild(chk("show_total", "Total row", true));
+      }
+      gB.appendChild(r4);
+      inner.appendChild(gB);
+    }
+    drawInner();
+    return wrap;
+  }
+
+  /* ---- section operations ---- */
+  function addSection(componentKey, at){
+    var meta = COMPONENT_META[componentKey];
+    if(!meta) return;
+    var s = {component: componentKey, title: "", enabled: true, params: {}, layout: Object.assign({}, LAYOUT_DEFAULTS)};
+    if(componentKey === "metric_cards") s.params.cards = [{measure: "total_income", compare: "prior"}, {measure: "total_payments", compare: "prior"}];
+    var pos = (at == null || at < 0 || at > state.sections.length) ? state.sections.length : at;
+    state.sections.splice(pos, 0, s);
+    shiftUi(pos, 1);
+    ui.open[pos] = true;
+    reindexOrder();
+    showTab("sections");
+    renderSections();
+    select(pos, false);
+    afterChange(true);
+    var card = listEl.children[pos];
+    if(card){
+      card.scrollIntoView({behavior: "smooth", block: "nearest"});
+      card.classList.add("is-flash");
+      var first = card.querySelector(".ds-sec-body select, .ds-sec-body textarea, .ds-sec-body input[type=text]");
+      if(first) setTimeout(function(){ first.focus({preventScroll: true}); }, 250);
+    }
+  }
+  function shiftUi(from, delta){
+    var open = {};
+    Object.keys(ui.open).forEach(function(k){ var i = +k; open[i >= from ? i + delta : i] = ui.open[k]; });
+    ui.open = open;
+    if(ui.selected >= from) ui.selected += delta;
+  }
+  var lastRemoved = null;
+  function removeSection(idx){
+    lastRemoved = {section: state.sections[idx], idx: idx};
+    state.sections.splice(idx, 1);
+    delete ui.open[idx]; shiftUi(idx + 1, -1);
+    if(ui.selected === idx) ui.selected = -1;
+    reindexOrder(); renderSections(); afterChange(true);
+    var name = (COMPONENT_META[lastRemoved.section.component] || {}).label || "Section";
+    toast(name + " removed", "Undo", undo);
+  }
+  function duplicateSection(idx){
+    var copy = clone(state.sections[idx]);
+    state.sections.splice(idx + 1, 0, copy);
+    shiftUi(idx + 1, 1); ui.open[idx + 1] = true;
+    reindexOrder(); renderSections(); select(idx + 1, false); afterChange(true);
+  }
+  function moveSection(idx, d){
+    var j = idx + d;
+    if(j < 0 || j >= state.sections.length) return;
+    moveItem(state.sections, idx, d);
+    var oi = ui.open[idx]; ui.open[idx] = ui.open[j]; ui.open[j] = oi;
+    if(ui.selected === idx) ui.selected = j; else if(ui.selected === j) ui.selected = idx;
+    reindexOrder(); renderSections(); afterChange(true);
+    var card = listEl.children[j];
+    if(card){ var b = card.querySelector('[aria-label="' + (d < 0 ? "Move up" : "Move down") + '"]'); (b && !b.disabled ? b : card.querySelector(".ds-sec-head")).focus(); }
+  }
+  function openOnly(idx){
+    ui.open = {}; ui.open[idx] = true;
+    renderSections(); select(idx, true);
+    var c = listEl.children[idx]; if(c) c.scrollIntoView({behavior: "smooth", block: "center"});
+  }
+  function select(idx, scrollPreview){
+    ui.selected = idx;
+    [].slice.call(listEl.children).forEach(function(c, i){ c.classList.toggle("is-selected", i === idx); });
+    if(scrollPreview) highlightInPreview(idx);
+  }
+
+  /* ---- drag & drop: reorder cards, drop palette items at a position ---- */
+  var drag = null;      // {type: "card"|"palette", idx|key}
+  var dropLine = el("div", "ds-drop-line");
+  function dropIndex(clientY){
+    var cards = [].slice.call(listEl.querySelectorAll(".ds-sec"));
+    for(var i = 0; i < cards.length; i++){
+      var r = cards[i].getBoundingClientRect();
+      if(clientY < r.top + r.height / 2) return i;
+    }
+    return cards.length;
+  }
+  function showDropLine(i){
+    var cards = listEl.querySelectorAll(".ds-sec");
+    if(i < cards.length) listEl.insertBefore(dropLine, cards[i]); else listEl.appendChild(dropLine);
+  }
+  function clearDrop(){ if(dropLine.parentNode) dropLine.parentNode.removeChild(dropLine); listEl.classList.remove("is-drop-target"); }
+  function wireCardDrag(card, grip, idx){
+    grip.addEventListener("dragstart", function(e){
+      drag = {type: "card", idx: idx};
+      card.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "move";
+      try { e.dataTransfer.setData("text/plain", "section:" + idx); e.dataTransfer.setDragImage(card, 20, 20); } catch(_){}
+    });
+    grip.addEventListener("dragend", function(){ card.classList.remove("dragging"); clearDrop(); drag = null; });
+    grip.addEventListener("click", function(e){ e.stopPropagation(); });
+  }
+  [].slice.call(document.querySelectorAll(".ds-palette-item")).forEach(function(b){
+    b.addEventListener("click", function(){ addSection(b.dataset.key); });
+    b.addEventListener("dragstart", function(e){
+      drag = {type: "palette", key: b.dataset.key}; b.classList.add("dragging");
+      e.dataTransfer.effectAllowed = "copy";
+      try { e.dataTransfer.setData("text/plain", "component:" + b.dataset.key); } catch(_){}
+    });
+    b.addEventListener("dragend", function(){ b.classList.remove("dragging"); clearDrop(); drag = null; });
+  });
+  var dropZone = document.querySelector('[data-pane="sections"]');
+  dropZone.addEventListener("dragover", function(e){
+    if(!drag) return;
+    e.preventDefault();
+    listEl.classList.add("is-drop-target");
+    showDropLine(dropIndex(e.clientY));
+  });
+  dropZone.addEventListener("dragleave", function(e){
+    if(!dropZone.contains(e.relatedTarget)) clearDrop();
+  });
+  dropZone.addEventListener("drop", function(e){
+    if(!drag) return;
+    e.preventDefault();
+    var at = dropIndex(e.clientY);
+    clearDrop();
+    if(drag.type === "palette"){ addSection(drag.key, at); }
+    else {
+      var from = drag.idx;
+      var to = at > from ? at - 1 : at;
+      if(to !== from){
+        var s = state.sections.splice(from, 1)[0];
+        state.sections.splice(to, 0, s);
+        var wasOpen = ui.open[from]; delete ui.open[from];
+        shiftUi(from + 1, -1); shiftUi(to, 1); ui.open[to] = wasOpen;
+        ui.selected = to;
+        reindexOrder(); renderSections(); afterChange(true);
+      }
+    }
+    drag = null;
+  });
+
+  /* keyboard reorder on a focused card */
+  listEl.addEventListener("keydown", function(e){
+    var card = e.target.closest && e.target.closest(".ds-sec");
+    if(!card || !e.altKey) return;
+    if(e.key === "ArrowUp" || e.key === "ArrowDown"){
+      e.preventDefault();
+      moveSection(+card.dataset.idx, e.key === "ArrowUp" ? -1 : 1);
     }
   });
 
-  // ---- palette ----
-  [].slice.call(document.querySelectorAll(".ds-palette-item")).forEach(function(btn){
-    btn.addEventListener("click", function(){ addSection(btn.dataset.key); });
+  $("ds-expand-all").addEventListener("click", function(){ state.sections.forEach(function(_, i){ ui.open[i] = true; }); renderSections(); });
+  $("ds-collapse-all").addEventListener("click", function(){ ui.open = {}; renderSections(); });
+  [].slice.call(document.querySelectorAll("[data-quick]")).forEach(function(b){
+    b.addEventListener("click", function(){ addSection(b.dataset.quick); });
   });
-  var searchInput = $("ds-palette-search");
-  if(searchInput){
-    searchInput.addEventListener("input", function(){
-      var q = searchInput.value.trim().toLowerCase();
-      [].slice.call(document.querySelectorAll(".ds-palette-group")).forEach(function(group){
-        var any = false;
-        [].slice.call(group.querySelectorAll(".ds-palette-item")).forEach(function(btn){
-          var hit = !q || btn.dataset.key.toLowerCase().indexOf(q) > -1 ||
-                   btn.textContent.toLowerCase().indexOf(q) > -1;
-          btn.style.display = hit ? "" : "none";
-          if(hit) any = true;
-        });
-        group.style.display = any ? "" : "none";
+
+  /* ======================================================================
+     filters
+     ====================================================================== */
+  var filtersListEl = $("ds-filters-list");
+  function renderFilters(){
+    filtersListEl.innerHTML = "";
+    $("ds-filter-count").textContent = state.filters.length || "";
+    if(!state.filters.length){
+      filtersListEl.appendChild(el("p", "help u-xs", "No filters — readers choose only the dates."));
+    }
+    state.filters.forEach(function(f, idx){
+      var row = el("div", "ds-rep-row ds-filter-row");
+      var nameI = el("input", "field mono"); nameI.type = "text"; nameI.placeholder = "name (e.g. fund_type)"; nameI.value = f.name || "";
+      nameI.addEventListener("input", function(){ f.name = nameI.value.replace(/[^a-zA-Z0-9_]/g, "_"); if(nameI.value !== f.name) nameI.value = f.name; afterChange(true, {coalesce: true}); });
+      var labelI = el("input", "field"); labelI.type = "text"; labelI.placeholder = "Label readers see"; labelI.value = f.label || "";
+      labelI.addEventListener("input", function(){ f.label = labelI.value; afterChange(true, {coalesce: true}); });
+      var kindS = el("select", "field field--select");
+      FILTER_KINDS.forEach(function(k){ kindS.appendChild(opt(k[0], k[1], f.kind === k[0])); });
+      kindS.addEventListener("change", function(){ f.kind = kindS.value; renderFilters(); afterChange(true); });
+      var defI = el("input", "field"); defI.type = "text"; defI.placeholder = "Default (optional)";
+      defI.value = (f.default != null && f.default !== true && f.default !== false) ? f.default : (f.default === true ? "true" : "");
+      defI.addEventListener("input", function(){
+        f.default = f.kind === "bool" ? (defI.value === "true" || defI.value === "1") : defI.value;
+        afterChange(true, {coalesce: true});
       });
+      if(f.kind === "bool"){ defI.placeholder = "Default: true or blank"; }
+      [nameI, labelI, kindS, defI].forEach(function(x){ row.appendChild(x); });
+      var a = el("div", "ds-rep-actions");
+      a.appendChild(btn("btn-icon btn-icon-danger", "✕", "Remove filter", function(){ state.filters.splice(idx, 1); renderFilters(); afterChange(true); }));
+      row.appendChild(a);
+      if(f.kind === "choice"){
+        var ch = el("textarea", "field"); ch.rows = 3;
+        ch.placeholder = "One choice per line, e.g.\nTrust\nLocal\n(or value | label)";
+        ch.value = (f.choices || []).map(function(c){
+          if(Array.isArray(c)) return c[0] === c[1] ? String(c[0]) : (c[0] + " | " + c[1]);
+          return String(c);
+        }).join("\n");
+        ch.addEventListener("input", function(){
+          f.choices = ch.value.split("\n").map(function(l){ return l.trim(); }).filter(Boolean).map(function(l){
+            var parts = l.split("|").map(function(x){ return x.trim(); });
+            return [parts[0], parts[1] || parts[0]];
+          });
+          afterChange(true, {coalesce: true});
+        });
+        row.appendChild(ch);
+      }
+      filtersListEl.appendChild(row);
     });
   }
+  $("ds-add-filter").addEventListener("click", function(){
+    state.filters.push({name: "", label: "", kind: "choice", default: "", choices: []});
+    renderFilters(); afterChange(true);
+    var inputs = filtersListEl.querySelectorAll("input"); if(inputs.length) inputs[inputs.length - 2].focus();
+  });
+  $("ds-add-consolidated").addEventListener("click", function(){
+    if(state.filters.some(function(f){ return f.name === "consolidated"; })){ toast("That switch is already there"); return; }
+    state.filters.push({name: "consolidated", label: "Consolidate sub-accounts", kind: "bool", default: true, choices: []});
+    renderFilters(); afterChange(true);
+  });
 
-  // safety net: whatever triggered submit, the hidden fields are current
-  $("designer-form").addEventListener("submit", syncHiddenFields);
+  /* ======================================================================
+     settings tab
+     ====================================================================== */
+  var periodSel = $("ds-default-period"), orientSel = $("ds-orientation");
+  periodSel.value = state.page_settings.default_period || "";
+  orientSel.value = state.page_settings.orientation || "";
+  periodSel.addEventListener("change", function(){ state.page_settings.default_period = periodSel.value; afterChange(true); });
+  orientSel.addEventListener("change", function(){ state.page_settings.orientation = orientSel.value; afterChange(true); });
+  $("ds-tags").value = (META.tags || []).join(", ");
+  ["title","description","category","permission","tags","enabled"].forEach(function(n){
+    var f = $("designer-form")[n];
+    if(!f) return;
+    f.addEventListener(f.type === "checkbox" || f.tagName === "SELECT" ? "change" : "input", function(){
+      updateStatus(); saveDraft();
+      if(n === "title" || n === "description" || n === "category") schedulePreview();
+    });
+  });
 
-  // initial paint
-  reindexOrder();
-  renderSections();
-  renderFilters();
-  syncHiddenFields();
+  /* ======================================================================
+     tabs & view
+     ====================================================================== */
+  function showTab(name){
+    [].slice.call(document.querySelectorAll(".ds-tabs [data-tab]")).forEach(function(t){
+      t.setAttribute("aria-selected", t.dataset.tab === name ? "true" : "false");
+    });
+    [].slice.call(document.querySelectorAll(".ds-pane")).forEach(function(p){ p.hidden = p.dataset.pane !== name; });
+  }
+  [].slice.call(document.querySelectorAll(".ds-tabs [data-tab]")).forEach(function(t){
+    t.addEventListener("click", function(){ showTab(t.dataset.tab); });
+  });
+
+  var work = $("ds-work");
+  function setView(v){
+    work.dataset.view = v;
+    [].slice.call(document.querySelectorAll("#ds-view-seg button")).forEach(function(b){
+      b.setAttribute("aria-pressed", b.dataset.view === v ? "true" : "false");
+    });
+    try { localStorage.setItem("ds-view", v); } catch(e){}
+    if(previewVisible()) refreshPreview();
+  }
+  [].slice.call(document.querySelectorAll("#ds-view-seg button")).forEach(function(b){
+    b.addEventListener("click", function(){ setView(b.dataset.view); });
+  });
+  function previewVisible(){
+    var pv = document.querySelector(".ds-preview");
+    return pv && pv.offsetParent !== null;
+  }
+
+  /* ======================================================================
+     live preview
+     ====================================================================== */
+  var frame = $("ds-preview-frame"), pform = $("ds-preview-form");
+  var previewScroll = 0, previewStale = true, previewTimer = null;
+  var pPeriod = $("ds-preview-period");
+  function periodFields(){
+    var v = pPeriod.value;
+    if(v === "custom") return {start: $("ds-preview-start").value, end: $("ds-preview-end").value, period: ""};
+    if(v === "default") return {start: "", end: "", period: ""};
+    var t = new Date(), y = t.getFullYear(), m = t.getMonth();
+    function iso(d){ return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+    if(v === "last_month") return {start: iso(new Date(y, m - 1, 1)), end: iso(new Date(y, m, 0)), period: ""};
+    if(v === "last_year") return {start: (y - 1) + "-01-01", end: (y - 1) + "-12-31", period: ""};
+    return {start: "", end: "", period: v};
+  }
+  function fillPreviewForm(f){
+    var m = metaFields();
+    f.title.value = m.title || "Untitled report";
+    f.description.value = m.description;
+    f.category.value = m.category;
+    f.sections.value = JSON.stringify(state.sections.map(toWireSection));
+    f.filters.value = JSON.stringify(state.filters.map(toWireFilter));
+    f.page_settings.value = JSON.stringify(wirePageSettings());
+    var p = periodFields();
+    f.preview_start.value = p.start; f.preview_end.value = p.end; f.preview_period.value = p.period;
+  }
+  function refreshPreview(){
+    previewStale = false;
+    try { previewScroll = frame.contentWindow ? frame.contentWindow.scrollY : 0; } catch(e){ previewScroll = 0; }
+    fillPreviewForm(pform);
+    pform.embed.value = "1";
+    pform.target = "ds-preview-frame";
+    $("ds-preview-loading").hidden = false;
+    $("ds-preview-state").textContent = "Updating…";
+    pform.submit();
+  }
+  function schedulePreview(){
+    previewStale = true;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(function(){ if(previewVisible()) refreshPreview(); }, 900);
+  }
+  frame.addEventListener("load", function(){
+    $("ds-preview-loading").hidden = true;
+    var now = new Date();
+    $("ds-preview-state").textContent = "Updated " + now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    try {
+      frame.contentWindow.scrollTo(0, previewScroll);
+      if(ui.selected >= 0) highlightInPreview(ui.selected, true);
+    } catch(e){}
+  });
+  $("ds-preview-refresh").addEventListener("click", refreshPreview);
+  $("ds-preview-tab").addEventListener("click", function(){
+    fillPreviewForm(pform);
+    pform.embed.value = "0";
+    pform.target = "_blank";
+    pform.submit();
+    pform.target = "ds-preview-frame"; pform.embed.value = "1";
+  });
+  pPeriod.addEventListener("change", function(){
+    $("ds-preview-custom").hidden = pPeriod.value !== "custom";
+    if(pPeriod.value !== "custom") refreshPreview();
+  });
+  ["ds-preview-start","ds-preview-end"].forEach(function(id){ $(id).addEventListener("change", refreshPreview); });
+
+  /* clicking a card scrolls the preview to that section and outlines it */
+  function previewKeyFor(idx){
+    var s = state.sections[idx];
+    if(!s) return null;
+    var meta = COMPONENT_META[s.component] || {};
+    return meta.unique_key ? (s.component + "_" + (idx + 1)) : null;
+  }
+  function highlightInPreview(idx, instant){
+    var doc;
+    try { doc = frame.contentDocument; } catch(e){ return; }
+    if(!doc) return;
+    [].slice.call(doc.querySelectorAll(".ds-hl")).forEach(function(n){ n.classList.remove("ds-hl"); n.style.outline = ""; });
+    var target = null, key = previewKeyFor(idx);
+    if(key) target = doc.querySelector('[data-section-key="' + key + '"]');
+    if(!target){
+      // fall back to position among the visible sections
+      var visibleBefore = state.sections.slice(0, idx).filter(function(s){ return s.enabled !== false; }).length;
+      var cells = doc.querySelectorAll(".engine-cell");
+      if(state.sections[idx] && state.sections[idx].enabled !== false) target = cells[visibleBefore] || null;
+    }
+    if(!target) return;
+    target.classList.add("ds-hl");
+    target.style.outline = "2px solid #b07d2c"; target.style.outlineOffset = "3px"; target.style.borderRadius = "12px";
+    target.scrollIntoView({behavior: instant ? "auto" : "smooth", block: "center"});
+  }
+
+  /* ======================================================================
+     JSON tab: apply, download, import
+     ====================================================================== */
+  var sectionsJsonEl = $("ds-sections-json"), filtersJsonEl = $("ds-filters-json");
+  function syncHiddenFields(){
+    sectionsJsonEl.value = JSON.stringify(state.sections.map(toWireSection), null, 2);
+    filtersJsonEl.value = JSON.stringify(state.filters.map(toWireFilter), null, 2);
+    $("ds-page-settings").value = JSON.stringify(wirePageSettings());
+  }
+  function jsonError(msg){ var e = $("ds-json-error"); e.textContent = msg || ""; e.hidden = !msg; }
+  $("ds-apply-json").addEventListener("click", function(){
+    try {
+      var ns = JSON.parse(sectionsJsonEl.value || "[]");
+      var nf = JSON.parse(filtersJsonEl.value || "[]");
+      if(!Array.isArray(ns) || !Array.isArray(nf)) throw new Error("Both sections and filters must be JSON arrays.");
+      loadInto(ns, nf); ui.open = {};
+      renderAll(); afterChange(true); jsonError("");
+      toast("JSON applied");
+    } catch(e){ jsonError("Could not apply JSON: " + e.message); }
+  });
+  $("ds-download").addEventListener("click", function(){
+    var m = metaFields();
+    var data = {format: "treasury-report-design", version: 1, title: m.title, description: m.description,
+      category: m.category, permission: m.permission, tags: m.tags.split(",").map(function(t){ return t.trim(); }).filter(Boolean),
+      page_settings: wirePageSettings(), sections: state.sections.map(toWireSection), filters: state.filters.map(toWireFilter)};
+    var blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (META.key || (m.title || "report").toLowerCase().replace(/[^a-z0-9]+/g, "-")) + ".report.json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+  });
+  function importFile(file){
+    if(!file) return;
+    var r = new FileReader();
+    r.onload = function(){
+      try {
+        var d = JSON.parse(r.result);
+        if(Array.isArray(d)) d = {sections: d};
+        if(!isObj(d) || !Array.isArray(d.sections)) throw new Error("This file has no 'sections' list.");
+        loadInto(d.sections, d.filters || []);
+        state.page_settings = isObj(d.page_settings) ? d.page_settings : {};
+        var f = $("designer-form");
+        if(d.title) f.title.value = d.title;
+        if(d.description != null) f.description.value = d.description;
+        if(d.category) f.category.value = d.category;
+        if(d.permission) f.permission.value = d.permission;
+        if(Array.isArray(d.tags)) f.tags.value = d.tags.join(", ");
+        periodSel.value = state.page_settings.default_period || "";
+        orientSel.value = state.page_settings.orientation || "";
+        ui.open = {};
+        closeGallery();
+        renderAll(); afterChange(true); jsonError("");
+        toast("Imported " + state.sections.length + " section" + (state.sections.length === 1 ? "" : "s") + " — review, then Save");
+      } catch(e){ jsonError("Could not import: " + e.message); showTab("json"); toast("Import failed — see the JSON tab"); }
+    };
+    r.readAsText(file);
+  }
+  $("ds-import").addEventListener("change", function(){ importFile(this.files[0]); this.value = ""; });
+  $("ds-import-gallery").addEventListener("change", function(){ importFile(this.files[0]); this.value = ""; });
+
+  /* ======================================================================
+     template gallery
+     ====================================================================== */
+  var gallery = $("ds-gallery");
+  function openGallery(){ gallery.hidden = false; var a = gallery.querySelector(".ds-gallery-item"); if(a) a.focus(); }
+  function closeGallery(){ gallery.hidden = true; }
+  $("ds-open-gallery").addEventListener("click", openGallery);
+  gallery.addEventListener("click", function(e){
+    if(e.target === gallery || e.target.closest("[data-close]")){ e.preventDefault(); closeGallery(); $("ds-title").focus(); }
+  });
+  // overlays live on <body> so the page's own animation can't clip or offset them
+  document.body.appendChild(gallery);
+  document.body.appendChild($("ds-toast"));
+
+  /* ======================================================================
+     toast
+     ====================================================================== */
+  var toastTimer;
+  function toast(msg, actionLabel, action){
+    var t = $("ds-toast");
+    t.innerHTML = ""; t.appendChild(el("span", null, msg));
+    if(actionLabel){ t.appendChild(btn(null, actionLabel, null, function(){ action(); t.hidden = true; })); }
+    t.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.hidden = true; }, actionLabel ? 6000 : 2200);
+  }
+
+  /* ======================================================================
+     keyboard shortcuts, save, leave guard
+     ====================================================================== */
+  function inTextField(t){
+    return t && (t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && !/^(checkbox|radio|button|submit|file)$/.test(t.type)) || t.isContentEditable);
+  }
+  document.addEventListener("keydown", function(e){
+    var mod = e.ctrlKey || e.metaKey;
+    if(mod && (e.key === "s" || e.key === "S")){ e.preventDefault(); $("ds-save").click(); return; }
+    if(e.key === "Escape" && !gallery.hidden){ closeGallery(); return; }
+    if(!mod || inTextField(e.target)) return;
+    if((e.key === "z" || e.key === "Z") && !e.shiftKey){ e.preventDefault(); undo(); }
+    else if(((e.key === "z" || e.key === "Z") && e.shiftKey) || e.key === "y" || e.key === "Y"){ e.preventDefault(); redo(); }
+  });
+  $("ds-undo").addEventListener("click", undo);
+  $("ds-redo").addEventListener("click", redo);
+
+  var submitting = false;
+  $("designer-form").addEventListener("submit", function(e){
+    syncHiddenFields();
+    if(issueCount){
+      // the server would refuse it anyway; say why here, where it can be fixed
+      e.preventDefault();
+      $("ds-issues").click();
+      toast("Fix the " + issueCount + " highlighted issue" + (issueCount === 1 ? "" : "s") + " before saving");
+      return;
+    }
+    submitting = true;
+    try { localStorage.removeItem(draftKey); } catch(_){}
+    $("ds-save").textContent = "Saving…";
+  });
+  window.addEventListener("beforeunload", function(e){
+    if(!submitting && updateStatus()){ e.preventDefault(); e.returnValue = ""; }
+  });
+
+  // stick below the app's own top bar, whatever height it has here
+  var appTop = document.querySelector(".topbar");
+  if(appTop) $("designer-form").style.setProperty("--ds-top", appTop.offsetHeight + "px");
+
+  /* ======================================================================
+     boot
+     ====================================================================== */
+  function renderAll(){
+    renderSections();
+    renderFilters();
+    periodSel.value = state.page_settings.default_period || "";
+    orientSel.value = state.page_settings.orientation || "";
+    syncHiddenFields();
+    updateHistoryButtons();
+  }
+
+  loadInto(parseJsonScript("ds-initial-sections", []), parseJsonScript("ds-initial-filters", []));
+  if(state.sections.length && state.sections.length <= 1) ui.open[0] = true;
+  renderAll();
+  // a saved report or a blank page starts "clean"; a starter layout starts
+  // unsaved, because nothing of it exists until Save
+  baseline = (META.key || !META.template) ? serialize() : "";
+  history = [snapshot()];
+  updateHistoryButtons();
+  updateStatus();
+  validateAll();
+
+  var savedView = null;
+  try { savedView = localStorage.getItem("ds-view"); } catch(e){}
+  setView(savedView || (window.innerWidth < 1100 ? "edit" : "split"));
+  if(!previewVisible()) previewStale = true; else refreshPreview();
+
+  // a draft left behind by a closed tab or a crash
+  try {
+    var raw = localStorage.getItem(draftKey);
+    if(raw){
+      var d = JSON.parse(raw);
+      // compare everything a draft holds: sections, filters, page settings
+      // and the report's own fields (a settings-only edit is still an edit)
+      var draftPs = {}, ps = d.state.page_settings || {};
+      Object.keys(ps).forEach(function(k){ if(ps[k]) draftPs[k] = ps[k]; });
+      var differs = JSON.stringify({s: d.state.sections.map(toWireSection), f: d.state.filters.map(toWireFilter),
+                                    p: draftPs, m: d.meta || metaFields()}) !==
+                    JSON.stringify({s: state.sections.map(toWireSection), f: state.filters.map(toWireFilter),
+                                    p: wirePageSettings(), m: metaFields()});
+      if(differs && (Date.now() - d.ts) < 14 * 864e5){
+        $("ds-restore-when").textContent = new Date(d.ts).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+        $("ds-restore").hidden = false;
+        $("ds-restore-yes").onclick = function(){
+          state.sections = d.state.sections; state.filters = d.state.filters; state.page_settings = clone(d.state.page_settings || {});
+          var f = $("designer-form");
+          if(d.meta){ ["title","description","category","permission","tags"].forEach(function(k){ if(d.meta[k] != null) f[k].value = d.meta[k]; }); f.enabled.checked = !!d.meta.enabled; }
+          renderAll(); afterChange(true); $("ds-restore").hidden = true; toast("Draft restored");
+        };
+        $("ds-restore-no").onclick = function(){ localStorage.removeItem(draftKey); $("ds-restore").hidden = true; };
+      } else if(!differs){ localStorage.removeItem(draftKey); }
+    }
+  } catch(e){}
+
+  // a brand-new, empty report: offer the starting layouts
+  if(!META.key && !META.template && !state.sections.length && $("ds-restore").hidden && !document.querySelector(".flash.error")){
+    openGallery();
+  }
 })();
 </script>
 {% endblock %}

@@ -95,7 +95,8 @@ class ComponentRegistry:
         self._meta: dict[str, dict] = {}
 
     def register(self, key, factory, *, label="", category="General",
-                 description="", designer_safe=True, params_schema=None):
+                 description="", designer_safe=True, params_schema=None,
+                 validate_params=None, unique_key=False):
         """Register a component factory.
 
         ``designer_safe`` (default True): whether the Report Designer's visual
@@ -116,6 +117,15 @@ class ComponentRegistry:
         ``"narratives"``), or ``number``. Components with no schema (the large
         majority — they read straight from ``ReportContext``/filters) simply
         show no params fields.
+
+        ``validate_params``: an optional ``fn(params) -> list[str]`` the
+        designer calls before saving, for components whose params are richer
+        than the schema kinds can check (a list of KPI cards, a dataset query).
+        Each returned string is one human-readable problem. It must not raise.
+
+        ``unique_key`` (default False): the component may appear several
+        times in one report with different params (e.g. two charts), so the
+        designer gives each instance its own section key.
         """
         if key in self._factories:
             raise ValueError(f"Component '{key}' already registered.")
@@ -123,14 +133,18 @@ class ComponentRegistry:
         self._meta[key] = {"label": label or key, "category": category,
                            "description": description,
                            "designer_safe": designer_safe,
-                           "params_schema": params_schema or []}
+                           "params_schema": params_schema or [],
+                           "validate_params": validate_params,
+                           "unique_key": unique_key}
         return factory
 
-    def create(self, key, **kwargs):
-        if key not in self._factories:
-            raise KeyError(f"No component '{key}'. Known: "
+    def create(self, component, /, **kwargs):
+        # positional-only, so a component's own ``key=`` kwarg (its section
+        # key) can be passed through without clashing
+        if component not in self._factories:
+            raise KeyError(f"No component '{component}'. Known: "
                            f"{', '.join(sorted(self._factories))}.")
-        return self._factories[key](**kwargs)
+        return self._factories[component](**kwargs)
 
     def has(self, key):
         return key in self._factories
@@ -148,7 +162,9 @@ class ComponentRegistry:
         for key, meta in self.all():
             if designer_safe_only and not meta.get("designer_safe", True):
                 continue
-            out.setdefault(meta["category"], []).append({"key": key, **meta})
+            # callables don't belong in the JSON the designer page receives
+            entry = {k: v for k, v in meta.items() if k != "validate_params"}
+            out.setdefault(meta["category"], []).append({"key": key, **entry})
         return out
 
 

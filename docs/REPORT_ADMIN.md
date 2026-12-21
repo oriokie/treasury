@@ -42,6 +42,43 @@ report is compiled/registered on first request, so no startup database query.
 `/reports/designer/<key>/` (edit), `.../duplicate/`, `.../delete/`. A designed
 report renders at `/reports/r/def__<key>/`.
 
+### 1a. Report Builder (build-your-own reports)
+
+The designer is a three-pane builder: a component palette (click or drag), the
+section list, and a **live preview** that re-renders a second after each change
+(split, edit-only or preview-only views; the preview period is chosen in its own
+toolbar). It adds:
+
+* **Build-your-own components** (`core/reporting/builder.py`), all designer-safe:
+  * `metric_cards`: choose any of ~30 **measures** (registry figures such as
+    total income, tithe, fund balances c/f, NBV, members who gave). Each card can
+    compare with the prior period or the same period last year, or combine two
+    measures (A − B, A + B, A ÷ B, A as % of B).
+  * `data_table`: choose a **dataset** (funds, income by channel, expenditure by
+    category or fund, collections by month, giving by group, trust funds,
+    development groups, assets by class, budget vs actual), the columns and their
+    order, row conditions, group-by with sum/average/count/max/min, sort, top N
+    and a total row.
+  * `data_chart`: the same dataset controls drawn as bar, horizontal bar, stacked
+    bar, line, area, pie or doughnut, with rows past the limit folded into
+    "All others".
+  * A condition value of `@name` follows the report filter `name` (blank filter =
+    condition off), so a reader can switch e.g. trust/local funds from the filter
+    bar.
+  Measures and datasets are thin reshapings of registered metrics read through
+  `ReportContext`; no accounting rule is defined there. Each component declares a
+  `validate_params` function that the designer runs before saving.
+* **Starter layouts** (`reports/services/designer_templates.py`): blank, monthly
+  finance summary, board snapshot, fund performance, giving analysis. Each is an
+  ordinary definition and is validated by the test suite.
+* **Page settings** (`ReportDefinition.page_settings`): `default_period`
+  (month, last_month, quarter, year, last_year) used when a link names no period,
+  and `orientation` (portrait/landscape/automatic) for printing.
+* **Editing comforts**: undo/redo (Ctrl+Z / Ctrl+Shift+Z), Ctrl+S to save,
+  per-section issue badges before saving, Alt+↑/↓ to reorder, an unsaved-changes
+  guard and a local draft that can be restored after a closed tab, merge-field
+  buttons for text, tags, and download/import of a design as JSON.
+
 ## 2. Component configuration
 
 Every registered component is configurable through a definition section:

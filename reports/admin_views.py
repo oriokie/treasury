@@ -207,44 +207,93 @@ class DesignerListView(TreasurerRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         from reports.models import ReportDefinition
         ctx = super().get_context_data(**kwargs)
-        ctx["definitions"] = ReportDefinition.objects.all()
+        from reports.services import designer_templates
+        defs = list(ReportDefinition.objects.select_related("owner")
+                    .order_by("-updated_at"))
+        for d in defs:
+            d.section_count = len(d.sections) if isinstance(d.sections, list) else 0
+        ctx["definitions"] = defs
+        ctx["categories"] = sorted({d.category for d in defs})
+        ctx["templates"] = designer_templates.summaries()
         return ctx
 
 
 class DesignerEditView(TreasurerRequiredMixin, View):
-    """Create/edit a report definition with a visual, click-and-arrange builder:
-    add a component from the palette, fill in its title/params/layout with real
-    form fields (no hand-typed JSON), drag section cards to reorder. The wire
-    format saved to ``ReportDefinition.sections``/``filters`` is unchanged (a
-    JSON list of section/filter dicts) — the builder is purely a friendlier way
-    of producing that same JSON. An "Advanced" panel still shows the raw JSON
-    for anyone who wants to hand-edit or paste a section, kept in sync with the
-    visual builder in both directions."""
+    """Create/edit a report definition in the visual Report Builder: add a
+    component from the palette (click or drag), fill in its fields with real
+    form controls, drag or arrow-key to reorder, and watch a live preview
+    beside the editor. "Build your own" components let a treasurer choose the
+    figures, data, columns, conditions and chart type, all from the metrics
+    registry. The wire format saved to ``ReportDefinition`` is unchanged (JSON
+    section/filter lists, plus ``page_settings`` and ``tags``), and an
+    "Advanced" panel still shows the raw JSON, kept in sync both ways."""
     template_name = "reports/designer_edit.html"
 
     def _palette(self):
+        from core.reporting import builder
         from core.reporting.components import component_registry
         from core.reporting.narrative import narrative_registry
+        from reports.services import designer_templates
+        from reports.services.designer import PAGE_SETTING_CHOICES
+        components = component_registry.by_category(designer_safe_only=True)
+        # "Build your own" first: it is what most people come here for
+        ordered = {}
+        if "Build your own" in components:
+            rank = {"metric_cards": 0, "data_table": 1, "data_chart": 2}
+            ordered["Build your own"] = sorted(components.pop("Build your own"),
+                                              key=lambda c: rank.get(c["key"], 9))
+        for k in ("Text", "Summary", "Financial"):
+            if k in components:
+                ordered[k] = components.pop(k)
+        ordered.update(components)
         return {
             # designer_safe_only: components needing Python code (chart,
             # appendix, financial_statement) are excluded — see the
             # designer_safe flag on ComponentRegistry.register().
-            "components": component_registry.by_category(designer_safe_only=True),
+            "components": ordered,
             "narratives": [{"key": n.key, "title": n.title}
                           for n in narrative_registry.all()],
+            "builder": builder.catalogue(),
+            "templates": designer_templates.summaries(),
+            "page_choices": PAGE_SETTING_CHOICES,
+        }
+
+    def _ctx(self, definition, *, sections, filters, page_settings, tags,
+             template_key=""):
+        return {
+            "definition": definition,
+            "palette": self._palette(),
+            "sections_data": sections,
+            "filters_data": filters,
+            "meta_data": {
+                "page_settings": page_settings or {},
+                "tags": tags or [],
+                "key": definition.key if definition and definition.pk else "",
+                "version": definition.template_version if definition and definition.pk else 0,
+                "template": template_key,
+            },
         }
 
     def get(self, request, key=None):
         from reports.models import ReportDefinition
+        from reports.services.designer_templates import get_template
         definition = None
         if key:
             definition = get_object_or_404(ReportDefinition, key=key)
-        return render(request, self.template_name, {
-            "definition": definition,
-            "palette": self._palette(),
-            "sections_data": definition.sections if definition else [],
-            "filters_data": definition.filters if definition else [],
-        })
+            return render(request, self.template_name, self._ctx(
+                definition, sections=definition.sections,
+                filters=definition.filters,
+                page_settings=definition.page_settings, tags=definition.tags))
+        tpl = get_template(request.GET.get("template") or "")
+        if tpl and tpl["key"] != "blank":
+            draft = ReportDefinition(title=tpl["label"], category=tpl["category"],
+                                     description=tpl["description"])
+            return render(request, self.template_name, self._ctx(
+                draft, sections=tpl["sections"], filters=tpl["filters"],
+                page_settings=tpl.get("page_settings", {}), tags=[],
+                template_key=tpl["key"]))
+        return render(request, self.template_name, self._ctx(
+            None, sections=[], filters=[], page_settings={}, tags=[]))
 
     def post(self, request, key=None):
         from reports.models import ReportDefinition
@@ -256,9 +305,13 @@ class DesignerEditView(TreasurerRequiredMixin, View):
         try:
             sections = json.loads(data.get("sections") or "[]")
             filters = json.loads(data.get("filters") or "[]")
+            page_settings = json.loads(data.get("page_settings") or "{}")
         except json.JSONDecodeError as e:
             messages.error(request, f"Invalid JSON: {e}")
             return redirect(request.path)
+        if not isinstance(page_settings, dict):
+            page_settings = {}
+        tags = [t.strip() for t in (data.get("tags") or "").split(",") if t.strip()][:20]
 
         new_key = key or slugify(data.get("key") or data.get("title") or "")[:100]
         if not new_key:
@@ -269,6 +322,17 @@ class DesignerEditView(TreasurerRequiredMixin, View):
                       if key else ReportDefinition(key=new_key))
         if definition is None:
             definition = ReportDefinition(key=new_key)
+        if not key and ReportDefinition.objects.filter(key=new_key).exists():
+            messages.error(request, f"A report with the key '{new_key}' already "
+                                    "exists — choose another title or key.")
+            draft = ReportDefinition(title=data.get("title") or new_key,
+                                     description=data.get("description", ""),
+                                     category=data.get("category") or "Custom",
+                                     permission=data.get("permission") or "reports",
+                                     enabled=data.get("enabled") == "on")
+            return render(request, self.template_name, self._ctx(
+                draft, sections=sections, filters=filters,
+                page_settings=page_settings, tags=tags))
         definition.title = data.get("title") or definition.title or new_key
         definition.description = data.get("description", "")
         definition.category = data.get("category") or "Custom"
@@ -276,6 +340,8 @@ class DesignerEditView(TreasurerRequiredMixin, View):
         definition.enabled = data.get("enabled") == "on"
         definition.sections = sections
         definition.filters = filters
+        definition.page_settings = page_settings
+        definition.tags = tags
         if definition.pk:
             definition.bump_version()
         if not definition.owner_id:
@@ -289,15 +355,18 @@ class DesignerEditView(TreasurerRequiredMixin, View):
         if problems:
             for p in problems:
                 messages.error(request, p)
-            return render(request, self.template_name, {
-                "definition": definition, "palette": self._palette(),
-                "sections_data": sections, "filters_data": filters})
+            return render(request, self.template_name, self._ctx(
+                definition, sections=sections, filters=filters,
+                page_settings=page_settings, tags=tags))
         definition.save()
+        from core.reporting import registry
         if definition.enabled:
             try:
                 register_definition(definition)
             except DefinitionError as e:
                 messages.warning(request, f"Saved but not live: {e}")
+        else:
+            registry._reports.pop(definition.engine_key, None)
         messages.success(request, f"Report '{definition.title}' saved.")
         return redirect(reverse("designer_edit", args=[definition.key]))
 
@@ -438,47 +507,71 @@ class SnapshotCompareView(ReportAccessMixin, TemplateView):
         return rows
 
 
+from django.utils.decorators import method_decorator
+from django.views.decorators.clickjacking import xframe_options_sameorigin
+
+
+@method_decorator(xframe_options_sameorigin, name="dispatch")
 class DesignerPreviewView(TreasurerRequiredMixin, View):
-    """Render the report the designer is CURRENTLY building — unsaved — in a new
-    tab. The builder posts its live sections/filters JSON here; the exact same
-    compiler that runs a saved definition compiles it in memory, and the exact
-    same engine template renders it. Nothing is persisted, registered or
-    recorded: change a text block, press Preview, see it — then save when it
-    reads right. Validation problems come back as a plain list on the page (the
-    same per-section sentences the save path produces), never a traceback.
+    """Render the report the designer is CURRENTLY building — unsaved — either
+    in a new tab or (``embed=1``) in the live preview pane beside the editor.
+    The builder posts its live sections/filters/page settings here, plus the
+    preview period; the exact same compiler that runs a saved definition
+    compiles it in memory, and the exact same engine template renders it.
+    Nothing is persisted, registered or recorded. Validation problems come
+    back as a plain list on the page (the same per-section sentences the save
+    path produces), never a traceback.
     """
 
     def post(self, request, key=None):
         import json as _json
-        from django.http import HttpResponse
-        from django.utils.html import escape
+        from django.http import QueryDict
         from core.reporting import build_dependency_map
-        from reports.services.designer import compile_definition, validate_definition
+        from reports.services.designer import (DefinitionError,
+                                              compile_definition,
+                                              validate_definition)
         from reports.views import EngineReportView
+
+        embed = request.POST.get("embed") == "1"
+
+        def _problems(items, status=200):
+            return render(request, "reports/designer_preview_problems.html",
+                          {"problems": items, "embed": embed}, status=status)
 
         try:
             sections = _json.loads(request.POST.get("sections") or "[]")
             filters = _json.loads(request.POST.get("filters") or "[]")
+            page_settings = _json.loads(request.POST.get("page_settings") or "{}")
         except _json.JSONDecodeError as e:
-            return HttpResponse(
-                f"<h2>Preview</h2><p>Invalid JSON: {escape(str(e))}</p>", status=400)
+            return _problems([f"Invalid JSON: {e}"], status=400)
 
         definition = {
             "key": "__preview__",
             "title": request.POST.get("title") or "Untitled report (preview)",
+            "description": request.POST.get("description") or "",
+            "category": request.POST.get("category") or "Custom",
             "sections": sections,
             "filters": filters,
+            "page_settings": page_settings if isinstance(page_settings, dict) else {},
         }
         problems = validate_definition(definition)
         if problems:
-            items = "".join(f"<li>{escape(p)}</li>" for p in problems)
-            return HttpResponse(
-                "<h2>This report can't be previewed yet</h2>"
-                f"<ul>{items}</ul>"
-                "<p>Fix these in the builder tab and press Preview again.</p>")
+            return _problems(problems)
 
-        report = compile_definition(definition)
-        rendered = report.render(request)     # same permission/context pipeline
+        # the preview period comes from the builder's period picker; the
+        # engine reads the period from the query string, so put it there
+        q = QueryDict(mutable=True)
+        for name in ("start", "end", "period"):
+            v = request.POST.get("preview_" + name)
+            if v:
+                q[name] = v
+        request.GET = q
+
+        try:
+            report = compile_definition(definition)
+            rendered = report.render(request)     # same permission/context pipeline
+        except DefinitionError as e:
+            return _problems([str(e)])
         helper = EngineReportView()
         helper.request = request
         context = {
@@ -491,6 +584,7 @@ class DesignerPreviewView(TreasurerRequiredMixin, View):
             "chart_json": helper._chart_json(rendered),
             "is_favourite": False,
             "preview_mode": True,     # template hides filters/exports/AI links
+            "embed": embed,
             **helper._grouped_context(rendered),
         }
         return render(request, "reports/engine_report.html", context)
