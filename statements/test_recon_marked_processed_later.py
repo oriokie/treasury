@@ -129,3 +129,13 @@ class NovemberCreditsMarkedInDecember(TestCase):
         self.assertIsNone(moved)
         self.assertEqual(rec.book_balance, Decimal("13000"))
         self.assertEqual(self._pending(rec), Decimal("700"))
+
+    def test_a_typed_book_balance_survives_creation_even_when_it_matches(self):
+        """A treasurer's typed book balance that happens to equal the ledger
+        plus the pending line must not be replaced as the sheet is created."""
+        self._mark_and_receipt_in_december()
+        rec = start_reconciliation(statement_date=NOV30, bank_balance=self.bank,
+                                   book_balance=Decimal("13000"), user=self.user)
+        rec.refresh_from_db()
+        self.assertEqual(self._pending(rec), Decimal("3000"))
+        self.assertEqual(rec.book_balance, Decimal("13000"))

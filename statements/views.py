@@ -292,7 +292,9 @@ def start_reconciliation(*, statement_date, bank_balance, user,
         rec = BankReconciliation.objects.create(
             statement_date=statement_date, bank_balance=bank_balance,
             book_balance=book_balance, notes=notes, created_by=user)
-    _sync_managed_recon_items(rec)
+    # creating=True: the book balance on a brand-new sheet is the one just
+    # read or typed, so no suspense line can have "moved out of" it yet.
+    _sync_managed_recon_items(rec, creating=True)
     return rec
 
 
@@ -383,7 +385,7 @@ class ReconciliationDeleteView(TreasurerRequiredMixin, View):
 PENDING_RECEIPTS_ITEM = "Receipts pending allocation (banked, not yet in a fund)"
 
 
-def _sync_managed_recon_items(rec):
+def _sync_managed_recon_items(rec, creating=False):
     """Keep the auto-managed reconciling items in step with their current values:
     the petty-cash float, outstanding bank-funded staff advances (both cash that
     has left the bank but the cash book still holds — they ADD back), and
@@ -397,10 +399,10 @@ def _sync_managed_recon_items(rec):
     nothing on screen to show for it is how this went wrong in the first place.
     """
     with reconciliation_basis(rec.statement_date):
-        return _sync_managed_recon_items_inner(rec)
+        return _sync_managed_recon_items_inner(rec, creating=creating)
 
 
-def _sync_managed_recon_items_inner(rec):
+def _sync_managed_recon_items_inner(rec, creating=False):
     from decimal import Decimal
     from cashbook.views import (_petty_balance_asof, outstanding_bank_advances_total,
                                 outstanding_petty_advances_total,
@@ -504,10 +506,11 @@ def _sync_managed_recon_items_inner(rec):
         elif existing and getattr(existing, "auto", False):
             existing.delete()
     return _refresh_book_for_moved_suspense(rec, suspense_before,
-                                            _suspense_on_the_sheet())
+                                            _suspense_on_the_sheet(),
+                                            creating=creating)
 
 
-def _refresh_book_for_moved_suspense(rec, before, after):
+def _refresh_book_for_moved_suspense(rec, before, after, creating=False):
     """Move the stored cash-book balance whenever this sync moved the suspense
     line, because the two are one figure cut in half.
 
@@ -555,7 +558,9 @@ def _refresh_book_for_moved_suspense(rec, before, after):
     after = Decimal(0) if after is None else after   # deleted == nothing pending
     if before is not None and after == before:
         return None
-    if before is None and not after:
+    if before is None and (creating or not after):
+        # Nothing on the sheet yet, or the sheet is being created this moment
+        # (its book balance was just read or typed, so nothing has left it).
         return None
     if rec.book_balance is None:
         # No book balance at all means there is no cash-book half to keep in
