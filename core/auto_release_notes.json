@@ -69,6 +69,7 @@
   "3.56.56": "Automated patch release covering: Designer review fixes: chart figures in CSV/Excel, readable % and count cells, settings-only drafts kept; Designer: keep the builder bar below the app's top bar; print orientation helper on the view class; Report designer: build your own KPI cards, tables and charts, with a live preview.",
   "3.56.57": "Automated patch release: Settings \u2192 Setup pages: grouped link tiles with icons and descriptions.",
   "3.56.58": "Automated patch release covering: Backups review fixes: check archive before restoring, keep tax PINs, keep formula-like text inert; Backups: full backup includes uploaded files; Excel export covers every table.",
+  "3.56.59": "Automated patch release covering: Pending remittance covers its remittance window; Word signing block keeps the names; Reconciliation: keep a typed book balance on creation even when it matches ledger plus suspense; Envelope summary: pending remittance picks set the period, funds largest first, landscape signed PDF; Reconciliation: same November figures on 30 Nov or 10 Dec; new sheet opens on today.",
   "3.56.6": "Automated patch release covering: Add migration for SiteConfig codes-page help text; Keep codes-page phones permanently masked and show group numbers.",
   "3.56.7": "Automated patch release: Show codes-page groups from stamped gifts and ship the 16:9 live board.",
   "3.56.8": "Automated patch release: Scale the live board and add review-queue inquiry SMS.",

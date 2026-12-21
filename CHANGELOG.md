@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.59
+
+Automated patch release covering: Pending remittance covers its remittance window; Word signing block keeps the names; Reconciliation: keep a typed book balance on creation even when it matches ledger plus suspense; Envelope summary: pending remittance picks set the period, funds largest first, landscape signed PDF; Reconciliation: same November figures on 30 Nov or 10 Dec; new sheet opens on today.
+
 ## 3.56.58
 
 Automated patch release covering: Backups review fixes: check archive before restoring, keep tax PINs, keep formula-like text inert; Backups: full backup includes uploaded files; Excel export covers every table.
