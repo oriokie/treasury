@@ -65,6 +65,7 @@
   "3.56.52": "Automated patch release: Move remaining reports/urls.py reports onto the Generic Report Engine.",
   "3.56.53": "Automated patch release covering: Fix three review findings: pay-only right, trust budgets, profile copy names; Enforce every right and improve the profiles page; Rebuild the reports menu and sidebar from one catalogue; Retire the legacy report pages that moved to the report registry; Ask again when a report's chosen fund, group or member no longer exists.",
   "3.56.54": "Automated patch release covering: Test that printing hides the app's chrome; Polish: admin auto columns, profiles report pills, assistant input; Report PDF and print: laid out like a printed statement; Assistant: answers follow your rights; clearer, more usable chat; Admin: branded, every model reachable, security records read-only; Profiles & rights: report access per profile, and a reports matrix; Users page: access overview, account health filters, CSV, quick suspend.",
+  "3.56.55": "Automated patch release covering: Row \u22ee menu: place it against its real containing block, not the viewport; Float the row \u22ee menu above its table so the last rows aren't cut off.",
   "3.56.6": "Automated patch release covering: Add migration for SiteConfig codes-page help text; Keep codes-page phones permanently masked and show group numbers.",
   "3.56.7": "Automated patch release: Show codes-page groups from stamped gifts and ship the 16:9 live board.",
   "3.56.8": "Automated patch release: Scale the live board and add review-queue inquiry SMS.",
