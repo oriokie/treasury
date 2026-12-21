@@ -1480,7 +1480,7 @@ class TelegramSetPinView(ReadAccessMixin, View):
 
 
 class BackupView(TreasurerRequiredMixin, View):
-    """Download a full database backup (restorable snapshot)."""
+    """Download the full backup: database + uploaded files, as one .zip."""
     right = "download_backup"
     def get(self, request):
         from core.services.backup import database_backup_response
@@ -1663,11 +1663,13 @@ def error_403(request, exception=None):
 class OffsiteBackupNowView(TreasurerRequiredMixin, View):
     """Generate a backup now and upload it to the configured off-site storage."""
     def post(self, request):
-        from core.services.backup import database_backup_bytes, upload_offsite
+        from core.services.backup import full_backup_bytes, upload_offsite
         from core.fields import encrypt
         import base64
         try:
-            filename, data = database_backup_bytes()
+            # The full backup — database and uploaded files — since off-site
+            # storage is exactly where the documents need a second copy.
+            filename, data = full_backup_bytes()
         except RuntimeError as e:
             messages.error(request, f"Backup failed: {e}")
             return redirect("settings")

@@ -1,15 +1,20 @@
 """Backup and full-data export.
 
-* database_backup(): the raw SQLite file, for a complete restorable snapshot.
-* full_excel_export(): every operational table in one multi-sheet workbook,
-  for analysis or off-system archival. Both are admin/treasurer-only and stream
-  to the browser; nothing is written to disk on the server.
+* full_backup_archive(): the full backup — one .zip with the database
+  (.sqlite3 snapshot or .sql dump) and every uploaded file; restorable through
+  database_restore(), which also still takes a bare .sqlite3 / .sql file.
+* full_excel_export_response(): the report sheets plus a sheet for every table
+  the app keeps, for analysis or off-system archival (not restorable).
+Both are treasurer-only downloads; temporary files are removed once served.
 """
 import datetime as _dt
+import logging
 from decimal import Decimal
 
 from django.conf import settings
 from django.http import FileResponse, HttpResponse
+
+logger = logging.getLogger(__name__)
 
 
 def _mysql_host(db):
@@ -69,8 +74,7 @@ def database_backup_bytes():
         if db_path is None or str(db_path).startswith("file:") \
                 or not os.path.exists(db_path):
             raise RuntimeError("No on-disk database to back up.")
-        with open(db_path, "rb") as fh:
-            return f"treasury-backup-{stamp}.sqlite3", fh.read()
+        return f"treasury-backup-{stamp}.sqlite3", _sqlite_snapshot(db_path)
 
     defaults_file = None
     if engine.endswith("mysql"):
@@ -108,28 +112,203 @@ def database_backup_bytes():
     return f"treasury-backup-{stamp}.{ext}", proc.stdout
 
 
-def database_backup_response():
-    """Download a database backup, appropriate to the engine in use:
+def _sqlite_snapshot(db_path):
+    """A consistent copy of a live SQLite database, as bytes.
 
-    * SQLite   → the raw .sqlite3 file (a complete, restorable snapshot).
-    * MySQL    → a .sql dump via mysqldump.
-    * Postgres → a .sql dump via pg_dump.
+    Reading the file straight off disk can catch it half-way through a write,
+    and misses anything still sitting in a -wal journal. SQLite's own backup
+    API copies a single consistent state, page by page, while the app keeps
+    running.
+    """
+    import os
+    import sqlite3
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".sqlite3")
+    os.close(fd)
+    try:
+        src = sqlite3.connect(os.fspath(db_path))
+        dst = sqlite3.connect(tmp)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        with open(tmp, "rb") as fh:
+            return fh.read()
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+FULL_BACKUP_FORMAT = "treasury-full-backup"
+FULL_BACKUP_VERSION = 1
+
+
+def _media_files():
+    """(absolute path, path inside media/) for every uploaded file on disk:
+    expense receipts, payment slips, statements, asset and loan documents,
+    vendor documents, benevolent case papers, avatars."""
+    import os
+    root = getattr(settings, "MEDIA_ROOT", None)
+    if not root or not os.path.isdir(root):
+        return []
+    root = os.fspath(root)
+    out = []
+    for folder, _dirs, files in os.walk(root):
+        for name in files:
+            full = os.path.join(folder, name)
+            if os.path.islink(full):
+                continue
+            rel = os.path.relpath(full, root).replace(os.sep, "/")
+            out.append((full, rel))
+    out.sort(key=lambda x: x[1])
+    return out
+
+
+def _table_counts():
+    from django.apps import apps
+    counts = {}
+    for model in apps.get_models():
+        if model.__name__.startswith("Historical") or model._meta.proxy:
+            continue
+        try:
+            counts[model._meta.label] = model._base_manager.count()
+        except Exception:  # noqa: BLE001
+            pass
+    return counts
+
+
+def full_backup_archive(include_files=True):
+    """The full backup: one .zip holding everything needed to bring the system
+    back — the database and every uploaded file.
+
+    The download used to be the database alone. That restores every figure,
+    but not the documents behind them: the scanned receipts on expenses, the
+    payment slips, imported statements, asset, loan and vendor papers, the
+    benevolent case attachments. The database only remembers their names, so
+    a server lost and rebuilt from that backup came back with every
+    attachment link broken.
+
+    Layout:
+        manifest.json         what this is, when, which app version, row
+                              counts per table, how many files
+        database/<file>       the .sqlite3 snapshot or .sql dump
+        media/<path>          uploaded files, at their original paths
+        README.txt            how to restore it
+
+    Returns (filename, path to a temporary file); the caller deletes it.
+    Raises RuntimeError like database_backup_bytes().
+    """
+    import json
+    import os
+    import tempfile
+    import zipfile
+    from core.version import get_version
+
+    db_name, db_data = database_backup_bytes()
+    stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    files = _media_files() if include_files else []
+
+    fd, tmp = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
+    total_bytes = 0
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            zf.writestr(f"database/{db_name}", db_data)
+            written = 0
+            for full, rel in files:
+                try:
+                    zf.write(full, f"media/{rel}")
+                    total_bytes += os.path.getsize(full)
+                    written += 1
+                except OSError:
+                    logger.warning("Full backup: could not read %s", full)
+            manifest = {
+                "format": FULL_BACKUP_FORMAT,
+                "format_version": FULL_BACKUP_VERSION,
+                "created_at": _dt.datetime.now().isoformat(timespec="seconds"),
+                "app_version": get_version(),
+                "database": {
+                    "engine": settings.DATABASES["default"]["ENGINE"].rsplit(".", 1)[-1],
+                    "file": f"database/{db_name}",
+                    "bytes": len(db_data),
+                },
+                "files": {"included": include_files, "count": written,
+                          "bytes": total_bytes},
+                "tables": _table_counts(),
+            }
+            zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+            zf.writestr("README.txt", _FULL_BACKUP_README.format(
+                created=manifest["created_at"], version=manifest["app_version"],
+                db=db_name, count=written))
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return f"treasury-full-backup-{stamp}.zip", tmp
+
+
+_FULL_BACKUP_README = """Treasury full backup
+====================
+
+Taken {created} on app version {version}.
+
+  database/{db}   the complete database
+  media/          {count} uploaded file(s): receipts, payment slips,
+                  statements, asset/loan/vendor documents, case papers
+
+To restore: Settings -> Setup -> Restore from backup, choose this .zip file
+and type RESTORE. The app keeps a safety copy of the current database first.
+The database and the files are restored together.
+
+Keep this file somewhere safe: it holds all of the church's financial records.
+"""
+
+
+def full_backup_bytes(include_files=True):
+    """(filename, bytes) of the full backup archive, for callers that need the
+    whole thing in hand (encryption for the nightly copy and off-site upload)."""
+    import os
+    filename, path = full_backup_archive(include_files=include_files)
+    try:
+        with open(path, "rb") as fh:
+            return filename, fh.read()
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def database_backup_response():
+    """Download the full backup: a .zip of the database (a .sqlite3 snapshot,
+    or a .sql dump from mysqldump / pg_dump) together with every uploaded file.
+    See full_backup_archive().
 
     For MySQL/Postgres the dump tool must be installed and on PATH (it is on a
     standard cPanel/WHM server). The Excel data export is always available as a
     fallback regardless of engine.
     """
+    import os
     try:
-        filename, data = database_backup_bytes()
+        filename, path = full_backup_archive()
     except RuntimeError as e:
         return HttpResponse(f"{e} The Excel data export is available as an "
                             f"alternative.", content_type="text/plain")
-    if filename.endswith(".sqlite3"):
-        import io
-        return FileResponse(io.BytesIO(data), as_attachment=True, filename=filename)
-    resp = HttpResponse(data, content_type="application/sql")
-    resp["Content-Disposition"] = f'attachment; filename="{filename}"'
-    return resp
+    fh = open(path, "rb")
+    # The temp file is unlinked straight away; the open handle keeps its data
+    # readable until the response has finished streaming it (POSIX). On a
+    # platform that refuses, it is left for the OS temp cleaner.
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    return FileResponse(fh, as_attachment=True, filename=filename,
+                        content_type="application/zip")
 
 
 def full_excel_export_response(year=None):
@@ -145,8 +324,11 @@ def full_excel_export_response(year=None):
       • Members, Transactions, Expenses, Departments, Reconciliations — raw tables
     Figures cover the current year to the download date unless `year` is given.
     """
+    import re
     import openpyxl
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.cell import WriteOnlyCell
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
     from giving.models import Transaction
     from cashbook.models import Expense
     from members.models import Member
@@ -160,14 +342,56 @@ def full_excel_export_response(year=None):
     end = today if today.year == y else _dt.date(y, 12, 31)
     cfg = SiteConfig.get()
 
-    wb = openpyxl.Workbook()
-    wb.remove(wb.active)
+    # Write-only: rows stream to disk instead of living in memory as cell
+    # objects. The workbook now carries every table the app keeps, and on a
+    # church with years of M-Pesa receipts that is millions of cells — more
+    # than a shared-hosting worker can hold the ordinary way.
+    wb = openpyxl.Workbook(write_only=True)
 
     HEAD_FILL = PatternFill("solid", fgColor="1F5F4F")
     HEAD_FONT = Font(bold=True, color="FFFFFF")
     TITLE_FONT = Font(bold=True, size=14, color="1F5F4F")
     TOTAL_FONT = Font(bold=True)
-    money_cols_cache = {}
+    NOTE_FONT = Font(italic=True, size=9, color="666666")
+    LINK_FONT = Font(color="0563C1", underline="single")
+    MONEY = "#,##0.00"
+
+    # The first sheet, filled in last: a list of every sheet with what it
+    # holds and how many rows, linked, so a 150-sheet workbook can be found
+    # around in.
+    contents_ws = wb.create_sheet("Contents")
+    contents = []   # (sheet name, section, description, rows)
+    used_names = {"contents"}
+    section = ["Reports"]
+
+    def _name(name):
+        base = re.sub(r"[\\/*?:\[\]]", "-", name)[:31]
+        cand, n = base, 2
+        while cand.lower() in used_names:
+            suffix = f" ({n})"
+            cand = base[:31 - len(suffix)] + suffix
+            n += 1
+        used_names.add(cand.lower())
+        return cand
+
+    def _cell(ws, value, font=None, fill=None, fmt=None):
+        c = WriteOnlyCell(ws, value=value)
+        if font:
+            c.font = font
+        if fill:
+            c.fill = fill
+        if fmt:
+            c.number_format = fmt
+        return c
+
+    def _text(ws, value):
+        """Text that starts with "=" kept as text. openpyxl would otherwise
+        write it as a formula, so a member's portal message or a statement
+        narration could be evaluated (or pull in an external link) when the
+        workbook is opened."""
+        c = WriteOnlyCell(ws, value=value)
+        c.data_type = "s"
+        return c
 
     def _creators(model):
         """Audit-only map pk -> username of whoever first created the row, read
@@ -181,45 +405,58 @@ def full_excel_export_response(year=None):
         except Exception:
             return {}
 
-    def _sheet(name, header, rows, title=None, money_cols=(), total_row=None):
-        ws = wb.create_sheet(name[:31])
-        r = 1
+    def _sheet(name, header, rows, title=None, money_cols=(), total_row=None,
+               description=None, sample=None):
+        """One sheet. `rows` may be a list or a generator; widths are judged
+        from `sample` (or the first rows of a list) because a write-only sheet
+        must have its columns set before the first row goes in."""
+        ws = wb.create_sheet(_name(name))
+        if sample is None:
+            sample = rows[:60] if isinstance(rows, list) else []
+        for ci, h in enumerate(header, 1):
+            width = max([len(str(h)) + 2, 10]
+                        + [len(str(r[ci - 1] if ci - 1 < len(r) else "")) + 2
+                           for r in sample])
+            ws.column_dimensions[get_column_letter(ci)].width = min(width, 48)
+        hr = 4 if title else 1
+        ws.freeze_panes = f"A{hr + 1}"
         if title:
-            ws.cell(row=r, column=1, value=title).font = TITLE_FONT
-            r += 1
-            ws.cell(row=r, column=1,
-                    value=f"{cfg.church_name} · as at {today:%d %b %Y}").font = \
-                Font(italic=True, size=9, color="666666")
-            r += 2
-        hr = r
-        for ci, h in enumerate(header, 1):
-            c = ws.cell(row=hr, column=ci, value=h)
-            c.fill = HEAD_FILL
-            c.font = HEAD_FONT
-        r += 1
+            ws.append([_cell(ws, title, TITLE_FONT)])
+            ws.append([_cell(ws, f"{cfg.church_name} · as at {today:%d %b %Y}",
+                             NOTE_FONT)])
+            ws.append([])
+        ws.append([_cell(ws, h, HEAD_FONT, HEAD_FILL) for h in header])
+        money = set(money_cols)
+        count = 0
         for row in rows:
-            for ci, val in enumerate(row, 1):
-                ws.cell(row=r, column=ci, value=val)
-            r += 1
+            ws.append([_cell(ws, v, fmt=MONEY)
+                       if ci in money and isinstance(v, (int, float))
+                       and not isinstance(v, bool)
+                       else _text(ws, v) if isinstance(v, str) and v[:1] == "="
+                       else v
+                       for ci, v in enumerate(row, 1)])
+            count += 1
         if total_row:
-            for ci, val in enumerate(total_row, 1):
-                c = ws.cell(row=r, column=ci, value=val)
-                c.font = TOTAL_FONT
-            r += 1
-        # number format on money columns
-        for ci in money_cols:
-            for rr in range(hr + 1, r):
-                cell = ws.cell(row=rr, column=ci)
-                if isinstance(cell.value, (int, float)):
-                    cell.number_format = "#,##0.00"
-        # widths + frozen header
-        for ci, h in enumerate(header, 1):
-            width = max(len(str(h)) + 2,
-                        *(len(str(ws.cell(row=rr, column=ci).value or "")) + 2
-                          for rr in range(hr + 1, min(r, hr + 60))), 10)
-            ws.column_dimensions[openpyxl.utils.get_column_letter(ci)].width = min(width, 48)
-        ws.freeze_panes = ws.cell(row=hr + 1, column=1)
+            ws.append([_cell(ws, v, TOTAL_FONT,
+                             fmt=MONEY if ci in money and isinstance(v, (int, float))
+                             else None)
+                       for ci, v in enumerate(total_row, 1)])
+        contents.append((ws.title, section[0], description or title or name, count))
         return ws
+
+    def _optional(label, build):
+        """Run one sheet builder. A sheet that cannot be built is logged and
+        named on the Contents sheet, never silently dropped: a backup that
+        leaves something out without saying so is how the Pledges sheet went
+        missing from every export for months."""
+        try:
+            build()
+        except Exception:  # noqa: BLE001
+            logger.exception("Data export: could not build the %s sheet", label)
+            contents.append(("", section[0],
+                             f"{label} — could not be exported (see the server "
+                             f"log); the same records are in the data tables "
+                             f"below and in the full backup.", None))
 
     # ---- Fund Balances (the master accounting picture) --------------------
     rows = balances.department_summary(start, end)
@@ -362,7 +599,7 @@ def full_excel_export_response(year=None):
                 "department", "recorded_by").order_by("date")],
            money_cols=(5,))
 
-    try:
+    def _build():
         from statements.models import BankReconciliation
         _rcre = _creators(BankReconciliation)
         _sheet("Reconciliations",
@@ -373,11 +610,10 @@ def full_excel_export_response(year=None):
                  "Y" if r.is_reconciled else "", _rcre.get(r.id, "")]
                 for r in BankReconciliation.objects.order_by("statement_date")],
                money_cols=(3, 4, 5))
-    except Exception:
-        pass
+    _optional("Reconciliations", _build)
 
     # ---- Payment instruments (cheques / EFT / RTGS / M-Pesa) --------------
-    try:
+    def _build():
         from cashbook.models import PaymentInstrument
         _sheet("Payments",
                ["ID", "Method", "Number / ref", "Payee", "Amount", "Bank account",
@@ -393,11 +629,10 @@ def full_excel_export_response(year=None):
                 for p in PaymentInstrument.objects.select_related(
                     "bank_account").order_by("date_issued", "id")],
                title="Payment register", money_cols=(5,))
-    except Exception:
-        pass
+    _optional("Payments", _build)
 
     # ---- Staff advances ---------------------------------------------------
-    try:
+    def _build():
         from cashbook.models import StaffAdvance
         _sheet("Staff Advances",
                ["ID", "Staff", "Fund", "Amount", "Date issued", "Method",
@@ -411,11 +646,10 @@ def full_excel_export_response(year=None):
                 for a in StaffAdvance.objects.select_related(
                     "department", "issued_by").order_by("date_issued", "id")],
                title="Staff advances", money_cols=(4,))
-    except Exception:
-        pass
+    _optional("Staff Advances", _build)
 
     # ---- Remittance batches ----------------------------------------------
-    try:
+    def _build():
         from cashbook.models import RemittanceBatch
         _sheet("Remittances",
                ["Batch", "Date", "Period start", "Period end", "Amount",
@@ -429,11 +663,10 @@ def full_excel_export_response(year=None):
                 for b in RemittanceBatch.objects.select_related(
                     "created_by", "payment").order_by("-created_at")],
                title="Conference remittance batches", money_cols=(5,))
-    except Exception:
-        pass
+    _optional("Remittances", _build)
 
     # ---- Fund transfers ---------------------------------------------------
-    try:
+    def _build():
         from cashbook.models import FundTransfer
         _sheet("Fund Transfers",
                ["ID", "Date", "From fund", "To fund", "Amount", "Reason",
@@ -447,11 +680,10 @@ def full_excel_export_response(year=None):
                 for t3 in FundTransfer.objects.select_related(
                     "source", "destination", "recorded_by").order_by("date")],
                title="Inter-fund transfers", money_cols=(5,))
-    except Exception:
-        pass
+    _optional("Fund Transfers", _build)
 
     # ---- Payables & accruals ---------------------------------------------
-    try:
+    def _build():
         from cashbook.models import Payable, Accrual
         _sheet("Payables",
                ["ID", "Vendor", "Fund", "Description", "Amount", "Due date",
@@ -463,49 +695,51 @@ def full_excel_export_response(year=None):
                 for p in Payable.objects.select_related("department").order_by("due_date")],
                title="Payables (money owed)", money_cols=(5,))
         _sheet("Accruals",
-               ["ID", "Fund", "Description", "Amount", "Period", "Settled"],
+               ["ID", "Fund", "Description", "Amount", "Date", "Settled"],
                [[a.id, a.department.name if a.department_id else "",
                  a.description or "", float(a.amount),
-                 a.period.isoformat() if getattr(a, "period", None) else "",
+                 a.date.isoformat() if a.date else "",
                  "Y" if a.settled else ""]
                 for a in Accrual.objects.select_related("department").order_by("id")],
                title="Accruals", money_cols=(4,))
-    except Exception:
-        pass
+    _optional("Payables", _build)
 
     # ---- Pledges ----------------------------------------------------------
-    try:
+    def _build():
         from pledges.models import Pledge
+        # This sheet read `pl.pledger_name`, which Pledge has never had, so it
+        # raised on the first row and the old blanket `except: pass` dropped
+        # it from every export without a word.
         _sheet("Pledges",
-               ["ID", "Member / pledger", "Campaign", "Amount pledged",
-                "Fulfilled", "Balance", "Status"],
-               [[pl.id, pl.member.name if pl.member_id else (pl.pledger_name or ""),
-                 pl.campaign.name if getattr(pl, "campaign_id", None) else "",
-                 float(pl.amount), float(getattr(pl, "fulfilled_amount", 0) or 0),
-                 float(pl.amount - (getattr(pl, "fulfilled_amount", 0) or 0)),
-                 getattr(pl, "status", "")]
-                for pl in Pledge.objects.select_related("member").order_by("id")],
+               ["ID", "Member", "Campaign", "Amount pledged", "Paid",
+                "Outstanding", "Status", "Frequency", "Start", "End", "Note"],
+               [[pl.id, pl.member.name if pl.member_id else "",
+                 pl.campaign.name if pl.campaign_id else "",
+                 float(pl.amount), float(pl.paid or 0), float(pl.outstanding or 0),
+                 pl.get_status_display(), pl.get_frequency_display(),
+                 pl.start_date.isoformat() if pl.start_date else "",
+                 pl.end_date.isoformat() if pl.end_date else "", pl.note or ""]
+                for pl in Pledge.objects.select_related("member", "campaign")
+                .order_by("id")],
                title="Pledges", money_cols=(4, 5, 6))
-    except Exception:
-        pass
+    _optional("Pledges", _build)
 
     # ---- Fixed assets -----------------------------------------------------
-    try:
+    def _build():
         from assets.models import FixedAsset
         _sheet("Fixed Assets",
                ["ID", "Name", "Category", "Acquired", "Cost",
                 "Net book value", "Disposed"],
                [[a.id, a.name, getattr(a, "category", "") or "",
-                 a.acquired_date.isoformat() if getattr(a, "acquired_date", None) else "",
+                 a.acquired_on.isoformat() if a.acquired_on else "",
                  float(getattr(a, "cost", 0) or 0),
                  float(a.net_book_value(today)), "Y" if a.disposed else ""]
                 for a in FixedAsset.objects.order_by("name")],
                title="Fixed assets register", money_cols=(5, 6))
-    except Exception:
-        pass
+    _optional("Fixed Assets", _build)
 
     # ---- Petty cash top-ups ----------------------------------------------
-    try:
+    def _build():
         from cashbook.models import PettyCashTopUp
         _sheet("Petty Cash Top-ups",
                ["ID", "Date", "Amount", "Note", "Recorded by"],
@@ -515,11 +749,10 @@ def full_excel_export_response(year=None):
                 for t4 in PettyCashTopUp.objects.select_related(
                     "recorded_by").order_by("date")],
                title="Petty cash top-ups", money_cols=(3,))
-    except Exception:
-        pass
+    _optional("Petty Cash Top-ups", _build)
 
     # ---- Petty cash deposited to bank (float → bank) ---------------------
-    try:
+    def _build():
         from cashbook.models import PettyCashBankDeposit
         _sheet("Petty Cash Bank Deposits",
                ["ID", "Date", "Amount", "Note", "Bank txn", "Recorded by"],
@@ -530,8 +763,7 @@ def full_excel_export_response(year=None):
                 for d in PettyCashBankDeposit.objects.select_related(
                     "recorded_by").order_by("date")],
                title="Petty cash deposited to bank", money_cols=(3,))
-    except Exception:
-        pass
+    _optional("Petty Cash Bank Deposits", _build)
 
     # ---- Benevolent scheme -------------------------------------------------
     # The benevolent module holds the church's welfare obligations — who is
@@ -539,7 +771,7 @@ def full_excel_export_response(year=None):
     # paid out. A data export that omits it is not a copy of the church's
     # records, and it is the part least reconstructible from the bank statement:
     # a levy is just an amount until you know which case it settled.
-    try:
+    def _build():
         from benevolent.models import (BenevolentCase, BenevolentContribution,
                                        BenevolentScheme, SchemeDependant,
                                        SchemeMembership)
@@ -611,15 +843,14 @@ def full_excel_export_response(year=None):
                                 "transaction")
                 .order_by("-id")[:20000]],
                title="Benevolent contributions", money_cols=(7,))
-    except Exception:
-        pass
+    _optional("Benevolent scheme", _build)
 
     # ---- Envelopes, one sheet per month, as the counting schedule ----------
     # Laid out the way the envelope sheet is worked on and downloaded: a row per
     # contributor, a column per fund, a total down each. A flat list of lines
     # would hold the same numbers but could not be checked against the paper it
     # came from, which is the only reason anybody opens this.
-    try:
+    def _build():
         from envelopes.models import Envelope
         from collections import OrderedDict
         envs = list(Envelope.objects
@@ -660,14 +891,59 @@ def full_excel_export_response(year=None):
                    money_cols=tuple(range(7, 7 + len(funds) + 1)),
                    total_row=["", "", "Total", "", "", ""]
                              + [totals[f] for f in funds] + [grand])
-    except Exception:
-        pass
+    _optional("Envelopes", _build)
 
+    # ---- Every table, as stored ------------------------------------------
+    # The sheets above are the treasurer's views of the books. These are the
+    # books themselves: one sheet per table the app keeps, every row, every
+    # field (secrets excepted), so nothing the app records is missing from
+    # this file — including features added after this was written.
+    from core.services import excel_tables
+    section[0] = "Data tables"
+    labels = excel_tables._Labels()
+    for model in excel_tables.exported_models():
+        app_name, plural = excel_tables.describe(model)
+
+        def _build(model=model, app_name=app_name, plural=plural):
+            header, money, rows = excel_tables.table_rows(model, labels)
+            _sheet(f"Data · {plural}", header, rows, money_cols=money,
+                   description=f"{app_name} · {plural}",
+                   sample=[])
+        _optional(f"{app_name} · {plural}", _build)
+
+    # ---- Contents (first sheet) --------------------------------------------
+    from core.version import get_version
+    ws = contents_ws
+    for col, width in (("A", 34), ("B", 14), ("C", 70), ("D", 10)):
+        ws.column_dimensions[col].width = width
+    ws.freeze_panes = "A6"
+    ws.append([_cell(ws, "Treasury data export", TITLE_FONT)])
+    ws.append([_cell(ws, f"{cfg.church_name} · generated {today:%d %b %Y} · "
+                         f"app version {get_version()} · report figures cover "
+                         f"{start:%d %b %Y} to {end:%d %b %Y}", NOTE_FONT)])
+    ws.append([_cell(ws, "Report sheets come first, then a sheet for every table "
+                         "the app keeps (named “Data · …”). Passwords, API keys and "
+                         "other secrets are left out. This file is for reading "
+                         "and archiving; to restore the system use the full "
+                         "backup.", NOTE_FONT)])
+    ws.append([])
+    ws.append([_cell(ws, h, HEAD_FONT, HEAD_FILL)
+               for h in ("Sheet", "Section", "What it holds", "Rows")])
+    for name, sec, desc, count in contents:
+        first = _cell(ws, name or "—")
+        if name:
+            first.hyperlink = f"#'{name}'!A1"
+            first.font = LINK_FONT
+        ws.append([first, sec, desc, count])
+
+    import io
+    buf = io.BytesIO()
+    wb.save(buf)
     stamp = today.strftime("%Y%m%d")
     resp = HttpResponse(
+        buf.getvalue(),
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp["Content-Disposition"] = f'attachment; filename="treasury-data-{stamp}.xlsx"'
-    wb.save(resp)
     return resp
 
 
@@ -692,9 +968,10 @@ def _looks_like_sqlite(path):
     if head != SQLITE_MAGIC:
         return False, (
             "That file is not a SQLite database, so it has not been restored "
-            "and your data is untouched. A backup of this system downloads as "
-            "a .sqlite3 file — check you are uploading that rather than a "
-            "spreadsheet export or a dump from a different kind of database.")
+            "and your data is untouched. A full backup of this system "
+            "downloads as a .zip file (older backups as .sqlite3) — check you "
+            "are uploading that rather than a spreadsheet export or a dump "
+            "from a different kind of database.")
     if os.path.getsize(path) < 4096:
         return False, ("That file is a SQLite database but far too small to be "
                        "this system's — nothing has been restored.")
@@ -722,6 +999,9 @@ def _looks_like_sql_dump(path):
 def database_restore(uploaded_file):
     """Restore the database from an uploaded backup. Returns (ok, message).
 
+    Accepts the full backup .zip (database + uploaded files) as well as a bare
+    .sqlite3 snapshot or .sql dump from before the full backup existed.
+
     SAFETY: takes a fresh backup of the CURRENT database first (so a bad restore
     is itself reversible), then loads the uploaded file. SQLite restores by
     replacing the file; MySQL/Postgres restore by piping the SQL dump through the
@@ -729,6 +1009,7 @@ def database_restore(uploaded_file):
     explicit confirmation in the view.
     """
     import os
+    import shutil
     import subprocess
     import tempfile
     import datetime as _dt
@@ -742,10 +1023,144 @@ def database_restore(uploaded_file):
     # read upload to a temp file
     suffix = ".sqlite3" if engine.endswith("sqlite3") else ".sql"
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+    archive = None
     try:
         for chunk in uploaded_file.chunks():
             tmp.write(chunk)
         tmp.close()
+
+        # A full backup (.zip): take the database out of it and restore that
+        # through the same checks as a bare file; its uploaded files follow
+        # once the database is safely in.
+        archive = _open_full_backup(tmp.name)
+        if isinstance(archive, str):
+            return False, archive
+        if archive is not None:
+            # Read every member through its checksum before anything live is
+            # touched: a damaged archive must be refused whole, not discovered
+            # half-way through, after the database has already been replaced.
+            bad = archive["zip"].testzip()
+            if bad:
+                return False, (f"That backup archive is damaged ({bad} does not "
+                               f"read back correctly), so nothing has been "
+                               f"restored and your data is untouched.")
+            db_member = archive["database"]
+            with archive["zip"].open(db_member) as src, open(tmp.name + ".db", "wb") as out:
+                shutil.copyfileobj(src, out)
+            archive["db_path"] = tmp.name + ".db"
+            ok, message = _restore_database_file(archive["db_path"], engine, db,
+                                                 stamp, connection)
+            if not ok:
+                return False, message
+            restored, skipped = _restore_media(archive["zip"])
+            detail = f" {restored} uploaded file(s) restored."
+            if skipped:
+                detail += (f" {skipped} file(s) could not be written — see the "
+                           f"server log.")
+            return True, message + detail
+
+        return _restore_database_file(tmp.name, engine, db, stamp, connection)
+    except subprocess.TimeoutExpired:
+        return False, "Restore timed out."
+    except Exception as e:  # noqa: BLE001
+        return False, f"Restore failed: {e}"
+    finally:
+        if isinstance(archive, dict):
+            archive["zip"].close()
+            if archive.get("db_path"):
+                try:
+                    os.unlink(archive["db_path"])
+                except OSError:
+                    pass
+        try:
+            os.unlink(tmp.name)
+        except OSError:
+            pass
+
+
+def _open_full_backup(path):
+    """If `path` is a full-backup .zip, return {"zip", "database", "manifest"};
+    a message string if it is one but is unusable; None if it is not a zip of
+    ours at all (so the ordinary file checks give their usual answer)."""
+    import json
+    import zipfile
+    try:
+        with open(path, "rb") as fh:
+            if fh.read(4) != b"PK\x03\x04":
+                return None
+        zf = zipfile.ZipFile(path)
+    except (OSError, zipfile.BadZipFile):
+        return None
+    try:
+        manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+    except (KeyError, ValueError):
+        zf.close()
+        return None
+    if manifest.get("format") != FULL_BACKUP_FORMAT:
+        zf.close()
+        return None
+    if int(manifest.get("format_version") or 0) > FULL_BACKUP_VERSION:
+        zf.close()
+        return ("That backup was made by a newer version of the app than this "
+                "one. Update the app first, then restore it. Nothing has been "
+                "changed.")
+    member = (manifest.get("database") or {}).get("file") or ""
+    if not member.startswith("database/") or member not in zf.namelist():
+        zf.close()
+        return ("That backup archive has no database in it, so nothing has "
+                "been restored and your data is untouched.")
+    return {"zip": zf, "database": member, "manifest": manifest}
+
+
+def _restore_media(zf):
+    """Put the archive's uploaded files back under MEDIA_ROOT. Only entries
+    under media/ are considered, and none may land outside MEDIA_ROOT — a
+    crafted archive with ../ paths must not be able to write anywhere else
+    on the server. Existing files of the same name are replaced; files not in
+    the backup are left alone. Returns (restored, skipped)."""
+    import os
+    import shutil
+    root = getattr(settings, "MEDIA_ROOT", None)
+    if not root:
+        return 0, 0
+    root = os.path.realpath(os.fspath(root))
+    restored = skipped = 0
+    for info in zf.infolist():
+        name = info.filename
+        if info.is_dir() or not name.startswith("media/"):
+            continue
+        rel = name[len("media/"):]
+        dest = os.path.realpath(os.path.join(root, rel))
+        if not rel or os.path.isabs(rel) or not dest.startswith(root + os.sep):
+            logger.warning("Restore: refused archive path %r", name)
+            skipped += 1
+            continue
+        # Written beside the destination and swapped in, so a failure part-way
+        # leaves the existing file as it was rather than truncated.
+        part = dest + ".restore-part"
+        try:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with zf.open(info) as src, open(part, "wb") as out:
+                shutil.copyfileobj(src, out)
+            os.replace(part, dest)
+            restored += 1
+        except Exception:  # noqa: BLE001 — OSError, or a bad member
+            logger.exception("Restore: could not write %s", dest)
+            skipped += 1
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
+    return restored, skipped
+
+
+def _restore_database_file(path, engine, db, stamp, connection):
+    """Load one database file (.sqlite3 snapshot or .sql dump) over the live
+    database, after a safety copy. Returns (ok, message)."""
+    import os
+    import subprocess
+    tmp_name = path
+    try:
 
         if engine.endswith("sqlite3"):
             # `NAME` is whatever settings.py put there. Django's own template
@@ -757,7 +1172,7 @@ def database_restore(uploaded_file):
             # What was uploaded is checked before where it would go. Somebody
             # who has just picked the wrong file needs to be told that, and it
             # is true regardless of how this installation stores its data.
-            ok, why = _looks_like_sqlite(tmp.name)
+            ok, why = _looks_like_sqlite(tmp_name)
             if not ok:
                 return False, why
             path = os.fspath(db["NAME"]) if db["NAME"] is not None else ""
@@ -770,12 +1185,12 @@ def database_restore(uploaded_file):
             safety = f"{path}.pre-restore-{stamp}"
             shutil.copy2(path, safety)
             connection.close()
-            shutil.copy2(tmp.name, path)
+            shutil.copy2(tmp_name, path)
             return True, (f"Database restored from backup. The previous database "
                           f"was saved as {os.path.basename(safety)}.")
 
         if engine.endswith("mysql"):
-            ok, why = _looks_like_sql_dump(tmp.name)
+            ok, why = _looks_like_sql_dump(tmp_name)
             if not ok:
                 return False, why
             # safety dump of current state
@@ -790,7 +1205,7 @@ def database_restore(uploaded_file):
                                     db["NAME"]],
                                    stdout=out, env=env, timeout=300, check=True)
                 # load the uploaded dump
-                with open(tmp.name, "rb") as src:
+                with open(tmp_name, "rb") as src:
                     proc = subprocess.run([_mysql_tool("mariadb", "mysql"),
                                            f"--defaults-extra-file={defaults_file}",
                                            db["NAME"]],
@@ -809,7 +1224,7 @@ def database_restore(uploaded_file):
                           f"previous data was saved to {safety} on the server.")
 
         if engine.endswith("postgresql"):
-            ok, why = _looks_like_sql_dump(tmp.name)
+            ok, why = _looks_like_sql_dump(tmp_name)
             if not ok:
                 return False, why
             safety = f"/tmp/treasury-pre-restore-{stamp}.sql"
@@ -819,7 +1234,7 @@ def database_restore(uploaded_file):
             with open(safety, "wb") as out:
                 subprocess.run(["pg_dump", "-h", host, "-p", port, "-U", db["USER"],
                                 db["NAME"]], stdout=out, env=env, timeout=300, check=True)
-            with open(tmp.name, "rb") as src:
+            with open(tmp_name, "rb") as src:
                 proc = subprocess.run(["psql", "-h", host, "-p", port, "-U", db["USER"],
                                        db["NAME"]], stdin=src, env=env, timeout=600,
                                       capture_output=True)
@@ -831,13 +1246,6 @@ def database_restore(uploaded_file):
         return False, "Restore isn't supported for this database engine."
     except subprocess.TimeoutExpired:
         return False, "Restore timed out."
-    except Exception as e:  # noqa: BLE001
-        return False, f"Restore failed: {e}"
-    finally:
-        try:
-            os.unlink(tmp.name)
-        except OSError:
-            pass
 
 
 def upload_offsite(filename, data, cfg=None):
