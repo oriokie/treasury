@@ -234,6 +234,49 @@ def suggested_bank_balance(on):
     return best["balance"], note + "."
 
 
+#: How old the bank's latest balance may be and still set a new worksheet's
+#: date. Older than this it is not "recent": the worksheet opens on today and
+#: the note beside the balance says how stale the suggestion is.
+RECENT_BALANCE_DAYS = 31
+
+
+def default_statement_date(today=None):
+    """The date a new worksheet opens on, with the balance to suggest for it.
+    Returns ``(date, balance_or_None, note)``.
+
+    Today, when the bank has given a balance for today (the live feed usually
+    has). Otherwise the date of the bank's most recent balance, so the date and
+    the figure pre-filled beside it describe the same moment: a worksheet dated
+    today against a balance from last Thursday would be out by every movement
+    in between before the treasurer had touched it. With no balance on record
+    at all (or none in the last month), today, and the field is left for the
+    treasurer to check.
+    """
+    from django.utils import timezone
+    today = today or timezone.localdate()
+    balance, note = suggested_bank_balance(today)
+    if balance is None:
+        return today, None, note
+    from statements.services import register as register_svc
+    as_at = None
+    try:
+        for src in (register_svc.balance_asof(today),
+                    register_svc.live_balance_asof(today)):
+            if src.get("balance") is not None and src.get("as_at") is not None:
+                as_at = src["as_at"] if as_at is None else max(as_at, src["as_at"])
+    except Exception:  # noqa: BLE001 — a default must never break the form
+        from core.utils import log_exception as _lx
+        _lx("recon default date")
+        as_at = None
+    if as_at is None or as_at >= today or (today - as_at).days > RECENT_BALANCE_DAYS:
+        # Today's own balance, or nothing recent enough to stand in for it (the
+        # note then says how old the suggested figure is).
+        return today, balance, note
+    # The most recent balance is a few days old: open on its date instead.
+    balance, note = suggested_bank_balance(as_at)
+    return as_at, balance, note
+
+
 def start_reconciliation(*, statement_date, bank_balance, user,
                          book_balance=None, notes=""):
     """Create a reconciliation worksheet and populate its managed items.
@@ -258,18 +301,17 @@ class ReconciliationCreateView(DataEntryRequiredMixin, View):
 
     def get(self, request):
         import datetime as _dt
-        # Default to the end of last month: a reconciliation is nearly always
-        # being prepared for the month just closed, and the date drives the
-        # balance suggested below.
-        today = _dt.date.today()
-        default_date = today.replace(day=1) - _dt.timedelta(days=1)
         raw = request.GET.get("statement_date")
+        default_date = None
         if raw:
             try:
                 default_date = _dt.date.fromisoformat(raw)
             except ValueError:
                 pass
-        balance, note = suggested_bank_balance(default_date)
+        if default_date is None:
+            default_date, balance, note = default_statement_date()
+        else:
+            balance, note = suggested_bank_balance(default_date)
         form = BankReconciliationForm(initial={
             "statement_date": default_date,
             "bank_balance": balance,        # None leaves the field blank
@@ -490,7 +532,9 @@ def _refresh_book_for_moved_suspense(rec, before, after):
 
     Two deliberate silences:
 
-    * A line APPEARING for the first time (`before is None`) refreshes nothing.
+    * A line APPEARING for the first time (`before is None`) refreshes nothing —
+      unless the fresh book plus the new line equals the stored book exactly,
+      which is money the book held and has moved into suspense (see the code).
       That is the app learning of a credit it did not know about — a bank line
       imported late, say. The books never held that money, so the book side must
       not move; the sheet stops being out by it, which is the whole point of the
@@ -508,10 +552,10 @@ def _refresh_book_for_moved_suspense(rec, before, after):
     books for that date. The caller reports the new figure so that is visible
     rather than silent.
     """
-    if before is None:
-        return None
     after = Decimal(0) if after is None else after   # deleted == nothing pending
-    if after == before:
+    if before is not None and after == before:
+        return None
+    if before is None and not after:
         return None
     if rec.book_balance is None:
         # No book balance at all means there is no cash-book half to keep in
@@ -521,6 +565,15 @@ def _refresh_book_for_moved_suspense(rec, before, after):
         return None
     fresh = _ledger_bank_balance(rec.statement_date)
     if fresh == rec.book_balance:
+        return None
+    if before is None and fresh + after != rec.book_balance:
+        # A line appearing for the first time moves the book only when it is
+        # visibly the SAME money leaving the book: the fresh cash-book figure
+        # plus the new suspense line equals the stored figure to the cent. That
+        # is a credit the book held on the day and has since given up — marked
+        # processed later with its paper receipt dated after the statement
+        # date. Anything else (a late-imported credit, a typed balance) keeps
+        # the silence described above.
         return None
     rec.book_balance = fresh
     rec.save(update_fields=["book_balance"])

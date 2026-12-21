@@ -720,7 +720,11 @@ def receipted_after(as_of=None):
     Receipting a bank line BY HAND detaches it from every fund and marks it a
     memo, because the income and the fund move to an envelope — dated the Sabbath.
     So on Friday night that money is at the bank, in no fund, and (once the
-    Sabbath comes) excluded from the pending set as well. It would be counted
+    Sabbath comes) excluded from the pending set as well. The same holds for a
+    credit that HAD been given a fund on the day and was marked receipted by
+    hand later (bulk "mark processed" in December for November's credits, the
+    paper receipts dated December): marking takes it out of the fund for every
+    date, so the date's cash book no longer carries it either. It would be counted
     nowhere, and a Friday reconciliation would be short by exactly that amount.
 
     Only the row's OWN flag history is consulted, and only to answer "had this
@@ -802,8 +806,17 @@ def receipted_after(as_of=None):
         was = latest.get(tid)
         if was is None:
             continue          # no record that far back: do not invent one
+        # Not yet receipted on the day — whether it then sat in the review
+        # queue (no fund) or had already been given a fund. Both count: today
+        # the row is in no fund (the query above) and, for the memo route, its
+        # cash is zero, so for this date the money is in no fund at all. A
+        # credit auto-allocated in November and marked processed in December,
+        # with its paper receipt dated December, is the common case of the
+        # second kind: November's cash book carried it until the marking, and
+        # without this a November worksheet balanced on 30 November but was
+        # short by exactly that money when prepared again on 10 December.
         if (not was.manual_receipt and not was.processed_via_envelope
-                and was.department_id is None and not was.is_reversed):
+                and not was.is_reversed):
             total += t.amount
     return total
 
