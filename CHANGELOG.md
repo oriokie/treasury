@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.56
+
+Automated patch release covering: Designer review fixes: chart figures in CSV/Excel, readable % and count cells, settings-only drafts kept; Designer: keep the builder bar below the app's top bar; print orientation helper on the view class; Report designer: build your own KPI cards, tables and charts, with a live preview.
+
 ## 3.56.55
 
 Automated patch release covering: Row ⋮ menu: place it against its real containing block, not the viewport; Float the row ⋮ menu above its table so the last rows aren't cut off.
