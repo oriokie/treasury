@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Preview · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+{% if embed %}
+<style>
+.shell{display:block}
+.sidebar,.sidebar-scrim,.topbar,.breadcrumb,.fav-star,.flash-region,.skip-link{display:none!important}
+.content{padding:1rem 1.1rem;max-width:none;animation:none}
+</style>
+{% endif %}
+<div class="card ds-preview-problems">
+  <div class="hd">This report can't be previewed yet</div>
+  <div class="bd">
+    <ul class="u-mt-0">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    <p class="help">{% if embed %}Fix these in the editor and the preview refreshes on its own.{% else %}Fix these in the builder tab and press Preview again.{% endif %}</p>
+  </div>
+</div>
+{% endblock %}

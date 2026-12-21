@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load humanize %}
 {% block title %}Report designer · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -6,7 +6,7 @@
     <div>
       <div class="eyebrow">Report designer · {{ SITE_NAME }}</div>
       <h1>Designed reports</h1>
-      <div class="desc">Reports built by arranging components and writing your own headings and text — saved as data, rendered by the same engine as every other report.</div>
+      <div class="desc">Build your own reports: choose the figures, tables and charts you need, arrange them, and watch a live preview as you go. Designed reports export, print and schedule like every other report.</div>
     </div>
     <div class="mast-actions no-print">
       <a class="btn btn-sm" href="{% url 'designer_new' %}">+ New report</a>
@@ -16,25 +16,126 @@
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="card"><div class="bd">
+<section class="dl-templates u-mb" aria-labelledby="dl-start">
+  <div class="dl-section-h" id="dl-start">Start from a layout</div>
+  <div class="dl-template-row">
+    {% for t in templates %}
+    <a class="dl-template" href="{% url 'designer_new' %}?template={{ t.key }}" title="{{ t.description }}">
+      <span class="dl-template-ic" aria-hidden="true">{{ t.icon }}</span>
+      <span class="dl-template-txt"><b>{{ t.label }}</b><span>{{ t.description|truncatechars:72 }}</span></span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+
 {% if definitions %}
-<div class="table-wrap"><table class="ledger">
-<thead><tr><th scope="col">Title</th><th scope="col">Key</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col"></th></tr></thead>
-<tbody>{% for d in definitions %}<tr>
-  <td><a class="link" href="{% url 'designer_edit' d.key %}"><strong>{{ d.title }}</strong></a></td>
-  <td class="mono u-xs">{{ d.key }}</td>
-  <td>{{ d.category }}</td>
-  <td>{% if d.enabled %}<span class="pill">live</span>{% else %}<span class="pill pill-grey">disabled</span>{% endif %}</td>
-  <td class="mono">v{{ d.template_version }}</td>
-  <td>
-    {% if d.enabled %}<a class="link u-xs" href="{% url 'engine_report' d.engine_key %}">open</a> · {% endif %}
-    <form method="post" action="{% url 'designer_duplicate' d.key %}" style="display:inline">{% csrf_token %}<button class="btn-link u-xs">duplicate</button></form>
-  </td>
-</tr>{% endfor %}</tbody>
-</table></div>
+<div class="dl-tools u-mb-sm">
+  <input type="search" id="dl-search" class="field" placeholder="Search designed reports…" aria-label="Search designed reports">
+  <div class="dl-chips" role="group" aria-label="Filter by category">
+    <button type="button" class="dl-chip" data-cat="" aria-pressed="true">All <span>{{ definitions|length }}</span></button>
+    {% for c in categories %}<button type="button" class="dl-chip" data-cat="{{ c }}" aria-pressed="false">{{ c }}</button>{% endfor %}
+    <button type="button" class="dl-chip" data-status="off" aria-pressed="false">Not live</button>
+  </div>
+</div>
+
+<div class="dl-grid" id="dl-grid">
+  {% for d in definitions %}
+  <article class="dl-card{% if not d.enabled %} is-off{% endif %}" data-cat="{{ d.category }}" data-live="{{ d.enabled|yesno:'1,0' }}"
+           data-search="{{ d.title|lower }} {{ d.key }} {{ d.description|lower }} {{ d.tags|join:' '|lower }}">
+    <div class="dl-card-top">
+      <span class="pill pill-xs {% if d.enabled %}pill-green{% else %}pill-grey{% endif %}">{% if d.enabled %}Live{% else %}Not live{% endif %}</span>
+      <span class="dl-cat">{{ d.category }}</span>
+    </div>
+    <h3 class="dl-title"><a href="{% url 'designer_edit' d.key %}">{{ d.title }}</a></h3>
+    {% if d.description %}<p class="dl-desc">{{ d.description|truncatechars:140 }}</p>{% endif %}
+    {% if d.tags %}<div class="dl-tags">{% for t in d.tags %}<span>#{{ t }}</span>{% endfor %}</div>{% endif %}
+    <div class="dl-meta">
+      <span>{{ d.section_count }} section{{ d.section_count|pluralize }}</span>
+      <span>v{{ d.template_version }}</span>
+      <span title="{{ d.updated_at|date:'d M Y H:i' }}">edited {{ d.updated_at|naturaltime }}</span>
+      {% if d.owner %}<span>by {{ d.owner.get_full_name|default:d.owner.username }}</span>{% endif %}
+    </div>
+    <div class="dl-actions">
+      <a class="btn btn-sm" href="{% url 'designer_edit' d.key %}">Edit</a>
+      {% if d.enabled %}<a class="btn btn-sm btn-ghost" href="{% url 'engine_report' d.engine_key %}">Open</a>{% endif %}
+      <form method="post" action="{% url 'designer_duplicate' d.key %}">{% csrf_token %}<button class="btn btn-sm btn-ghost">Duplicate</button></form>
+      <form method="post" action="{% url 'designer_delete' d.key %}" onsubmit="return confirm('Delete “{{ d.title|escapejs }}”? This cannot be undone.')">{% csrf_token %}
+        <button class="btn-icon dl-del" title="Delete" aria-label="Delete {{ d.title }}">✕</button></form>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<p class="rpt-empty" id="dl-none" hidden>No designed report matches.</p>
 {% else %}
+<div class="card"><div class="bd">
 <div class="rpt-empty"><div class="big">No designed reports yet</div>
-<div>Build one from the component palette — start with a heading, a text block, and a table. <a class="link" href="{% url 'designer_new' %}">Create your first report</a>.</div></div>
-{% endif %}
+<div>Pick a layout above, or <a class="link" href="{% url 'designer_new' %}">start a blank report</a> and add KPI cards, tables and charts from the palette.</div></div>
 </div></div>
+{% endif %}
+
+<style>
+.dl-section-h{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:.45rem}
+.dl-template-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.6rem}
+.dl-template{display:flex;gap:.6rem;align-items:flex-start;padding:.7rem .8rem;background:var(--paper);border:1px solid var(--line);
+  border-radius:var(--radius);color:var(--ink);transition:all var(--t)}
+.dl-template:hover{border-color:var(--forest);box-shadow:var(--shadow);color:var(--ink);transform:translateY(-1px)}
+.dl-template-ic{flex:0 0 2rem;height:2rem;border-radius:8px;background:var(--forest-soft);color:var(--forest);display:inline-flex;align-items:center;justify-content:center;font-size:1rem}
+.dl-template-txt{display:flex;flex-direction:column;gap:.1rem;font-size:.84rem;min-width:0}
+.dl-template-txt span{font-size:.72rem;color:var(--muted);line-height:1.35}
+.dl-tools{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}
+.dl-tools .field{flex:0 1 320px;margin:0}
+.dl-chips{display:flex;gap:.3rem;flex-wrap:wrap}
+.dl-chip{font:inherit;font-size:.76rem;font-weight:600;padding:.28rem .7rem;border-radius:var(--radius-pill);border:1px solid var(--line-strong);
+  background:var(--paper);color:var(--ink-soft);cursor:pointer}
+.dl-chip span{color:var(--muted);font-weight:500;margin-left:.15rem}
+.dl-chip[aria-pressed="true"]{background:var(--forest);border-color:var(--forest);color:#fff}
+.dl-chip[aria-pressed="true"] span{color:rgba(255,255,255,.75)}
+.dl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:.8rem}
+.dl-card{display:flex;flex-direction:column;gap:.4rem;padding:.9rem 1rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+  box-shadow:var(--shadow-sm);transition:box-shadow var(--t),border-color var(--t)}
+.dl-card:hover{box-shadow:var(--shadow);border-color:var(--line-strong)}
+.dl-card.is-off{background:var(--paper-2)}
+.dl-card[hidden]{display:none}
+.dl-card-top{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+.dl-cat{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--brass)}
+.dl-title{margin:.1rem 0 0;font-size:1.08rem}
+.dl-title a{color:var(--ink)}
+.dl-title a:hover{color:var(--forest)}
+.dl-desc{margin:0;font-size:.82rem;color:var(--ink-soft);line-height:1.45}
+.dl-tags{display:flex;gap:.35rem;flex-wrap:wrap;font-size:.72rem;color:var(--forest)}
+.dl-meta{display:flex;gap:.3rem .8rem;flex-wrap:wrap;font-size:.72rem;color:var(--muted);margin-top:auto;padding-top:.3rem}
+.dl-actions{display:flex;gap:.35rem;align-items:center;padding-top:.55rem;border-top:1px solid var(--line)}
+.dl-actions form{margin:0}
+.dl-actions form:last-child{margin-left:auto}
+.btn-icon{background:transparent;border:1px solid var(--line-strong);border-radius:8px;min-width:1.9rem;height:1.9rem;display:inline-flex;
+  align-items:center;justify-content:center;cursor:pointer;font-size:.8rem;color:var(--ink-soft)}
+.dl-del:hover{background:var(--danger-soft);color:var(--danger);border-color:var(--danger-soft)}
+</style>
+<script>
+(function(){
+  var q = document.getElementById("dl-search"); if(!q) return;
+  var cards = [].slice.call(document.querySelectorAll(".dl-card"));
+  var chips = [].slice.call(document.querySelectorAll(".dl-chip"));
+  var cat = "", offOnly = false;
+  function apply(){
+    var term = q.value.trim().toLowerCase(), shown = 0;
+    cards.forEach(function(c){
+      var ok = (!term || c.dataset.search.indexOf(term) > -1) && (!cat || c.dataset.cat === cat) && (!offOnly || c.dataset.live === "0");
+      c.hidden = !ok; if(ok) shown++;
+    });
+    document.getElementById("dl-none").hidden = shown > 0;
+  }
+  q.addEventListener("input", apply);
+  chips.forEach(function(ch){
+    ch.addEventListener("click", function(){
+      if(ch.dataset.status){ offOnly = !offOnly; ch.setAttribute("aria-pressed", offOnly ? "true" : "false"); }
+      else {
+        cat = ch.dataset.cat;
+        chips.forEach(function(x){ if(!x.dataset.status) x.setAttribute("aria-pressed", x === ch ? "true" : "false"); });
+      }
+      apply();
+    });
+  });
+})();
+</script>
 {% endblock %}

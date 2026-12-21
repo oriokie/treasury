@@ -269,6 +269,9 @@ class Report:
     #: formal statements show negatives the accountant's way, "(1,234.50)"
     #: (``money_acct``), instead of a leading minus
     accounting: bool = False
+    #: printed paper orientation: "" (auto: landscape when a table is wide),
+    #: "portrait" or "landscape". Designed reports set it from page settings.
+    print_orientation: str = ""
 
     # ---- rendering pipeline ----
 

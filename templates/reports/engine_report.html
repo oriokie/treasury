@@ -19,6 +19,23 @@ and page furniture (title, page numbers) in the page margins.{% endcomment %}
   table:is(.ledger,.table) :is(th,td):first-child{white-space:normal}{% endif %}
 }
 </style>
+{% if embed %}
+<style>
+/* live preview inside the designer: just the report, no app chrome */
+.shell{display:block}
+.sidebar,.sidebar-scrim,.topbar,.breadcrumb,.fav-star,.flash-region,.skip-link{display:none!important}
+.content{padding:1rem 1.1rem 2rem;max-width:none;animation:none}
+.rpt-mast h1{font-size:1.45rem}
+.kpi-band .stat .val{font-size:clamp(1rem,2.4vw,1.45rem);word-break:keep-all;overflow-wrap:normal}
+</style>
+<script>
+/* links in the preview open in a new tab, never inside the preview pane */
+document.addEventListener("click", function(e){
+  var a = e.target.closest && e.target.closest("a[href]");
+  if(a){ a.target = "_blank"; a.rel = "noopener"; }
+});
+</script>
+{% endif %}
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap">
     <div>
@@ -104,7 +121,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
 <div class="engine-grid">
 {% for s in sections %}
   {% with layout=s.extra|get_item:'layout' %}
-  <div class="engine-cell" style="flex:1 1 {% if layout %}{{ layout.width|default:12|pct_of_12 }}{% else %}100{% endif %}%;{% if layout and layout.page_break_before %}break-before:page;{% endif %}">
+  <div class="engine-cell" data-section-key="{{ s.key }}" style="flex:1 1 {% if layout %}{{ layout.width|default:12|pct_of_12 }}{% else %}100{% endif %}%;{% if layout and layout.page_break_before %}break-before:page;{% endif %}">
   {% if s.kind == 'heading' %}
     <div class="sec-h">{{ s.extra|get_item:'text' }}</div>
   {% else %}
