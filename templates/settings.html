@@ -481,26 +481,113 @@
   </section>
 
   <section class="tabpane" data-pane="setup" id="setupPages">
-    <h3>Setup pages</h3>
-    <p class="help u-mt-0">Configuration you visit a few times a year, kept here rather than in the sidebar so the sidebar stays about the weekly work.</p>
-    <div class="grid-2">
-      <div class="card"><div class="bd"><strong>Recording money</strong>
-        <ul class="u-mt-xs">
-          <li><a class="link" href="{% url 'allocation_priority' %}">Allocation priority</a> — the order rules are tried when a gift arrives</li>
-          <li><a class="link" href="{% url 'envelope_columns' %}">Envelope columns</a> — which funds appear on the envelope sheet</li>
-          <li><a class="link" href="{% url 'rule_list' %}">Allocation rules</a></li>
-          <li><a class="link" href="{% url 'controls' %}">Period locks &amp; controls</a></li>
-        </ul></div></div>
-      {% if can.manage_benevolent_settings or can.manage_benevolent_schemes %}
-      <div class="card" id="setupBenevolent"><div class="bd"><strong>Benevolent schemes</strong>
-        <ul class="u-mt-xs">
-          {% if can.manage_benevolent_settings %}<li><a class="link" href="{% url 'benevolent_settings' %}">Scheme settings</a></li>
-          <li><a class="link" href="{% url 'benevolent_notification_templates' %}">Notification templates</a></li>{% endif %}
-          {% if can.manage_benevolent_schemes %}<li><a class="link" href="{% url 'benevolent_profile_list' %}">Policy profiles</a></li>
-          <li><a class="link" href="{% url 'benevolent_wizard_start' %}">Constitution wizard</a></li>{% endif %}
-        </ul></div></div>
-      {% endif %}
+    <div class="setup-intro">
+      <div>
+        <h3 class="u-m-0">Setup pages</h3>
+        <p class="help u-m-0">Configuration you visit a few times a year, kept here rather than in the sidebar so the sidebar stays about the weekly work.</p>
+      </div>
     </div>
+
+    <div class="setup-group">
+      <div class="setup-grouphd"><span class="setup-groupic" aria-hidden="true">💰</span>
+        <div><h4>Recording money</h4><p>How gifts are split into funds and when periods close</p></div></div>
+      <div class="setup-tiles">
+        <a class="setup-tile" href="{% url 'allocation_priority' %}">
+          <span class="st-ic" aria-hidden="true">⇅</span>
+          <span class="st-body"><span class="st-title">Allocation priority</span>
+            <span class="st-desc">The order rules are tried when a gift arrives</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'envelope_columns' %}">
+          <span class="st-ic" aria-hidden="true">✉</span>
+          <span class="st-body"><span class="st-title">Envelope columns</span>
+            <span class="st-desc">Which funds appear on the envelope sheet</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'rule_list' %}">
+          <span class="st-ic" aria-hidden="true">⚙</span>
+          <span class="st-body"><span class="st-title">Allocation rules</span>
+            <span class="st-desc">References the bank importer maps to funds automatically</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'controls' %}">
+          <span class="st-ic" aria-hidden="true">🔒</span>
+          <span class="st-body"><span class="st-title">Period locks &amp; controls</span>
+            <span class="st-desc">Lock closed periods and review possible duplicates</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+      </div>
+    </div>
+
+    <div class="setup-group">
+      <div class="setup-grouphd"><span class="setup-groupic" aria-hidden="true">🏦</span>
+        <div><h4>Funds &amp; accounts</h4><p>The structure every entry is posted against</p></div></div>
+      <div class="setup-tiles">
+        <a class="setup-tile" href="{% url 'department_list' %}">
+          <span class="st-ic" aria-hidden="true">▦</span>
+          <span class="st-body"><span class="st-title">Funds &amp; departments</span>
+            <span class="st-desc">The funds money is held in, and how lump sums split</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'chart_of_accounts' %}">
+          <span class="st-ic" aria-hidden="true">⚖</span>
+          <span class="st-body"><span class="st-title">Chart of accounts</span>
+            <span class="st-desc">Assets, liabilities, equity, income and expenses</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'budget' %}">
+          <span class="st-ic" aria-hidden="true">📊</span>
+          <span class="st-body"><span class="st-title">Budgeting</span>
+            <span class="st-desc">Each fund's projected income and expenses for the year</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+      </div>
+    </div>
+
+    {% if is_treasurer %}
+    <div class="setup-group">
+      <div class="setup-grouphd"><span class="setup-groupic" aria-hidden="true">👥</span>
+        <div><h4>People &amp; access</h4><p>Who can sign in and what each role may do</p></div></div>
+      <div class="setup-tiles">
+        <a class="setup-tile" href="{% url 'user_list' %}">
+          <span class="st-ic" aria-hidden="true">👤</span>
+          <span class="st-body"><span class="st-title">Users &amp; roles</span>
+            <span class="st-desc">Who can sign in, their roles and account status</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'profile_list' %}">
+          <span class="st-ic" aria-hidden="true">🛡</span>
+          <span class="st-body"><span class="st-title">Profiles &amp; rights</span>
+            <span class="st-desc">Which rights each profile grants</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+      </div>
+    </div>
+    {% endif %}
+
+    {% if can.manage_benevolent_settings or can.manage_benevolent_schemes %}
+    <div class="setup-group" id="setupBenevolent">
+      <div class="setup-grouphd"><span class="setup-groupic" aria-hidden="true">🤝</span>
+        <div><h4>Benevolent schemes</h4><p>Scheme rules, member notices and policy set-up</p></div></div>
+      <div class="setup-tiles">
+        {% if can.manage_benevolent_settings %}
+        <a class="setup-tile" href="{% url 'benevolent_settings' %}">
+          <span class="st-ic" aria-hidden="true">⚙</span>
+          <span class="st-body"><span class="st-title">Scheme settings</span>
+            <span class="st-desc">Accounting mappings, notifications, automation and defaults</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'benevolent_notification_templates' %}">
+          <span class="st-ic" aria-hidden="true">✉</span>
+          <span class="st-body"><span class="st-title">Notification templates</span>
+            <span class="st-desc">The SMS and email messages members receive</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        {% endif %}
+        {% if can.manage_benevolent_schemes %}
+        <a class="setup-tile" href="{% url 'benevolent_profile_list' %}">
+          <span class="st-ic" aria-hidden="true">📄</span>
+          <span class="st-body"><span class="st-title">Policy profiles</span>
+            <span class="st-desc">Reusable constitutions to start a scheme from</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'benevolent_wizard_start' %}">
+          <span class="st-ic" aria-hidden="true">🪄</span>
+          <span class="st-body"><span class="st-title">Constitution wizard</span>
+            <span class="st-desc">Answer your constitution's questions and the policy sets itself up</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
   </section>
   <section class="tabpane" data-pane="about">
     <div class="card"><div class="hd">About this app</div><div class="bd">
@@ -567,7 +654,7 @@
   </section>
   {% endif %}
 
-  <div class="btn-row"><button class="btn">Save settings</button></div>
+  <div class="btn-row" id="saveRow"><button class="btn">Save settings</button></div>
 </form>
 
 <div class="tabpane" data-pane="about" id="about-restore-pane">
@@ -616,6 +703,9 @@ function activateSettingsTab(name){
   var hidden=document.getElementById("activeTab"); if(hidden) hidden.value=name;
   var test=document.getElementById("smsTestCard");
   if(test) test.style.display = (name==="sms") ? "" : "none";
+  // Setup pages is a list of links with no fields, so a Save button there saves nothing
+  var save=document.getElementById("saveRow");
+  if(save) save.style.display = (name==="setup") ? "none" : "";
   return true;
 }
 document.querySelectorAll("#tabs .tab").forEach(b=>b.addEventListener("click",()=>{
@@ -644,6 +734,28 @@ document.querySelectorAll("#tabs .tab").forEach(b=>b.addEventListener("click",()
 .settings-tabs .tab:hover{background:var(--accent-soft,#eef5f2);color:var(--forest,#1f5f4f)}
 .settings-tabs .tab.active{color:#fff;background:linear-gradient(180deg,var(--forest-2,#24705d),var(--forest,#1f5f4f));
   border-color:var(--forest,#1f5f4f);box-shadow:0 1px 2px rgba(20,33,28,.15)}
+.setup-intro{margin-bottom:1rem}
+.setup-group{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm);
+  padding:1rem 1.1rem 1.1rem;margin-bottom:1rem}
+.setup-grouphd{display:flex;align-items:center;gap:.7rem;margin-bottom:.85rem}
+.setup-grouphd h4{margin:0;font-size:1rem}
+.setup-grouphd p{margin:.1rem 0 0;font-size:.82rem;color:var(--muted,#6b7a74)}
+.setup-groupic{flex:0 0 auto;width:2.2rem;height:2.2rem;border-radius:10px;display:grid;place-items:center;font-size:1.1rem;
+  background:var(--accent-soft,#eef5f2)}
+.setup-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.6rem}
+.setup-tile{display:flex;align-items:center;gap:.7rem;padding:.75rem .85rem;border:1px solid var(--line);border-radius:10px;
+  background:var(--card-head,transparent);color:inherit;text-decoration:none;transition:border-color .12s,box-shadow .12s,transform .12s}
+.setup-tile:hover,.setup-tile:focus-visible{border-color:var(--forest,#1f5f4f);box-shadow:0 2px 8px rgba(20,33,28,.08);transform:translateY(-1px)}
+.setup-tile:focus-visible{outline:2px solid var(--forest,#1f5f4f);outline-offset:2px}
+.st-ic{flex:0 0 auto;width:2rem;height:2rem;border-radius:8px;display:grid;place-items:center;font-size:.95rem;
+  background:var(--paper);border:1px solid var(--line);color:var(--forest,#1f5f4f)}
+.st-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.st-title{font-weight:600;color:var(--forest,#1f5f4f)}
+.st-desc{font-size:.8rem;color:var(--muted,#6b7a74);line-height:1.35}
+.st-go{flex:0 0 auto;font-size:1.3rem;color:var(--muted,#6b7a74);transition:transform .12s,color .12s}
+.setup-tile:hover .st-go{transform:translateX(2px);color:var(--forest,#1f5f4f)}
+@media(max-width:760px){.setup-group{padding:.85rem}.setup-tiles{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.setup-tile,.st-go{transition:none}.setup-tile:hover{transform:none}}
 .tabpane{display:none}.tabpane.active{display:block}
 .card .hd{padding:.7rem 1rem;font-weight:600;border-bottom:1px solid var(--line);background:var(--card-head)}
 .card .bd{padding:1rem}
