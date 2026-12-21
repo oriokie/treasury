@@ -10,12 +10,18 @@ def summary_period(request):
     """Resolve the offering-summary window from the request.
 
     Precedence:
-      1. ``?start=&end=`` — arbitrary inclusive range (spillover periods such as
-         12 Nov – 12 Dec). Takes priority so a pending-period pick can still be
-         refined by hand.
-      2. ``?pending=<RemittanceDeadline id>`` — calendar month of a period not
-         yet remitted.
-      3. ``?year=&month=`` — calendar month (legacy default).
+      1. ``?pending=<RemittanceDeadline id>`` when the reader has just picked
+         it: the form sends the period it showed as ``?pending_was=``, and a
+         pending value that differs from it is a new pick, which wins over
+         the From/To dates the form still carries from the last period.
+      2. ``?start=&end=`` — arbitrary inclusive range (spillover periods such as
+         12 Nov – 12 Dec), so a pending-period pick can still be refined by
+         hand afterwards.
+      3. ``?pending=<RemittanceDeadline id>`` — the remittance window of a
+         period not yet remitted: the day after the previous remittance's
+         reporting Sabbath through this one's (``RemittanceDeadline.window``),
+         which need not be a calendar month (e.g. 15 Nov – 12 Dec).
+      4. ``?year=&month=`` — calendar month (legacy default).
     """
     today = dt.date.today()
     pending_id = request.GET.get("pending")
@@ -34,7 +40,9 @@ def summary_period(request):
     start = _d(request.GET.get("start"))
     end = _d(request.GET.get("end"))
 
-    if start and end:
+    was = request.GET.get("pending_was")
+    newly_picked = pending is not None and was is not None and was != pending_id
+    if start and end and not newly_picked:
         if start > end:
             start, end = end, start
         return {
@@ -45,24 +53,53 @@ def summary_period(request):
         }
 
     if pending:
-        year, month = pending.year, pending.period_month
-    else:
-        try:
-            year = int(request.GET.get("year", today.year))
-            month = int(request.GET.get("month", today.month))
-        except ValueError:
-            year, month = today.year, today.month
+        w_start, w_end = pending.window()
+        return {
+            "mode": "pending", "start": w_start, "end": w_end,
+            "year": pending.year, "month": pending.period_month,
+            "pending": pending,
+            "label": pending.label or pending.get_period_display(),
+        }
+    try:
+        year = int(request.GET.get("year", today.year))
+        month = int(request.GET.get("month", today.month))
+    except ValueError:
+        year, month = today.year, today.month
     month = min(max(month, 1), 12)
     last = calendar.monthrange(year, month)[1]
     label = dt.date(year, month, 1).strftime("%B %Y")
-    if pending and pending.label:
-        label = pending.label
     return {
         "mode": "month", "start": dt.date(year, month, 1),
         "end": dt.date(year, month, last),
         "year": year, "month": month, "pending": pending,
         "label": label,
     }
+
+
+def signing_roles(signatures):
+    """[(role, name)] of the summary's signing block, in signing order."""
+    return [
+        ("Head Treasurer", signatures.get("treasurer") or ""),
+        ("Pastor", signatures.get("pastor") or ""),
+        ("First Church Elder", signatures.get("elder") or ""),
+    ]
+
+
+def configured_signatures():
+    """The signatories' names from Settings."""
+    from core.models import SiteConfig
+    cfg = SiteConfig.get()
+    return {
+        "treasurer": getattr(cfg, "sig_treasurer", "") or "",
+        "pastor": getattr(cfg, "sig_pastor", "") or "",
+        "elder": getattr(cfg, "sig_elder", "") or "",
+    }
+
+
+def by_amount(rows):
+    """A section's fund rows, largest total first (ties by fund name), the
+    order the summary lists them in on screen and in every download."""
+    return sorted(rows, key=lambda r: (-(r["total"] or 0), r["fund"].name.lower()))
 
 
 def offering_summary_xlsx(data, label, church, field_name, signatures):
@@ -120,7 +157,7 @@ def offering_summary_xlsx(data, label, church, field_name, signatures):
             ws.cell(r, c).fill = section_fill
             ws.cell(r, c).font = bold
             ws.cell(r, c).border = border
-        for row in rows:
+        for row in by_amount(rows):
             vals = [row["fund"].name] + [float(v) if v else None for v in row["cols"]] + [
                 float(row["total"])]
             ws.append(vals)
@@ -164,11 +201,7 @@ def offering_summary_xlsx(data, label, church, field_name, signatures):
     ws.append([])
     ws.append([])
     sign_row = ws.max_row + 1
-    roles = [
-        ("Head Treasurer", signatures.get("treasurer") or ""),
-        ("Pastor", signatures.get("pastor") or ""),
-        ("First Church Elder", signatures.get("elder") or ""),
-    ]
+    roles = signing_roles(signatures)
     # Spread signature columns across the sheet width.
     slots = [1]
     if ncols >= 4:
@@ -213,8 +246,4 @@ def signed_offering_summary_xlsx(data, label):
         data, label,
         church=getattr(cfg, "church_name", "") or "",
         field_name=getattr(cfg, "field_name", "") or "Field",
-        signatures={
-            "treasurer": getattr(cfg, "sig_treasurer", "") or "",
-            "pastor": getattr(cfg, "sig_pastor", "") or "",
-            "elder": getattr(cfg, "sig_elder", "") or "",
-        })
+        signatures=configured_signatures())

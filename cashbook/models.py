@@ -1295,6 +1295,41 @@ class RemittanceDeadline(models.Model):
         from core.utils import last_saturday
         return last_saturday(self.deadline)
 
+    def window(self):
+        """(start, end) of the giving this remittance carries: from the day
+        after the previous remittance's reporting Sabbath through this one's
+        reporting Sabbath, so consecutive remittances neither overlap nor
+        leave a gap (e.g. 15 Nov – 12 Dec when the last one reported on
+        Sabbath 14 Nov). With no earlier remittance on the calendar it opens
+        on the first of its period month."""
+        import datetime as dt
+        end = self.reporting_sabbath
+        prev = (RemittanceDeadline.objects.filter(deadline__lt=self.deadline)
+                .exclude(pk=self.pk).order_by("-deadline").first())
+        if prev is not None and prev.reporting_sabbath < end:
+            start = prev.reporting_sabbath + dt.timedelta(days=1)
+        else:
+            start = dt.date(self.year, self.period_month, 1)
+        return min(start, end), end
+
+    def covered_by(self, batches):
+        """Whether one of ``batches`` (remitted RemittanceBatch rows) already
+        covers this period: its period overlaps the month, or, with no period
+        set, it was remitted within the month."""
+        import calendar
+        import datetime as dt
+        m_start = dt.date(self.year, self.period_month, 1)
+        m_end = dt.date(self.year, self.period_month,
+                        calendar.monthrange(self.year, self.period_month)[1])
+        for b in batches:
+            ps, pe = b.period_start, b.period_end
+            if ps and pe:
+                if ps <= m_end and pe >= m_start:
+                    return True
+            elif b.remitted_at and m_start <= b.remitted_at.date() <= m_end:
+                return True
+        return False
+
     @property
     def deadline_is_sabbath(self):
         return self.deadline.weekday() == 5

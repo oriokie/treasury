@@ -132,7 +132,7 @@ class EnvelopeSummaryRegistryTests(_Data):
         rendered = self._render("envelope_summary_v2",
                                 start="2026-11-01", end="2026-11-30")
         legacy = envelope_reports.monthly_summary(2026, 11)
-        trust, local, totals = rendered.sections
+        trust, local, totals = rendered.sections[:3]
         # same Sabbath columns as the legacy page (fund + Saturdays + total)
         self.assertEqual(len(trust.columns), len(legacy["saturdays"]) + 2)
         self.assertEqual(trust.total.cells["total"], legacy["trust_total"])
@@ -219,11 +219,19 @@ class EnvelopePendingAndSignedExcelTests(_Data):
         self.assertContains(r, "due 15 Dec 2026")
         self.assertNotContains(r, "October 2026")
 
-    def test_picking_a_pending_period_shows_its_month(self):
+    def test_picking_a_pending_period_shows_its_remittance_window(self):
+        # October's remittance (due Sun 15 Nov) reported on Sabbath 14 Nov;
+        # November's (due Tue 15 Dec) reports on Sabbath 12 Dec. November's
+        # window is therefore 15 Nov – 12 Dec, not the calendar month.
         rendered = self._render("envelope_summary_v2", pending=str(self.pending.id))
-        self.assertEqual(rendered.context.start, dt.date(2026, 11, 1))
-        self.assertEqual(rendered.context.end, dt.date(2026, 11, 30))
-        self.assertEqual(rendered.sections[0].total.cells["total"], Decimal("300"))
+        self.assertEqual(rendered.context.start, dt.date(2026, 11, 15))
+        self.assertEqual(rendered.context.end, dt.date(2026, 12, 12))
+        # 28 Nov (200) and 5 Dec (300); 14 Nov's 100 went with October
+        self.assertEqual(rendered.sections[0].total.cells["total"], Decimal("500"))
+
+    def test_picker_shows_each_window(self):
+        r = self.client.get(self.url())
+        self.assertContains(r, "15 Nov – 12 Dec 2026")
 
     def test_dates_typed_by_hand_win_over_the_picker(self):
         rendered = self._render("envelope_summary_v2", pending=str(self.pending.id),
@@ -289,3 +297,108 @@ class EnvelopePendingAndSignedExcelTests(_Data):
         for url in (self.url(), reverse("report_envelope_summary")):
             self.assertEqual(self.client.get(url, {"pending": "x"},
                                              follow=True).status_code, 200, url)
+
+
+class EnvelopeSummaryFixesTests(_Data):
+    """Pending remittance picks that set the period, funds largest first, and
+    a landscape PDF that ends with the Excel's signing block."""
+    url = staticmethod(lambda: reverse("engine_report", args=["envelope_summary_v2"]))
+
+    def setUp(self):
+        super().setUp()
+        from cashbook.models import RemittanceDeadline
+        self.pending = RemittanceDeadline.objects.create(
+            year=2026, period_month=11, deadline=dt.date(2026, 12, 15),
+            label="November remittance", remitted=False)
+        # a second trust fund that out-gives Tithe in November
+        self.camp = Department.objects.create(name="Camp Offering",
+                                              fund_type="TRUST")
+        e = self._env(dt.date(2026, 11, 21), "D")
+        e.lines.create(department=self.camp, amount=Decimal("900"))
+
+    def test_a_new_pick_wins_over_the_dates_still_on_the_form(self):
+        # the form shows December, the reader picks November's remittance:
+        # From/To still carry December but the pick sets the period
+        rendered = self._render("envelope_summary_v2", start="2026-12-01",
+                                end="2026-12-31", pending=str(self.pending.id),
+                                pending_was="")
+        # no earlier remittance on the calendar: the window opens on 1 Nov
+        self.assertEqual(rendered.context.start, dt.date(2026, 11, 1))
+        self.assertEqual(rendered.context.end, dt.date(2026, 12, 12))
+
+    def test_dates_edited_after_the_pick_still_win(self):
+        p = str(self.pending.id)
+        rendered = self._render("envelope_summary_v2", start="2026-11-12",
+                                end="2026-12-12", pending=p, pending_was=p)
+        self.assertEqual(rendered.context.start, dt.date(2026, 11, 12))
+
+    def test_the_form_carries_the_value_it_was_drawn_with(self):
+        r = self.client.get(self.url(), {"pending": str(self.pending.id)})
+        self.assertContains(
+            r, f'name="pending_was" value="{self.pending.id}"')
+
+    def test_picker_leaves_out_periods_a_sent_batch_covers(self):
+        from cashbook.models import RemittanceBatch, RemittanceDeadline
+        oct_ = RemittanceDeadline.objects.create(
+            year=2026, period_month=10, deadline=dt.date(2026, 11, 15),
+            remitted=False)
+        RemittanceBatch.objects.create(
+            period_start=dt.date(2026, 10, 1), period_end=dt.date(2026, 10, 31),
+            status=RemittanceBatch.Status.REMITTED, created_by=self.u)
+        r = self.client.get(self.url())
+        self.assertContains(r, f'value="{self.pending.id}"')
+        self.assertNotContains(r, f'<option value="{oct_.id}"')
+
+    def test_funds_are_listed_largest_first(self):
+        rendered = self._render("envelope_summary_v2",
+                                start="2026-11-01", end="2026-11-30")
+        names = [r.cells["fund"] for r in rendered.sections[0].rows]
+        self.assertEqual(names, ["Camp Offering", "Tithe"])
+
+    def test_excel_lists_funds_largest_first(self):
+        import io
+        import openpyxl
+        r = self.client.get(self.url(), {"start": "2026-11-01",
+                                         "end": "2026-11-30", "export": "xlsx"})
+        ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
+        firsts = [row[0] for row in ws.iter_rows(values_only=True)]
+        self.assertLess(firsts.index("Camp Offering"), firsts.index("Tithe"))
+
+    def test_pdf_is_landscape_with_the_signing_block(self):
+        import io
+        from pypdf import PdfReader
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.sig_treasurer = "Jane Treasurer"
+        cfg.sig_pastor = "Pr. Otieno"
+        cfg.save()
+        r = self.client.get(self.url(), {"start": "2026-11-01",
+                                         "end": "2026-11-30", "export": "pdf"})
+        self.assertEqual(r.status_code, 200)
+        pdf = PdfReader(io.BytesIO(r.content))
+        box = pdf.pages[0].mediabox
+        self.assertGreater(float(box.width), float(box.height))
+        text = " ".join(p.extract_text() for p in pdf.pages)
+        for s in ("Head Treasurer", "Pastor", "First Church Elder",
+                  "Jane Treasurer", "Pr. Otieno"):
+            self.assertIn(s, text)
+        self.assertLess(text.index("Camp Offering"), text.index("Tithe"))
+
+    def test_signing_block_stays_out_of_the_csv(self):
+        r = self.client.get(self.url(), {"start": "2026-11-01",
+                                         "end": "2026-11-30", "export": "csv"})
+        self.assertNotIn("Head Treasurer", r.content.decode())
+
+    def test_word_signing_block_carries_the_names(self):
+        import io
+        import zipfile
+        from core.models import SiteConfig
+        cfg = SiteConfig.get()
+        cfg.sig_elder = "Elder Kamau"
+        cfg.save()
+        r = self.client.get(self.url(), {"start": "2026-11-01",
+                                         "end": "2026-11-30", "export": "docx"})
+        xml = zipfile.ZipFile(io.BytesIO(r.content)).read(
+            "word/document.xml").decode()
+        self.assertIn("First Church Elder", xml)
+        self.assertIn("Elder Kamau", xml)

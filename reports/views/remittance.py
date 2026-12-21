@@ -502,7 +502,6 @@ class RemittanceCalendarView(ReportAccessMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         from cashbook.models import RemittanceDeadline, RemittanceBatch
-        import calendar as _cal
         ctx = super().get_context_data(**kwargs)
         today = _dt.date.today()
         try:
@@ -521,17 +520,7 @@ class RemittanceCalendarView(ReportAccessMixin, TemplateView):
         for d in deadlines:
             if d.remitted:
                 continue
-            m_start = _dt.date(year, d.period_month, 1)
-            m_end = _dt.date(year, d.period_month,
-                             _cal.monthrange(year, d.period_month)[1])
-            covered = False
-            for b in remitted_batches:
-                ps, pe = b.period_start, b.period_end
-                if ps and pe:
-                    if ps <= m_end and pe >= m_start:
-                        covered = True; break
-                elif b.remitted_at and m_start <= b.remitted_at.date() <= m_end:
-                    covered = True; break
+            covered = d.covered_by(remitted_batches)
             if covered:
                 d.remitted = True
                 d.save(update_fields=["remitted"])
