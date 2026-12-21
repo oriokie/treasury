@@ -118,8 +118,9 @@ class _EnvelopeFundsSection(ComponentSection):
         if saturdays:
             window = {"start": (saturdays[0] - dt.timedelta(days=6)).isoformat(),
                       "end": saturdays[-1].isoformat()}
+        from reports.services.envelope_summary import by_amount
         rows = []
-        for r in data[f"{side}_rows"]:
+        for r in by_amount(data[f"{side}_rows"]):
             cells = {"fund": r["fund"].name, "total": _n(r["total"])}
             cells.update({f"s{i}": _n(v) for i, v in enumerate(r["cols"])})
             rows.append(Row(cells=cells,
@@ -173,14 +174,41 @@ class EnvelopeTotalsSection(ComponentSection):
         return sd
 
 
+class EnvelopeSignaturesSection(ComponentSection):
+    """The signing block the signed Excel ends with — Head Treasurer, Pastor
+    and First Church Elder, names from Settings — side by side under the
+    figures on the printed page, the PDF and the Word file."""
+    key = "envelope_signatures"
+    title = ""
+
+    def render(self, ctx, filters):
+        from reports.services.envelope_summary import (configured_signatures,
+                                                       signing_roles)
+        rows = [Row(cells={"role": role, "name": name, "date": ""})
+                for role, name in signing_roles(configured_signatures())]
+        return SectionData(key=self.key, title=self.title,
+                           columns=[Column("role", "Role"), Column("name", "Name"),
+                                    Column("date", "Date")],
+                           rows=rows, kind="signature",
+                           extra={"signature_style": "row"})
+
+
 # ---- pending remittance picker + signed Excel (shared with the legacy page) --
 
 def _pending_choices():
-    """Remittance periods not yet remitted, as the legacy page lists them."""
-    from cashbook.models import RemittanceDeadline
+    """Remittance periods not yet remitted: not ticked as remitted on the
+    remittance calendar, and not covered by a remittance batch already sent
+    (the calendar only ticks those when someone opens it)."""
+    from cashbook.models import RemittanceBatch, RemittanceDeadline
+    sent = list(RemittanceBatch.objects.filter(
+        status=RemittanceBatch.Status.REMITTED))
     out = []
     for p in (RemittanceDeadline.objects.filter(remitted=False)
-              .order_by("year", "period_month", "deadline")[:24]):
+              .order_by("year", "period_month", "deadline")):
+        if p.covered_by(sent):
+            continue
+        if len(out) >= 24:
+            break
         text = p.label or p.get_period_display()
         if p.deadline:
             text += f" (due {p.deadline:%d %b %Y})"
@@ -236,10 +264,14 @@ registry.register(Report(
     filters=[Filter("pending", "Pending remittance", kind="choice",
                     choices=_pending_choices, sets_period=True)],
     exporters={"xlsx": _envelope_signed_xlsx},
+    # the signed sheet is a wide grid of Sabbaths: landscape like the Excel
+    print_orientation="landscape",
     sections=[
         EnvelopeTrustFundsSection(layout=LayoutMeta(order=10, priority=100)),
         EnvelopeLocalFundsSection(layout=LayoutMeta(order=20, priority=100)),
         EnvelopeTotalsSection(layout=LayoutMeta(order=30, priority=90)),
+        EnvelopeSignaturesSection(layout=LayoutMeta(
+            order=40, priority=80, export_formats=("pdf", "docx"))),
     ],
 ))
 

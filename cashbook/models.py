@@ -1295,6 +1295,24 @@ class RemittanceDeadline(models.Model):
         from core.utils import last_saturday
         return last_saturday(self.deadline)
 
+    def covered_by(self, batches):
+        """Whether one of ``batches`` (remitted RemittanceBatch rows) already
+        covers this period: its period overlaps the month, or, with no period
+        set, it was remitted within the month."""
+        import calendar
+        import datetime as dt
+        m_start = dt.date(self.year, self.period_month, 1)
+        m_end = dt.date(self.year, self.period_month,
+                        calendar.monthrange(self.year, self.period_month)[1])
+        for b in batches:
+            ps, pe = b.period_start, b.period_end
+            if ps and pe:
+                if ps <= m_end and pe >= m_start:
+                    return True
+            elif b.remitted_at and m_start <= b.remitted_at.date() <= m_end:
+                return True
+        return False
+
     @property
     def deadline_is_sabbath(self):
         return self.deadline.weekday() == 5

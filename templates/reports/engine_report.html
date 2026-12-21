@@ -85,7 +85,9 @@ document.addEventListener("click", function(e){
         <select id="rf_{{ f.name }}" name="{{ f.name }}" class="field field--select"{% if f.sets_period %} data-sets-period{% endif %}>
           <option value="">—</option>
           {% for value, text in f.choice_list %}<option value="{{ value }}"{% if filters|get_item:f.name|stringformat:'s' == value|stringformat:'s' %} selected{% endif %}>{{ text }}</option>{% endfor %}
-        </select></div>
+        </select>{% if f.sets_period %}
+        {# the value this page was drawn with: a different one on submit is a new pick, which sets the period even when From/To still hold the old dates #}
+        <input type="hidden" name="{{ f.name }}_was" value="{{ filters|get_item:f.name|default_if_none:'' }}">{% endif %}</div>
     {% elif f.kind == 'date' %}
       <div class="fb-field"><label for="rf_{{ f.name }}">{{ f.label }}</label>
         <input id="rf_{{ f.name }}" type="date" name="{{ f.name }}" value="{{ filters|get_item:f.name|date:'Y-m-d' }}" class="field"></div>
@@ -95,7 +97,7 @@ document.addEventListener("click", function(e){
     {% endif %}
   {% endfor %}
   <button class="btn btn-sm">Apply</button>
-  {% if report.period_from_request and not report.resolve_period %}
+  {% if report.period_from_request and not report.resolves_own_period %}
     <span class="period-presets" aria-label="Quick periods">
       <button class="btn btn-xs btn-ghost" name="period" value="month">This month</button>
       <button class="btn btn-xs btn-ghost" name="period" value="quarter">This quarter</button>
@@ -106,10 +108,12 @@ document.addEventListener("click", function(e){
 <script>
 document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
   sel.addEventListener("change", function () {
-    if (!sel.value) return;
     var f = sel.form;
-    if (f.start) f.start.value = "";
-    if (f.end) f.end.value = "";
+    // a period picked clears the dates; "—" keeps the dates on screen
+    if (sel.value) {
+      if (f.start) f.start.value = "";
+      if (f.end) f.end.value = "";
+    }
     f.submit();
   });
 });
@@ -155,6 +159,16 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
 
     {% elif s.kind == 'info' %}
       <p class="help u-mt-0">{{ s.extra|get_item:'text' }}</p>
+
+    {% elif s.kind == 'signature' and s.extra|get_item:'signature_style' == 'row' %}
+      {# signatories side by side, as on the signed Excel: a line, the role, the name #}
+      <div style="display:flex;flex-wrap:wrap;gap:1.5rem 2.5rem;padding-top:2.2rem">
+        {% for r in s.rows %}<div style="flex:1 1 180px;min-width:160px">
+          <div style="border-bottom:1px solid #999;height:1.6rem"></div>
+          <div style="font-weight:600;margin-top:.35rem">{{ r.cells.role }}</div>
+          {% if r.cells.name %}<div>{{ r.cells.name }}</div>{% endif %}
+        </div>{% endfor %}
+      </div>
 
     {% elif s.kind == 'signature' %}
       <table class="ledger"><thead><tr>{% for c in s.columns %}<th scope="col">{{ c.label }}</th>{% endfor %}</tr></thead>

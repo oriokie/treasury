@@ -273,6 +273,12 @@ class Report:
     #: "portrait" or "landscape". Designed reports set it from page settings.
     print_orientation: str = ""
 
+    @property
+    def resolves_own_period(self):
+        """For templates: ``report.resolve_period`` there would be *called*
+        (Django calls callables), fail, and read as false."""
+        return self.resolve_period is not None
+
     # ---- rendering pipeline ----
 
     def resolve_filters(self, request):

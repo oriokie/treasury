@@ -166,7 +166,13 @@ def render_pdf(rendered, *, church=None, request=None, branding=None,
     accounting = bool(getattr(rendered.report, "accounting", False))
 
     sections = _visible_sections(rendered, visible_in)
-    wide = _widest(sections) > 7
+    # the report's own paper orientation when it sets one (the same rule as
+    # the printed page), otherwise landscape only when a table is wide
+    orientation = getattr(rendered.report, "print_orientation", "") or ""
+    if orientation in ("landscape", "portrait"):
+        wide = orientation == "landscape"
+    else:
+        wide = _widest(sections) > 7
     page = landscape(A4) if wide else A4
     margin_x, margin_top, margin_bottom = 16 * mm, 20 * mm, 18 * mm
     frame_w = page[0] - 2 * margin_x
@@ -466,7 +472,29 @@ def render_pdf(rendered, *, church=None, request=None, branding=None,
         t.setStyle(TableStyle(style))
         return t
 
+    def signature_row_for(section):
+        """Signatories side by side, as on the signed Excel workbooks: a line
+        to sign on, the role in bold beneath it, then the name from
+        Settings."""
+        n = len(section.rows)
+        if not n:
+            return None
+        slot = frame_w / n
+        line = "_" * 28
+        data = [[Paragraph(line, st["cell"]) for _ in section.rows],
+                [Paragraph(clean(r.cells.get("role", "")), st["cell_b"])
+                 for r in section.rows],
+                [Paragraph(clean(r.cells.get("name", "")), st["cell"])
+                 for r in section.rows]]
+        t = Table(data, colWidths=[slot] * n, hAlign="LEFT")
+        t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+                               ("TOPPADDING", (0, 0), (-1, 0), 9 * mm),
+                               ("LEFTPADDING", (0, 0), (-1, -1), 0)]))
+        return t
+
     def signature_for(section):
+        if section.extra.get("signature_style") == "row":
+            return signature_row_for(section)
         data = [[Paragraph(clean(c.label), st["small"]) for c in section.columns]]
         for r in section.rows:
             data.append([Paragraph(clean(r.cells.get("role", "")), st["cell"]), "", ""][
@@ -516,7 +544,9 @@ def render_pdf(rendered, *, church=None, request=None, branding=None,
             if t is not None:
                 block.append(t)
         elif s.kind == "signature":
-            block.append(signature_for(s))
+            t = signature_for(s)
+            if t is not None:
+                block.append(t)
         elif s.kind == "keyvalue" or not s.columns:
             t = keyvalue_for(s)
             block.append(t if t is not None else
@@ -548,6 +578,11 @@ def render_pdf(rendered, *, church=None, request=None, branding=None,
         story.append(Spacer(1, 4 * mm))
         story.append(Paragraph(f"<i>{clean(brand['certification_statement'])}</i>",
                                st["body"]))
+
+    # the gap after the last section has nothing to separate, and when the
+    # page is full it would start a blank page of its own
+    while story and isinstance(story[-1], Spacer):
+        story.pop()
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
