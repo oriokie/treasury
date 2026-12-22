@@ -480,15 +480,11 @@ def _data_context():
         pass
     # top expense categories YTD
     try:
-        cats = (Expense.objects.filter(
-                    status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-                    date__gte=y0, date__lte=today)
-                .exclude(doc_class=Expense.DocClass.LIABILITY)
-                .values("category").annotate(t=Sum("amount")).order_by("-t")[:5])
+        from reports.services import spend
+        cats = spend.ranked("category", spend.NOT_LIABILITY, y0, today)[:5]
         if cats:
             label = dict(Expense.Category.choices)
-            top = "; ".join(f"{label.get(c['category'], c['category'])} {c['t']}"
-                            for c in cats)
+            top = "; ".join(f"{label.get(c, c)} {amount}" for c, amount in cats)
             lines.append(f"Top expense categories YTD: {top}.")
     except Exception:
         pass
@@ -1125,19 +1121,10 @@ def _answer_rules(question, user=None):
     # ---- surplus / deficit / income statement ----
     if "surplus" in t or "deficit" in t or "income statement" in t or "profit" in t \
             or "are we making" in t or "in the black" in t or "in the red" in t:
-        from cashbook.models import Expense
         from reports.services import balances
-        f = _credit_filter(start, end)
         rows = balances.department_summary(start, end)
         income = sum((r["receipts"] for r in rows if not r["is_trust"]), Decimal(0))
-        ef = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-               expenditure_type=Expense.ExpenditureType.RECURRENT)
-        if start:
-            ef &= Q(date__gte=start)
-        if end:
-            ef &= Q(date__lte=end)
-        recurrent = (Expense.objects.filter(ef).exclude(doc_class=Expense.DocClass.LIABILITY)
-                     .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+        recurrent = balances.operating_expense_total(start, end)
         op = income - recurrent
         word = "surplus" if op >= 0 else "deficit"
         return {"text": f"Operating {word} for {label}: {_money(abs(op))} "
@@ -1161,15 +1148,12 @@ def _answer_rules(question, user=None):
     # ---- capital vs recurrent expenditure ----
     if "capital" in t and ("expen" in t or "spend" in t or "spent" in t or "spending" in t or "cost" in t):
         from cashbook.models import Expense
-        f = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-              expenditure_type=Expense.ExpenditureType.CAPITAL)
-        if start:
-            f &= Q(date__gte=start)
-        if end:
-            f &= Q(date__lte=end)
-        agg = Expense.objects.filter(f).aggregate(t=Sum("amount"), n=Count("id"))
-        return {"text": f"Capital expenditure in {label}: {_money(agg['t'] or 0)} "
-                        f"across {agg['n'] or 0} item(s).",
+        from reports.services import spend
+        capital = Q(expenditure_type=Expense.ExpenditureType.CAPITAL)
+        n = spend.expenses(capital, start, end).count()
+        return {"text": f"Capital expenditure in {label}: "
+                        f"{_money(spend.total(capital, start, end))} "
+                        f"across {n} item(s).",
                 "link": reverse("expense_list") + "?type=CAPITAL", "link_label": "Capital expenses"}
 
     # ---- largest / biggest expense ----
@@ -1218,14 +1202,8 @@ def _answer_rules(question, user=None):
                 "link": reverse("expense_list") + "?status=PENDING", "link_label": "Open expenses"}
     if "expense" in t or "spent" in t or "spend" in t or "expenditure" in t:
         fund = _find_fund(t)
-        f = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-        if start:
-            f &= Q(date__gte=start)
-        if end:
-            f &= Q(date__lte=end)
-        if fund:
-            f &= Q(department=fund)
-        total = Expense.objects.filter(f).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+        from reports.services import spend
+        total = spend.total(Q(department=fund) if fund else Q(), start, end)
         where = f" on {fund.name}" if fund else ""
         return {"text": f"Expenses{where} in {label}: {_money(total)}.",
                 "link": report_url("report_expenses"), "link_label": "Expense report"}

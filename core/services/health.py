@@ -13,7 +13,7 @@ from django.db.models import Sum, Q
 from giving.models import Transaction
 from cashbook.models import Expense
 from departments.models import Department
-from reports.services import balances, budget as budget_svc
+from reports.services import balances, budget as budget_svc, spend
 
 
 def _month_bounds(year, month):
@@ -28,16 +28,16 @@ def _prev_month(year, month):
 def _credit_total(start, end):
     return (Transaction.objects.filter(direction=Transaction.Direction.CREDIT,
             confirmed=True, is_reversal=False, is_reversed=False,
-            date__gte=start, date__lte=end)
+            date__gte=start, date__lte=end,
+            # a bank credit matched to a refund lowers spending; it isn't income
+            expense_refund__isnull=True)
             .aggregate(t=Sum("amount"))["t"] or Decimal(0))
 
 
 def _expense_total(start, end, dept=None):
-    f = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-          date__gte=start, date__lte=end)
-    if dept is not None:
-        f &= Q(department=dept)
-    return Expense.objects.filter(f).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+    """Spending net of refunds."""
+    where = Q(department=dept) if dept is not None else Q()
+    return spend.total(where, start, end)
 
 
 def _pct_change(now, before):

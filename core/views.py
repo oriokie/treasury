@@ -4,11 +4,10 @@ from django.db.models import Sum
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import TemplateView
 
-from cashbook.models import Expense
 from departments.models import Department
 from giving.models import Transaction
 from members.models import Member, PossibleDuplicate
-from reports.services import balances
+from reports.services import balances, spend
 from .utils import parse_period
 
 
@@ -304,10 +303,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             ct = (Transaction.objects.confirmed_credits().filter(
                   date__gte=ys, date__lte=ye, department__fund_type="TRUST",
                   excluded_from_income=False).aggregate(t=Sum("amount"))["t"] or Decimal(0))
-            ce = (Expense.objects.filter(status__in=[Expense.Status.APPROVED,
-                  Expense.Status.PAID], date__gte=ys, date__lte=ye)
-                  .exclude(doc_class=Expense.DocClass.LIABILITY)
-                  .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+            ce = spend.total(spend.NOT_LIABILITY, ys, ye)
             return cc, ct, ce
 
         hist_years = {h.year: h for h in HistoricalYear.objects.all()}
@@ -1083,10 +1079,7 @@ class ControlsView(TreasurerRequiredMixin, View):
                  date__gte=s, date__lte=e, department__fund_type="TRUST",
                  excluded_from_income=False)
                  .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        exp = (Expense.objects.filter(status__in=[Expense.Status.APPROVED,
-               Expense.Status.PAID], date__gte=s, date__lte=e)
-               .exclude(doc_class=Expense.DocClass.LIABILITY)
-               .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+        exp = spend.total(spend.NOT_LIABILITY, s, e)
         HistoricalYear.objects.update_or_create(
             year=y, defaults=dict(collection=coll, trust_fund=trust,
                                   expenditure=exp, note=f"Captured at year-end close of {y}"))
@@ -1099,9 +1092,8 @@ class ControlsView(TreasurerRequiredMixin, View):
         mt = by_month(Transaction.objects.confirmed_credits().filter(
             date__gte=s, date__lte=e, department__fund_type="TRUST",
             excluded_from_income=False))
-        me = by_month(Expense.objects.exclude(
-            category=Expense.Category.REMITTANCE).filter(status__in=[Expense.Status.APPROVED,
-            Expense.Status.PAID], date__gte=s, date__lte=e))
+        me = {m: amount for (_, m), amount in
+              spend.by_month(~spend.REMITTANCE, s, e).items()}
         for m in range(1, 13):
             if mc.get(m) or mt.get(m) or me.get(m):
                 HistoricalMonth.objects.update_or_create(

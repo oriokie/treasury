@@ -143,18 +143,15 @@ HELP = (
 
 def _do_summary():
     from giving.models import Transaction
-    from cashbook.models import Expense
-    from django.db.models import Sum
+    from django.db.models import Q, Sum
+    from reports.services import spend
     today = dt.date.today()
     s = today.replace(day=1)
     inc = (Transaction.objects.confirmed_credits()
            .filter(excluded_from_income=False, date__gte=s, date__lte=today,
                    department__is_trust=False)
            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-    exp = (Expense.objects.filter(
-        status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-        date__gte=s, date__lte=today, department__is_trust=False)
-        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    exp = spend.total(Q(department__is_trust=False), s, today)
     return (f"<b>{today:%B %Y}</b>\n"
             f"Collections: {_money(inc)}\nExpenditure: {_money(exp)}\n"
             f"Surplus/(deficit): {_money(inc - exp)}")

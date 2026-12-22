@@ -11,21 +11,25 @@ from django.db.models import Q, Sum
 
 from cashbook.models import Expense
 from giving.models import Transaction
+from reports.services import spend
 
 _PAID = [Expense.Status.APPROVED, Expense.Status.PAID]
+
+# A bank credit matched to an expense refund is the same money as the refund,
+# and the refund is already taken off spending. Counting the credit as a
+# receipt too would count it twice.
+_NOT_A_REFUND = Q(expense_refund__isnull=True)
 
 
 # ---- Expenses (/reports/expenses/) -------------------------------------------
 
 def expense_analysis(s, e):
-    """Approved / paid spending for [s, e] (liability vouchers excluded) by
-    top-level fund with its budget, by category and by claimant, plus every
-    claim still pending or approved-unpaid."""
+    """Approved / paid spending for [s, e], net of refunds (liability vouchers
+    excluded), by top-level fund with its budget, by category and by claimant,
+    plus every claim still pending or approved-unpaid."""
     from departments.models import Department
     from reports.services.budget import budget_amounts_bulk
-    eff = Q(status__in=_PAID)
-    base = (Expense.objects.filter(eff, date__gte=s, date__lte=e)
-            .exclude(doc_class=Expense.DocClass.LIABILITY))
+    where = spend.NOT_LIABILITY
     # consolidate by the top-level fund (sub-account spend rolls into its parent)
     all_depts = list(Department.objects.select_related("parent"))
     parent_of = {}
@@ -37,15 +41,15 @@ def expense_analysis(s, e):
     top_budgets = budget_amounts_bulk(e.year, tops.values())
     budget_of = {name: top_budgets.get(top.id) for name, top in tops.items()}
     agg = defaultdict(Decimal)
-    for r in base.values("department_id").annotate(total=Sum("amount")):
-        agg[parent_of.get(r["department_id"], "Unallocated")] += r["total"] or Decimal(0)
+    for dept_id, amount in spend.by("department_id", where, s, e).items():
+        agg[parent_of.get(dept_id, "Unallocated")] += amount
     return {
         "by_dept": [{"name": k, "total": v, "budget": budget_of.get(k)}
                     for k, v in sorted(agg.items(), key=lambda x: -x[1])],
-        "by_category": (base.values("category")
-                        .annotate(total=Sum("amount")).order_by("-total")),
-        "by_claimant": (base.exclude(claimant="").values("claimant")
-                        .annotate(total=Sum("amount")).order_by("-total")),
+        "by_category": [{"category": k, "total": v}
+                        for k, v in spend.ranked("category", where, s, e)],
+        "by_claimant": [{"claimant": k, "total": v} for k, v in
+                        spend.ranked("claimant", where & ~Q(claimant=""), s, e)],
         # The template prints e.department.name for every row, so without
         # select_related each row costs its own query — 41 of this page's 61
         # queries were this one FK being fetched over and over.
@@ -80,21 +84,10 @@ def cash_income_expenditure(s, e):
     # capital purchases (an asset, not consumed in the period — only any
     # depreciation belongs in an income & expenditure account). Capital
     # additions are shown separately as a memo.
-    paid = _PAID
-    expense = (Expense.objects.filter(
-        date__gte=s, date__lte=e, status__in=paid)
-        .exclude(doc_class=Expense.DocClass.LIABILITY)
-        .exclude(expenditure_type=Expense.ExpenditureType.CAPITAL)
-        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-    capital = (Expense.objects.filter(
-        date__gte=s, date__lte=e, status__in=paid,
-        expenditure_type=Expense.ExpenditureType.CAPITAL)
-        .exclude(doc_class=Expense.DocClass.LIABILITY)
-        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-    remittances = (Expense.objects.filter(
-        date__gte=s, date__lte=e, status__in=paid,
-        category=Expense.Category.REMITTANCE)
-        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    # All three are net of refunds received in the period.
+    expense = spend.total(spend.RECURRENT, s, e)
+    capital = spend.total(spend.CAPITAL, s, e)
+    remittances = spend.total(spend.REMITTANCE, s, e)
     out = {"income": income, "expense": expense}
     # Gain/(loss) on asset disposals in the period — the only part of a disposal
     # that belongs in the income result (the proceeds themselves are a capital
@@ -130,8 +123,9 @@ def cash_income_expenditure(s, e):
 # ---- Cash book (/reports/cashbook/) ------------------------------------------
 
 def cash_book(s, e):
-    """Cash-effective receipts and approved / paid expenses for [s, e] in date
-    order with a running balance (from zero), and the closing figure."""
+    """Cash-effective receipts, approved / paid expenses and refunds of
+    expenses for [s, e] in date order with a running balance (from zero), and
+    the closing figure."""
     entries = []
     # Cash-effective receipts only, per the one canonical definition:
     # confirmed, not reversed, not a reversal (confirmed_credits), and not
@@ -140,7 +134,7 @@ def cash_book(s, e):
     # unconfirmed, reversed originals, their reversal contras AND memo
     # rows — overstating receipts on all four counts.
     for t in (Transaction.objects.confirmed_credits()
-              .filter(date__gte=s, date__lte=e)
+              .filter(_NOT_A_REFUND, date__gte=s, date__lte=e)
               .exclude(channel=Transaction.Channel.BANK,
                        manual_receipt=True)):
         entries.append({"date": t.date, "desc": t.payer_name or t.reference or "Receipt",
@@ -149,6 +143,9 @@ def cash_book(s, e):
                                     status__in=_PAID):
         entries.append({"date": x.date, "desc": x.description,
                         "credit": None, "debit": x.amount})
+    for r in spend.refunds(start=s, end=e).select_related("expense").order_by("id"):
+        entries.append({"date": r.date, "desc": f"Refund: {r.expense.description}",
+                        "credit": r.amount, "debit": None})
     entries.sort(key=lambda r: r["date"])
     running = Decimal(0)
     for en in entries:
@@ -197,15 +194,14 @@ def reconciliation_summary(s, e):
 
 def income_expense_by_fund(start, end):
     """Credits (every non-reversal credit, confirmed or not — the daily and
-    weekly summaries' own basis) and approved / paid expenses per fund for
-    [start, end], largest first, with their totals and the net."""
+    weekly summaries' own basis) and approved / paid expenses net of refunds
+    per fund for [start, end], largest first, with their totals and the net."""
     inc = list(Transaction.objects.filter(
-        direction=Transaction.Direction.CREDIT, is_reversal=False,
+        _NOT_A_REFUND, direction=Transaction.Direction.CREDIT, is_reversal=False,
         date__gte=start, date__lte=end).values("department__name")
         .annotate(t=Sum("amount")).order_by("-t"))
-    eff = Q(status__in=_PAID)
-    exp = list(Expense.objects.filter(eff, date__gte=start, date__lte=end)
-               .values("department__name").annotate(t=Sum("amount")).order_by("-t"))
+    exp = [{"department__name": name, "t": amount} for name, amount in
+           spend.ranked("department__name", start=start, end=end)]
     ti = sum((r["t"] or Decimal(0) for r in inc), Decimal(0))
     te = sum((r["t"] or Decimal(0) for r in exp), Decimal(0))
     return {"income": inc, "expense": exp, "total_income": ti,
@@ -223,8 +219,8 @@ def sabbath_week(anchor):
 
 def cash_flow_by_month(year):
     """Per calendar month of ``year``: income inflow, approved / paid
-    outflow, net and the running total from 1 January."""
-    eff = Q(status__in=_PAID)
+    outflow less refunds, net and the running total from 1 January."""
+    spent = spend.by_month(start=dt.date(year, 1, 1), end=dt.date(year, 12, 31))
     rows, running = [], Decimal(0)
     for m in range(1, 13):
         last = calendar.monthrange(year, m)[1]
@@ -232,8 +228,7 @@ def cash_flow_by_month(year):
         inflow = (Transaction.objects.confirmed_credits()
                   .filter(date__gte=s, date__lte=e, excluded_from_income=False)
                   .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        outflow = (Expense.objects.filter(eff, date__gte=s, date__lte=e)
-                   .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+        outflow = spent.get((year, m), Decimal(0))
         net = inflow - outflow
         running += net
         rows.append({"month": dt.date(year, m, 1).strftime("%B"),
@@ -247,7 +242,7 @@ def cash_flow_by_month(year):
 # ---- Annual summary (/reports/annual/) ---------------------------------------
 
 def annual_summary():
-    """Income and expenditure for every year on record, the historical
+    """Income and expenditure (net of refunds) for every year on record, the historical
     reference years, and average collection / trust / expenditure by calendar
     month from the historical monthly records."""
     from django.db.models.functions import ExtractYear
@@ -256,12 +251,8 @@ def annual_summary():
               .filter(excluded_from_income=False)
               .annotate(yr=ExtractYear("date"))
               .values("yr").annotate(total=Sum("amount")).order_by("yr"))
-    expense = (Expense.objects.filter(status__in=_PAID)
-               .exclude(doc_class=Expense.DocClass.LIABILITY)
-               .annotate(yr=ExtractYear("date"))
-               .values("yr").annotate(total=Sum("amount")).order_by("yr"))
     inc = {r["yr"]: r["total"] for r in income}
-    exp = {r["yr"]: r["total"] for r in expense}
+    exp = spend.by_year(spend.NOT_LIABILITY)
     years = sorted(set(inc) | set(exp))
     rows = [{"year": y, "income": inc.get(y, 0), "expense": exp.get(y, 0),
              "net": (inc.get(y, 0) or 0) - (exp.get(y, 0) or 0)} for y in years]

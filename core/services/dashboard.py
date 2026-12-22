@@ -8,7 +8,7 @@ from django.db.models.functions import ExtractMonth, TruncMonth
 from giving.models import Transaction
 from cashbook.models import Expense
 from departments.models import Department, current_cash_position
-from reports.services import balances
+from reports.services import balances, spend
 
 
 def _f(v):
@@ -46,14 +46,12 @@ def quick_facts(start=None, end=None):
         facts.append({"label": "Top fund (period)", "text": top["department__name"],
                       "value": top["t"], "money": True})
 
-    cat = (Expense.objects.filter(
-                date__gte=start, date__lte=end,
-                status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-           .values("category").annotate(t=Sum("amount")).order_by("-t").first())
-    if cat:
+    cats = spend.ranked("category", start=start, end=end)
+    if cats:
+        cat, spent = cats[0]
         facts.append({"label": "Top spend category",
-                      "text": dict(Expense.Category.choices).get(cat["category"], cat["category"]),
-                      "value": cat["t"], "money": True})
+                      "text": dict(Expense.Category.choices).get(cat, cat),
+                      "value": spent, "money": True})
 
     givers = (_credits(date__gte=start, date__lte=end)
               .exclude(member__isnull=True).values("member").distinct().count())
@@ -98,11 +96,7 @@ def cards(start=None, end=None):
     from cashbook.views import open_payables_total, open_accruals_total
     commitments = open_payables_total() + open_accruals_total()
 
-    exp_period = (Expense.objects.filter(
-        date__gte=start, date__lte=end,
-        status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-        .exclude(doc_class=Expense.DocClass.LIABILITY)
-        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    exp_period = spend.total(spend.NOT_LIABILITY, start, end)
     net = coll_period - exp_period
 
     cards = [
@@ -160,14 +154,22 @@ def _monthly_series(qs, date_field="date", months=12, end=None):
     return labels, values
 
 
+def _months_back(end, n):
+    """(year, month) of the month ``n`` before the one ``end`` is in."""
+    y, m = divmod(end.year * 12 + end.month - 1 - n, 12)
+    return y, m + 1
+
+
 def charts(start=None, end=None):
     start, end = _period_bounds(start, end)
     year = end.year
 
     g_labels, g_values = _monthly_series(_credits(), months=12, end=end)
-    eff = (Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-           .exclude(doc_class=Expense.DocClass.LIABILITY))
-    exp_labels, exp_values = _monthly_series(eff, months=12, end=end)
+    # spending net of refunds, for the same trailing twelve months
+    spent = spend.by_month(spend.NOT_LIABILITY, dt.date(year - 1, 1, 1), end)
+    exp_labels = g_labels
+    exp_values = [_f(spent.get(_months_back(end, back), 0))
+                  for back in range(len(g_labels) - 1, -1, -1)]
     inc_labels, inc_values = _monthly_series(
         _credits(date__year=year), months=12, end=end)
 
@@ -177,23 +179,20 @@ def charts(start=None, end=None):
     mrec = {r["m"]: _f(r["t"]) for r in
             _credits(date__gte=year_start, date__lte=end)
             .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
-    mexp = {r["m"]: _f(r["t"]) for r in
-            eff.filter(date__gte=year_start, date__lte=end)
-            .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
     last_m = end.month
     rve_labels = [MN[m - 1] for m in range(1, last_m + 1)]
     rve_receipts = [mrec.get(m, 0) for m in range(1, last_m + 1)]
-    rve_expenses = [mexp.get(m, 0) for m in range(1, last_m + 1)]
+    rve_expenses = [_f(spent.get((year, m), 0)) for m in range(1, last_m + 1)]
 
     # department spending (top-level, period year, top 8) — one Department fetch
     depts = list(Department.objects.all().only("id", "name", "parent_id"))
     parent_of = {d.id: (d.parent_id or d.id) for d in depts}
     name_of = {d.id: d.name for d in depts}
     dept_agg = {}
-    for r in (eff.filter(date__gte=start, date__lte=end).values("department_id")
-              .annotate(t=Sum("amount"))):
-        top = parent_of.get(r["department_id"], r["department_id"])
-        dept_agg[top] = dept_agg.get(top, 0) + _f(r["t"])
+    for dept_id, amount in spend.by("department_id", spend.NOT_LIABILITY,
+                                    start, end).items():
+        top = parent_of.get(dept_id, dept_id)
+        dept_agg[top] = dept_agg.get(top, 0) + _f(amount)
     top_depts = sorted(dept_agg.items(), key=lambda x: -x[1])[:8]
     dep_labels = [name_of.get(i, "—") for i, _ in top_depts]
     dep_values = [v for _, v in top_depts]
@@ -240,11 +239,7 @@ def insights(start=None, end=None):
 
     period_total = _cr(date__gte=start, date__lte=end).aggregate(
         t=Sum("amount"))["t"] or Decimal(0)
-    period_exp = (Expense.objects.filter(
-        status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-        date__gte=start, date__lte=end)
-        .exclude(doc_class=Expense.DocClass.LIABILITY)
-        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    period_exp = spend.total(spend.NOT_LIABILITY, start, end)
     exp_ratio = float(period_exp / period_total * 100) if period_total else None
 
     chan = {r["channel"]: r["t"] for r in _cr(date__gte=start, date__lte=end)

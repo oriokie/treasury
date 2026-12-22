@@ -17,19 +17,14 @@ from decimal import Decimal
 from django.db.models import Sum
 
 from giving.models import Transaction
-from cashbook.models import Expense, RecurringExpense
+from cashbook.models import RecurringExpense
+from reports.services import spend
 
 
 def _credits(**extra):
     return Transaction.objects.filter(direction=Transaction.Direction.CREDIT,
         confirmed=True, is_reversal=False, is_reversed=False,
         excluded_from_income=False, **extra)
-
-
-def _effective_expenses(**extra):
-    return (Expense.objects.filter(
-        status__in=[Expense.Status.APPROVED, Expense.Status.PAID], **extra)
-        .exclude(doc_class=Expense.DocClass.LIABILITY))
 
 
 def cash_now():
@@ -101,8 +96,7 @@ def project(days):
     pledge_in = _pledge_inflow(today, end).quantize(Decimal("0.01"))
 
     # spending: precise upcoming recurring + a discretionary run-rate for the rest
-    spend_6mo = _effective_expenses(date__gte=six_ago, date__lte=today).aggregate(
-        t=Sum("amount"))["t"] or Decimal(0)
+    spend_6mo = spend.total(spend.NOT_LIABILITY, six_ago, today)
     spend_monthly = spend_6mo / 6
     recurring_monthly = sum((_monthly_equiv(s) for s in
                              RecurringExpense.objects.filter(active=True)), Decimal(0))
