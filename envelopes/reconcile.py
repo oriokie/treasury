@@ -47,6 +47,8 @@ def reconcile_sabbath(sabbath, fuzzy_threshold=0.84):
                    direction=Transaction.Direction.CREDIT,
                    confirmed=True, is_reversal=False, is_reversed=False,
                    service_sabbath=sabbath)
+               # money coming back on an expense is not giving
+               .exclude(expense_refund__isnull=False)
                .select_related("member", "department").order_by("id"))
 
     def _split_key(t):

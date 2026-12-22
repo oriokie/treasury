@@ -13,6 +13,7 @@ from django.db.models import Sum, Q
 
 from departments.models import Department, Budget, BudgetLine
 from cashbook.models import Expense
+from reports.services import spend
 
 
 def budget_amount(year, dept):
@@ -76,16 +77,16 @@ def fund_budget_position(dept, year=None, exclude_expense_id=None):
         return None
     fund_ids = [top.id] + list(Department.objects.filter(parent=top)
                                .values_list("id", flat=True))
-    base = Expense.objects.filter(department_id__in=fund_ids,
-                                  date__year=year)
+    where = Q(department_id__in=fund_ids)
     if exclude_expense_id:
         ids = (list(exclude_expense_id) if isinstance(exclude_expense_id, (list, tuple, set))
                else [exclude_expense_id])
-        base = base.exclude(pk__in=ids)
-    spent = base.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID]
-                        ).aggregate(t=Sum("amount"))["t"] or Decimal(0)
-    pending = base.filter(status=Expense.Status.PENDING
-                          ).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+        where &= ~Q(id__in=ids)
+    # money refunded is back in the budget it was spent from
+    spent = spend.total(where, dt.date(year, 1, 1), dt.date(year, 12, 31))
+    pending = (Expense.objects.filter(where, date__year=year,
+                                      status=Expense.Status.PENDING)
+               .aggregate(t=Sum("amount"))["t"] or Decimal(0))
     return {"fund": top, "year": year, "budget": annual, "spent": spent,
             "pending": pending, "remaining": annual - spent,
             "available": annual - spent - pending}
@@ -110,17 +111,15 @@ def period_range(year, period="ANNUAL", month=None, quarter=None):
 
 
 def _actuals_by_top_department(start, end, parent_of=None):
-    """Approved/paid expense totals rolled up to the fund each department is
+    """Approved/paid expense totals, net of refunds, rolled up to the fund each department is
     budgeted in (its parent, or the fund it is budgeted under)."""
     from departments.models import budget_owner_map
-    eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-    base = Expense.objects.filter(eff, date__gte=start, date__lte=end)
     if parent_of is None:
         parent_of = budget_owner_map()
     agg = {}
-    for r in base.values("department_id").annotate(total=Sum("amount")):
-        top = parent_of.get(r["department_id"], r["department_id"])
-        agg[top] = agg.get(top, Decimal(0)) + (r["total"] or Decimal(0))
+    for dept_id, amount in spend.by("department_id", start=start, end=end).items():
+        top = parent_of.get(dept_id, dept_id)
+        agg[top] = agg.get(top, Decimal(0)) + amount
     return agg
 
 
@@ -202,15 +201,14 @@ def budget_vs_actual(year, period="ANNUAL", month=None, quarter=None,
 
 
 def line_actuals(budget, start, end):
-    """Per BudgetLine actuals (only meaningful where a category is set)."""
-    eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+    """Per BudgetLine actuals, net of refunds (only meaningful where a category
+    is set)."""
     out = []
     for ln in budget.lines.all():
         actual = Decimal(0)
         if ln.category:
-            actual = (Expense.objects.filter(
-                eff, department=budget.department, category=ln.category,
-                date__gte=start, date__lte=end).aggregate(t=Sum("amount"))["t"] or Decimal(0))
+            actual = spend.total(
+                Q(department=budget.department, category=ln.category), start, end)
         out.append({"line": ln, "actual": actual,
                     "variance": (ln.amount or Decimal(0)) - actual})
     return out

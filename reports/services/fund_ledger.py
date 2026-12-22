@@ -4,10 +4,11 @@ reports (``fund_ledger_v2``, ``fund_members_v2``) share one implementation.
 Behaviour is unchanged."""
 from decimal import Decimal
 
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 
 from cashbook.models import Expense
 from giving.models import Transaction
+from reports.services import spend
 
 
 def fund_ledger(dept, s, e):
@@ -91,11 +92,7 @@ def fund_ledger(dept, s, e):
                    direction=Transaction.Direction.CREDIT,
                    date__gte=s, date__lte=e)
                .values("department").annotate(t=Sum("amount"))}
-    sub_pay = {r["department"]: (r["t"] or Decimal(0)) for r in
-               Expense.objects.filter(
-                   department_id__in=sub_ids, date__gte=s, date__lte=e,
-                   status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-               .values("department").annotate(t=Sum("amount"))}
+    sub_pay = spend.by("department", Q(department_id__in=sub_ids), s, e)
     subs_rows = []
     sub_total = Decimal(0)
     sub_bf = brought_forward_map(sub_ids, s) if sub_ids else {}

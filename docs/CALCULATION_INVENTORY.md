@@ -21,6 +21,7 @@ implementation of nearly every accounting concept:
 | Layer | Authoritative for |
 |---|---|
 | `reports/services/balances.py` | fund summary, receipts, expenses, tithe, giving-by-group, income-by-channel, offering summary, dev-group progress, trust summary, pending receipts, single-fund balance |
+| `reports/services/spend.py` | spending net of refunds (total, by fund / category, by month / year); every report figure that sums expenses reads it |
 | `ledger/services/posting.py` | GL posting, trial balance, accounting equation, fund balance from ledger, variance |
 | `loans/services/reporting.py` + `loans/services/loans.py` | loan outstanding liability, ageing, financing-by-fund, per-loan figures |
 | `assets/models.py` | net book value, depreciation |

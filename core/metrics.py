@@ -1128,26 +1128,12 @@ def _fund_income_by_month(start=None, end=None, fund_ids=()):
 def _fund_spend_by_month(start=None, end=None, fund_ids=()):
     """Operating spend per calendar month, on the same basis as _fund_spend
     (refunds netted in the month they were received)."""
-    from django.db.models import Sum
-    from django.db.models.functions import ExtractMonth
-    from cashbook.models import Expense, ExpenseRefund
-    ids = _ids(fund_ids)
-    f = dict(department_id__in=ids)
-    if start:
-        f["date__gte"] = start
-    if end:
-        f["date__lte"] = end
-    out = {r["m"]: (r["t"] or Decimal(0)) for r in
-           Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-                                  **f)
-           .exclude(doc_class=Expense.DocClass.LIABILITY)
-           .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount"))}
-    rf = {k.replace("department_id", "expense__department_id"): v for k, v in f.items()}
-    refunds = (ExpenseRefund.objects.filter(
-        expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID], **rf)
-        .annotate(m=ExtractMonth("date")).values("m").annotate(t=Sum("amount")))
-    for r in refunds:
-        out[r["m"]] = out.get(r["m"], Decimal(0)) - (r["t"] or Decimal(0))
+    from django.db.models import Q
+    from reports.services import spend
+    where = spend.NOT_LIABILITY & Q(department_id__in=_ids(fund_ids))
+    out = {}
+    for (_, month), amount in spend.by_month(where, start, end).items():
+        out[month] = out.get(month, Decimal(0)) + amount
     return out
 
 

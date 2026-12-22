@@ -15,6 +15,7 @@ from ..services import balances
 import datetime as _dt
 from core.models import SiteConfig
 from ..services import budget as budget_svc
+from ..services import spend
 from ..services.goals import (sentence_fund_name as _sfund,      # noqa: E402
                              camp_goal_records as _camp_goal_records)
 from ._shared import PeriodMixin
@@ -61,7 +62,6 @@ class BoardReportView(PeriodMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         s, e = ctx["start"], ctx["end"]
         cfg = SiteConfig.get()
-        paid = [Expense.Status.APPROVED, Expense.Status.PAID]
         rows = balances.department_summary(s, e)
         ctx["totals"] = balances.totals(rows)
         ctx["trust_rows"] = [r for r in rows if r["is_trust"]]
@@ -76,18 +76,11 @@ class BoardReportView(PeriodMixin, TemplateView):
         income = (Transaction.objects.confirmed_credits().filter(
             date__gte=s, date__lte=e, department__is_trust=False,
             excluded_from_income=False).aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        expense = (Expense.objects.filter(date__gte=s, date__lte=e, status__in=paid)
-                   .exclude(doc_class=Expense.DocClass.LIABILITY)
-                   .exclude(expenditure_type=Expense.ExpenditureType.CAPITAL)
-                   .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        capital = (Expense.objects.filter(date__gte=s, date__lte=e, status__in=paid,
-                   expenditure_type=Expense.ExpenditureType.CAPITAL)
-                   .exclude(doc_class=Expense.DocClass.LIABILITY)
-                   .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        ie_cats = (Expense.objects.filter(date__gte=s, date__lte=e, status__in=paid)
-                   .exclude(doc_class=Expense.DocClass.LIABILITY)
-                   .exclude(expenditure_type=Expense.ExpenditureType.CAPITAL)
-                   .values("category").annotate(t=Sum("amount")).order_by("-t"))
+        # net of refunds received in the period
+        expense = spend.total(spend.RECURRENT, s, e)
+        capital = spend.total(spend.CAPITAL, s, e)
+        ie_cats = [{"category": k, "t": v}
+                   for k, v in spend.ranked("category", spend.RECURRENT, s, e)]
         cat_label = dict(Expense.Category.choices)
         ctx["ie_income"] = income
         ctx["ie_expense"] = expense
@@ -109,8 +102,7 @@ class BoardReportView(PeriodMixin, TemplateView):
         income_all = (Transaction.objects.confirmed_credits()
                       .filter(excluded_from_income=False, date__lte=e)
                       .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        payments_all = (Expense.objects.filter(status__in=paid, date__lte=e)
-                        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+        payments_all = spend.total(end=e)
         opening = (cfg.opening_bank_balance + cfg.opening_cash_on_hand
                    - cfg.opening_unremitted_trust)
         cash_bank = opening + income_all - payments_all
@@ -153,11 +145,12 @@ class BoardReportView(PeriodMixin, TemplateView):
                  .filter(excluded_from_income=False))
                  .annotate(yr=ExtractYear("date"))
                  .values("yr").annotate(total=Sum("amount")))}
-        exp_y = {r["yr"]: r["total"] for r in (_ytd_filter(
-                 Expense.objects.filter(status__in=paid)
-                 .exclude(doc_class=Expense.DocClass.LIABILITY))
-                 .annotate(yr=ExtractYear("date")).values("yr")
-                 .annotate(total=Sum("amount")))}
+        exp_y = {}
+        for rows_, sign in ((spend.expenses(spend.NOT_LIABILITY), 1),
+                            (spend.refunds(spend.NOT_LIABILITY), -1)):
+            for r in (_ytd_filter(rows_).annotate(yr=ExtractYear("date"))
+                      .values("yr").annotate(total=Sum("amount"))):
+                exp_y[r["yr"]] = exp_y.get(r["yr"], Decimal(0)) + sign * r["total"]
         from core.models import HistoricalYear
         hist = {h.year: h for h in HistoricalYear.objects.all()}
         years = sorted(set(inc_y) | set(exp_y) | set(hist))

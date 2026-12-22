@@ -1,0 +1,60 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Refunds · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div><div class="eyebrow">Cash book · Expenses</div>
+      <h1>Refunds</h1>
+      <div class="desc">Money that came back on expenses, such as unspent change. To record one, open the expense and choose Record refund.</div></div>
+    <div class="rpt-actions no-print">
+      <a class="btn btn-ghost btn-sm" href="?{{ qs }}{% if qs %}&amp;{% endif %}export=xlsx">⤓ Excel</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'expense_list' %}">Expenses</a></div>
+  </div><div class="rule"></div>
+</div>
+
+<div class="grid cols-3 u-mb">
+  <div class="stat accent"><div class="lbl">Refunded</div><div class="val mono">{{ CURRENCY }} {{ totals.total|default:0|money }}</div>
+    <div class="foot">{{ totals.n }} refund{{ totals.n|pluralize }}</div></div>
+  <div class="stat"><div class="lbl">Into petty cash</div><div class="val mono">{{ CURRENCY }} {{ totals.petty|default:0|money }}</div>
+    <div class="foot">Added back to the float</div></div>
+  <div class="stat {% if totals.n_unmatched %}warn{% endif %}"><div class="lbl">Not matched to the bank</div><div class="val mono">{{ CURRENCY }} {{ totals.unmatched|default:0|money }}</div>
+    <div class="foot">{% if totals.n_unmatched %}<a class="link" href="?to=unmatched&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">See {{ totals.n_unmatched }}</a>{% else %}Nothing waiting{% endif %}</div></div>
+</div>
+
+<form method="get" class="filter-bar no-print u-mb" aria-label="Filter refunds">
+  <input class="field" type="date" name="start" value="{{ start|date:'Y-m-d' }}" aria-label="From" title="From">
+  <input class="field" type="date" name="end" value="{{ end|date:'Y-m-d' }}" aria-label="To" title="To">
+  <select class="field--select" name="fund" aria-label="Fund"><option value="">Any fund</option>
+    {% for f in funds %}<option value="{{ f.id }}" {% if filters.fund == f.id|stringformat:"s" %}selected{% endif %}>{{ f.name }}</option>{% endfor %}</select>
+  <select class="field--select" name="to" aria-label="Returned to"><option value="">Returned anywhere</option>
+    <option value="{{ petty_value }}" {% if filters.to == petty_value %}selected{% endif %}>Petty cash tin</option>
+    {% for v, l in methods %}<option value="{{ v }}" {% if filters.to == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    <option value="unmatched" {% if filters.to == 'unmatched' %}selected{% endif %}>Not matched to the bank</option></select>
+  <input class="field" type="search" name="q" value="{{ filters.q|default:'' }}" aria-label="Search" placeholder="Expense, claimant, note, #ID…">
+  <button class="btn btn-sm">Filter</button>
+  {% if narrowed %}<a class="btn btn-ghost btn-sm" href="{% url 'refund_list' %}">Clear</a>{% endif %}
+</form>
+
+<div class="table-wrap"><table class="ledger compact" id="refundRegister">
+  <thead><tr><th scope="col">Date</th><th scope="col" class="num">Refunded</th><th scope="col">Expense</th><th scope="col">Fund</th><th scope="col">Returned to</th><th scope="col">Reference / note</th><th scope="col" class="num">Spent</th></tr></thead>
+  <tbody>
+  {% for r in page %}<tr>
+    <td class="mono" style="white-space:nowrap">{{ r.date|date:"d M Y" }}</td>
+    <td class="num mono"><strong>{{ r.amount|money }}</strong></td>
+    <td><a class="link" href="{% url 'expense_detail' r.expense_id %}#refunds">{{ r.expense.description }}</a>
+      <div class="muted u-xs">#{{ r.expense_id }} · {{ r.expense.date|date:"d M Y" }}{% if r.expense.claimant %} · {{ r.expense.claimant }}{% endif %}</div></td>
+    <td>{{ r.expense.department.name }}</td>
+    <td>{{ r.went_to }}
+      {% if r.bank_transaction_id %}<span class="pill pill-green">matched</span>{% if r.bank_transaction.is_reversed %} <span class="pill pill-red">bank credit reversed</span>{% endif %}
+      {% elif r.queued_credit and can_enter_data %}<a class="pill pill-amber" href="{% url 'refund_from_bank' r.queued_credit.id %}">match to {{ r.queued_credit.date|date:"d M" }} credit →</a>
+      {% elif r.awaiting_bank_match %}<span class="pill pill-amber">not matched</span>{% endif %}</td>
+    <td>{{ r.note }}{% if r.note and r.reference %} · {% endif %}{{ r.reference }}</td>
+    <td class="num mono">{{ r.expense.amount|money }}</td>
+  </tr>{% empty %}<tr><td colspan="7">{% if narrowed %}{% include "ui/empty.html" with mark="↩" title="No refunds match" hint="Try a wider date range or clear the filters." %}{% else %}{% include "ui/empty.html" with mark="↩" title="No refunds this year" hint="When money comes back on an expense, open that expense and choose Record refund." %}{% endif %}</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% if page.has_other_pages %}<div class="u-mt no-print">
+  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?{{ qs }}{% if qs %}&amp;{% endif %}page={{ page.previous_page_number }}">← Previous</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?{{ qs }}{% if qs %}&amp;{% endif %}page={{ page.next_page_number }}">Next →</a>{% endif %}</div>{% endif %}
+{% endblock %}

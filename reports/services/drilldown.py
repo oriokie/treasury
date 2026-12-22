@@ -82,8 +82,10 @@ def _fund_expenses(start, end, funds, operating=False):
     if operating:
         f &= ~Q(doc_class=Expense.DocClass.LIABILITY)
     qs = _exp().filter(f)
-    rf = _refunds().filter(_period(Q(expense__status__in=PAID), start, end)) \
-        .select_related("expense", "expense__department")
+    rf = _refunds().filter(_period(Q(expense__status__in=PAID), start, end))
+    if operating:
+        rf = rf.exclude(expense__doc_class=Expense.DocClass.LIABILITY)
+    rf = rf.select_related("expense", "expense__department")
     if funds is not None:
         qs = qs.filter(department_id__in=funds)
         rf = rf.filter(expense__department_id__in=funds)
@@ -103,17 +105,12 @@ def _ie_credits(start, end, trust):
 
 
 def _ie_expenses(start, end, kind):
-    f = _period(Q(status__in=PAID), start, end)
-    qs = Expense.objects.filter(f)
-    if kind == "operating":
-        qs = qs.exclude(doc_class=Expense.DocClass.LIABILITY).exclude(
-            expenditure_type=Expense.ExpenditureType.CAPITAL)
-    elif kind == "capital":
-        qs = qs.filter(expenditure_type=Expense.ExpenditureType.CAPITAL).exclude(
-            doc_class=Expense.DocClass.LIABILITY)
-    elif kind == "remittance":
-        qs = qs.filter(category=Expense.Category.REMITTANCE)
-    return _exp_rows(qs)
+    from reports.services import spend
+    where = {"operating": spend.RECURRENT, "capital": spend.CAPITAL,
+             "remittance": spend.REMITTANCE}[kind]
+    return _exp_rows(
+        spend.expenses(where, start, end),
+        spend.refunds(where, start, end).select_related("expense", "expense__department"))
 
 
 FIGURES = {

@@ -96,19 +96,23 @@ def expenses_by_department(start=None, end=None, only_effective=True,
     out = {r["department"]: (r["total"] or Decimal(0)) for r in qs}
     # refunds are contra-entries: money returned to the fund reduces the net
     # expense (and restores the fund balance). Date the reduction when received.
-    for dept_id, total in refunds_by_department(start, end).items():
+    # A refund of something left out above (a returned remittance) is left out too.
+    for dept_id, total in refunds_by_department(
+            start, end, include_remittance=include_remittance).items():
         out[dept_id] = out.get(dept_id, Decimal(0)) - total
     return out
 
 
-def refunds_by_department(start=None, end=None):
-    """Expense refunds (cash returned to a fund) per department, by refund date."""
-    from cashbook.models import ExpenseRefund
+def refunds_by_department(start=None, end=None, include_remittance=True):
+    """Expense refunds (cash returned to a fund) per department, by refund date.
+    include_remittance means what it does in ``expenses_by_department``."""
     f = Q()
     if start:
         f &= Q(date__gte=start)
     if end:
         f &= Q(date__lte=end)
+    if not include_remittance:
+        f &= ~Q(expense__doc_class=Expense.DocClass.LIABILITY)
     qs = (_refunds().filter(f, expense__status__in=[
               Expense.Status.APPROVED, Expense.Status.PAID])
           .values("expense__department").annotate(total=Sum("amount")))
@@ -390,69 +394,42 @@ def tithe_total(start=None, end=None):
     ).aggregate(total=Sum("amount"))["total"] or Decimal(0))
 
 
-def _effective_expense_qs(start=None, end=None):
-    """Approved/paid, non-liability expenses in the period — the base every
-    income-statement expenditure figure is drawn from. Single definition so the
-    Income Statement, Board Report and the operating/capital metrics agree."""
-    from cashbook.models import Expense
-    from django.db.models import Q
-    eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-    if start:
-        eff &= Q(date__gte=start)
-    if end:
-        eff &= Q(date__lte=end)
-    return (_exp().filter(eff)
-            .exclude(doc_class=Expense.DocClass.LIABILITY))
-
-
 def operating_expense_total(start=None, end=None):
-    """Total recurrent (operating) expenditure over the period: approved/paid,
-    non-liability expenses of expenditure_type RECURRENT. Matches the Income
-    Statement's 'total recurrent'."""
-    from cashbook.models import Expense
-    return (_effective_expense_qs(start, end)
-            .filter(expenditure_type=Expense.ExpenditureType.RECURRENT)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    """Total recurrent (operating) expenditure over the period, net of refunds:
+    approved/paid, non-liability expenses of expenditure_type RECURRENT. Matches
+    the Income Statement's 'total recurrent'."""
+    from reports.services import spend
+    return spend.total(spend.RECURRENT, start, end)
 
 
 def capital_expenditure_total(start=None, end=None):
-    """Total capital expenditure over the period: approved/paid, non-liability
-    expenses of expenditure_type CAPITAL. Matches the Income Statement's 'total
-    capital'."""
-    from cashbook.models import Expense
-    return (_effective_expense_qs(start, end)
-            .filter(expenditure_type=Expense.ExpenditureType.CAPITAL)
-            .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    """Total capital expenditure over the period, net of refunds: approved/paid,
+    non-liability expenses of expenditure_type CAPITAL. Matches the Income
+    Statement's 'total capital'."""
+    from reports.services import spend
+    return spend.total(spend.CAPITAL, start, end)
 
 
 def remittances_total(start=None, end=None):
-    """Total remittances to the field (conference) over the period: effective
-    (approved/paid) expenses of category REMITTANCE. Matches the Cash Flow
-    Statement's remittances figure and the trust-summary remittance basis."""
-    from cashbook.models import Expense
-    from django.db.models import Q
-    f = Q(category=Expense.Category.REMITTANCE,
-          status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-    if start:
-        f &= Q(date__gte=start)
-    if end:
-        f &= Q(date__lte=end)
-    return (_exp().filter(f).aggregate(t=Sum("amount"))["t"]
-            or Decimal(0))
+    """Total remittances to the field (conference) over the period, less any
+    the field returned: effective (approved/paid) expenses of category
+    REMITTANCE. Matches the Cash Flow Statement's remittances figure and the
+    trust-summary remittance basis."""
+    from reports.services import spend
+    return spend.total(spend.REMITTANCE, start, end)
 
 
 def expense_by_category(start=None, end=None, expenditure_type=None):
-    """Effective expenditure grouped by category (display name → amount),
-    optionally restricted to one expenditure_type. Used by the Income Statement
-    and the expense-analysis narrative."""
-    from cashbook.models import Expense
-    qs = _effective_expense_qs(start, end)
+    """Effective expenditure net of refunds, grouped by category (display name →
+    amount), optionally restricted to one expenditure_type. Used by the Income
+    Statement and the expense-analysis narrative."""
+    from reports.services import spend
+    where = spend.NOT_LIABILITY
     if expenditure_type:
-        qs = qs.filter(expenditure_type=expenditure_type)
+        where = where & Q(expenditure_type=expenditure_type)
     cats = dict(Expense.Category.choices)
-    rows = [{"name": cats.get(r["category"], r["category"]), "amount": r["t"] or Decimal(0)}
-            for r in qs.values("category").annotate(t=Sum("amount")).order_by("-t")]
-    return rows
+    return [{"name": cats.get(k, k), "amount": v}
+            for k, v in spend.ranked("category", where, start, end)]
 
 
 def dev_group_progress(start=None, end=None):
@@ -484,21 +461,11 @@ def _trust_summary_impl(start=None, end=None):
     receipts = receipts_by_department(start, end)
     # A remittance reduces the trust liability once it is APPROVED or PAID — the
     # same basis the fund reports and general ledger use, so all three agree.
-    remit_base = Q(category=Expense.Category.REMITTANCE,
-                   status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-    remit_f = Q(remit_base)
-    if start:
-        remit_f &= Q(date__gte=start)
-    if end:
-        remit_f &= Q(date__lte=end)
-    remitted_map = {r["department"]: (r["total"] or Decimal(0)) for r in
-                    _exp().filter(remit_f).values("department").annotate(total=Sum("amount"))}
+    # Anything the field returned comes back off, by the date it was returned.
+    from reports.services import spend
+    remitted_map = spend.by("department", spend.REMITTANCE, start, end)
     # cumulative remitted through the period end (for the running balance)
-    cum_remit_f = Q(remit_base)
-    if end:
-        cum_remit_f &= Q(date__lte=end)
-    cum_remitted_map = {r["department"]: (r["total"] or Decimal(0)) for r in
-                        _exp().filter(cum_remit_f).values("department").annotate(total=Sum("amount"))}
+    cum_remitted_map = spend.by("department", spend.REMITTANCE, None, end)
     # cumulative receipts split by whether a formal receipt has been issued.
     # Only RECEIPTED trust money is a firm liability to remit; unreceipted trust
     # money is still owed but shown on its own "pending receipting" line.
@@ -709,7 +676,35 @@ def pending_receipts_total(as_of=None):
     if as_of:
         f &= Q(date__lte=as_of)
     total = _txn().filter(f).aggregate(t=Sum("amount"))["t"] or Decimal(0)
-    return total + receipted_after(as_of)
+    return total + receipted_after(as_of) + _refund_credits_not_in_book(as_of)
+
+
+def _matched_refunds():
+    """Refunds whose money is identified on the bank statement."""
+    return _refunds().filter(bank_transaction__isnull=False,
+                             bank_transaction__is_reversed=False)
+
+
+def _refund_credits_not_in_book(as_of=None):
+    """Bank credits matched to a refund that no fund carries on ``as_of``: the
+    refund is dated later, or its expense isn't approved. Matching takes the
+    credit out of suspense because the refund puts the money in a fund; on a
+    date when it has not, suspense is still where the money is."""
+    not_in_book = ~Q(expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+    qs = _matched_refunds()
+    if as_of:
+        not_in_book |= Q(date__gt=as_of)
+        qs = qs.filter(bank_transaction__date__lte=as_of)
+    return qs.filter(not_in_book).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+
+
+def refunds_in_transit(as_of):
+    """Refunds a fund already carries on ``as_of`` whose matched bank credit
+    arrived after it: in the cash book, not yet at the bank."""
+    return (_matched_refunds().filter(
+        expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
+        date__lte=as_of, bank_transaction__date__gt=as_of)
+        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
 
 
 def receipted_after(as_of=None):

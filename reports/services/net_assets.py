@@ -9,8 +9,7 @@ from decimal import Decimal
 
 from django.db.models import Q
 
-from cashbook.models import Expense
-from reports.services import balances
+from reports.services import balances, spend
 
 
 def changes_in_net_assets(start, end):
@@ -21,17 +20,13 @@ def changes_in_net_assets(start, end):
     def is_alloc(r):
         return r["department"].category == "DEVELOPMENT"
 
-    eff = Q(status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-            date__gte=s, date__lte=e)
+    # net of refunds, as the fund expenses it is taken out of below are
+    capital_by_category = spend.by(
+        "department__category", spend.CAPITAL & Q(department__fund_type="LOCAL"), s, e)
 
     def cap_for(alloc):
-        qs = (Expense.objects.filter(eff, expenditure_type=Expense.ExpenditureType.CAPITAL,
-              department__fund_type="LOCAL").exclude(doc_class=Expense.DocClass.LIABILITY))
-        tot = Decimal(0)
-        for x in qs.select_related("department"):
-            if (x.department.category == "DEVELOPMENT") == alloc:
-                tot += x.amount
-        return tot
+        return sum((amount for category, amount in capital_by_category.items()
+                    if (category == "DEVELOPMENT") == alloc), Decimal(0))
 
     def col(alloc):
         sub = [r for r in local if is_alloc(r) == alloc]

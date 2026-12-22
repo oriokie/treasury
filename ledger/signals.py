@@ -15,10 +15,15 @@ def _txn_saved(sender, instance, **kwargs):
 
 
 @receiver(post_save, sender="cashbook.Expense")
-def _exp_saved(sender, instance, **kwargs):
+def _exp_saved(sender, instance, created=False, **kwargs):
     if _ready():
         from ledger.services import posting
         posting.post_expense(instance)
+        # A refund is posted to its expense's fund and account, and only while
+        # the expense counts, so it follows every change to the expense.
+        for ref in (() if created else instance.refunds.all()):
+            ref.expense = instance
+            posting.post_refund(ref)
 
 
 @receiver(post_delete, sender="giving.Transaction")

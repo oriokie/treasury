@@ -4,26 +4,21 @@ All values come from database aggregates (TruncMonth + Sum), never Python loops
 over individual ledger rows.
 """
 import calendar
+import datetime as dt
 from collections import defaultdict
 from decimal import Decimal
 
 from django.db.models import Sum
 from django.db.models.functions import TruncMonth
 
-from cashbook.models import Expense
 from departments.models import Department
 from giving.models import Transaction
+from reports.services import spend
 
 def _credits():
     """Confirmed credits on the report's basis — see reports.services.asat."""
     from reports.services import asat
     return asat.credits()
-
-
-def _exp():
-    """Expense rows on the report's basis — see reports.services.asat."""
-    from reports.services import asat
-    return asat.expenses()
 
 
 MONTHS = [(m, calendar.month_abbr[m]) for m in range(1, 13)]
@@ -101,16 +96,14 @@ def collections_summary(year):
     trust = (base.filter(date__year=year, department__is_trust=True)
              .annotate(m=TruncMonth("date")).values("m")
              .annotate(t=Sum("amount")))
-    exp = (_exp().exclude(doc_class=Expense.DocClass.LIABILITY).filter(
-                date__year=year,
-                status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-           .annotate(m=TruncMonth("date")).values("m")
-           .annotate(t=Sum("amount")))
+    exp = spend.by_month(spend.NOT_LIABILITY,
+                         dt.date(year, 1, 1), dt.date(year, 12, 31))
 
     def to_map(qs):
         return {r["m"].month: (r["t"] or Decimal(0)) for r in qs if r["m"]}
 
-    cm, tm, em = to_map(credit), to_map(trust), to_map(exp)
+    cm, tm = to_map(credit), to_map(trust)
+    em = {m: amount for (_, m), amount in exp.items()}
     rows = []
     tot_c = tot_t = tot_e = Decimal(0)
     for m, label in MONTHS:
@@ -166,7 +159,7 @@ def collections_summary_period(start, end):
     donation retires the debt against the gift without a shilling moving. Both
     would otherwise land here as spending the church never did, which is what
     made this table disagree with the Income & Expenditure statement (whose
-    ``_effective_expense_qs`` has always excluded the whole liability class).
+    ``spend.NOT_LIABILITY`` has always excluded the whole liability class).
 
     The credit side is the same basis the Collections Summary report uses —
     confirmed credits with ``excluded_from_income=False``, trust being credits
@@ -183,16 +176,12 @@ def collections_summary_period(start, end):
     trust = (base.filter(department__is_trust=True)
              .annotate(m=TruncMonth("date")).values("m")
              .annotate(t=Sum("amount")))
-    exp = (_exp().exclude(doc_class=Expense.DocClass.LIABILITY)
-           .filter(date__gte=start, date__lte=end,
-                   status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-           .annotate(m=TruncMonth("date")).values("m")
-           .annotate(t=Sum("amount")))
+    em = spend.by_month(spend.NOT_LIABILITY, start, end)
 
     def to_map(qs):
         return {_month_key(r["m"]): (r["t"] or Decimal(0)) for r in qs if r["m"]}
 
-    cm, tm, em = to_map(credit), to_map(trust), to_map(exp)
+    cm, tm = to_map(credit), to_map(trust)
     rows = []
     tot_c = tot_t = tot_e = Decimal(0)
     for b in buckets:
@@ -291,10 +280,7 @@ def collections_detail(start, end):
     tot_trust = sum((x["amount"] for x in rows if x["is_trust"]), Decimal(0))
     tot_collections = sum((x["amount"] for x in rows), Decimal(0))
     tot_local = tot_collections - tot_trust
-    exp = (_exp().exclude(doc_class=Expense.DocClass.LIABILITY)
-           .filter(date__gte=start, date__lte=end,
-                   status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-           .aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    exp = spend.total(spend.NOT_LIABILITY, start, end)
     return {
         "rows": rows,
         "n_funds": len(rows),

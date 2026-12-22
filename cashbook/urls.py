@@ -4,6 +4,7 @@ from . import views
 from . import liabilities
 from . import claimants
 from . import fund_requests
+from . import refunds
 
 urlpatterns = [
     path("reports/fund/<int:pk>/budget/", views.FundBudgetView.as_view(), name="fund_budget"),
@@ -66,8 +67,13 @@ urlpatterns = [
     path("expenses/<int:pk>/", views.ExpenseDetailView.as_view(), name="expense_detail"),
     path("expenses/<int:pk>/raise-payable/", views.ExpenseRaisePayable.as_view(),
          name="expense_raise_payable"),
-    path("expenses/<int:pk>/refund/", views.ExpenseRefundCreate.as_view(), name="expense_refund"),
-    path("expenses/<int:pk>/refund/<int:ref>/delete/", views.ExpenseRefundDelete.as_view(), name="expense_refund_delete"),
+    path("expenses/refunds/", refunds.RefundListView.as_view(), name="refund_list"),
+    path("expenses/refunds/from-bank/<int:txn>/", refunds.RefundFromBankView.as_view(),
+         name="refund_from_bank"),
+    path("expenses/<int:pk>/refund/", refunds.ExpenseRefundCreate.as_view(), name="expense_refund"),
+    path("expenses/<int:pk>/refund/<int:ref>/edit/", refunds.ExpenseRefundEdit.as_view(),
+         name="expense_refund_edit"),
+    path("expenses/<int:pk>/refund/<int:ref>/delete/", refunds.ExpenseRefundDelete.as_view(), name="expense_refund_delete"),
     path("expenses/<int:pk>/attach/", views.ExpenseAttachmentUpload.as_view(), name="expense_attachment_upload"),
     path("expenses/<int:pk>/attach/<int:att>/delete/", views.ExpenseAttachmentDelete.as_view(), name="expense_attachment_delete"),
     path("payables/", views.AccrualsView.as_view(), name="accruals"),

@@ -1,0 +1,46 @@
+{% extends 'base.html' %}{% load treasury_extras %}
+{% block title %}Refund from the bank · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Which expense did this come back from?</h1>
+  <div class="sub">The money goes back to that expense's fund as a refund. It is not counted as giving.</div></div>
+  <div class="toolbar"><a class="btn btn-ghost btn-sm" href="{% url 'queue' %}">← Review queue</a></div>
+</div>
+
+<div class="card u-mb"><div class="bd">
+  <strong class="mono">{{ CURRENCY }} {{ txn.amount|money }}</strong> on {{ txn.date|date:"d M Y" }}
+  from {{ txn.payer_name|default:"(no payer name)" }}
+  <div class="muted u-xs">{{ txn.reference }} {{ txn.raw_narration }}</div>
+</div></div>
+
+{% if refunds %}
+<div class="card u-mb"><div class="hd">Already recorded as a refund</div><div class="bd">
+  <p class="help u-mt-0">These refunds have the same amount and no bank credit yet. Matching one adds nothing new.</p>
+  <div class="table-wrap"><table class="ledger compact" id="refundMatches"><tbody>
+  {% for r in refunds %}<tr>
+    <td class="mono">{{ r.date|date:"d M Y" }}</td>
+    <td><a class="link" href="{% url 'expense_detail' r.expense_id %}#refunds">{{ r.expense.description }}</a>
+      <div class="muted u-xs">#{{ r.expense_id }} · {{ r.expense.department.name }}{% if r.expense.claimant %} · {{ r.expense.claimant }}{% endif %}</div></td>
+    <td class="num"><form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="refund" value="{{ r.id }}"><button class="btn btn-sm">Match this refund</button></form></td>
+  </tr>{% endfor %}</tbody></table></div>
+</div></div>
+{% endif %}
+
+<div class="card"><div class="hd">{% if refunds %}Or record a new refund{% else %}Record it as a refund{% endif %}</div><div class="bd">
+  <form method="get" class="filters u-mt-0">
+    <div class="f u-grow"><label for="refundSearch">Find the expense</label><input type="search" class="field" id="refundSearch" name="q" value="{{ q }}" placeholder="Description, claimant, fund, voucher or #ID"></div>
+    <button class="btn btn-sm">Search</button>
+    {% if q %}<a class="btn btn-ghost btn-sm" href="?">Clear</a>{% endif %}
+  </form>
+  <div class="table-wrap u-mt"><table class="ledger compact" id="refundExpenses">
+  <thead><tr><th scope="col">Date</th><th scope="col">Expense</th><th scope="col" class="num">Can still come back</th><th scope="col"></th></tr></thead><tbody>
+  {% for e in expenses %}<tr>
+    <td class="mono">{{ e.date|date:"d M Y" }}</td>
+    <td><a class="link" href="{% url 'expense_detail' e.id %}">{{ e.description }}</a>{% if e.name_match %} <span class="pill pill-green">same name</span>{% endif %}
+      <div class="muted u-xs">#{{ e.id }} · {{ e.department.name }}{% if e.claimant %} · {{ e.claimant }}{% endif %}</div></td>
+    <td class="num mono">{{ e.left|money }}</td>
+    <td class="num"><form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="expense" value="{{ e.id }}"><button class="btn btn-sm btn-ghost">Refund of this</button></form></td>
+  </tr>{% empty %}<tr><td colspan="4">{% include "ui/empty.html" with mark="⌕" title="No expense fits" hint="Only approved or paid expenses with at least this much left to refund are listed." %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="help">{% if q %}Search covers every date up to the credit.{% else %}Showing the last {{ recent_days }} days. Search to look further back.{% endif %}</p>
+</div></div>
+{% endblock %}

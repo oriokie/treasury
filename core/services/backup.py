@@ -540,6 +540,11 @@ def full_excel_export_response(year=None):
         entries.append((x.date, x.description,
                         x.department.name if x.department_id else "",
                         0.0, float(x.amount)))
+    from reports.services import spend
+    for r in spend.refunds(start=start, end=end).select_related("expense__department"):
+        entries.append((r.date, f"Refund: {r.expense.description}",
+                        r.expense.department.name if r.expense.department_id else "",
+                        float(r.amount), 0.0))
     entries.sort(key=lambda e: e[0])
     cashbook = []
     running = float(opening_cash)

@@ -122,6 +122,7 @@ class ClaimantDetailView(ReadAccessMixin, TemplateView):
         w = csv.writer(resp)
         w.writerow(["Claimant", _safe(c.name)])
         w.writerow(["Paid", st["paid"]])
+        w.writerow(["Refunded to the church", st["refunded"]])
         w.writerow(["Approved, not yet paid", st["approved"]])
         w.writerow(["Pending approval", st["pending"]])
         w.writerow(["Open advances", st["advance_outstanding"]])
