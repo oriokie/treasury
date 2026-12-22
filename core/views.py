@@ -4,6 +4,7 @@ from django.db.models import Sum
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import TemplateView
 
+from cashbook.models import Expense
 from departments.models import Department
 from giving.models import Transaction
 from members.models import Member, PossibleDuplicate
@@ -1069,7 +1070,6 @@ class ControlsView(TreasurerRequiredMixin, View):
         from django.db.models import Sum
         from django.db.models.functions import ExtractMonth
         from giving.models import Transaction
-        from cashbook.models import Expense
         from .models import HistoricalYear, HistoricalMonth
         s, e = dt.date(y, 1, 1), dt.date(y, 12, 31)
         coll = (Transaction.objects.confirmed_credits().filter(
