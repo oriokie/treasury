@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.60
+
+Automated patch release covering: Bank reconciliation: carry refunds across a month end; Keep the dashboard's Expense import; Take refunds off spending in every report; Guard locked refund months and keep matched refunds out of the Sabbath reconciliation; Refunds: a register, bank-credit matching, editing, and fixes to how they post.
+
 ## 3.56.59
 
 Automated patch release covering: Pending remittance covers its remittance window; Word signing block keeps the names; Reconciliation: keep a typed book balance on creation even when it matches ledger plus suspense; Envelope summary: pending remittance picks set the period, funds largest first, landscape signed PDF; Reconciliation: same November figures on 30 Nov or 10 Dec; new sheet opens on today.
