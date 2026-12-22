@@ -761,6 +761,13 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
                                f"than that.")
             if form.errors:
                 return self.render_to_response(self.get_context_data(form=form))
+        if original and any(getattr(original, f) != getattr(exp, f) for f in (
+                "amount", "department_id", "category", "expenditure_type")):
+            from .services.refunds import locked_refund_refusal
+            refusal = locked_refund_refusal(original)
+            if refusal:
+                messages.error(self.request, refusal)
+                return redirect(self.success_url)
         # also block if the expense is being moved OUT of a locked period
         if original and _block_if_locked(self.request, original.date):
             return redirect(self.success_url)
@@ -911,6 +918,13 @@ class ExpenseApprove(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
         action = request.POST.get("action")
         if _block_if_locked(request, exp.date):
             return redirect("expense_list")
+        # Starting or stopping to count moves the expense's refunds with it.
+        if action == "reject" if exp.affects_balance else action in ("approve", "pay"):
+            from .services.refunds import locked_refund_refusal
+            refusal = locked_refund_refusal(exp)
+            if refusal:
+                messages.error(request, refusal)
+                return redirect("expense_list")
         cfg = SiteConfig.get()
         threshold = cfg.dual_approval_threshold or 0
         needs_two = threshold and exp.amount >= threshold
@@ -3114,6 +3128,7 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
                          if h.startswith("new type")), None)
 
         from core.models import PeriodLock
+        from .services.refunds import locked_refund_refusal
         locked_months = set(PeriodLock.objects.values_list("year", "month"))
         updated = unchanged = bad = missing = typed = locked = 0
         bad_rows = []
@@ -3128,7 +3143,8 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
             if not exp:
                 missing += 1
                 continue
-            if (exp.date.year, exp.date.month) in locked_months:
+            if ((exp.date.year, exp.date.month) in locked_months
+                    or (locked_months and locked_refund_refusal(exp))):
                 locked += 1
                 continue
             dirty = []
@@ -3590,8 +3606,12 @@ class ExpenseBulkActionView(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
         from core.models import period_locked
         done = skipped = 0
         S = Expense.Status
+        from .services.refunds import locked_refund_refusal
         for exp in Expense.objects.filter(pk__in=ids):
-            if period_locked(exp.date):
+            # paying an approved expense leaves its refunds as they are
+            if period_locked(exp.date) or (
+                    not (action == "pay" and exp.status == S.APPROVED)
+                    and locked_refund_refusal(exp)):
                 skipped += 1
                 continue
             # "the same guards as the single action" has to include the

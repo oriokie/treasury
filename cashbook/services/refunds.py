@@ -26,6 +26,20 @@ def counted_refunds():
     return ExpenseRefund.objects.filter(expense__status__in=COUNTED)
 
 
+def locked_refund_refusal(expense):
+    """Why ``expense`` can't change how it is posted, or None. A refund's
+    journal follows its expense, so changing the expense would rewrite the
+    month the refund is in, even when the expense's own month is open."""
+    from core.models import period_locked
+    for day in expense.refunds.values_list("date", flat=True):
+        lock = period_locked(day)
+        if lock:
+            return (f"This expense has a refund dated {day:%d %b %Y}, and {lock} "
+                    f"is locked. Unlock that period before changing the expense's "
+                    f"amount, fund, category, type or approval.")
+    return None
+
+
 def awaiting_match_q():
     """Refunds that came back through the bank with no credit linked yet. The
     query twin of ExpenseRefund.awaiting_bank_match."""

@@ -152,6 +152,26 @@ class ExpenseChangesTests(RefundBase):
         self.exp.save()
         self.assertEqual(self._ledger(self.other), 0)
 
+    def test_locked_refund_month_blocks_reposting_from_the_expense(self):
+        self._refund(day=dt.date(2026, 7, 2))
+        PeriodLock.objects.create(year=2026, month=7, locked_by=self.tr)
+        self._edit(department=self.other.pk)
+        self._edit(category="TRANSPORT")
+        self._edit(amount="4000")
+        self.client.post(reverse("expense_approve", args=[self.exp.pk]),
+                         {"action": "reject"})
+        for action in ("reject", "delete"):
+            self.client.post(reverse("expense_bulk"),
+                             {"action": action, "ids": [self.exp.pk]})
+        self.exp.refresh_from_db()
+        self.assertEqual((self.exp.department, self.exp.category, self.exp.amount,
+                          self.exp.status), (self.fund, "MATERIALS", 5000, "PAID"))
+        self.assertEqual(self._ledger(self.fund), -4200)
+        # a change that posts nothing is still allowed
+        self._edit(description="Camp food and tea")
+        self.exp.refresh_from_db()
+        self.assertEqual(self.exp.description, "Camp food and tea")
+
     def test_float_ignores_a_refund_whose_expense_no_longer_counts(self):
         PettyCashTopUp.objects.create(date=dt.date(2026, 6, 1), amount=Decimal("6000"),
                                       recorded_by=self.tr)
@@ -226,6 +246,14 @@ class BankCreditTests(RefundBase):
         self.client.post(reverse("transaction_reverse", args=[t.pk]))
         t.refresh_from_db()
         self.assertFalse(t.is_reversed)
+
+    def test_not_giving_in_the_sabbath_reconciliation(self):
+        from envelopes.reconcile import reconcile_sabbath as build
+        t = self._credit()
+        t.refresh_from_db()
+        self.assertIn("800", str(build(t.service_sabbath)))
+        self.client.post(reverse("refund_from_bank", args=[t.pk]), {"expense": self.exp.pk})
+        self.assertNotIn("800", str(build(t.service_sabbath)))
 
     def test_queue_offers_it(self):
         t = self._credit()
