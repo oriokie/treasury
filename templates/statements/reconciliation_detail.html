@@ -47,12 +47,13 @@
 
   {% if not rec.is_reconciled and rec.difference != None and diag %}
   <div class="card no-print recon-hint" style="margin-top:1rem;border-left:3px solid var(--amber)"><div class="bd">
-    <p class="help u-mt-0 u-mb-sm">Cash book <strong class="mono">{{ diag.book|money }}</strong> = opening {{ diag.opening|money }} + giving {{ diag.income|money }} − payments {{ diag.expenses|money }}. Likely timing:</p>
+    <p class="help u-mt-0 u-mb-sm">Cash book <strong class="mono">{{ diag.book|money }}</strong> = opening {{ diag.opening|money }} + giving {{ diag.income|money }} − payments less refunds {{ diag.expenses|money }}. Likely timing:</p>
     <table class="ledger compact"><tbody>
       {% if diag.in_review %}<tr><td>In review (unallocated)</td><td class="num mono">{{ diag.in_review|money }}</td><td><a class="link" href="{% url 'queue' %}">Allocate →</a></td></tr>{% endif %}
       {% if diag.unconfirmed %}<tr><td>Imported, not confirmed</td><td class="num mono">{{ diag.unconfirmed|money }}</td><td></td></tr>{% endif %}
       {% if diag.receipted_after %}<tr><td>Banked here, receipted later</td><td class="num mono">{{ diag.receipted_after|money }}</td><td></td></tr>{% endif %}
-      {% if not diag.in_review and not diag.unconfirmed and not diag.receipted_after %}<tr><td class="muted" colspan="3">Imported giving is in the cash book — check unpresented items or cash at hand.</td></tr>{% endif %}
+      {% if diag.unmatched_refunds %}<tr><td>Refunds with no bank credit matched</td><td class="num mono">{{ diag.unmatched_refunds|money }}</td><td><a class="link" href="{% url 'refund_list' %}">See refunds →</a></td></tr>{% endif %}
+      {% if not diag.in_review and not diag.unconfirmed and not diag.receipted_after and not diag.unmatched_refunds %}<tr><td class="muted" colspan="3">Imported giving is in the cash book — check unpresented items or cash at hand.</td></tr>{% endif %}
     </tbody></table>
   </div></div>
   {% endif %}

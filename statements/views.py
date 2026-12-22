@@ -140,15 +140,20 @@ def _recon_diagnostic(up_to_date):
     from departments.models import total_opening_cash_position, current_cash_position
     from reports.services.balances import (transfers_in_by_department,
                                            transfers_out_by_department)
-    from cashbook.models import Expense
+    from cashbook.services.refunds import awaiting_match_q, counted_refunds
+    from reports.services import spend
     opening = total_opening_cash_position()
     base = Transaction.objects.filter(date__lte=up_to_date, is_reversal=False,
                                       is_reversed=False, direction=Transaction.Direction.CREDIT)
     income = (base.filter(confirmed=True, excluded_from_income=False)
               .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-    expenses = (Expense.objects.filter(
-        status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
-        date__lte=up_to_date).aggregate(t=Sum("amount"))["t"] or Decimal(0))
+    # net of refunds, as the book balance is
+    expenses = spend.total(end=up_to_date)
+    # Recorded as returned through the bank, but no bank credit matched to it.
+    # The book has the money; the bank may not, or its credit may still be
+    # queued and counted in suspense as well.
+    unmatched_refunds = (counted_refunds().filter(awaiting_match_q(), date__lte=up_to_date)
+                         .aggregate(t=Sum("amount"))["t"] or Decimal(0))
     # net fund transfers up to the date — zero-sum between two real funds, but
     # shown explicitly so opening + income - expenses + transfers ties exactly
     # to "book" below, the same way department_summary() accounts for them
@@ -184,6 +189,7 @@ def _recon_diagnostic(up_to_date):
         "opening": opening, "income": income, "expenses": expenses,
         "transfers": transfers, "book": book,
         "receipted_after": late_receipted,
+        "unmatched_refunds": unmatched_refunds,
         "unconfirmed": unconfirmed, "in_review": in_review,
         "sab_pending": sab_pending, "excluded": excluded,
         # only genuinely off-book money widens a reconciliation gap
@@ -382,6 +388,7 @@ class ReconciliationDeleteView(TreasurerRequiredMixin, View):
 #: The one managed line that is the CASH BOOK's other half rather than a
 #: correction to the bank's side. Named once, because the sync writes it and
 #: `_refresh_book_for_moved_suspense` has to recognise the line it wrote.
+REFUNDS_IN_TRANSIT_ITEM = "Refunds not yet at the bank"
 PENDING_RECEIPTS_ITEM = "Receipts pending allocation (banked, not yet in a fund)"
 
 
@@ -505,9 +512,33 @@ def _sync_managed_recon_items_inner(rec, creating=False):
                     amount=amount, effect=effect, auto=True)
         elif existing and getattr(existing, "auto", False):
             existing.delete()
+    _sync_refunds_in_transit(rec)
     return _refresh_book_for_moved_suspense(rec, suspense_before,
                                             _suspense_on_the_sheet(),
                                             creating=creating)
+
+
+def _sync_refunds_in_transit(rec):
+    """Carry refunds dated by the statement date whose bank credit came later.
+
+    A line is only ADDED to a sheet that doesn't balance: the treasurer may
+    already have entered the money in transit by hand, and matching the credit
+    a month later must not count it twice on a settled sheet."""
+    from reports.services.balances import refunds_in_transit
+    amount = refunds_in_transit(rec.statement_date)
+    item = rec.items.filter(description=REFUNDS_IN_TRANSIT_ITEM).first()
+    if item is None:
+        if amount and not rec.is_reconciled:
+            ReconciliationItem.objects.create(
+                reconciliation=rec, kind=ReconciliationItem.Kind.IN_TRANSIT,
+                description=REFUNDS_IN_TRANSIT_ITEM, amount=amount,
+                effect=ReconciliationItem.Effect.ADD, auto=True)
+    elif not amount:
+        if item.auto:
+            item.delete()
+    elif item.amount != amount:
+        item.amount = amount
+        item.save(update_fields=["amount"])
 
 
 def _refresh_book_for_moved_suspense(rec, before, after, creating=False):

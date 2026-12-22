@@ -676,7 +676,35 @@ def pending_receipts_total(as_of=None):
     if as_of:
         f &= Q(date__lte=as_of)
     total = _txn().filter(f).aggregate(t=Sum("amount"))["t"] or Decimal(0)
-    return total + receipted_after(as_of)
+    return total + receipted_after(as_of) + _refund_credits_not_in_book(as_of)
+
+
+def _matched_refunds():
+    """Refunds whose money is identified on the bank statement."""
+    return _refunds().filter(bank_transaction__isnull=False,
+                             bank_transaction__is_reversed=False)
+
+
+def _refund_credits_not_in_book(as_of=None):
+    """Bank credits matched to a refund that no fund carries on ``as_of``: the
+    refund is dated later, or its expense isn't approved. Matching takes the
+    credit out of suspense because the refund puts the money in a fund; on a
+    date when it has not, suspense is still where the money is."""
+    not_in_book = ~Q(expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+    qs = _matched_refunds()
+    if as_of:
+        not_in_book |= Q(date__gt=as_of)
+        qs = qs.filter(bank_transaction__date__lte=as_of)
+    return qs.filter(not_in_book).aggregate(t=Sum("amount"))["t"] or Decimal(0)
+
+
+def refunds_in_transit(as_of):
+    """Refunds a fund already carries on ``as_of`` whose matched bank credit
+    arrived after it: in the cash book, not yet at the bank."""
+    return (_matched_refunds().filter(
+        expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
+        date__lte=as_of, bank_transaction__date__gt=as_of)
+        .aggregate(t=Sum("amount"))["t"] or Decimal(0))
 
 
 def receipted_after(as_of=None):
