@@ -63,3 +63,12 @@ def expense_fund_request_sync(sender, instance, **kwargs):
     if instance.status in (Expense.Status.PAID, Expense.Status.REJECTED):
         from .services.fund_requests import sync_from_expense
         sync_from_expense(instance)
+
+
+@receiver(post_delete, sender="cashbook.ExpenseRefund")
+def refund_release_bank_credit(sender, instance, **kwargs):
+    """However a refund goes (removed, or deleted with its expense), the bank
+    credit it accounted for must be allocated again."""
+    if instance.bank_transaction_id:
+        from .services.refunds import release_credit
+        release_credit(instance.bank_transaction_id)

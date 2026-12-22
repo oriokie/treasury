@@ -112,7 +112,7 @@
           {% for m in rows %}
           <tr>
             <td class="mono">{{ m.date|date:"d M" }}</td>
-            <td>{{ m.desc }}{% if m.cat %} <span class="pill pill-grey">{{ m.cat }}</span>{% endif %}</td>
+            <td>{% if m.expense_id %}<a class="link" href="{% url 'expense_detail' m.expense_id %}#refunds">{{ m.desc }}</a>{% else %}{{ m.desc }}{% endif %}{% if m.cat %} <span class="pill pill-grey">{{ m.cat }}</span>{% endif %}</td>
             <td>{{ m.fund|default:"—" }}</td>
             <td class="num mono">{% if m.in %}{{ m.in|money }}{% endif %}</td>
             <td class="num mono">{% if m.out %}{{ m.out|money }}{% endif %}</td>

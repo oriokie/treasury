@@ -173,6 +173,17 @@ def _refuses_as_overpayment(expense):
     return _oversettlement_refusal(obligation, expense.amount)
 
 
+def _refunded_subquery():
+    """Refunds recorded on each expense. A subquery, not a joined Sum: the
+    list also joins attachments, which would multiply it."""
+    from django.db.models import DecimalField, OuterRef, Subquery, Sum
+    from .models import ExpenseRefund
+    return Subquery(
+        ExpenseRefund.objects.filter(expense=OuterRef("pk")).order_by()
+        .values("expense").annotate(t=Sum("amount")).values("t"),
+        output_field=DecimalField(max_digits=12, decimal_places=2))
+
+
 class ExpenseListView(PrefPaginationMixin, ReadAccessMixin, ListView):
     model = Expense
     template_name = "cashbook/list.html"
@@ -184,7 +195,8 @@ class ExpenseListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         qs = (Expense.objects.select_related("department", "recorded_by")
               .prefetch_related("attachments").order_by("-id"))
         from django.db.models import Count
-        qs = qs.annotate(n_attachments=Count("attachments"))
+        qs = qs.annotate(n_attachments=Count("attachments"),
+                         refunded=_refunded_subquery())
         # The Expense Register is OPERATIONAL expenditure only. Liability
         # settlements (trust releases, loan repayments, and any category
         # flagged as liability) live in the Liability Register instead —
@@ -220,7 +232,8 @@ class ExpenseListView(PrefPaginationMixin, ReadAccessMixin, ListView):
             from core.models import SiteConfig
             qs = self.get_queryset()
             header = ["ID", "Date", "Description", "Fund", "Category", "Type", "Status",
-                      "Claimant", "Voucher", "Payment Method", "Amount"]
+                      "Claimant", "Voucher", "Payment Method", "Amount",
+                      "Refunded", "Net"]
 
             def _payment_method(x):
                 # the actual recorded payment source — never inferred: petty
@@ -237,8 +250,8 @@ class ExpenseListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                      x.department.name if x.department_id else "",
                      x.get_category_display(), x.get_expenditure_type_display(),
                      x.get_status_display(), x.claimant or "", x.voucher_no or "",
-                     _payment_method(x),
-                     float(x.amount)] for x in qs]
+                     _payment_method(x), float(x.amount), float(x.refunded or 0),
+                     float(x.amount - (x.refunded or 0))] for x in qs]
             if export == "xlsx":
                 return xlsx_response("expenses.xlsx", header, rows, title="Expenses",
                                      church=SiteConfig.get().church_name)
@@ -733,6 +746,21 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
         if _block_if_locked(self.request, exp.date):
             return redirect(self.success_url)
         original = Expense.objects.get(pk=exp.pk) if exp.pk else None
+        # Money already returned can't exceed what was spent, nor come back
+        # before it was spent: correct the refund first.
+        refunded = original.refunds_total if original else Decimal(0)
+        if refunded:
+            first = original.refunds.order_by("date").first().date
+            if exp.amount < refunded:
+                form.add_error("amount", f"{refunded:,.2f} of this expense has been "
+                               f"refunded, so it can't be less than that. Correct "
+                               f"or remove the refund first.")
+            if exp.date > first:
+                form.add_error("date", f"A refund on this expense is dated "
+                               f"{first:%d %b %Y}, so the expense can't be later "
+                               f"than that.")
+            if form.errors:
+                return self.render_to_response(self.get_context_data(form=form))
         # also block if the expense is being moved OUT of a locked period
         if original and _block_if_locked(self.request, original.date):
             return redirect(self.success_url)
@@ -1662,12 +1690,15 @@ class PettyCashView(ReadAccessMixin, TemplateView):
         # movement of cash: whoever counts the box has to see it.
         from .models import ExpenseRefund
         for ref in (ExpenseRefund.objects.filter(to_petty_cash=True, date__gte=start,
-                    date__lte=end).select_related("expense", "expense__department")):
+                    date__lte=end, expense__status__in=[
+                        Expense.Status.APPROVED, Expense.Status.PAID])
+                    .select_related("expense", "expense__department")):
             movements.append({"date": ref.date,
                 "desc": f"Refund returned to petty cash — {ref.expense.description}"
                         + (f" · {ref.note}" if getattr(ref, "note", "") else ""),
                 "in": ref.amount, "out": None,
-                "fund": ref.expense.department.name, "cat": "Refund"})
+                "fund": ref.expense.department.name, "cat": "Refund",
+                "expense_id": ref.expense_id})
         # petty-cash-funded staff advances: the float drops when issued and rises
         # again only if unspent cash is returned
         from .models import StaffAdvance, AdvanceTopUp
@@ -1860,9 +1891,20 @@ class ExpenseDetailView(ReadAccessMixin, DetailView):
         ctx = super().get_context_data(**kwargs)
         # same source as the list, so the dual-approval gate behaves identically
         ctx["dual_threshold"] = SiteConfig.get().dual_approval_threshold or 0
-        ctx["refunds"] = self.object.refunds.select_related("recorded_by")
+        ctx["refunds"] = self.object.refunds.select_related(
+            "recorded_by", "bank_transaction")
         ctx["refundable"] = self.object.refundable_balance
+        ctx["refund_methods"] = Expense.Method.choices
+        edit, raw = None, self.request.GET.get("edit_refund") or ""
         from core import roles
+        if raw.isdigit() and roles.can_approve(self.request.user):
+            edit = next((r for r in ctx["refunds"] if r.pk == int(raw)), None)
+        ctx["edit_refund"] = edit
+        ctx["refund_max"] = ctx["refundable"] + (edit.amount if edit else 0)
+        # where the form starts: the refund being edited, else back to
+        # wherever the money came from
+        src = edit.to_petty_cash if edit else self.object.paid_from_petty_cash
+        ctx["refund_to"] = "PETTY" if src else (edit or self.object).method
         # gates the "put on the asset register" action (treasurer-only, and the
         # capitalise view enforces it again server-side)
         ctx["can_approve"] = roles.can_approve(self.request.user)
@@ -1938,55 +1980,6 @@ class ExpenseRaisePayable(DataEntryRequiredMixin, View):
             f"Settle it when you refund them — or use Link expense if this "
             f"expense already is that payment.")
         return redirect("payable_edit", pk=bill.pk)
-
-
-class ExpenseRefundCreate(DataEntryRequiredMixin, View):
-    """Record cash returned to the fund against an expense (e.g. unspent change
-    from an over-issued purchase). The original expense is never altered."""
-    right = "record_expenses"
-    def post(self, request, pk):
-        from .models import ExpenseRefund
-        from django.core.exceptions import ValidationError
-        from decimal import Decimal
-        exp = get_object_or_404(Expense, pk=pk)
-        if _block_if_locked(request, exp.date):
-            return redirect("expense_detail", pk=pk)
-        import datetime as _dt
-        raw_date = request.POST.get("date") or ""
-        try:
-            d = _dt.date.fromisoformat(raw_date) if raw_date else _dt.date.today()
-        except ValueError:
-            d = _dt.date.today()
-        try:
-            amount = Decimal(request.POST.get("amount") or "0")
-        except Exception:  # noqa: BLE001
-            amount = Decimal(0)
-        ref = ExpenseRefund(expense=exp, date=d, amount=amount,
-            method=request.POST.get("method") or Expense.Method.CASH,
-            to_petty_cash=bool(request.POST.get("to_petty_cash")),
-            reference=request.POST.get("reference", "")[:40],
-            note=request.POST.get("note", "")[:200], recorded_by=request.user)
-        try:
-            ref.full_clean(exclude=["recorded_by"])
-        except ValidationError as exc:
-            messages.error(request, "; ".join(
-                m for msgs in exc.message_dict.values() for m in msgs))
-            return redirect("expense_detail", pk=pk)
-        ref.save()
-        messages.success(request, f"Refund of {amount:,.2f} recorded — the fund "
-            f"balance has been restored by this amount.")
-        return redirect("expense_detail", pk=pk)
-
-
-class ExpenseRefundDelete(TreasurerRequiredMixin, View):
-    def post(self, request, pk, ref):
-        from .models import ExpenseRefund
-        r = get_object_or_404(ExpenseRefund, pk=ref, expense_id=pk)
-        if _block_if_locked(request, r.date):
-            return redirect("expense_detail", pk=pk)
-        r.delete()
-        messages.success(request, "Refund removed.")
-        return redirect("expense_detail", pk=pk)
 
 
 # The canonical implementations now live in cashbook/services/receipts.py.

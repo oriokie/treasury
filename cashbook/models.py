@@ -1,3 +1,4 @@
+import datetime
 from decimal import Decimal
 from django.db import models
 from django.db.models import Sum
@@ -264,6 +265,11 @@ class ExpenseRefund(models.Model):
         help_text="Returned into the petty-cash float (tops the float back up).")
     reference = models.CharField(max_length=40, blank=True)
     note = models.CharField(max_length=200, blank=True)
+    bank_transaction = models.OneToOneField(
+        "giving.Transaction", null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="expense_refund",
+        help_text="The bank credit that is this money coming back. It is kept "
+                  "out of income, so the refund is counted once.")
     recorded_by = models.ForeignKey("auth.User", on_delete=models.PROTECT,
                                     related_name="refunds_recorded")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -291,10 +297,23 @@ class ExpenseRefund(models.Model):
                     f"(at most {remaining:,.2f}).")
             if self.date and self.expense.date and self.date < self.expense.date:
                 raise ValidationError("A refund can't pre-date the expense it returns.")
+        if self.date and self.date > datetime.date.today():
+            raise ValidationError("A refund can't be dated in the future.")
+        if self.to_petty_cash and (self.bank_transaction_id or self.method in (
+                Expense.Method.BANK, Expense.Method.CHEQUE)):
+            raise ValidationError("Money returned by bank or cheque doesn't go into "
+                                  "the petty cash tin. Untick petty cash, or change "
+                                  "the method.")
 
     @property
     def department(self):
         return self.expense.department
+
+    @property
+    def awaiting_bank_match(self):
+        """Came back through the bank, but no bank credit is linked yet."""
+        return (not self.bank_transaction_id and not self.to_petty_cash
+                and self.method != Expense.Method.CASH)
 
 
 class RemittanceBatch(models.Model):

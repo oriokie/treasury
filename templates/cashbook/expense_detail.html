@@ -12,6 +12,7 @@
       <button class="btn btn-brass btn-sm" title="Leader paid personally, or credit purchase keyed as an expense first">Raise payable</button>
     </form>
     {% endif %}
+    {% if can_enter_data and refundable %}<a class="btn btn-ghost btn-sm" href="#refundForm">↩ Record refund</a>{% endif %}
     {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'expense_edit' expense.id %}">Edit</a>{% endif %}
     <a class="btn btn-ghost btn-sm" href="{% url 'expense_list' %}">← Expenses</a>
   </div>
@@ -58,39 +59,60 @@
     {% endif %}{% endif %}{% endif %}
     {% for ch in expense.charges.all %}<tr><td class="muted">M-Pesa / bank charge</td><td class="num mono">{{ CURRENCY }} {{ ch.amount|money }} <a class="link" href="{% url 'expense_detail' ch.id %}">view</a></td></tr>{% endfor %}
     {% if expense.charge_for_id %}<tr><td class="muted">Charge for</td><td><a class="link" href="{% url 'expense_detail' expense.charge_for_id %}">{{ expense.charge_for.description }}</a></td></tr>{% endif %}
-    {% if expense.refunds_total %}<tr><td class="muted">Refunded</td><td class="num mono">− {{ CURRENCY }} {{ expense.refunds_total|money }}</td></tr>
+    {% if expense.refunds_total %}<tr><td class="muted">Refunded</td><td class="num mono"><a class="link" href="#refunds">− {{ CURRENCY }} {{ expense.refunds_total|money }}</a></td></tr>
     <tr><td class="muted"><strong>Net to fund</strong></td><td class="num mono"><strong>{{ CURRENCY }} {{ expense.net_amount|money }}</strong></td></tr>{% endif %}
   </tbody></table>
 </div></div>
 
 {% if expense.affects_balance %}
-<div class="card detail-card u-mt"><div class="hd">Refunds &amp; returned funds</div><div class="bd">
-  <p class="help u-mt-0">Money returned to the fund against this expense — for example, unspent cash from an over-issued purchase. The original expense stays on record in full; a refund restores the fund balance and lowers the net cost.</p>
+<div class="card detail-card u-mt" id="refunds"><div class="hd">Refunds &amp; returned funds</div><div class="bd">
   {% if refunds %}
-  <table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Method</th><th scope="col">Reference / note</th><th scope="col" class="num">Amount</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead><tbody>
+  <div class="refund-sum">
+    <div><span class="muted">Spent</span><strong class="mono">{{ CURRENCY }} {{ expense.amount|money }}</strong></div>
+    <div><span class="muted">Came back</span><strong class="mono">− {{ CURRENCY }} {{ expense.refunds_total|money }}</strong></div>
+    <div><span class="muted">Net cost to {{ expense.department.name }}</span><strong class="mono">{{ CURRENCY }} {{ expense.net_amount|money }}</strong></div>
+  </div>
+  <div class="table-wrap"><table class="ledger compact" id="refundTable"><thead><tr><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Returned to</th><th scope="col">Reference / note</th><th scope="col">Recorded by</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead><tbody>
   {% for r in refunds %}<tr>
-    <td class="mono">{{ r.date|date:"d/m/y" }}</td>
-    <td>{{ r.get_method_display }}{% if r.to_petty_cash %} · to petty cash{% endif %}</td>
-    <td>{{ r.note|default:r.reference|default:"—" }}</td>
+    <td class="mono refund-nw">{{ r.date|date:"d M Y" }}</td>
     <td class="num mono">{{ r.amount|money }}</td>
-    {% if is_treasurer %}<td class="u-right"><form method="post" action="{% url 'expense_refund_delete' expense.id r.id %}" class="u-inline" onsubmit="return confirm('Remove this refund? The fund balance will drop back by this amount.');">{% csrf_token %}<button class="link link-danger">Remove</button></form></td>{% endif %}
+    <td>{% if r.to_petty_cash %}Petty cash{% else %}{{ r.get_method_display }}{% endif %}
+      {% if r.bank_transaction_id %}<span class="pill pill-green" title="{{ r.bank_transaction.raw_narration }}">bank credit {{ r.bank_transaction.date|date:"d M" }}</span>{% if r.bank_transaction.is_reversed %} <span class="pill pill-red">bank credit reversed</span>{% endif %}
+      {% elif r.awaiting_bank_match %}<span class="pill pill-amber" title="When the credit reaches the review queue, choose More → Expense refund on it">not matched to bank</span>{% endif %}</td>
+    <td>{{ r.note }}{% if r.note and r.reference %} · {% endif %}{{ r.reference }}{% if not r.note and not r.reference %}—{% endif %}</td>
+    <td class="muted">{{ r.recorded_by.get_full_name|default:r.recorded_by.username }}</td>
+    {% if is_treasurer %}<td class="u-right"><a class="link" href="?edit_refund={{ r.id }}#refundForm">Edit</a>
+      <form method="post" action="{% url 'expense_refund_delete' expense.id r.id %}" class="u-inline" onsubmit="return confirm('Remove this refund? The fund balance will drop back by this amount.{% if r.bank_transaction_id %} Its bank credit will return to the review queue.{% endif %}');">{% csrf_token %}<button class="link link-danger">Remove</button></form></td>{% endif %}
   </tr>{% endfor %}
-  </tbody></table>
-  {% else %}<p class="muted u-mt-0">No refunds recorded.</p>{% endif %}
+  </tbody></table></div>
+  {% else %}<p class="muted u-mt-0">Nothing has come back on this expense. Record a refund when money is returned, for example unspent change. The expense stays on record in full.</p>{% endif %}
 
-  {% if can_enter_data and refundable %}
-  <form method="post" action="{% url 'expense_refund' expense.id %}" class="filters u-mt">{% csrf_token %}
-    <div class="f"><label>Date</label><input type="date" name="date" class="field" value="{{ today_iso }}"></div>
-    <div class="f"><label>Amount returned</label><input type="number" step="0.01" min="0.01" max="{{ refundable }}" name="amount" class="field" placeholder="0.00" required></div>
-    <div class="f"><label>Method</label><select name="method" class="field field--select">
-      <option value="CASH">Cash</option><option value="BANK">Bank</option><option value="MPESA">M-Pesa</option><option value="CHEQUE">Cheque</option></select></div>
-    <div class="f"><label class="check-row"><input type="checkbox" name="to_petty_cash" class="form-check"> Into petty cash</label></div>
-    <div class="f u-grow"><label>Reference / note</label><input type="text" name="note" class="field" placeholder="e.g. unspent change from cups"></div>
-    <button class="btn btn-sm">Record refund</button>
+  {% if can_enter_data and refundable or edit_refund %}
+  <form method="post" id="refundForm" class="filters u-mt" action="{% if edit_refund %}{% url 'expense_refund_edit' expense.id edit_refund.id %}{% else %}{% url 'expense_refund' expense.id %}{% endif %}">{% csrf_token %}
+    {% if edit_refund.bank_transaction_id %}<p class="help u-mt-0">Linked to a bank credit, so the date and amount are the bank's.</p>
+    {% else %}
+    <div class="f"><label for="refundDate">Date returned</label><input type="date" name="date" id="refundDate" class="field" min="{{ expense.date|date:'Y-m-d' }}" max="{{ today_iso }}" value="{% if edit_refund %}{{ edit_refund.date|date:'Y-m-d' }}{% else %}{{ today_iso }}{% endif %}" required></div>
+    <div class="f"><label for="refundAmount">Amount returned</label><input type="number" step="0.01" min="0.01" max="{{ refund_max|stringformat:'.2f' }}" name="amount" id="refundAmount" class="field" placeholder="0.00" value="{% if edit_refund %}{{ edit_refund.amount|stringformat:'.2f' }}{% endif %}" required></div>
+    <div class="f"><label for="refundMethod">Returned to</label><select name="method" id="refundMethod" class="field field--select">
+      <option value="PETTY" {% if refund_to == "PETTY" %}selected{% endif %}>Petty cash tin</option>
+      {% for v, l in refund_methods %}<option value="{{ v }}" {% if refund_to == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    {% endif %}
+    <div class="f"><label for="refundRef">Reference</label><input type="text" name="reference" id="refundRef" class="field" maxlength="40" value="{{ edit_refund.reference|default:'' }}" placeholder="M-Pesa or slip no."></div>
+    <div class="f u-grow"><label for="refundNote">Note</label><input type="text" name="note" id="refundNote" class="field" maxlength="200" value="{{ edit_refund.note|default:'' }}" placeholder="e.g. unspent change from cups"></div>
+    <button class="btn btn-sm">{% if edit_refund %}Save refund{% else %}Record refund{% endif %}</button>
+    {% if edit_refund %}<a class="btn btn-ghost btn-sm" href="{% url 'expense_detail' expense.id %}#refunds">Cancel</a>{% endif %}
   </form>
-  <p class="help">Up to {{ CURRENCY }} {{ refundable|money }} can still be returned against this expense.</p>
+  {% if not edit_refund %}<p class="help">Up to {{ CURRENCY }} {{ refundable|money }} can still come back. If the money is already on the bank statement, find it in the <a class="link" href="{% url 'queue' %}">review queue</a> and choose More → Expense refund instead, so it is counted once.</p>{% endif %}
+  {% elif refunds and not refundable %}<p class="help">This expense has been refunded in full.</p>
   {% endif %}
 </div></div>
+<style>
+.refund-sum{display:flex;flex-wrap:wrap;gap:.6rem 2rem;margin-bottom:.8rem}
+.refund-sum>div{display:flex;flex-direction:column;gap:.1rem}
+.refund-sum .muted{font-size:.78rem}
+.refund-nw{white-space:nowrap}
+#refunds,#refundForm{scroll-margin-top:84px}
+</style>
 {% endif %}
 
 <div class="card detail-card u-mt"><div class="hd">Receipts &amp; supporting documents</div><div class="bd">

@@ -263,6 +263,15 @@ def _is_loan_receipt(txn):
         return False
 
 
+def _is_expense_refund(txn):
+    """True if this credit is an expense refund arriving at the bank. Its cash
+    is posted once, by post_refund, so the credit itself carries no journal."""
+    if not getattr(txn, "excluded_from_income", False):
+        return False
+    from cashbook.models import ExpenseRefund
+    return ExpenseRefund.objects.filter(bank_transaction_id=txn.pk).exists()
+
+
 @db_tx.atomic
 def post_transaction(txn, *, _replaced=False):
     """Income receipt. Skips bank-debit-direction rows (represented by expenses).
@@ -278,7 +287,7 @@ def post_transaction(txn, *, _replaced=False):
     if (txn.direction != Transaction.Direction.CREDIT or not txn.confirmed
             or txn.is_reversed or txn.is_reversal):
         return
-    if getattr(txn, "is_bank_memo", False):
+    if getattr(txn, "is_bank_memo", False) or _is_expense_refund(txn):
         return
     cash = _acct("CASH")
     dept = txn.department

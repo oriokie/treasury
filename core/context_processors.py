@@ -282,6 +282,8 @@ _BREADCRUMBS = {
     # Expenses
     "expense_list": ("Expenses", "Expenses"),
     "expense_detail": ("Expenses", "Expenses"),
+    "refund_list": ("Expenses", "Refunds"),
+    "refund_from_bank": ("Expenses", "Refund from the bank"),
     "recurring_list": ("Expenses", "Recurring"),
     "petty_cash": ("Expenses", "Petty cash"),
     "accruals": ("Expenses", "Payables & accruals"),

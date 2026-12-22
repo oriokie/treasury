@@ -33,7 +33,7 @@
 
 <div class="grid cols-4 u-mb" id="claimantStatement">
   <div class="stat accent"><div class="lbl">Paid</div><div class="val mono">{{ CURRENCY }} {{ st.paid|money }}</div>
-    <div class="foot">{{ st.count }} claim{{ st.count|pluralize }}{% if st.rejected_count %}, {{ st.rejected_count }} rejected{% endif %}</div></div>
+    <div class="foot">{{ st.count }} claim{{ st.count|pluralize }}{% if st.rejected_count %}, {{ st.rejected_count }} rejected{% endif %}{% if st.refunded %} · <a class="link" href="{% url 'refund_list' %}?start=&amp;end=&amp;q={{ claimant.name|urlencode }}">{{ CURRENCY }} {{ st.refunded|money }} refunded</a>{% endif %}</div></div>
   <div class="stat"><div class="lbl">Approved, not yet paid</div><div class="val mono">{{ CURRENCY }} {{ st.approved|money }}</div></div>
   <div class="stat {% if st.pending %}warn{% endif %}"><div class="lbl">Pending approval</div><div class="val mono">{{ CURRENCY }} {{ st.pending|money }}</div></div>
   <div class="stat {% if st.advance_outstanding %}warn{% endif %}"><div class="lbl">Open advances</div><div class="val mono">{{ CURRENCY }} {{ st.advance_outstanding|money }}</div>

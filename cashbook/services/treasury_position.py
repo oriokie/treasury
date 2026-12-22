@@ -46,7 +46,8 @@ def petty_balance_asof(on):
             status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
             .aggregate(t=Sum("amount"))["t"] or Decimal(0))
     # cash refunded back into the petty box tops the float up again
-    refunds_in = (ExpenseRefund.objects.filter(to_petty_cash=True, date__lte=on)
+    refunds_in = (ExpenseRefund.objects.filter(to_petty_cash=True, date__lte=on,
+                  expense__status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
                   .aggregate(t=Sum("amount"))["t"] or Decimal(0))
     # excess notes taken from the tin and deposited at the bank
     banked = (PettyCashBankDeposit.objects.filter(date__lte=on)

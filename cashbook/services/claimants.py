@@ -11,7 +11,8 @@ from decimal import Decimal
 from django.db import transaction
 from django.db.models import Count, Max, Sum
 
-from cashbook.models import Claimant, ClaimantAlias, Expense, StaffAdvance, relink_names
+from cashbook.models import (Claimant, ClaimantAlias, Expense, ExpenseRefund,
+                             StaffAdvance, relink_names)
 from members.models import name_key
 
 ZERO = Decimal("0")
@@ -41,6 +42,11 @@ def statement(claimant, start=None, end=None):
             open_adv.append(a)
     return {
         "paid": total(Expense.Status.PAID),
+        # money they brought back on these claims
+        "refunded": (ExpenseRefund.objects.filter(
+            expense__in=exps, expense__status__in=[Expense.Status.APPROVED,
+                                                   Expense.Status.PAID])
+            .aggregate(t=Sum("amount"))["t"] or ZERO),
         "approved": total(Expense.Status.APPROVED),
         "pending": total(Expense.Status.PENDING),
         "rejected_count": exps.filter(status=Expense.Status.REJECTED).count(),

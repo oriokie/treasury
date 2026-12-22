@@ -1351,6 +1351,10 @@ class TransactionUpdateView(DataEntryRequiredMixin, UpdateView):
         if _block_if_locked(self.request, form.instance.date) or \
            (original and _block_if_locked(self.request, original)):
             return redirect("transaction_list")
+        refusal = _expense_refund_refusal(self.object)
+        if refusal:
+            messages.error(self.request, refusal)
+            return redirect("transaction_list")
         # did the "manual receipt" box change on this save? (reversible both ways)
         changed_manual = "manual_receipt" in form.changed_data
         new_value = form.instance.manual_receipt
@@ -2470,6 +2474,20 @@ class TransactionRecategorizeView(TreasurerRequiredMixin, View):
         return redirect("transaction_list")
 
 
+def _expense_refund_refusal(t):
+    """A credit recorded as an expense refund is changed from the refund, or
+    the refund would go on counting money the ledger no longer shows."""
+    if not t.excluded_from_income:
+        return None
+    from cashbook.models import ExpenseRefund
+    ref = ExpenseRefund.objects.filter(bank_transaction_id=t.pk).first()
+    if ref is None:
+        return None
+    return (f"This credit is recorded as a refund on expense #{ref.expense_id}. "
+            f"Remove the refund there first; the credit then returns to the "
+            f"review queue.")
+
+
 class TransactionSendToReviewView(TreasurerRequiredMixin, View):
     """Undo a wrong allocation and send it back to the review queue for
     correct re-allocation — the answer to "this was wrongly auto-split
@@ -2494,6 +2512,11 @@ class TransactionSendToReviewView(TreasurerRequiredMixin, View):
         if t.is_reversed or t.is_reversal:
             messages.error(request, "This entry has already been reversed, or is itself "
                                     "a reversal, and can't be sent back to review.")
+            return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
+
+        refusal = _expense_refund_refusal(t)
+        if refusal:
+            messages.error(request, refusal)
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
 
         reason = (request.POST.get("reason") or "").strip()
@@ -2573,6 +2596,10 @@ class TransactionReverseView(TreasurerRequiredMixin, View):
             messages.error(request, f"{lock} is locked. An administrator must unlock "
                                     "the period before this entry can be reversed.")
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
+        refusal = _expense_refund_refusal(t)
+        if refusal:
+            messages.error(request, refusal)
+            return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
         try:
             t.reverse(request.user, reason=(request.POST.get("reason") or "").strip())
         except ValueError as exc:
@@ -2627,7 +2654,7 @@ class TransactionSplitView(TreasurerRequiredMixin, View):
             return "This entry has been reversed and can't be split."
         if t.processed_via_envelope or t.manual_receipt:
             return "This entry has already been receipted and can't be split."
-        return None
+        return _expense_refund_refusal(t)
 
     def get(self, request, pk):
         from departments.models import Department, DevelopmentGroup
@@ -3194,7 +3221,8 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
         reason = (request.POST.get("reason") or "").strip()
         done = skipped = 0
         for t in Transaction.objects.filter(pk__in=ids):
-            if t.is_reversed or t.is_reversal or period_locked(t.date):
+            if (t.is_reversed or t.is_reversal or period_locked(t.date)
+                    or _expense_refund_refusal(t)):
                 skipped += 1
                 continue
             try:
