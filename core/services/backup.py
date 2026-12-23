@@ -59,13 +59,21 @@ def _mysql_tool(*names):
     return names[-1]
 
 
+def connection_engine():
+    from django.db import connection as _conn
+    return _conn.settings_dict["ENGINE"]
+
+
 def database_backup_bytes():
     """Produce the raw backup as (filename, bytes), independent of any HTTP
     response. Reused by the download view and the automated backup command.
     Returns (filename, data) on success or raises RuntimeError with a message."""
     import os
     import subprocess
-    db = settings.DATABASES["default"]
+    # the database this thread is using: the church's own in multi-church
+    # mode (settings.DATABASES holds only the deployment's home database)
+    from django.db import connection as _conn
+    db = _conn.settings_dict
     engine = db["ENGINE"]
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
 
@@ -151,12 +159,18 @@ def _media_files():
     expense receipts, payment slips, statements, asset and loan documents,
     vendor documents, benevolent case papers, avatars."""
     import os
-    root = getattr(settings, "MEDIA_ROOT", None)
+    from tenants.storage import church_media_root
+    # this church's own folder (MEDIA_ROOT itself in single-church mode)
+    root = church_media_root() if getattr(settings, "MEDIA_ROOT", None) else None
     if not root or not os.path.isdir(root):
         return []
     root = os.fspath(root)
+    at_media_root = os.path.realpath(root) == os.path.realpath(settings.MEDIA_ROOT)
     out = []
     for folder, _dirs, files in os.walk(root):
+        if at_media_root and folder == root and "churches" in _dirs:
+            # other churches' folders are never part of this church's backup
+            _dirs.remove("churches")
         for name in files:
             full = os.path.join(folder, name)
             if os.path.islink(full):
@@ -172,6 +186,8 @@ def _table_counts():
     counts = {}
     for model in apps.get_models():
         if model.__name__.startswith("Historical") or model._meta.proxy:
+            continue
+        if model._meta.app_label == "tenants":   # platform tables, not the church's
             continue
         try:
             counts[model._meta.label] = model._base_manager.count()
@@ -231,7 +247,7 @@ def full_backup_archive(include_files=True):
                 "created_at": _dt.datetime.now().isoformat(timespec="seconds"),
                 "app_version": get_version(),
                 "database": {
-                    "engine": settings.DATABASES["default"]["ENGINE"].rsplit(".", 1)[-1],
+                    "engine": connection_engine().rsplit(".", 1)[-1],
                     "file": f"database/{db_name}",
                     "bytes": len(db_data),
                 },
@@ -1021,7 +1037,10 @@ def database_restore(uploaded_file):
     from django.conf import settings
     from django.db import connection
 
-    db = settings.DATABASES["default"]
+    # the database this thread is using: the church's own in multi-church
+    # mode (settings.DATABASES holds only the deployment's home database)
+    from django.db import connection as _conn
+    db = _conn.settings_dict
     engine = db["ENGINE"]
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
 
@@ -1125,9 +1144,11 @@ def _restore_media(zf):
     the backup are left alone. Returns (restored, skipped)."""
     import os
     import shutil
-    root = getattr(settings, "MEDIA_ROOT", None)
+    from tenants.storage import church_media_root
+    root = church_media_root() if getattr(settings, "MEDIA_ROOT", None) else None
     if not root:
         return 0, 0
+    os.makedirs(root, exist_ok=True)
     root = os.path.realpath(os.fspath(root))
     restored = skipped = 0
     for info in zf.infolist():
@@ -1136,7 +1157,13 @@ def _restore_media(zf):
             continue
         rel = name[len("media/"):]
         dest = os.path.realpath(os.path.join(root, rel))
-        if not rel or os.path.isabs(rel) or not dest.startswith(root + os.sep):
+        # judged on where the file would really land, so "./churches/..." or
+        # "x/../churches/..." cannot reach another church's folder either
+        landed = os.path.relpath(dest, root).replace(os.sep, "/")
+        other_church = (landed.split("/", 1)[0] == "churches"
+                        and root == os.path.realpath(os.fspath(settings.MEDIA_ROOT)))
+        if not rel or os.path.isabs(rel) or not dest.startswith(root + os.sep) \
+                or other_church:
             logger.warning("Restore: refused archive path %r", name)
             skipped += 1
             continue

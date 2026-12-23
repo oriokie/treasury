@@ -5,6 +5,7 @@ Runs on SQLite out of the box for evaluation; set DATABASE_URL-style env vars
 (or the individual POSTGRES_* values below) to run on PostgreSQL in production.
 """
 import os
+import sys as _sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -134,6 +135,9 @@ INSTALLED_APPS = [
     "leaders",
     "loans",
     "benevolent",
+    # Multi-church routing (SaaS plan, phase 2). Its tables live only in the
+    # control database; it does nothing until TREASURY_MULTI_CHURCH is on.
+    "tenants",
     # End-to-end business workflow tests. Holds no models — it is an app so
     # that core.test_ci_coverage, which derives its shard list from
     # INSTALLED_APPS, cannot let this suite go unrun (recommendations #131).
@@ -147,6 +151,9 @@ MIDDLEWARE = [
     # WhiteNoise serves static files directly from the app process, so a
     # production deploy needs no separate static-file server.
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Multi-church: picks the church's database from the address, before any
+    # other middleware reads the database. Does nothing in single-church mode.
+    "tenants.middleware.ChurchMiddleware",
     # request-scoped SiteConfig memo (recommendation #2) — early, so every
     # later middleware and the view share one read of the settings row
     "core.middleware.SiteConfigCacheMiddleware",
@@ -274,6 +281,39 @@ else:
         }
     }
 
+# --- Multi-church (SaaS plan, phase 2) --------------------------------------
+# Off by default: the app serves the one database above, as it always has.
+# Switched on, each request's address picks a church from the control
+# database, and that church's own database is used for the request. See
+# docs/MULTI_CHURCH.md. The control database uses the same engine as above.
+TREASURY_MULTI_CHURCH = env_bool("TREASURY_MULTI_CHURCH", False)
+if os.environ.get("CONTROL_DB_NAME"):
+    DATABASES["control"] = dict(
+        DATABASES["default"],
+        NAME=os.environ["CONTROL_DB_NAME"],
+        USER=os.environ.get("CONTROL_DB_USER", DATABASES["default"].get("USER", "")),
+        PASSWORD=os.environ.get("CONTROL_DB_PASSWORD",
+                                DATABASES["default"].get("PASSWORD", "")),
+        HOST=os.environ.get("CONTROL_DB_HOST", DATABASES["default"].get("HOST", "")),
+        PORT=os.environ.get("CONTROL_DB_PORT", DATABASES["default"].get("PORT", "")),
+    )
+elif "test" in _sys.argv:
+    # the test runner builds an empty control database for the routing tests
+    # (tables built straight from the models: replaying every app's
+    # migrations a second time for two small tables doubled the setup time)
+    DATABASES["control"] = {"ENGINE": "django.db.backends.sqlite3",
+                            "NAME": BASE_DIR / "control-unused.sqlite3",
+                            "TEST": {"MIGRATE": False}}
+DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
+
+# Cache keys carry the church code in multi-church mode (unchanged otherwise).
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "KEY_FUNCTION": "tenants.cache.make_key",
+    }
+}
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
@@ -287,7 +327,6 @@ AUTHENTICATION_BACKENDS = [
     "axes.backends.AxesStandaloneBackend",
     "django.contrib.auth.backends.ModelBackend",
 ]
-import sys as _sys
 AXES_ENABLED = "test" not in _sys.argv      # disable lockout during the test suite
 AXES_FAILURE_LIMIT = int(os.environ.get("AXES_FAILURE_LIMIT", "5"))
 AXES_COOLOFF_TIME = 0.25          # hours (15 minutes) before a locked account can retry
@@ -323,7 +362,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 # plain storage backend so {% static %} resolves without a manifest lookup.
 _TESTING = "test" in _sys.argv
 STORAGES = {
-    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    # a folder per church in multi-church mode; MEDIA_ROOT itself otherwise
+    "default": {"BACKEND": "tenants.storage.ChurchFileSystemStorage"},
     "staticfiles": {
         "BACKEND": (
             "django.contrib.staticfiles.storage.StaticFilesStorage"

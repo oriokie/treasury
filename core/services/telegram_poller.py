@@ -58,6 +58,13 @@ def start_in_app_poller():
     with _lock:
         if _poller_started:
             return
+        from tenants.context import multi_church
+        if multi_church():
+            # each church's bot reaches it through the webhook at the church's
+            # own address; one in-process long-poll per church is not run
+            logger.info("Multi-church mode: in-app Telegram poller not started "
+                        "(use the webhook)")
+            return
         try:
             from core.models import SiteConfig
             cfg = SiteConfig.get()

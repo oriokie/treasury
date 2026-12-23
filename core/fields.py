@@ -26,7 +26,16 @@ _PREFIX = "enc1:"  # marks a value we wrote, so we never try to decrypt plaintex
 
 
 def _key_material():
-    """The configured key material, preferring the dedicated encryption key."""
+    """The configured key material, preferring the dedicated encryption key.
+    In multi-church mode a church with a key of its own uses that instead, so
+    one church's credentials cannot be read with another's key."""
+    try:
+        from tenants.context import current
+        church = current()
+    except Exception:  # noqa: BLE001 - tenants not loaded yet
+        church = None
+    if church is not None and church.encryption_key:
+        return church.encryption_key
     return getattr(settings, "ENCRYPTION_KEY", "") or settings.SECRET_KEY
 
 

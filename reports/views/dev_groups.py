@@ -370,7 +370,9 @@ class DevGroupEmailAllView(TreasurerRequiredMixin, View):
             messages.info(request, "No groups have a leader email set.")
             return redirect(report_url("report_dev_groups"))
         ids = [g.id for g in groups]
-        threading.Thread(target=self._send_all, args=(ids, start, end), daemon=True).start()
+        from tenants.context import carry
+        threading.Thread(target=carry(self._send_all), args=(ids, start, end),
+                         daemon=True).start()
         messages.success(request, f"Queued reports for {len(ids)} group leader(s). "
                                   f"They'll be sent about 30 seconds apart to avoid "
                                   f"spam filters.")

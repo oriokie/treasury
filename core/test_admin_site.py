@@ -15,6 +15,8 @@ def _project_models():
     base = str(settings.BASE_DIR)
     return [m for m in apps.get_models()
             if m._meta.app_config.path.startswith(base)
+            # the platform's church list is never in a church's own admin
+            and m._meta.app_label != "tenants"
             and not m.__name__.startswith("Historical") and not m._meta.proxy]
 
 

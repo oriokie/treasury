@@ -397,7 +397,10 @@ def _run_step(label, args):
 
 def _backup_db():
     from django.conf import settings
-    db = settings.DATABASES["default"]
+    # the database this thread is using: the church's own in multi-church
+    # mode (settings.DATABASES holds only the deployment's home database)
+    from django.db import connection as _conn
+    db = _conn.settings_dict
     if db["ENGINE"].endswith("sqlite3"):
         path = db["NAME"]
         if isinstance(path, (str, bytes)) and os.path.exists(path):
@@ -613,6 +616,11 @@ def start_update():
             return False
         if not (_PROJECT_ROOT / ".git").exists():
             return None  # not a git checkout — can't self-update
+        from tenants.context import multi_church
+        if multi_church():
+            # one checkout serves every church: updates come from the deploy
+            # pipeline, never from one church's settings page
+            return None
         # reload=None as well: a second update in the same worker must not
         # inherit the last run's restart, or a run that ends up unable to
         # signal anything would be reported live on the strength of the one
