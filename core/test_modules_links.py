@@ -9,7 +9,9 @@ expected to stay empty: a new button into a module must be wrapped in
 right the module owns.
 
 ``MODULE_CRAWL=1`` adds a slower sweep that switches each module off on its
-own, which also catches a link between two modules that are both optional.
+own, which also catches a link between two modules that are both optional
+(``MODULE_CRAWL=loans,portal`` for some of them; one process per module keeps
+memory down).
 """
 import io
 import os
@@ -121,10 +123,13 @@ class NoLinkIntoAnOffModuleTests(_CrawlBase):
 class EachModuleOffAloneTests(_CrawlBase):
     def test_each_module_off_on_its_own(self):
         problems = {}
-        for m in modules.OPTIONAL:
-            self._off(m.key)
+        wanted = os.environ["MODULE_CRAWL"]
+        keys = ([m.key for m in modules.OPTIONAL] if wanted == "1"
+                else wanted.split(","))      # MODULE_CRAWL=loans,portal
+        for key in keys:
+            self._off(key)
             found = self._crawl()
             if found:
-                problems[m.key] = _report(found)
+                problems[key] = _report(found)
         self.assertFalse(problems, "\n".join(
             f"{k} off:\n{v}" for k, v in problems.items()))
