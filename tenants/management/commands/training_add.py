@@ -28,6 +28,8 @@ class Command(BaseCommand):
         parser.add_argument("--host", action="append", default=[])
         parser.add_argument("--no-fill", action="store_true",
                             help="Register only; fill later with training_reset.")
+        parser.add_argument("--not-in-licence", action="store_true",
+                            help="Add a training copy the licence does not include.")
 
     def handle(self, parent_code, **o):
         if not context.multi_church():
@@ -39,6 +41,10 @@ class Command(BaseCommand):
             raise CommandError("A training copy of a training copy is not allowed.")
         if not o["host"]:
             raise CommandError("Give at least one --host, e.g. training-kws.oriokie.com.")
+        from tenants import licensing
+        if not licensing.for_church(parent).includes_training and not o["not_in_licence"]:
+            raise CommandError(f"{parent.code}'s licence does not include a training "
+                               f"copy. Add it to the licence, or pass --not-in-licence.")
         code = o["code"] or f"training-{parent.code}"[:30]
         # suspended until it has been filled and scrambled
         church = Church(code=code, name=f"{parent.name} (training)", is_training=True,

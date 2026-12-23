@@ -371,6 +371,13 @@ class UserCloneView(TreasurerRequiredMixin, View):
         if User.objects.filter(username__iexact=username).exists():
             messages.error(request, f"'{username}' is already taken.")
             return redirect("user_clone", pk=source.pk)
+        from core.roles import OFFICE_ROLES
+        if source.groups.filter(name__in=OFFICE_ROLES).exists():
+            from tenants.licensing import staff_limit_message
+            limit_msg = staff_limit_message()
+            if limit_msg:
+                messages.error(request, limit_msg)
+                return redirect("user_clone", pk=source.pk)
         import secrets
         temp_password = secrets.token_urlsafe(12)
         new_user = User.objects.create_user(
@@ -450,6 +457,11 @@ class UserEditRoleView(TreasurerRequiredMixin, View):
                 messages.error(request, "You can't change your own role or account "
                     "status here — ask another administrator to make the change.")
                 return self._render(request, user, role_form=self._default_role_form(user),
+                                   profile_form=self._default_profile_form(user))
+            limit_msg = form.check_staff_limit(user)
+            if limit_msg:
+                messages.error(request, limit_msg)
+                return self._render(request, user, role_form=form,
                                    profile_form=self._default_profile_form(user))
             new_role = form.cleaned_data["role"]
             new_active = form.cleaned_data["active"]

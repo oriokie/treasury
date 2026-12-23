@@ -52,6 +52,14 @@ def run_for_every_church(budget, clock=time.monotonic, now=time.time):
         if left < 1:
             break
         try:
+            from tenants import licensing
+            if licensing.for_church(church).state() in licensing.SHUT:
+                # a suspended licence: queued work waits for renewal, but the
+                # church's off-site backups keep going
+                with context.use(church):
+                    from core.services import offsite
+                    offsite.tick()
+                continue
             with context.use(church):
                 touched += jobs.run_pending(budget_seconds=min(share, left))
         except Exception:  # noqa: BLE001 - one church must not stop the rest

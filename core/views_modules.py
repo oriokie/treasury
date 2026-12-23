@@ -20,6 +20,7 @@ class ModuleSettingsView(TreasurerRequiredMixin, View):
         stored = SiteConfig.get().module_states or {}
         effective = modules.states()
         licensed = modules.licensed_modules()
+        kept = modules.licence_readonly_modules()
         rows = []
         for m in modules.OPTIONAL:
             chosen = stored.get(m.key, modules.ON)
@@ -33,6 +34,7 @@ class ModuleSettingsView(TreasurerRequiredMixin, View):
                 "effective": effective[m.key],
                 "effective_label": modules.STATE_LABELS[effective[m.key]],
                 "licensed": m.key in licensed,
+                "kept_readonly": m.key in kept,
                 "needs": [modules.get(d).label for d in m.depends],
                 "held_by": held_by,
                 "needed_by": sorted(modules.get(d).label
@@ -44,9 +46,13 @@ class ModuleSettingsView(TreasurerRequiredMixin, View):
     def post(self, request):
         cfg = SiteConfig.get()
         before = dict(cfg.module_states or {})
+        licensed = modules.licensed_modules()
         new = {}
         for m in modules.OPTIONAL:
-            value = request.POST.get(f"state_{m.key}", modules.ON)
+            # a module outside the licence has its choices disabled: keep
+            # what was stored for it
+            default = modules.ON if m.key in licensed else before.get(m.key, modules.ON)
+            value = request.POST.get(f"state_{m.key}", default)
             if value not in modules.STATES:
                 value = modules.ON
             if value != modules.ON:

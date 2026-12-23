@@ -55,6 +55,11 @@ Build its tables (multi-church mode is still off, so KWS is untouched):
 `--media-dir .` keeps KWS's uploaded files where they are. Use the same
 database name and user that `.env` has today.
 
+KWS gets a licence with every module and no end date, so nothing about its
+modules, users or pages changes. Check with:
+
+    TREASURY_MULTI_CHURCH=1 python manage.py licence show kws
+
 ## 5. Switch on
 
 In `.env`:

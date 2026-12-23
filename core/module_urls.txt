@@ -331,6 +331,7 @@ lender_list loans
 lender_matching loans
 lender_new loans
 liability_register loans
+licence_billing core
 loan_attach loans
 loan_convert loans
 loan_dashboard loans

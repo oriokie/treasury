@@ -5,6 +5,10 @@
 
 A church that fails is reported and the rest still run; the command exits
 with an error at the end if any church failed.
+
+A church whose licence has gone read-only or further is skipped, because the
+scheduled commands change its books (depreciation, benevolent automation,
+pledge matching). Backups, migrations and checks still run for it.
 """
 import sys
 
@@ -13,7 +17,11 @@ import argparse
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
-from tenants import context, lookup
+from tenants import context, licensing, lookup
+
+#: commands that run for every church whatever its licence state
+ALWAYS = {"backup_db", "migrate", "check", "showmigrations", "books_check",
+          "createcachetable", "clearsessions", "collectstatic"}
 
 
 class Command(BaseCommand):
@@ -36,6 +44,11 @@ class Command(BaseCommand):
             raise CommandError("Multi-church mode is off: run the command directly.")
         failed = []
         for church in lookup.active_churches():
+            if command_name not in ALWAYS \
+                    and licensing.for_church(church).state() in licensing.LOCKED:
+                self.stdout.write(f"== {church.code}: skipped, its licence is "
+                                  f"{licensing.for_church(church).state()}")
+                continue
             self.stdout.write(f"== {church.code}")
             try:
                 with context.use(church):

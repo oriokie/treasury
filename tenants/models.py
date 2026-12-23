@@ -151,3 +151,143 @@ def normalise_host(host):
     return host.split(":")[0].rstrip(".")
 
 
+
+
+# ---------------------------------------------------------------------------
+# Licensing (phase 4). Platform records: the church's own books never hold
+# them. See tenants/licensing.py for the states and how the app enforces them.
+# ---------------------------------------------------------------------------
+
+class LicenceSettings(models.Model):
+    """Platform-wide licence timings and contact, one row. Every length can
+    be overridden on a single church's licence."""
+
+    trial_days = models.PositiveSmallIntegerField(
+        default=30, help_text="Length of a new church's trial.")
+    expiring_days = models.PositiveSmallIntegerField(
+        default=30, help_text="Days before the end date that the treasurer is warned.")
+    grace_days = models.PositiveSmallIntegerField(
+        default=14, help_text="Days after the end date with full use.")
+    readonly_until_day = models.PositiveSmallIntegerField(
+        default=90, help_text="Last day after the end date that the church can "
+                              "still sign in and see everything, without changes.")
+    archive_after_days = models.PositiveSmallIntegerField(
+        default=365, help_text="Days suspended before the church is due to be archived.")
+    currency = models.CharField(max_length=3, default="KES")
+    support_contact = models.CharField(
+        max_length=200, blank=True, default="",
+        help_text="Shown on the renewal notices, e.g. an email address and phone number.")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name_plural = "licence settings"
+
+    def __str__(self):
+        return "Licence settings"
+
+    @classmethod
+    def get(cls):
+        obj = cls.objects.using("control").filter(pk=1).first()
+        if obj is None:
+            obj = cls(pk=1)
+            obj.save(using="control")
+        return obj
+
+
+class Plan(models.Model):
+    """What a plan includes and costs. Prices are per term and editable."""
+
+    code = models.CharField(max_length=30, unique=True, validators=[CODE_VALIDATOR])
+    name = models.CharField(max_length=80)
+    #: optional module keys (core.modules) the plan includes; Core always is
+    modules = models.JSONField(default=list, blank=True)
+    monthly_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    annual_price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    currency = models.CharField(max_length=3, default="KES")
+    staff_user_limit = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Office users allowed. Blank: no limit.")
+    member_limit = models.PositiveIntegerField(
+        null=True, blank=True, help_text="Members on the roll before a warning. Blank: no limit.")
+    includes_training = models.BooleanField(default=False)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["sort_order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Licence(models.Model):
+    """A church's current licence. A church with no licence row has every
+    module with no end date, which is how KWS has always run."""
+
+    TRIAL = "trial"
+    MONTHLY = "monthly"
+    ANNUAL = "annual"
+    OPEN = "open"
+    TERM_CHOICES = [(TRIAL, "Trial"), (MONTHLY, "Monthly"), (ANNUAL, "Annual"),
+                    (OPEN, "No end date")]
+
+    church = models.OneToOneField(Church, on_delete=models.CASCADE,
+                                  related_name="licence")
+    plan = models.ForeignKey(Plan, null=True, blank=True, on_delete=models.PROTECT,
+                             help_text="Blank: a custom licence.")
+    modules = models.JSONField(default=list, blank=True,
+                               help_text="Optional modules included (Core always is).")
+    #: modules that left the licence: still visible, nothing can be changed
+    readonly_modules = models.JSONField(default=list, blank=True)
+    term = models.CharField(max_length=10, choices=TERM_CHOICES, default=OPEN)
+    starts_on = models.DateField(null=True, blank=True)
+    ends_on = models.DateField(null=True, blank=True, help_text="Blank: no end date.")
+    #: a hand extension by platform staff; renewal still counts from ends_on
+    extended_until = models.DateField(null=True, blank=True)
+    staff_user_limit = models.PositiveIntegerField(null=True, blank=True)
+    member_limit = models.PositiveIntegerField(null=True, blank=True)
+    price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    currency = models.CharField(max_length=3, default="KES")
+    includes_training = models.BooleanField(default=False)
+    #: per-church overrides of LicenceSettings; blank uses the platform's
+    grace_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    readonly_until_day = models.PositiveSmallIntegerField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Licence for {self.church_id}"
+
+    def snapshot(self):
+        return {
+            "plan": self.plan.code if self.plan_id else None,
+            "modules": sorted(self.modules or []),
+            "readonly_modules": sorted(self.readonly_modules or []),
+            "term": self.term,
+            "starts_on": self.starts_on.isoformat() if self.starts_on else None,
+            "ends_on": self.ends_on.isoformat() if self.ends_on else None,
+            "extended_until": self.extended_until.isoformat() if self.extended_until else None,
+            "staff_user_limit": self.staff_user_limit,
+            "member_limit": self.member_limit,
+            "price": str(self.price),
+            "currency": self.currency,
+            "includes_training": self.includes_training,
+            "grace_days": self.grace_days,
+            "readonly_until_day": self.readonly_until_day,
+        }
+
+
+class LicenceChange(models.Model):
+    """Every change to a licence, who made it and why. Kept forever."""
+
+    licence = models.ForeignKey(Licence, on_delete=models.CASCADE, related_name="changes")
+    at = models.DateTimeField(auto_now_add=True)
+    by = models.CharField(max_length=150)
+    action = models.CharField(max_length=20)
+    reason = models.TextField()
+    before = models.JSONField(default=dict, blank=True)
+    after = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+
+    def __str__(self):
+        return f"{self.action} by {self.by}"

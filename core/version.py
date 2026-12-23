@@ -38,6 +38,12 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.59.0": "Licences for running more than one church: each church can have a "
+              "plan, an end date and a limit on office users, with reminders before "
+              "it ends and a read-only period after it, never a lock-out from its "
+              "own records. Treasurers can see theirs under Administration, Plan "
+              "and billing. Nothing changes for your church: its licence includes "
+              "every module with no end date.",
     "3.58.0": "Groundwork for running more than one church, and a training copy: "
               "a separate copy of the books where every name, phone number and ID "
               "is made up, so new treasurers can practise safely. It shows a "

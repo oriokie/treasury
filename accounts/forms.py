@@ -57,6 +57,17 @@ class NewUserForm(StyledFormMixin, UserCreationForm):
             active=True).order_by("name")
         self._style()
 
+    def clean(self):
+        data = super().clean()
+        # the licence's office-user limit (phase 4); portal members never count
+        from core.roles import OFFICE_ROLES
+        if data.get("role") in OFFICE_ROLES:
+            from tenants.licensing import staff_limit_message
+            msg = staff_limit_message()
+            if msg:
+                raise forms.ValidationError(msg)
+        return data
+
     def save(self, commit=True, created_by=None):
         user = super().save(commit=False)
         user.first_name = self.cleaned_data.get("first_name", "")
@@ -102,6 +113,19 @@ class EditRoleForm(StyledFormMixin, forms.Form):
         self.fields["led_departments"].queryset = Department.objects.filter(
             active=True).order_by("name")
         self._style()
+
+    def check_staff_limit(self, user):
+        """The licence's office-user limit, for a user who would start to
+        count: an office role on an active account they did not have. Returns
+        the message, or None."""
+        from core.roles import OFFICE_ROLES
+        if self.cleaned_data.get("role") not in OFFICE_ROLES \
+                or not self.cleaned_data.get("active"):
+            return None
+        from tenants.licensing import staff_limit_message, staff_users
+        if user.pk and staff_users().filter(pk=user.pk).exists():
+            return None
+        return staff_limit_message(exclude_user=user)
 
     def sync_leaderships(self, user):
         from departments.models import DepartmentLeadership

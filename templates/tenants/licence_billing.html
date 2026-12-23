@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}Plan and billing · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Plan and billing</h1></div>
+
+<div class="card" id="licenceSummary">
+  {% if licence.unlimited %}
+  <p><b>Every module, with no end date.</b> This church's licence has no limits and nothing to renew.</p>
+  {% else %}
+  <table class="ledger">
+    <tbody>
+      <tr><th scope="row">Plan</th><td>{{ licence.plan_name }}{% if licence.term == "monthly" %}, monthly{% elif licence.term == "annual" %}, annual{% elif licence.term == "trial" %} (trial){% endif %}</td></tr>
+      <tr><th scope="row">Status</th><td><span class="pill {% if locked %}pill-red{% elif state == 'grace' or state == 'expiring' %}pill-amber{% else %}pill-green{% endif %}" id="licenceState">{{ state_label }}</span>
+        {% if licence.problem %}<div class="u-xs u-mt-sm">{{ licence.problem }}</div>{% endif %}</td></tr>
+      {% if licence.starts_on %}<tr><th scope="row">Current term</th><td>{{ licence.starts_on|date:"j M Y" }} to {{ licence.ends_on|date:"j M Y" }}{% if licence.extended_until and licence.extended_until > licence.ends_on %}, extended to {{ licence.extended_until|date:"j M Y" }}{% endif %}</td></tr>
+      {% elif licence.end %}<tr><th scope="row">Ends</th><td>{{ licence.end|date:"j M Y" }}</td></tr>
+      {% else %}<tr><th scope="row">Ends</th><td>No end date</td></tr>{% endif %}
+      {% if milestones %}
+      <tr><th scope="row">After the end date</th><td>
+        Full use for {{ licence.grace_days }} days, until {{ milestones.grace_ends|date:"j M Y" }}.
+        Then read-only until {{ milestones.readonly_ends|date:"j M Y" }}: every page and report opens, backups and exports still work, nothing can be changed.
+        After that only renewal and a full data download are open.
+      </td></tr>
+      {% endif %}
+      {% if licence.price %}<tr><th scope="row">Price</th><td>{{ licence.currency }} {{ licence.price|floatformat:2 }} per {% if licence.term == "monthly" %}month{% else %}year{% endif %}</td></tr>{% endif %}
+      <tr><th scope="row">Office users</th><td id="licenceStaff">{{ staff }}{% if licence.staff_user_limit is not None %} of {{ licence.staff_user_limit }}{% else %} (no limit){% endif %}
+        <div class="u-xs">Treasurers, assistants, auditors, leaders and elders. Member portal logins don't count.</div></td></tr>
+      <tr><th scope="row">Members on the roll</th><td>{{ members }}{% if licence.member_limit is not None %} (the plan covers {{ licence.member_limit }}){% endif %}
+        {% if over_members %}<div class="u-xs">Above the plan's member count. Nothing is blocked; the platform may suggest a larger plan.</div>{% endif %}</td></tr>
+      <tr><th scope="row">Training copy</th><td>{% if licence.includes_training %}Included{% else %}Not included{% endif %}</td></tr>
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
+{% if not licence.unlimited %}
+<div class="card u-mt">
+  <h2>Renewing</h2>
+  <p>Renewal adds a new term from the current end date, so renewing early loses nothing.
+  Invoices and paying online come in the next update.{% if licence.support_contact %} To renew or change your plan now, contact {{ licence.support_contact }}.{% else %} To renew or change your plan now, contact the Treasury team.{% endif %}</p>
+</div>
+{% endif %}
+
+<div class="card u-mt" style="padding:0">
+  <table class="ledger">
+    <thead><tr><th scope="col">Module</th><th scope="col">In the licence</th><th scope="col">Now</th>{% if not licence.unlimited %}<th scope="col">Plans with it</th>{% endif %}</tr></thead>
+    <tbody>
+      {% for r in rows %}
+      <tr id="licence-module-{{ r.module.key }}">
+        <td><b>{{ r.module.label }}</b>{% if r.included and r.needs %}<div class="u-xs">Needs {{ r.needs|join:", " }}, which the plan does not include.</div>{% endif %}</td>
+        <td>{{ r.licence }}</td>
+        <td>{{ r.state }}</td>
+        {% if not licence.unlimited %}<td class="muted">{{ r.plans|join:", "|default:"—" }}</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="u-xs u-mt">Switch included modules on, read-only or off under <a href="{% url 'module_settings' %}">Modules</a>.</p>
+{% endblock %}

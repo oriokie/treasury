@@ -182,6 +182,9 @@ MIDDLEWARE = [
     # before the view, so the confinement is one rule in one place rather than
     # a mixin every office view has to remember. See the class docstring.
     "core.middleware.PortalConfinementMiddleware",
+    # The church's licence (phase 4): read-only after the grace period, then
+    # only renewal and a data download. Does nothing with no licence.
+    "tenants.middleware.LicenceMiddleware",
     # Settings -> Modules: a switched-off module's pages answer 404 and a
     # read-only module refuses changes, in one place (core/modules.py).
     "core.middleware.ModuleGateMiddleware",
@@ -215,6 +218,7 @@ TEMPLATES = [
                 "core.context_processors.site_context",
                 "core.context_processors.breadcrumb",
                 "tenants.context_processors.church",
+                "tenants.context_processors.licence",
             ],
         },
     },
@@ -311,6 +315,12 @@ elif "test" in _sys.argv:
                             "NAME": BASE_DIR / "control-unused.sqlite3",
                             "TEST": {"MIGRATE": False}}
 DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
+
+# A church on its own server (phase 4): its licence is a file signed by the
+# platform, checked offline against the platform's public key (a PEM, or the
+# path of one). Unset, a single-church install has every module, no end date.
+TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
+TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 
 # Cache keys carry the church code in multi-church mode (unchanged otherwise).
 CACHES = {
