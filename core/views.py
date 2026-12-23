@@ -1436,9 +1436,20 @@ class NotificationListView(LoginRequiredMixin, View):
         from core.services.notifications import visible_to
         # only unread are shown — marking read makes them disappear from here
         from core.services.notifications import hide_off_modules
-        qs = visible_to(request.user).filter(read=False).order_by("-created_at")[:100]
-        return render(request, self.template_name,
-                      {"notifications": hide_off_modules(qs)})
+        from core.modules import off_modules
+        qs = visible_to(request.user).filter(read=False).order_by("-created_at")
+        if off_modules():
+            # hide notices of switched-off modules BEFORE taking the newest
+            # 100, so older notices of modules that are on still show
+            shown = []
+            for chunk_start in range(0, qs.count(), 500):
+                shown += hide_off_modules(qs[chunk_start:chunk_start + 500])
+                if len(shown) >= 100:
+                    break
+            notes = shown[:100]
+        else:
+            notes = list(qs[:100])
+        return render(request, self.template_name, {"notifications": notes})
 
     def post(self, request):
         from core.services.notifications import visible_to

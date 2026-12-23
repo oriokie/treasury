@@ -123,11 +123,11 @@ action that costs money and cannot be recalled.{% endcomment %}
       {{ behind|length }} group{{ behind|length|pluralize }} still short by
       {{ CURRENCY }} {{ behind_short|money:0 }}{% endif %}</span></span>
   <span class="btn-row">
-  {% if is_treasurer and met and met_reachable %}
+  {% if is_treasurer and met and met_reachable and mod.messaging %}
   <button type="button" class="btn btn-xs btn-ghost"
           onclick="var b=document.getElementById('smsMet');b.hidden=!b.hidden">
     Thank the {{ met|length }} group{{ met|length|pluralize }} that finished</button>{% endif %}
-  {% if is_treasurer and behind and behind_reachable %}
+  {% if is_treasurer and behind and behind_reachable and mod.messaging %}
   <button type="button" class="btn btn-xs btn-brass"
           onclick="var b=document.getElementById('smsBehind');b.hidden=!b.hidden">
     Remind the {{ behind|length }} group{{ behind|length|pluralize }} behind</button>{% endif %}

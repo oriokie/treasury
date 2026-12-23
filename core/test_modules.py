@@ -624,3 +624,22 @@ class Phase1bAuditTests(TestCase):
         self.assertNotIn("/reports/r/budget_vs_actual_v2/", body)
         keys = {m.key for m in intelligence_registry.all()}
         self.assertTrue(set(INSIGHT_MODULE) <= keys)
+
+    def test_notifications_page_shows_older_notices_past_hidden_ones(self):
+        from core.models import Notification
+        u, c = _user("t11", roles.TREASURER, su=True)
+        Notification.objects.create(recipient=u, message="Old expense notice",
+                                    link=reverse("expense_list"))
+        Notification.objects.bulk_create(
+            [Notification(recipient=u, message=f"Loan {i}", link=reverse("loan_dashboard"))
+             for i in range(105)])
+        _set(loans=modules.OFF)
+        body = c.get(reverse("notifications")).content.decode()
+        self.assertIn("Old expense notice", body)
+        self.assertNotIn("Loan 1", body)
+
+    def test_campaign_sms_buttons_hide_with_their_panels(self):
+        from django.template.loader import get_template
+        src = get_template("giving/campaign_detail.html").template.source
+        self.assertIn("met_reachable and mod.messaging", src)
+        self.assertIn("behind_reachable and mod.messaging", src)
