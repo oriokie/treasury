@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.63
+
+Automated patch release: Tests: fail if the server process grows with the number of requests.
+
 ## 3.56.62
 
 Automated patch release covering: Phase 1 whole review: fix gate memory leak, bot Benevolent commands, user copy roles; Review fixes: notifications page fills past hidden notices; campaign SMS buttons hide with their panels; Phase 1b re-audit: benevolent SMS buttons follow Messaging; SMS log stays in the admin; Budget page: hide Leader proposals when Departmental leaders is off; Phase 1b re-audit: report designer's catalogue and treasurer insights skip off modules; Phase 1b re-audit: campaign SMS runs pause while Messaging is off; giving summaries respect it; portal notice test; Each-module crawl: one module per run; e2e SMS stub takes the system flag; Modules phase 1b: no link, job or message into a switched-off module.
