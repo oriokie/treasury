@@ -11,7 +11,7 @@
     <div class="rpt-actions no-print">
       <a class="btn btn-ghost btn-sm" href="{% url 'queue_export' %}">⬇ Export</a>
       {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_import' %}">⬆ Import</a>{% endif %}
-      {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_inquiry_sms' %}">✉ Inquiry SMS</a>{% endif %}
+      {% if can_enter_data and mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_inquiry_sms' %}">✉ Inquiry SMS</a>{% endif %}
       {% if can_enter_data and items %}
       <form method="post" action="{% url 'queue_run_rules' %}" class="u-inline"
             onsubmit="return confirm('Re-run allocation rules on the queued items?');">
@@ -62,13 +62,13 @@
   </div>
   <button type="button" class="btn btn-sm btn-brass" id="bulkAllocPicksBtn">Allocate picks</button>
   <button class="btn btn-sm btn-ghost" id="bulkAllocBtn">Allocate selected</button>
-  <button type="button" class="btn btn-sm btn-ghost" id="bulkInquirySmsBtn"
-          title="Ask selected givers the purpose of the gift">✉ SMS inquire</button>
+  {% if mod.messaging %}<button type="button" class="btn btn-sm btn-ghost" id="bulkInquirySmsBtn"
+          title="Ask selected givers the purpose of the gift">✉ SMS inquire</button>{% endif %}
   <span class="muted u-xs q-sticky-hint">Set a fund on each card, then Allocate picks — no ticking. Or tick rows + shared fund → Allocate selected. Tick rows → SMS inquire to ask purpose (edit wording under Inquiry SMS).</span>
 </form>
-<form id="inquirySmsForm" method="post" action="{% url 'queue_inquiry_sms_send' %}" class="u-hidden" hidden>
+{% if mod.messaging %}<form id="inquirySmsForm" method="post" action="{% url 'queue_inquiry_sms_send' %}" class="u-hidden" hidden>
   {% csrf_token %}
-</form>
+</form>{% endif %}
 {% endif %}
 
 <div class="q-list">

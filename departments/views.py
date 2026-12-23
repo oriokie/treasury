@@ -1704,7 +1704,7 @@ class DevGroupSmsView(TreasurerRequiredMixin, View):
             "group": group, "recipients": recips, "recipient_count": len(recips),
             "groups": DevelopmentGroup.objects.filter(active=True),
             "template": self.DEFAULT_TEMPLATE, "church": cfg.church_name or "",
-            "sms_enabled": cfg.sms_enabled,
+            "sms_enabled": cfg.sms_active,
         })
 
     def post(self, request, pk=None):

@@ -8,7 +8,7 @@
 <div class="btn-row no-print">
   <a class="btn btn-sm" href="{% url 'engine_report' 'treasurer_report' %}">★ Treasurer's Report</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'report_library' %}">Report library</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>
+  {% if mod.designer %}<a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>{% endif %}
 </div></div>
 
 <div class="rx-bar no-print">

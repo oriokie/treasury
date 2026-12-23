@@ -160,6 +160,18 @@ MODULES = (
         prefixes=("reports/designer/", "reports/components/",
                   "reports/metrics/")),
     Module(
+        "messaging", "Messaging",
+        "SMS receipts and thank-yous, statement, campaign and group texts, "
+        "WhatsApp and the Telegram bot. Sign-in codes, password resets and "
+        "error alerts to the administrator are always sent.",
+        url_names=("telegram_set_pin", "dev_group_sms", "dev_group_sms_one",
+                   "member_sms", "member_contrib_sms", "member_contrib_sms_one",
+                   "queue_inquiry_sms", "queue_inquiry_sms_send",
+                   "campaign_group_sms", "envelope_send_receipt",
+                   "envelope_send_bulk", "fund_thank_sms",
+                   "benevolent_sms_center"),
+        prefixes=("admin/core/smslog/", "admin/core/telegramsession/")),
+    Module(
         "assistant", "Assistant",
         "The chat assistant and AI-written report narrative. The treasurer "
         "workspace and the executive overview's insights stay in Core.",
@@ -213,14 +225,18 @@ def _stored_states():
     return raw if isinstance(raw, dict) else {}
 
 
-def states():
+def states(stored=None):
     """``{module key: "on" | "readonly" | "off"}`` for every module.
 
     A module is off when it is not licensed, when the church switched it off,
     or when a module it depends on is off. It is read-only when it, or a
-    module it depends on, is read-only. Core is always on.
+    module it depends on, is read-only. Core is always on. ``stored`` is a
+    ``module_states`` dict to resolve instead of the saved one.
     """
-    stored = _stored_states()
+    if stored is None:
+        stored = _stored_states()
+    elif not isinstance(stored, dict):
+        stored = {}
     licensed = licensed_modules()
     out = {}
 
@@ -486,3 +502,55 @@ def context():
     st = states()
     return ({k: s != OFF for k, s in st.items()},
             {k: s == ON for k, s in st.items()})
+
+
+# ---------------------------------------------------------------------------
+# Phase 1b: the edges (links, roles, report groups, messaging)
+# ---------------------------------------------------------------------------
+
+#: report library groups (reports.catalogue.GROUPS) that belong to a module
+REPORT_GROUP_MODULE = {"budget": "budget", "loans": "loans",
+                       "benevolent": "benevolent"}
+
+
+def report_group_on(group_key):
+    return is_on(REPORT_GROUP_MODULE.get(group_key, CORE))
+
+
+def role_allowed(role):
+    """A role can be granted only while its module is on (Leader, Member)."""
+    return is_on(module_for_role(role))
+
+
+def links_on(items, key="url"):
+    """``items`` (dicts, or objects with a ``key`` attribute) without those
+    whose link opens a page of a switched-off module: dashboard attention
+    rows, inbox items, notifications."""
+    if not off_modules():
+        return list(items)
+    out = []
+    for item in items:
+        url = item.get(key) if isinstance(item, dict) else getattr(item, key, "")
+        if not url or not str(url).startswith("/") or path_is_on(str(url)):
+            out.append(item)
+    return out
+
+
+def messaging_on(cfg=None):
+    """True when texts, WhatsApp and the Telegram bot may send. Pass the
+    settings row being used so an unsaved change is honoured."""
+    stored = getattr(cfg, "module_states", None) if cfg is not None else None
+    return states(stored).get("messaging", ON) == ON
+
+
+def unlink_off(items, key="link"):
+    """Keep every item but blank the link of those that would open a page of
+    a switched-off module: a figure stays (the books are the books), only the
+    way into the switched-off module goes."""
+    if not off_modules():
+        return items
+    for item in items:
+        url = item.get(key) if isinstance(item, dict) else None
+        if url and str(url).startswith("/") and not path_is_on(str(url)):
+            item[key] = ""
+    return items

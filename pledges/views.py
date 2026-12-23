@@ -607,8 +607,8 @@ class PledgeReminderBatchView(TreasurerRequiredMixin, TemplateView):
         from core.models import SiteConfig
         cfg = SiteConfig.get()
         ctx["cfg"] = cfg
-        ctx["sms_enabled"] = cfg.sms_enabled
-        ctx["whatsapp_enabled"] = cfg.whatsapp_enabled
+        ctx["sms_enabled"] = cfg.sms_active
+        ctx["whatsapp_enabled"] = cfg.whatsapp_active
         return ctx
 
     def post(self, request):

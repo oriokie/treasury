@@ -148,11 +148,11 @@ function loadInsights(){
   </div></div>
 
   <div class="cash-balances-grid">
-    <a class="cash-balance-tile" href="{% url 'pledge_list' %}">
+    {% if mod.pledges %}<a class="cash-balance-tile" href="{% url 'pledge_list' %}">
       <div class="cbt-label">Outstanding pledges</div>
       <div class="cbt-val mono">{{ pledges_outstanding|money:0 }}</div>
       <div class="cbt-link">View pledges →</div>
-    </a>
+    </a>{% endif %}
     <a class="cash-balance-tile" href="{% url 'advance_list' %}">
       <div class="cbt-label">Staff advances outstanding</div>
       <div class="cbt-val mono">{{ advances_outstanding|money:0 }}</div>

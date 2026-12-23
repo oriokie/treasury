@@ -34,7 +34,7 @@ that decides whether to sit down and work through them. {% endcomment %}
         <input type="hidden" name="instrument" value="{{ s.inst.pk }}">
         <button class="btn btn-sm btn-brass" title="Matched by {% if s.how == 'number' %}the instrument number appearing in the narration{% else %}unique exact amount{% endif %} — clears the instrument on this debit's date and links it for reconciliation">
           ✓ Clear {{ s.inst.get_method_display }} {{ s.inst.instrument_number|default:s.inst.pk }} — {{ s.inst.payee|truncatechars:24 }}</button>
-        <a class="link u-xs" href="{% url 'payment_register' %}?q={{ s.inst.instrument_number|default:s.inst.payee|urlencode }}" target="_blank" title="Open this payment in the register to check it first">view payment ↗</a>
+        {% if mod.payables %}<a class="link u-xs" href="{% url 'payment_register' %}?q={{ s.inst.instrument_number|default:s.inst.payee|urlencode }}" target="_blank" title="Open this payment in the register to check it first">view payment ↗</a>{% endif %}
       </form>
       {% endif %}{% endwith %}
     </div>

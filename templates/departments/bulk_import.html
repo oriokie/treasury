@@ -4,7 +4,7 @@
 <div class="ws-head">
   <div class="ws-titles"><h1>Bulk fund &amp; budget import</h1>
     <div class="ws-sub">Import many funds and their budgets from a spreadsheet in one pass</div></div>
-  <div class="ws-actions"><a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">← Budgets</a></div>
+  <div class="ws-actions">{% if mod.budget %}<a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">← Budgets</a>{% endif %}</div>
 </div>
 
 {% if stage == "upload" %}

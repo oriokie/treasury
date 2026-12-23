@@ -938,7 +938,7 @@ class QueueInquirySmsEditView(AllocateRequiredMixin, View):
             "phone": cfg.queue_inquiry_phone or "",
             "template": cfg.queue_inquiry_sms_template or "",
             "preview": build_inquiry_text(sample, cfg),
-            "sms_enabled": cfg.sms_enabled,
+            "sms_enabled": cfg.sms_active,
         })
 
     def post(self, request):
@@ -3513,7 +3513,7 @@ class AllocationSettingsView(TreasurerRequiredMixin, View):
 
 def _sms_enabled():
     from core.models import SiteConfig
-    return SiteConfig.get().sms_enabled
+    return SiteConfig.get().sms_active
 
 
 class CampaignDetailView(ReadAccessMixin, View):

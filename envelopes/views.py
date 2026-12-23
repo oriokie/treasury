@@ -205,8 +205,8 @@ class EnvelopeListView(ReadAccessMixin, View):
             "envelope_count": sum(s["count"] for s in sections),
             "active_sabbaths": sum(1 for s in sections if s["count"]),
             "month_locked": period_locked(first),
-            "sms_enabled": SiteConfig.get().sms_enabled,
-            "whatsapp_enabled": SiteConfig.get().whatsapp_enabled,
+            "sms_enabled": SiteConfig.get().sms_active,
+            "whatsapp_enabled": SiteConfig.get().whatsapp_active,
         })
 
 
@@ -255,8 +255,8 @@ class EnvelopeSabbathEntriesView(ReadAccessMixin, View):
             "voided_count": sum(1 for e in items if e.is_voided),
             "entry_blocked": entry_blocked(sabbath),
             "month_locked": period_locked(sabbath),
-            "sms_enabled": cfg.sms_enabled,
-            "whatsapp_enabled": cfg.whatsapp_enabled,
+            "sms_enabled": cfg.sms_active,
+            "whatsapp_enabled": cfg.whatsapp_active,
             "sms_include_breakdown": bool(cfg.sms_include_breakdown),
         })
 
@@ -2441,10 +2441,10 @@ class EnvelopeBulkSendView(DataEntryRequiredMixin, View):
         except (KeyError, ValueError):
             sabbath = _last_saturday()
         cfg = SiteConfig.get()
-        if channel == "whatsapp" and not cfg.whatsapp_enabled:
+        if channel == "whatsapp" and not cfg.whatsapp_active:
             messages.error(request, "WhatsApp isn't enabled in Settings → Channels.")
             return redirect(f"{reverse('envelope_list')}?date={sabbath.isoformat()}")
-        if channel == "sms" and not cfg.sms_enabled:
+        if channel == "sms" and not cfg.sms_active:
             messages.error(request, "SMS isn't enabled in Settings → SMS.")
             return redirect(f"{reverse('envelope_list')}?date={sabbath.isoformat()}")
         window_start = sabbath - dt.timedelta(days=6)

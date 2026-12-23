@@ -99,7 +99,7 @@
   </div>
   <table class="ledger compact u-mt"><thead><tr><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col" class="num">Received</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th></tr></thead>
   <tbody>{% for l in loan_summary.loans %}<tr>
-    <td><a class="link" href="{% url 'loan_detail' l.id %}">{{ l.number }}</a></td><td>{{ l.lender.name }}</td>
+    <td>{% if mod.loans %}<a class="link" href="{% url 'loan_detail' l.id %}">{{ l.number }}</a>{% else %}{{ l.number }}{% endif %}</td><td>{{ l.lender.name }}</td>
     <td class="num mono">{{ l.received_total|money }}</td>
     <td class="num mono">{{ l.outstanding_principal|money }}</td>
     <td><span class="pill u-xs">{{ l.get_status_display }}</span></td></tr>{% endfor %}</tbody></table>

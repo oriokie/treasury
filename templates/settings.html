@@ -10,20 +10,20 @@
     <button type="button" class="tab active" data-tab="branding">Branding</button>
     <button type="button" class="tab" data-tab="features">Features</button>
     <button type="button" class="tab" data-tab="approvals">Approvals</button>
-    <button type="button" class="tab" data-tab="pledges">Pledges</button>
+    {% if mod.pledges %}<button type="button" class="tab" data-tab="pledges">Pledges</button>{% endif %}
     <button type="button" class="tab" data-tab="goals">Goals</button>
     <button type="button" class="tab" data-tab="sign">Signatories</button>
-    <button type="button" class="tab" data-tab="assets">Assets</button>
+    {% if mod.assets %}<button type="button" class="tab" data-tab="assets">Assets</button>{% endif %}
   </div>
   <div class="st-group"><span class="st-grouplabel">Messaging</span>
-    <button type="button" class="tab" data-tab="sms">SMS</button>
+    {% if mod.messaging %}<button type="button" class="tab" data-tab="sms">SMS</button>{% endif %}
     <button type="button" class="tab" data-tab="contrib">Contribution links</button>
     <button type="button" class="tab" data-tab="channels">Channels</button>
-    <button type="button" class="tab" data-tab="telegram">Telegram</button>
+    {% if mod.messaging %}<button type="button" class="tab" data-tab="telegram">Telegram</button>{% endif %}
     <button type="button" class="tab" data-tab="email">Email</button>
   </div>
   <div class="st-group"><span class="st-grouplabel">System</span>
-    <button type="button" class="tab" data-tab="assistant">Assistant</button>
+    {% if mod.assistant %}<button type="button" class="tab" data-tab="assistant">Assistant</button>{% endif %}
     <button type="button" class="tab" data-tab="setup">Setup pages</button>
     <button type="button" class="tab" data-tab="about">About &amp; updates</button>
     {% if unplaced_settings %}<button type="button" class="tab" data-tab="other" style="color:var(--brass)">Other ⚠</button>{% endif %}
@@ -229,7 +229,7 @@
           {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
       {% endif %}{% endfor %}
       </div>
-      <div class="help u-mt-sm">Queue inquiry wording can also be edited on the dedicated <a class="link" href="{% url 'queue_inquiry_sms' %}">Queue inquiry SMS</a> page (linked from the review queue).</div>
+      {% if mod.messaging %}<div class="help u-mt-sm">Queue inquiry wording can also be edited on the dedicated <a class="link" href="{% url 'queue_inquiry_sms' %}">Queue inquiry SMS</a> page (linked from the review queue).</div>{% endif %}
     </div></div>
   </section>
 
@@ -344,13 +344,13 @@
 
   <section class="tabpane" data-pane="assets">
     <div class="card"><div class="bd">
-      <div class="info-panel">Default depreciation for assets without a category-specific rule. Set per-category rules on the <a class="link" href="{% url 'depreciation_rules' %}">depreciation rules</a> page.</div>
+      {% if mod.assets %}<div class="info-panel">Default depreciation for assets without a category-specific rule. Set per-category rules on the <a class="link" href="{% url 'depreciation_rules' %}">depreciation rules</a> page.</div>{% endif %}
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'asset_depr_method asset_depr_rate' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
-      <div class="btn-row u-mt-sm"><a class="btn btn-ghost btn-sm" href="{% url 'asset_list' %}">Open asset register</a></div>
+      {% if mod.assets %}<div class="btn-row u-mt-sm"><a class="btn btn-ghost btn-sm" href="{% url 'asset_list' %}">Open asset register</a></div>{% endif %}
     </div></div>
   </section>
 
@@ -529,11 +529,11 @@
           <span class="st-body"><span class="st-title">Chart of accounts</span>
             <span class="st-desc">Assets, liabilities, equity, income and expenses</span></span>
           <span class="st-go" aria-hidden="true">›</span></a>
-        <a class="setup-tile" href="{% url 'budget' %}">
+        {% if mod.budget %}<a class="setup-tile" href="{% url 'budget' %}">
           <span class="st-ic" aria-hidden="true">📊</span>
           <span class="st-body"><span class="st-title">Budgeting</span>
             <span class="st-desc">Each fund's projected income and expenses for the year</span></span>
-          <span class="st-go" aria-hidden="true">›</span></a>
+          <span class="st-go" aria-hidden="true">›</span></a>{% endif %}
       </div>
     </div>
 
@@ -673,7 +673,7 @@
 </form>
 </div>
 
-<form method="post" id="telegram-pin-form" action="{% url 'telegram_set_pin' %}">{% csrf_token %}</form>
+{% if mod.messaging %}<form method="post" id="telegram-pin-form" action="{% url 'telegram_set_pin' %}">{% csrf_token %}</form>{% endif %}
 
 <div class="card sms-tab-only" id="smsTestCard" style="margin-top:1.2rem;display:none"><div class="hd">Send a test SMS</div><div class="bd">
   <form method="post" class="filters u-m-0">{% csrf_token %}

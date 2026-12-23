@@ -36,6 +36,7 @@ SAMPLE_PAGE = {
     "benevolent": "benevolent_dashboard",
     "designer": "designer_list",
     "assistant": "assistant",
+    "messaging": "member_sms",
 }
 
 
@@ -389,3 +390,190 @@ class ReviewFixTests(TestCase):
         s.refresh_from_db()
         self.assertEqual(s.last_status, "")   # the schedule itself is untouched
         self.assertFalse(run.snapshot_id)
+
+
+class Phase1bEdgeTests(TestCase):
+    """Phase 1b: the edges of a switched-off module."""
+
+    def setUp(self):
+        self.user, self.c = _user("t8", roles.TREASURER, su=True)
+
+    # -- Messaging --------------------------------------------------------
+    def _sms_on(self):
+        cfg = SiteConfig.get()
+        cfg.sms_enabled = True
+        cfg.sms_api_key, cfg.sms_partner_id, cfg.sms_shortcode = "k", "p", "s"
+        cfg.save()
+        return cfg
+
+    def test_messaging_off_stops_texts_but_not_sign_in_codes(self):
+        from unittest import mock
+        from core.models import SmsLog
+        from core.services.sms import send_sms
+        self._sms_on()
+        _set(messaging=modules.OFF)
+        log = send_sms("0712345678", "Thank you for your gift")
+        self.assertEqual(log.status, SmsLog.Status.DISABLED)
+        self.assertIn("Messaging", log.response)
+        with mock.patch("core.services.net.post_json", return_value=(200, "ok")) as post:
+            log = send_sms("0712345678", "Your code is 123456", system=True)
+        self.assertEqual(log.status, SmsLog.Status.SENT)
+        post.assert_called_once()
+
+    def test_messaging_read_only_also_stops_texts(self):
+        from core.models import SmsLog
+        from core.services.sms import send_sms
+        self._sms_on()
+        _set(messaging=modules.READONLY)
+        self.assertEqual(send_sms("0712345678", "hi").status, SmsLog.Status.DISABLED)
+        self.assertFalse(SiteConfig.get().sms_active)
+
+    def test_messaging_on_by_default_changes_nothing(self):
+        cfg = self._sms_on()
+        self.assertTrue(cfg.sms_active)
+        cfg.sms_enabled = False
+        self.assertFalse(cfg.sms_active)
+
+    def test_messaging_off_hides_sms_pages_and_buttons(self):
+        _set(messaging=modules.OFF)
+        self.assertEqual(self.c.get(reverse("member_sms")).status_code, 404)
+        body = self.c.get(reverse("member_list")).content.decode()
+        self.assertNotIn(reverse("member_sms"), body)
+        body = self.c.get(reverse("settings")).content.decode()
+        self.assertNotIn('data-tab="sms"', body)
+        self.assertNotIn('data-tab="telegram"', body)
+        # the fields stay on the form, so saving settings keeps them
+        self.assertIn('name="sms_api_url"', body)
+
+    def test_telegram_webhook_takes_updates_and_ignores_them(self):
+        from unittest import mock
+        cfg = SiteConfig.get()
+        cfg.telegram_enabled, cfg.telegram_bot_token = True, "tok123"
+        cfg.save()
+        _set(messaging=modules.OFF)
+        with mock.patch("core.services.telegram_bot.process_and_reply") as handle:
+            r = Client().post("/api/telegram/webhook/tok123/", data="{}",
+                              content_type="application/json")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["ok"])
+        handle.assert_not_called()
+        from core.services.telegram_bot import send_message
+        self.assertFalse(send_message("1", "hi")[0])
+
+    # -- Rights and roles -------------------------------------------------
+    def test_profile_editor_hides_and_keeps_rights_of_an_off_module(self):
+        from accounts.models import Profile
+        p = Profile.objects.create(name="Loans clerk",
+                                   rights=["view_loans", "manage_loans", "record_giving"])
+        _set(loans=modules.OFF)
+        body = self.c.get(reverse("profile_edit", args=[p.pk])).content.decode()
+        self.assertNotIn('name="right_manage_loans"', body)
+        self.assertIn('name="right_record_giving"', body)
+        self.c.post(reverse("profile_edit", args=[p.pk]),
+                    {"name": "Loans clerk", "right_record_giving": "on"})
+        p.refresh_from_db()
+        self.assertEqual(set(p.rights), {"view_loans", "manage_loans", "record_giving"})
+
+    def test_profile_editor_keeps_report_groups_of_an_off_module(self):
+        from accounts.models import Profile
+        p = Profile.objects.create(name="Narrow", rights=["view_reports"],
+                                   report_groups=["giving", "loans"])
+        _set(loans=modules.OFF)
+        body = self.c.get(reverse("profile_edit", args=[p.pk])).content.decode()
+        self.assertNotIn('name="report_group_loans"', body)
+        self.c.post(reverse("profile_edit", args=[p.pk]),
+                    {"name": "Narrow", "right_view_reports": "on",
+                     "report_access": "some", "report_group_giving": "on"})
+        p.refresh_from_db()
+        self.assertEqual(p.report_groups, ["giving", "loans"])
+
+    def test_leader_and_member_roles_cannot_be_granted_while_off(self):
+        from accounts.forms import EditRoleForm, NewUserForm
+        _set(leaders=modules.OFF, portal=modules.OFF)
+        offered = [c for c, _ in NewUserForm().fields["role"].choices]
+        self.assertNotIn(roles.LEADER, offered)
+        self.assertNotIn(roles.MEMBER, offered)
+        # someone who already holds it can keep it while other details change
+        kept = [c for c, _ in EditRoleForm(current_role=roles.LEADER).fields["role"].choices]
+        self.assertIn(roles.LEADER, kept)
+        self.assertNotIn(roles.MEMBER, kept)
+
+    def test_a_leader_sees_a_notice_when_their_module_is_off(self):
+        _, c = _user("lead1", roles.LEADER)
+        _set(budget=modules.OFF)          # Departmental leaders needs Budget
+        r = c.get("/", follow=True)
+        self.assertContains(r, 'id="navModuleOff"', status_code=404)
+        self.assertNotContains(r, 'id="navLeaderRequests"', status_code=404)
+
+    # -- Dashboards, notifications, inbox, landing page -------------------
+    def test_notifications_about_an_off_module_hide_and_come_back(self):
+        from core.models import Notification
+        from core.services.notifications import notify, unread_count
+        Notification.objects.create(recipient=self.user, message="Loan due",
+                                    link=reverse("loan_dashboard"))
+        Notification.objects.create(recipient=self.user, message="Expense",
+                                    link=reverse("expense_list"))
+        _set(loans=modules.OFF)
+        self.assertEqual(unread_count(self.user), 1)
+        body = self.c.get(reverse("notifications")).content.decode()
+        self.assertNotIn("Loan due", body)
+        self.c.post(reverse("notifications"))            # mark all read
+        notify("GENERAL", "Another loan", link=reverse("loan_dashboard"),
+               recipients=[self.user])
+        self.assertFalse(Notification.objects.filter(message="Another loan").exists())
+        _set()
+        self.assertEqual(unread_count(self.user), 1)      # the loan notice is back
+
+    def test_inbox_leaves_out_queues_of_an_off_module(self):
+        from django.test import RequestFactory
+        from core.services import inbox
+        req = RequestFactory().get("/")
+        req.user = self.user
+        _set(leaders=modules.OFF)
+        sources = inbox.build_inbox(req, count_only=True)
+        self.assertFalse([s for s in sources if not modules.path_is_on(s.url)])
+
+    def test_dashboard_attention_and_figures_drop_off_module_links(self):
+        from core.services.dashboard import cards
+        from cashbook.models import Accrual
+        from departments.models import Department
+        import datetime as dt
+        d = Department.objects.create(name="Ops", fund_type="LOCAL", category="MINISTRY")
+        Accrual.objects.create(department=d, description="Rent", amount=100,
+                               date=dt.date.today(), recorded_by=self.user)
+        _set(payables=modules.OFF)
+        for card in cards():
+            if card.get("link"):
+                self.assertTrue(modules.path_is_on(card["link"]), card)
+        rows = [{"url": reverse("accruals")}, {"url": reverse("expense_list")}]
+        self.assertEqual(modules.links_on(rows), [rows[1]])
+
+    def test_landing_page_in_an_off_module_falls_back(self):
+        from core.models import UserPreference
+        pref = UserPreference.get_for(self.user)
+        pref.landing_page = "budget"
+        pref.save()
+        _set(budget=modules.OFF)
+        r = self.c.get(reverse("after_login"))
+        self.assertIn(r.status_code, (301, 302))
+        self.assertNotIn("/budget/", r["Location"])
+
+    # -- Assistant --------------------------------------------------------
+    def test_assistant_does_not_answer_about_an_off_module(self):
+        from core.services.assistant import _data_context, answer, suggestions_for
+        _set(assets=modules.OFF, budget=modules.OFF)
+        self.assertIn("switched off", answer("net book value of assets")["text"])
+        self.assertIn("switched off", answer("budget vs actual")["text"])
+        self.assertNotIn("Fixed assets net book value", _data_context())
+        items = [i for g in suggestions_for(self.user) for i in g["items"]]
+        self.assertFalse([i for i in items if "budget" in i.lower()])
+
+    # -- Django admin -----------------------------------------------------
+    def test_admin_forms_offer_no_add_button_into_an_off_module(self):
+        self.user.is_staff = True
+        self.user.save()
+        _set(payables=modules.OFF, budget=modules.OFF, assets=modules.OFF)
+        body = self.c.get("/admin/cashbook/expense/add/").content.decode()
+        self.assertNotIn("/admin/vendors/vendor/add/", body)
+        self.assertNotIn("/admin/cashbook/budgetline/add/", body)
+

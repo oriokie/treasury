@@ -15,8 +15,8 @@
   screen it was downloaded from.{% endcomment %}
   <a class="btn btn-ghost btn-sm" href="{% url 'member_export' %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}"
      title="Downloads the members currently filtered, in the same order">⬇ Export CSV</a>
-  {% if is_treasurer %}<a class="btn btn-ghost btn-sm" href="{% url 'member_sms' %}">✉ SMS members</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'member_contrib_sms' %}">✉ Contribution links</a>
+  {% if is_treasurer %}{% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'member_sms' %}">✉ SMS members</a>
+  <a class="btn btn-ghost btn-sm" href="{% url 'member_contrib_sms' %}">✉ Contribution links</a>{% endif %}
   <a class="btn btn-ghost btn-sm" id="givingSummariesLink" href="{% url 'giving_summaries' %}">✉ Giving summaries</a>{% endif %}
   <a class="btn btn-ghost btn-sm" id="householdsLink" href="{% url 'household_list' %}">Households</a>
   {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'member_import' %}">⬆ Import</a>

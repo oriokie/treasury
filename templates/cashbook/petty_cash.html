@@ -50,9 +50,9 @@
         <div class="form-row"><label for="{{ topup_form.note.id_for_label }}">Note <span class="muted">(optional)</span></label>{{ topup_form.note }}</div>
         <div class="btn-row"><button class="btn" type="submit">Record top-up</button></div>
       </form>
-      <p class="help u-mt">Topping up with a cheque? Issue it in the
+      {% if mod_writable.payables %}<p class="help u-mt">Topping up with a cheque? Issue it in the
         <a class="link" href="{% url 'payment_register' %}?for_kind=PETTY_CASH#record">payments register</a> as
-        <em>Petty cash replenishment</em> — the float rises when the cheque is issued.</p>
+        <em>Petty cash replenishment</em> — the float rises when the cheque is issued.</p>{% endif %}
     </section>
 
     <section class="pc-card">

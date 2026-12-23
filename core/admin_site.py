@@ -100,6 +100,35 @@ class TreasuryAdminSite(admin.AdminSite):
     enable_nav_sidebar = True
 
     _completed = False
+    _registering = False
+
+    @staticmethod
+    def _model_on(model):
+        """False when the model's tables belong to a switched-off module."""
+        from core.modules import is_on, module_for_path
+        meta = model._meta
+        return is_on(module_for_path(
+            f"admin/{meta.app_label}/{meta.model_name}/") or "core")
+
+    def is_registered(self, model):
+        """Once the registry is complete, a model of a switched-off module
+        counts as not registered, so other admin pages stop offering links to
+        it: the "add another", "change" and "view" buttons beside a related
+        field, raw-id lookups and the links in a delete confirmation."""
+        if not super().is_registered(model):
+            return False
+        if self._registering or not self._completed:
+            return True
+        return self._model_on(model)
+
+    def get_model_admin(self, model):
+        """Same rule as ``is_registered``: the related-field wrapper asks this
+        whether to offer "add another" and "change" beside a field."""
+        from django.contrib.admin.exceptions import NotRegistered
+        admin_obj = super().get_model_admin(model)
+        if not (self._registering or not self._completed or self._model_on(model)):
+            raise NotRegistered(f"{model.__name__}'s module is switched off.")
+        return admin_obj
 
     def each_context(self, request):
         ctx = super().each_context(request)
@@ -118,7 +147,14 @@ class TreasuryAdminSite(admin.AdminSite):
         registration real columns. Runs once, after admin autodiscovery."""
         if self._completed:
             return
-        self._completed = True
+        self._registering = True
+        try:
+            self._complete_registry()
+        finally:
+            self._registering = False
+            self._completed = True
+
+    def _complete_registry(self):
         from django.apps import apps
         from django.conf import settings
         base_dir = str(settings.BASE_DIR)

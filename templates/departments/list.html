@@ -8,7 +8,7 @@
       <h1>Funds &amp; departments</h1>
       <div class="desc">Two fund types: Trust (remitted to the field) and Local (kept by the church)</div>
     </div>
-    <div class="rpt-actions no-print">{% if is_treasurer %}<a class="btn" href="{% url 'department_create' %}">＋ New fund</a> <a class="btn btn-ghost btn-sm" href="{% url 'fund_leader_list' %}">Leaders</a> <a class="btn btn-ghost btn-sm" href="{% url 'fund_structure_import' %}">⬆ Import funds &amp; sub-accounts</a> <a class="btn btn-ghost btn-sm" href="{% url 'bulk_fund_import' %}">⬆ Bulk budget import</a> <a class="btn btn-ghost btn-sm" href="{% url 'dev_group_sms' %}">✉ SMS dev groups</a> <a class="btn btn-ghost btn-sm" href="{% url 'historical_accounts' %}">⌂ Closed / archived</a> <a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">◷ Budgeting</a>{% endif %}</div>
+    <div class="rpt-actions no-print">{% if is_treasurer %}<a class="btn" href="{% url 'department_create' %}">＋ New fund</a> {% if mod.leaders %}<a class="btn btn-ghost btn-sm" href="{% url 'fund_leader_list' %}">Leaders</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'fund_structure_import' %}">⬆ Import funds &amp; sub-accounts</a> <a class="btn btn-ghost btn-sm" href="{% url 'bulk_fund_import' %}">⬆ Bulk budget import</a> {% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'dev_group_sms' %}">✉ SMS dev groups</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'historical_accounts' %}">⌂ Closed / archived</a> {% if mod.budget %}<a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">◷ Budgeting</a>{% endif %}{% endif %}</div>
   </div>
   <div class="rule"></div>
 </div>
@@ -41,7 +41,7 @@
       <td class="muted">sub-account</td>
       <td class="num mono muted">—</td>
       <td class="num mono muted">{% if g.target %}{{ g.target|money:0 }}{% else %}—{% endif %}</td>
-      <td class="num"><a class="link" href="{% report_url 'report_dev_groups' %}">Progress</a>{% if is_treasurer %} · <a class="link" href="{% url 'dev_group_sms_one' g.id %}">SMS</a> · <a class="link" href="{% url 'dev_group_edit' g.id %}">Edit</a> · <a class="link" href="{% url 'dev_group_delete' g.id %}">Delete</a>{% endif %}</td>
+      <td class="num"><a class="link" href="{% report_url 'report_dev_groups' %}">Progress</a>{% if is_treasurer %}{% if mod.messaging %} · <a class="link" href="{% url 'dev_group_sms_one' g.id %}">SMS</a>{% endif %} · <a class="link" href="{% url 'dev_group_edit' g.id %}">Edit</a> · <a class="link" href="{% url 'dev_group_delete' g.id %}">Delete</a>{% endif %}</td>
     </tr>
     {% endfor %}
     {% if node.dev_groups and is_treasurer %}

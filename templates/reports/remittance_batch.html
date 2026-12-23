@@ -49,7 +49,7 @@
       <td class="num mono"><strong>{{ settled_amount|money }}</strong></td></tr>
     </tbody>
   </table></div>
-  <p class="help u-mt-0"><a class="link u-xs" href="{% url 'payment_register' %}?remittance={{ batch.id }}">Open these payments in the register →</a></p>
+  {% if mod.payables %}<p class="help u-mt-0"><a class="link u-xs" href="{% url 'payment_register' %}?remittance={{ batch.id }}">Open these payments in the register →</a></p>{% endif %}
 </div></div>
 {% elif batch.cheque_no %}<p class="help">Remitted by cheque <strong>{{ batch.cheque_no }}</strong> on {{ batch.cheque_date|date:"d M Y" }}.</p>{% endif %}
 
@@ -89,7 +89,7 @@
   <a class="btn btn-ghost" href="{% url 'remittance_dashboard' %}">Back to dashboard</a>
 </div>
 {% if batch.status == 'REMITTED' and not batch.is_cleared %}
-<p class="help u-mt-sm">Awaiting bank clearance. When each payment clears, mark it Cleared in the <a class="link" href="{% url 'payment_register' %}?remittance={{ batch.id }}">payment register</a> or during bank reconciliation — this only updates the status and posts no further entries.</p>
+<p class="help u-mt-sm">Awaiting bank clearance. When each payment clears, mark it Cleared in the {% if mod.payables %}<a class="link" href="{% url 'payment_register' %}?remittance={{ batch.id }}">payment register</a>{% else %}payment register{% endif %} or during bank reconciliation — this only updates the status and posts no further entries.</p>
 {% endif %}
 {% endif %}
 <style>

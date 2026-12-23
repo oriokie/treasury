@@ -142,7 +142,7 @@
           {% for a in bank_accounts %}<option value="{{ a.id }}"{% if request.POST.payment_bank_account == a.id|stringformat:"s" %} selected{% endif %}>{{ a }}</option>{% endfor %}</select></div>{% endif %}
       </div>
       {% else %}
-      <div class="help u-mt-0">This system requires approval before payment, so a payment instrument can't be issued at entry. Once a treasurer approves this expense, issue its cheque/EFT/M-Pesa from the expense page or the <a class="link" href="{% url 'payment_register' %}">payment register</a>.</div>
+      <div class="help u-mt-0">This system requires approval before payment, so a payment instrument can't be issued at entry. Once a treasurer approves this expense, issue its cheque/EFT/M-Pesa from the expense page{% if mod.payables %} or the <a class="link" href="{% url 'payment_register' %}">payment register</a>{% endif %}.</div>
       {% endif %}
       {% endif %}
     </div></div>

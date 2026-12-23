@@ -128,7 +128,7 @@ benevolent_scheme_edit benevolent
 benevolent_scheme_list benevolent
 benevolent_scheme_new benevolent
 benevolent_settings benevolent
-benevolent_sms_center benevolent
+benevolent_sms_center messaging
 benevolent_standing_refresh benevolent
 benevolent_task_list benevolent
 benevolent_task_resolve benevolent
@@ -148,7 +148,7 @@ bulk_fund_import core
 campaign_create core
 campaign_delete core
 campaign_detail core
-campaign_group_sms core
+campaign_group_sms messaging
 campaign_list core
 campaign_member_add core
 campaign_members core
@@ -207,8 +207,8 @@ dev_group_create core
 dev_group_delete core
 dev_group_edit core
 dev_group_search core
-dev_group_sms core
-dev_group_sms_one core
+dev_group_sms messaging
+dev_group_sms_one messaging
 dev_groups_email_all core
 dev_groups_excel core
 dev_live_poll core
@@ -249,8 +249,8 @@ envelope_renumber core
 envelope_reverse core
 envelope_sabbath_entries core
 envelope_sabbath_excel core
-envelope_send_bulk core
-envelope_send_receipt core
+envelope_send_bulk messaging
+envelope_send_receipt messaging
 envelope_template core
 executive core
 executive_insights core
@@ -286,7 +286,7 @@ fund_request_detail leaders
 fund_request_list leaders
 fund_search core
 fund_structure_import core
-fund_thank_sms core
+fund_thank_sms messaging
 general_ledger core
 giving_summaries core
 global_search core
@@ -353,8 +353,8 @@ manual_journal core
 mark_processed_import core
 member_bulk core
 member_bulk_merge core
-member_contrib_sms core
-member_contrib_sms_one core
+member_contrib_sms messaging
+member_contrib_sms_one messaging
 member_create core
 member_detail core
 member_duplicate_ignore core
@@ -368,7 +368,7 @@ member_merge core
 member_phone_add core
 member_phone_remove core
 member_search core
-member_sms core
+member_sms messaging
 metrics_catalogue designer
 missing_receipts core
 module_settings core
@@ -472,8 +472,8 @@ queue_claim core
 queue_export core
 queue_fetch_unallocated core
 queue_import core
-queue_inquiry_sms core
-queue_inquiry_sms_send core
+queue_inquiry_sms messaging
+queue_inquiry_sms_send messaging
 queue_run_rules core
 receipt_archive core
 receipt_one_bank core
@@ -588,7 +588,7 @@ statement_purge core
 statement_upload core
 stk_giver_update core
 table_state core
-telegram_set_pin core
+telegram_set_pin messaging
 telegram_webhook core
 toggle_favourite core
 transaction_bulk_reverse core

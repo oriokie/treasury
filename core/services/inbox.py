@@ -335,6 +335,11 @@ SOURCES = (_review_queue, _sabbath, _held, _nameless, _debits, _contrib_attempts
            _portal_requests, _benevolent_tasks, _intake)
 
 
+def path_is_on(url):
+    from core.modules import path_is_on as _on
+    return _on(url)
+
+
 def build_inbox(request, per_source=50, count_only=False, order="oldest"):
     """Every source the user may act on, each with its true total and up to
     ``per_source`` items (oldest first). Sources with nothing waiting are
@@ -351,6 +356,8 @@ def build_inbox(request, per_source=50, count_only=False, order="oldest"):
         if spec is None:
             continue
         key, label, url, action, qs, order_field, to_item = spec
+        if not path_is_on(url):
+            continue   # its queue page belongs to a switched-off module
         if hasattr(qs, "count"):
             total = qs.count()
         else:

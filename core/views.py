@@ -282,7 +282,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             attention.append({"label": "possible duplicate(s) to review",
                 "count": ctx["dup_count"], "tone": "muted",
                 "url": _rev("member_duplicates"), "icon": "⧉"})
-        ctx["attention"] = attention
+        from core.modules import links_on as _links_on
+        ctx["attention"] = _links_on(attention)
 
         # multi-year trend, compared like-for-like THROUGH THE CURRENT MONTH so a
         # year still in progress isn't measured against full prior years.
@@ -1434,17 +1435,22 @@ class NotificationListView(LoginRequiredMixin, View):
     def get(self, request):
         from core.services.notifications import visible_to
         # only unread are shown — marking read makes them disappear from here
+        from core.services.notifications import hide_off_modules
         qs = visible_to(request.user).filter(read=False).order_by("-created_at")[:100]
-        return render(request, self.template_name, {"notifications": qs})
+        return render(request, self.template_name,
+                      {"notifications": hide_off_modules(qs)})
 
     def post(self, request):
         from core.services.notifications import visible_to
+        from core.services.notifications import hide_off_modules
         base = visible_to(request.user).filter(read=False)
         one = request.POST.get("id")
         if one:
             base.filter(pk=one).update(read=True)
         else:
-            base.update(read=True)
+            # "mark all read" marks what was on the page: a notice of a
+            # switched-off module stays unread for when the module returns
+            base.filter(pk__in=[n.pk for n in hide_off_modules(base)]).update(read=True)
             messages.success(request, "Notifications marked as read.")
         return redirect("notifications")
 
@@ -1787,6 +1793,11 @@ class PostLoginRedirectView(LoginRequiredMixin, View):
             target = "leader_dashboard"
         valid = {c[0] for c in UserPreference.LANDING_CHOICES} | {"leader_dashboard"}
         if target not in valid:
+            target = "dashboard"
+        # a landing page in a switched-off module falls back to the dashboard
+        # (a leader's own dashboard is left alone: it explains the module is off)
+        from core.modules import is_on, module_for_url_name
+        if target != "leader_dashboard" and not is_on(module_for_url_name(target)):
             target = "dashboard"
         try:
             return redirect(reverse(target))

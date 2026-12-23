@@ -427,7 +427,7 @@ def send_sms_to_leader(leader, start, end, *, cfg=None, rows_by_id=None):
     phone = normalize_phone(leader.phone)
     if not phone:
         return 0, 1, 0
-    if not cfg.sms_enabled:
+    if not cfg.sms_active:
         return 0, 0, 1
 
     rows_by_id = rows_by_id or statement_rows_by_id(start, end)

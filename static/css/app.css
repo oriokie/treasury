@@ -1677,3 +1677,6 @@ table:is(.ledger,.table) tr.row-grand > td{
 .bdoc-t tfoot td{font-weight:700;border-top:2px solid var(--forest);border-bottom:0}
 .bdoc-t tr.grp td{background:var(--forest-tint);font-weight:700}
 .bdoc-t tr.sub td{font-weight:600;border-bottom:2px solid var(--line-strong)}
+
+/* Settings -> Modules: the sidebar of a leader or member whose module is off */
+.nav-off-note{margin:.6rem .8rem;padding:.6rem .7rem;border-radius:8px;font-size:.85rem;line-height:1.35;color:var(--muted);background:var(--surface-2,rgba(0,0,0,.04))}

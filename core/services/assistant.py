@@ -315,6 +315,17 @@ def _fund_balance(dept):
             "link": report_url("report_fund", dept.id), "link_label": "Open fund ledger"}
 
 
+def _module_on(key):
+    from core.modules import is_on
+    return is_on(key)
+
+
+def _module_off_answer(key):
+    from core.modules import get
+    return {"text": f"The {get(key).label} module is switched off for this "
+                    f"church (Settings → Modules), so I can't answer about it."}
+
+
 def _data_context():
     """A compact snapshot the LLM can reason over (totals only, no member PII)."""
     import datetime as _dt
@@ -367,6 +378,8 @@ def _data_context():
     except Exception:
         pass
     try:
+        if not _module_on("payables"):
+            raise LookupError("payables is switched off")
         from cashbook.models import Payable, Accrual
         open_pay = (Payable.objects.filter(settled=False)
                     .aggregate(t=Sum("amount"))["t"] or 0)
@@ -378,6 +391,8 @@ def _data_context():
         pass
     # fixed assets net book value
     try:
+        if not _module_on("assets"):
+            raise LookupError("assets is switched off")
         from assets.models import FixedAsset
         nbv = sum((a.net_book_value(today) for a in FixedAsset.objects.filter(disposed=False)), _D(0))
         lines.append(f"Fixed assets net book value: {nbv}.")
@@ -464,6 +479,8 @@ def _data_context():
         pass
     # pledges & campaigns
     try:
+        if not _module_on("pledges"):
+            raise LookupError("pledges is switched off")
         from pledges.models import Pledge
         pl = Pledge.objects.aggregate(p=Sum("amount"))["p"] or 0
         if pl:
@@ -785,8 +802,20 @@ def _looks_like_followup(question, history):
     return len(t.split()) <= 10 and any(c in t or t.startswith(c.strip()) for c in cues)
 
 
+def _drop_off_link(data):
+    """An answer never links into a switched-off module."""
+    link = data.get("link") if isinstance(data, dict) else None
+    if link and str(link).startswith("/"):
+        from core.modules import path_is_on
+        if not path_is_on(str(link)):
+            data.pop("link", None)
+            data.pop("link_label", None)
+    return data
+
+
 def _with_source(data, source, label=None):
     """Attach a UI-facing source tag so the chat can show how the answer was made."""
+    _drop_off_link(data)
     if not isinstance(data, dict):
         return data
     data["source"] = source
@@ -1078,6 +1107,8 @@ def _answer_rules(question, user=None):
 
     # ---- fixed assets / depreciation ----
     if "asset" in t or "net book" in t or "nbv" in t or "depreciat" in t or "equipment" in t:
+        if not _module_on("assets"):
+            return _module_off_answer("assets")
         import datetime as _d
         from assets.models import FixedAsset
         live = FixedAsset.objects.filter(disposed=False)
@@ -1089,6 +1120,8 @@ def _answer_rules(question, user=None):
 
     # ---- budget vs actual ----
     if "budget" in t:
+        if not _module_on("budget"):
+            return _module_off_answer("budget")
         import datetime as _d
         from reports.services import budget as budget_svc
         year = start.year if start else _d.date.today().year
@@ -1356,6 +1389,13 @@ def suggestions_for(user):
     if user is not None and not has_right(user, "view_giver_identity"):
         for g in groups:
             g["items"] = [i for i in g["items"] if "giver" not in i.lower()]
+    # questions about a switched-off module would only be refused
+    off_words = [w for key, w in (("budget", "budget"), ("assets", "book value"))
+                 if not _module_on(key)]
+    if off_words:
+        for g in groups:
+            g["items"] = [i for i in g["items"]
+                          if not any(w in i.lower() for w in off_words)]
     return [g for g in groups if g["items"]]
 
 
