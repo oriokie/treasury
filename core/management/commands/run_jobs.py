@@ -30,7 +30,15 @@ class Command(BaseCommand):
         if context.multi_church() and context.current() is None:
             n = run_for_every_church(budget)
         else:
-            n = jobs.run_pending(budget_seconds=budget)
+            from tenants import licensing
+            if licensing.current().state() in licensing.SHUT:
+                # a suspended licence (a church on its own server): queued
+                # work waits for renewal, off-site backups keep going
+                from core.services import offsite
+                offsite.tick()
+                n = 0
+            else:
+                n = jobs.run_pending(budget_seconds=budget)
         self.stdout.write(f"run_jobs: {n} job(s) worked on")
 
 

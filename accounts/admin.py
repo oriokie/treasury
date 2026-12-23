@@ -1,5 +1,7 @@
 from django.contrib import admin
+from django import forms
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.models import User
 
 from .models import Profile, TwoFactor, UserAdminLogEntry, UserProfile
@@ -31,11 +33,35 @@ class UserProfileInline(admin.StackedInline):
 admin.site.unregister(User)
 
 
+class LicensedUserChangeForm(UserChangeForm):
+    """The licence's office-user limit applies here too (phase 4): giving an
+    office role to an active account, or reactivating an office user, stops
+    at the limit like it does on the Users & roles page."""
+
+    def clean(self):
+        data = super().clean()
+        from core.roles import OFFICE_ROLES
+        groups = data.get("groups")
+        active = data.get("is_active", self.instance.is_active)
+        if groups is None or not active or data.get("is_superuser"):
+            return data
+        if not any(g.name in OFFICE_ROLES for g in groups):
+            return data
+        from tenants.licensing import staff_limit_message, staff_users
+        if self.instance.pk and staff_users().filter(pk=self.instance.pk).exists():
+            return data
+        msg = staff_limit_message(exclude_user=self.instance)
+        if msg:
+            raise forms.ValidationError(msg)
+        return data
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     """Django's user admin, plus the treasury's profile fields, roles and
     permission profiles at a glance. Day-to-day user management (with its
     audit log) lives on the app's Users & roles page."""
+    form = LicensedUserChangeForm
     inlines = [UserProfileInline]
     list_display = ("username", "get_full_name", "email", "roles", "rights_profiles",
                     "is_active", "is_superuser", "last_login")

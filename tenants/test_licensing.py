@@ -292,6 +292,8 @@ class LicenceEnforcementTests(TransactionTestCase):
             church=self.church, plan=self.plan, modules=["budget", "pledges"],
             readonly_modules=["assets"], term=Licence.ANNUAL, staff_user_limit=2)
         with context.use(self.church):
+            from accounts.models import UserAdminLogEntry
+            UserAdminLogEntry.objects.all().delete()
             User.objects.all().delete()
             cfg = SiteConfig.get()
             cfg.module_states = {}
@@ -391,6 +393,20 @@ class LicenceEnforcementTests(TransactionTestCase):
             self.assertNotIn("Your plan allows", str(form.errors))
             self.assertEqual(User.objects.count(), 3)       # nobody was removed
 
+    def test_the_office_user_limit_in_the_django_admin(self):
+        self._ends_in(200)
+        from accounts.admin import LicensedUserChangeForm
+        with context.use(self.church):
+            other = User.objects.create_user("other", password="x")
+            office = Group.objects.get_or_create(name="Assistant")[0]
+            extra = User.objects.create_user("extra", password="x")
+            extra.groups.add(office)                       # 2 of 2 now in use
+            form = LicensedUserChangeForm(instance=other, data={
+                "username": "other", "is_active": "on", "groups": [office.pk],
+                "date_joined_0": "2026-01-01", "date_joined_1": "00:00:00"})
+            self.assertFalse(form.is_valid())
+            self.assertIn("Your plan allows 2 office users", str(form.errors))
+
     def test_jobs_wait_while_suspended_but_backups_run(self):
         from core.management.commands.run_jobs import run_for_every_church
         self._ends_in(-100)
@@ -430,6 +446,16 @@ class LicenceEnforcementTests(TransactionTestCase):
 
 
 class SingleChurchModeTests(TestCase):
+    def test_a_suspended_licence_file_holds_queued_work_but_not_backups(self):
+        from core.management.commands.run_jobs import Command
+        lapsed = info(ends_on=timezone.localdate() - dt.timedelta(days=200))
+        with mock.patch.object(licensing, "current", return_value=lapsed), \
+                mock.patch("core.services.jobs.run_pending") as pending, \
+                mock.patch("core.services.offsite.tick") as tick:
+            Command(stdout=io.StringIO()).handle(seconds=5)
+        pending.assert_not_called()
+        tick.assert_called_once()
+
     def test_kws_today_has_every_module_and_never_touches_the_control_database(self):
         licensing.clear()
         with mock.patch.object(licensing, "_load") as load:
