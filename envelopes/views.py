@@ -2455,8 +2455,9 @@ class EnvelopeBulkSendView(DataEntryRequiredMixin, View):
             messages.info(request, "No contributors with a phone number for this Sabbath.")
             return redirect(f"{reverse('envelope_list')}?date={sabbath.isoformat()}")
         include_breakdown = _post_wants_breakdown(request, cfg)
+        from tenants.context import carry
         threading.Thread(
-            target=self._send_all, args=(ids, channel, include_breakdown),
+            target=carry(self._send_all), args=(ids, channel, include_breakdown),
             daemon=True).start()
         messages.success(request, f"Sending {len(ids)} receipt(s) by {channel.upper()} "
                                   f"in the background.")

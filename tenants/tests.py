@@ -319,6 +319,95 @@ class CrossChurchTests(TransactionTestCase):
         self.assertIn("== alpha", out.getvalue())
         self.assertIn("== beta", out.getvalue())
 
+    # -- work outside a request (phase 2b) -----------------------------------
+
+    def test_work_handed_to_a_thread_stays_on_its_church(self):
+        import threading
+        seen = []
+
+        def work():
+            seen.append(SiteConfig.get().church_name)
+        with context.use(self.churches["beta"]):
+            t = threading.Thread(target=context.carry(work))
+        t.start()
+        t.join()
+        self.assertEqual(seen, ["Beta Church"])
+
+    def test_a_thread_without_a_church_is_refused(self):
+        import threading
+        errors = []
+
+        def work():
+            try:
+                SiteConfig.get()
+            except context.NoChurchSelected as exc:
+                errors.append(exc)
+        t = threading.Thread(target=work)
+        t.start()
+        t.join()
+        self.assertEqual(len(errors), 1)
+
+    def test_job_worker_visits_every_church(self):
+        from core.management.commands.run_jobs import run_for_every_church
+        from core.models import WorkerHeartbeat
+        run_for_every_church(10)
+        for code in ("alpha", "beta"):
+            with context.use(self.churches[code]):
+                self.assertTrue(WorkerHeartbeat.objects.filter(pk="run_jobs").exists(), code)
+        self.assertIsNone(context.current())
+
+    def test_job_worker_starting_church_rotates(self):
+        from unittest import mock
+        from core.management.commands import run_jobs
+        order = []
+        with mock.patch.object(run_jobs.jobs, "run_pending",
+                               side_effect=lambda **kw: order.append(
+                                   context.current_code()) or 0):
+            run_jobs.run_for_every_church(10, now=lambda: 0)
+            run_jobs.run_for_every_church(10, now=lambda: 60)
+        self.assertEqual(order, ["alpha", "beta", "beta", "alpha"])
+
+    def test_one_failing_church_does_not_stop_the_worker(self):
+        from unittest import mock
+        from core.management.commands import run_jobs
+        seen = []
+
+        def fake(**kw):
+            seen.append(context.current_code())
+            if context.current_code() == "alpha":
+                raise RuntimeError("boom")
+            return 1
+        with mock.patch.object(run_jobs.jobs, "run_pending", side_effect=fake):
+            self.assertEqual(run_jobs.run_for_every_church(10, now=lambda: 0), 1)
+        self.assertEqual(seen, ["alpha", "beta"])
+
+    def test_in_app_poller_and_updater_stay_off(self):
+        from core.services import telegram_poller, updates
+        telegram_poller._poller_started = False
+        telegram_poller.start_in_app_poller()
+        self.assertFalse(telegram_poller._poller_started)
+        from unittest import mock
+        with mock.patch.object(updates, "_PROJECT_ROOT", settings.BASE_DIR):
+            if (settings.BASE_DIR / ".git").exists():
+                self.assertIsNone(updates.start_update())
+
+    def test_telegram_webhook_answers_for_the_church_at_that_address(self):
+        import json
+        for code in ("alpha", "beta"):
+            with context.use(self.churches[code]):
+                cfg = SiteConfig.get()
+                cfg.telegram_enabled = True
+                cfg.telegram_bot_token = f"{code}-token"
+                cfg.save()
+        url = "/api/telegram/webhook/{}/"
+        ok = Client(HTTP_HOST="alpha.test").post(
+            url.format("alpha-token"), json.dumps({}), content_type="application/json")
+        self.assertEqual(ok.status_code, 200)
+        # beta's token is no good at alpha's address
+        bad = Client(HTTP_HOST="alpha.test").post(
+            url.format("beta-token"), json.dumps({}), content_type="application/json")
+        self.assertEqual(bad.status_code, 403)
+
     def test_lookup_caches_unknown_and_known_hosts(self):
         self.assertIsNotNone(lookup.church_for_host("ALPHA.test:8000"))
         self.assertIsNone(lookup.church_for_host("ghost.test"))

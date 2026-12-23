@@ -9,6 +9,7 @@ connection object, so one thread's church never leaks into another's.
 
 In single-church mode (the default) none of this runs and nothing changes.
 """
+import functools
 import threading
 from contextlib import contextmanager
 
@@ -104,6 +105,23 @@ def use(church):
             activate(previous)
         else:
             deactivate()
+
+
+def carry(fn):
+    """``fn`` wrapped to run in the church that is active now, whichever
+    thread later calls it. For work a request hands to a background thread
+    (sending receipts, emailing group reports): a new thread starts with no
+    church, and would otherwise be refused, or worse, use the wrong one.
+    With no church active (single-church mode) ``fn`` is returned as is."""
+    church = current()
+    if church is None:
+        return fn
+
+    @functools.wraps(fn)
+    def in_church(*args, **kwargs):
+        with use(church):
+            return fn(*args, **kwargs)
+    return in_church
 
 
 @contextmanager

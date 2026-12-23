@@ -616,6 +616,11 @@ def start_update():
             return False
         if not (_PROJECT_ROOT / ".git").exists():
             return None  # not a git checkout — can't self-update
+        from tenants.context import multi_church
+        if multi_church():
+            # one checkout serves every church: updates come from the deploy
+            # pipeline, never from one church's settings page
+            return None
         # reload=None as well: a second update in the same worker must not
         # inherit the last run's restart, or a run that ends up unable to
         # signal anything would be reported live on the strength of the one

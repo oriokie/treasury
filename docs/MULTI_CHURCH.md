@@ -56,8 +56,22 @@ All churches must use the same database engine as `DATABASES["default"]`.
 `each_church` reports a church that fails and carries on with the rest. It
 exits with an error at the end if any church failed.
 
+## Work outside a request
+
+| What | In multi-church mode |
+|---|---|
+| Job worker (`run_jobs`, every minute) | One pass visits every active church and shares the time budget between them. The starting church moves on each minute. A church that fails is logged and the rest still run |
+| Other scheduled commands | Run them through `each_church`, for example `manage.py each_church run_depreciation`. Run on their own, they stop with `NoChurchSelected` |
+| Work a page hands to a background thread (Sabbath receipts, group report emails) | Wrapped with `tenants.context.carry`, so the thread uses the church the page was serving |
+| Telegram | Each church points its bot's webhook at its own address, `https://<church address>/api/telegram/webhook/<token>/`. The address picks the church, and the token is checked against that church's own bot. The in-app poller is not started. For long polling instead, run `manage.py church <code> telegram_bot` |
+| In-app updater | Off: one checkout serves every church, so updates come from the deploy pipeline |
+
+Example crontab:
+
+    * * * * *  manage.py run_jobs
+    0 2 * * *  manage.py each_church backup_db
+    0 3 1 * *  manage.py each_church run_depreciation
+
 ## Still to come
 
-- **Phase 2b:** the job worker, scheduled commands, the Telegram webhook and
-  poller, and SMS campaigns, which loop over the churches.
 - **Phase 3:** the KWS switch and the training database.
