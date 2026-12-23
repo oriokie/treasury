@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.57.0
+
+Backups can now go somewhere other than this server every night: Google Drive, Backblaze, Amazon S3, another server or Nextcloud. Set it up under Settings, Backups. Save the recovery key it gives you somewhere safe, as it is the only way to open those backups if the server is lost. Treasurers are told if a night's backup fails.
+
 ## 3.56.65
 
 Automated patch release: Phase 2 review fixes.
