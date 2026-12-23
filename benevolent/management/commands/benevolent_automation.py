@@ -32,6 +32,11 @@ class Command(BaseCommand):
                             help="Run even if automation is switched off in the settings.")
 
     def handle(self, *args, **opts):
+        from core.modules import get as _module, is_writable
+        if not is_writable("benevolent"):
+            self.stdout.write(f"{_module('benevolent').label} is not switched on "
+                              "(Settings -> Modules); nothing to do.")
+            return
         if opts["dry_run"]:
             # a dry run must not persist anything, so it runs inside a rolled-back
             # transaction rather than in a separate, drift-prone 'preview' code path

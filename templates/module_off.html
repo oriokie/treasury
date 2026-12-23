@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}{{ module.label }} is switched off · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="panel" id="moduleOff" style="max-width:40rem;margin:2rem auto">
+  <h1 style="margin-top:0">{{ module.label }} is switched off</h1>
+  <p>This page belongs to the <b>{{ module.label }}</b> module, which is switched off for
+    this church. Its records are kept; nothing has been deleted.</p>
+  {% if can_manage_modules %}
+  <p>You can switch it back on under <a href="{% url 'module_settings' %}">Settings → Modules</a>.</p>
+  {% else %}
+  <p>Ask your treasurer if you need it switched back on.</p>
+  {% endif %}
+  <div class="btn-row"><a class="btn" href="/">← Back to the dashboard</a></div>
+</div>
+{% endblock %}

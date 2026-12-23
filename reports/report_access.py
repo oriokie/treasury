@@ -184,8 +184,9 @@ def probe_user(rights_held, role_names=(), scope=None):
     from core import rights, roles
     u = User(username="__preview__", is_superuser=False, is_active=True)
     u._treasury_roles = (roles._GROUPS_GENERATION, set(role_names))
-    u._treasury_rights = ((rights._PROFILES_GENERATION, roles._GROUPS_GENERATION),
-                          frozenset(rights_held))
+    from core.modules import visible_rights
+    held = frozenset(visible_rights(rights_held))   # may create the settings row
+    u._treasury_rights = (rights.memo_stamp(), held)
     u._treasury_report_scope = (rights._PROFILES_GENERATION, scope)
     return u
 

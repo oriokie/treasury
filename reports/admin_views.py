@@ -412,14 +412,22 @@ class ScheduleListView(TreasurerRequiredMixin, TemplateView):
         from reports.models import ReportSchedule
         from core.reporting import registry
         ctx = super().get_context_data(**kwargs)
+        from core.modules import report_allowed
         ctx["schedules"] = ReportSchedule.objects.all()
-        ctx["reports"] = registry.all()
+        # a switched-off module's reports can't be newly scheduled
+        ctx["reports"] = [r for r in registry.all() if report_allowed(r)]
         ctx["frequencies"] = ReportSchedule.Frequency.choices
         ctx["periods"] = ReportSchedule.PERIOD_CHOICES
         return ctx
 
     def post(self, request):
         from reports.models import ReportSchedule
+        from core.modules import get as get_module, is_on, module_for_report
+        module_key = module_for_report(request.POST.get("report_key") or "")
+        if not is_on(module_key):
+            messages.error(request, f"{get_module(module_key).label} is switched "
+                                    f"off, so its reports can't be scheduled.")
+            return redirect(reverse("schedule_list"))
         s = ReportSchedule.objects.create(
             name=request.POST.get("name") or "Untitled schedule",
             report_key=request.POST.get("report_key"),

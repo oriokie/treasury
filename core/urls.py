@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 from . import views_jobs
 from . import views_favourites
+from . import views_modules
 from . import intelligence_views as iv
 from .telegram_webhook import TelegramWebhookView
 
@@ -30,6 +31,8 @@ urlpatterns = [
     path("preferences/", views.PreferencesView.as_view(), name="preferences"),
     path("preferences/update/", views.PreferenceUpdateView.as_view(), name="preference_update"),
     path("after-login/", views.PostLoginRedirectView.as_view(), name="after_login"),
+    path("settings/modules/", views_modules.ModuleSettingsView.as_view(),
+         name="module_settings"),
     path("settings/telegram-pin/", views.TelegramSetPinView.as_view(), name="telegram_set_pin"),
     path("notifications/", views.NotificationListView.as_view(), name="notifications"),
     path("members/search/", views.MemberSearchView.as_view(), name="member_search"),

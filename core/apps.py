@@ -27,6 +27,10 @@ class CoreConfig(AppConfig):
         m2m_changed.connect(_bump_groups_generation,
                             sender=User.groups.through,
                             dispatch_uid="core.roles.groups_generation")
+        # Settings -> Modules: a saved settings row drops every rights memo,
+        # so switching a module off is seen at once.
+        from core.modules import connect_signals as _module_signals
+        _module_signals()
         # `user_rights` memoises the same way, keyed to the profiles: editing a
         # profile's rights, deleting one, or changing who holds one invalidates
         # every cached copy.

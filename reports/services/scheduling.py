@@ -71,6 +71,14 @@ def execute_schedule(schedule, *, user=None, attempt=1):
     from core.models import SiteConfig
 
     run = ScheduleRun(schedule=schedule, attempt=attempt)
+    from core.modules import get as get_module, is_on, module_for_report
+    module_key = module_for_report(schedule.report_key)
+    if not is_on(module_key):
+        run.status = ScheduleRun.Status.SKIPPED
+        run.detail = (f"{get_module(module_key).label} is switched off "
+                      f"(Settings -> Modules); nothing was generated.")
+        run.save()
+        return run
     report = _resolve_report(schedule.report_key)
     if report is None:
         run.status = ScheduleRun.Status.FAILED
@@ -131,6 +139,11 @@ def run_due_schedules(now=None, *, user=None):
     runs = []
     due = ReportSchedule.objects.filter(
         enabled=True, next_run__isnull=False, next_run__lte=now)
+    from core.modules import is_on, module_for_report
     for sched in due:
+        # Paused, not failed, while its report's module is switched off
+        # (Settings -> Modules): it stays due and runs once the module is back.
+        if not is_on(module_for_report(sched.report_key)):
+            continue
         runs.append(execute_schedule(sched, user=user))
     return runs

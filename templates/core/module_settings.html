@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}Modules · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div>
+      <div class="eyebrow">Settings · {{ SITE_NAME }}</div>
+      <h1>Modules</h1>
+      <div class="desc">Switch whole parts of the system on, to read-only, or off.</div>
+    </div>
+    <div class="rpt-actions no-print">
+      <a class="btn btn-ghost btn-sm" href="{% url 'settings' %}">Settings</a></div>
+  </div>
+  <div class="rule"></div>
+</div>
+
+<div class="panel u-mb" id="moduleRules">
+  <b>Nothing is ever deleted.</b> A module that is <b>off</b> disappears from the menu,
+  its pages and reports can't be opened and its rights stop working, but its records stay
+  in the books and in every backup. <b>Read-only</b> keeps its pages and reports open while
+  nothing in it can be added or changed. Switching a module back on restores it exactly as it was.
+  <div class="muted u-mt-sm">The financial statements, trial balance and fund balances always
+    include every module's money, whatever is switched off, so the books still balance.</div>
+</div>
+
+<form method="post" id="moduleForm">{% csrf_token %}
+<div class="card">
+  <div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem">
+    <b>Modules</b>
+    <button class="btn btn-sm">Save</button>
+  </div>
+  <div class="bd" style="padding:0">
+  <table class="ledger">
+    <thead><tr><th scope="col">Module</th><th scope="col">What it covers</th><th scope="col" style="width:18rem">State</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>{{ core.label }}</b></td>
+        <td class="muted">{{ core.blurb }}</td>
+        <td><span class="pill pill-green">Always on</span></td>
+      </tr>
+      {% for r in rows %}
+      <tr id="module-{{ r.module.key }}">
+        <td><b>{{ r.module.label }}</b>
+          {% if r.effective != r.chosen %}<div class="u-mt-sm"><span class="pill pill-amber">{{ r.effective_label }} now</span></div>{% endif %}
+        </td>
+        <td class="muted">{{ r.module.blurb }}
+          {% if r.needs %}<div class="u-xs u-mt-sm">Needs: {{ r.needs|join:", " }}.{% if r.held_by %} Limited because {{ r.held_by|join:", " }} is not fully on.{% endif %}</div>{% endif %}
+          {% if r.needed_by %}<div class="u-xs">Switching it off also switches off: {{ r.needed_by|join:", " }}.</div>{% endif %}
+          {% if not r.licensed %}<div class="u-xs">Not included in this church's licence.</div>{% endif %}
+        </td>
+        <td>
+          {% for value, label in states %}
+          <label style="margin-right:.8rem;white-space:nowrap">
+            <input type="radio" name="state_{{ r.module.key }}" value="{{ value }}"
+                   {% if r.chosen == value %}checked{% endif %}> {{ label }}</label>
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<div class="btn-row u-mt"><button class="btn">Save</button></div>
+</form>
+{% endblock %}

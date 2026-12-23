@@ -115,9 +115,9 @@
     {% if request.POST.confirm_over_budget and not budget_warning %}<input type="hidden" name="confirm_over_budget" value="1">{% endif %}
     {% if overspend_warning %}<label class="check-row text-amber"><input type="checkbox" name="override_balance" value="1"{% if request.POST.override_balance %} checked{% endif %}> Override — record this expense even though it exceeds the fund's available balance</label>{% endif %}
 
-    {% if not object or can_raise_payable or can_issue_payment_now %}
+    {% if not object and mod_writable.payables or can_raise_payable or can_issue_payment_now %}
     <div class="card u-mt" style="box-shadow:none;border:1px solid var(--line,rgba(0,0,0,.1))"><div class="bd">
-      {% if not object or can_raise_payable %}
+      {% if not object and mod_writable.payables or can_raise_payable %}
       <label class="check-row"><input type="checkbox" name="raise_payable" value="1"{% if request.POST.raise_payable %} checked{% endif %}>
         <strong>Also open a payable</strong>
         <span class="muted u-xs">(leader paid personally / credit purchase — church still owes)</span></label>

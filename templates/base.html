@@ -39,7 +39,7 @@
       <a href="{% url 'portal_home' %}" class="{% if portal_nav == 'home' %}active{% endif %}"><span class="ic">▦</span> My scheme</a>
       <a href="{% url 'portal_contributions' %}" class="{% if portal_nav == 'contributions' %}active{% endif %}"><span class="ic">💰</span> My contributions</a>
       <a href="{% url 'portal_giving' %}" id="navPortalGiving" class="{% if portal_nav == 'giving' %}active{% endif %}"><span class="ic">🙏</span> My giving</a>
-      <a href="{% url 'portal_pledges' %}" id="navPortalPledges" class="{% if portal_nav == 'pledges' %}active{% endif %}"><span class="ic">🎯</span> My pledges</a>
+      {% if mod.pledges %}<a href="{% url 'portal_pledges' %}" id="navPortalPledges" class="{% if portal_nav == 'pledges' %}active{% endif %}"><span class="ic">🎯</span> My pledges</a>{% endif %}
       <a href="{% url 'portal_standing' %}" class="{% if portal_nav == 'standing' %}active{% endif %}"><span class="ic">📋</span> My standing</a>
       <a href="{% url 'portal_household' %}" class="{% if portal_nav == 'household' %}active{% endif %}"><span class="ic">👪</span> My household</a>
       <a href="{% url 'portal_cases' %}" class="{% if portal_nav == 'cases' %}active{% endif %}"><span class="ic">🤝</span> My cases</a>
@@ -57,8 +57,8 @@
       <a href="{% url 'leader_budget_proposals' %}" id="navLeaderBudget" class="{% if 'leader_budget' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📝</span> Budget proposals</a>
       <a href="{% url 'leader_requests' %}" id="navLeaderRequests" class="{% if 'leader_request' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">✋</span> My requests</a>
       <a href="{% url 'leader_advances' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">💵</span> Staff advances</a>
-      {% if leader_has_loans %}<a href="{% url 'leader_loans' %}" class="{% if 'loan' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🤝</span> Loans</a>{% endif %}
-      {% if leader_has_pledges and leader_primary_dept %}
+      {% if leader_has_loans and mod.loans %}<a href="{% url 'leader_loans' %}" class="{% if 'loan' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🤝</span> Loans</a>{% endif %}
+      {% if leader_has_pledges and leader_primary_dept and mod.pledges %}
       <a href="{% url 'leader_pledges' leader_primary_dept.id %}" class="{% if request.resolver_match.url_name == 'leader_pledges' or request.resolver_match.url_name == 'leader_pledge_import' %}active{% endif %}"><span class="ic">🤲</span> Pledges</a>
       <a href="{% url 'leader_pledge_approvals' %}" class="{% if request.resolver_match.url_name == 'leader_pledge_approvals' %}active{% endif %}"><span class="ic">✅</span> Approve pledges{% if leader_pledge_approvals %}<span class="badge">{{ leader_pledge_approvals }}</span>{% endif %}</a>
       {% endif %}
@@ -76,7 +76,7 @@
       {% if cfg.inbox_enabled %}<a href="{% url 'inbox' %}" id="navInbox" data-count-url="{% url 'inbox_count' %}" class="{% if request.resolver_match.url_name == 'inbox' %}active{% endif %}"><span class="ic">📥</span> Inbox<span class="badge" id="navInboxBadge" hidden></span></a>{% endif %}
       <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><span class="ic">📊</span> Executive overview</a>
       {% if is_treasurer %}<a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>{% endif %}
-      <a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><span class="ic">💬</span> Assistant</a>
+      {% if mod.assistant %}<a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><span class="ic">💬</span> Assistant</a>{% endif %}
 
       {% comment %} B4: what this role reaches for most, then the user's own
          favourite reports, above the full menu. The same pages stay in their
@@ -130,7 +130,7 @@
           <a href="{% url 'bank_register' %}" class="{% if 'bank_register' in request.resolver_match.url_name %}active{% endif %}">Bank register</a>
           <a href="{% url 'debit_queue' %}" class="{% if request.resolver_match.url_name == 'debit_queue' %}active{% endif %}">Bank debits{% if debit_badge %}<span class="badge">{{ debit_badge }}</span>{% endif %}</a>
           <a href="{% url 'reconciliation_list' %}" class="{% if 'reconciliation' in request.resolver_match.url_name %}active{% endif %}">Bank reconciliation</a>
-          <a href="{% url 'payment_register' %}" class="{% if 'payment' in request.resolver_match.url_name %}active{% endif %}">Payment register</a>
+          {% if mod.payables %}<a href="{% url 'payment_register' %}" class="{% if 'payment' in request.resolver_match.url_name %}active{% endif %}">Payment register</a>{% endif %}
           <a href="{% url 'remittance_dashboard' %}" class="{% if request.resolver_match.url_name == 'remittance_dashboard' %}active{% endif %}">Trust remittance</a>
         </div>
       </details>
@@ -185,9 +185,9 @@
           <a href="{% url 'refund_list' %}" id="navRefunds" class="{% if 'refund' in request.resolver_match.url_name %}active{% endif %}">Refunds</a>
           <a href="{% url 'recurring_list' %}" class="{% if 'recurring' in request.resolver_match.url_name %}active{% endif %}">Recurring</a>
           <a href="{% url 'petty_cash' %}" class="{% if request.resolver_match.url_name == 'petty_cash' %}active{% endif %}">Petty cash</a>
-          <a href="{% url 'accruals' %}" class="{% if request.resolver_match.url_name == 'accruals' %}active{% endif %}">Payables &amp; accruals</a>
-      <a href="{% url 'vendor_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'vendor' %}active{% endif %}"><span class="ic">🏪</span> Suppliers</a>
-          <a href="{% url 'fund_request_list' %}" id="navFundRequests" class="{% if 'fund_request' in request.resolver_match.url_name %}active{% endif %}">Leader requests</a>
+          {% if mod.payables %}<a href="{% url 'accruals' %}" class="{% if request.resolver_match.url_name == 'accruals' %}active{% endif %}">Payables &amp; accruals</a>
+      <a href="{% url 'vendor_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'vendor' %}active{% endif %}"><span class="ic">🏪</span> Suppliers</a>{% endif %}
+          {% if mod.leaders %}<a href="{% url 'fund_request_list' %}" id="navFundRequests" class="{% if 'fund_request' in request.resolver_match.url_name %}active{% endif %}">Leader requests</a>{% endif %}
           <a href="{% url 'claimant_list' %}" id="navClaimants" class="{% if 'claimant' in request.resolver_match.url_name %}active{% endif %}">Claimants</a>
           <a href="{% url 'advance_list' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}">Staff advances</a>
           <a href="{% url 'receipt_archive' %}" class="{% if request.resolver_match.url_name == 'receipt_archive' %}active{% endif %}">Receipts</a>
@@ -199,7 +199,7 @@
         <summary><span class="ic">◉</span> People <span class="chev">▾</span></summary>
         <div class="grp-links">
           <a href="{% url 'member_list' %}" class="{% if 'member' in request.resolver_match.url_name %}active{% endif %}">Members</a>
-          <a href="{% url 'pledge_dashboard' %}" class="{% if 'pledge' in request.resolver_match.url_name and request.resolver_match.url_name|slice:":15" != 'pledge_campaign' %}active{% endif %}">Pledges</a>
+          {% if mod.pledges %}<a href="{% url 'pledge_dashboard' %}" class="{% if 'pledge' in request.resolver_match.url_name and request.resolver_match.url_name|slice:":15" != 'pledge_campaign' %}active{% endif %}">Pledges</a>
           {% comment %} Two unrelated things are called a campaign in this app and both
              belong in this group. `campaign_list` (giving.Campaign) is the allocation
              fallback — trigger words and a member→group table. `pledge_campaign_list`
@@ -219,7 +219,7 @@
              campaign already lit up the giving Campaigns link, and with a second
              link here both siblings would highlight at once. Same reason 'pledge'
              alone no longer claims the Pledges link on these pages. {% endcomment %}
-          <a href="{% url 'pledge_campaign_list' %}" class="{% if request.resolver_match.url_name|slice:":15" == 'pledge_campaign' %}active{% endif %}">Pledge campaigns</a>
+          <a href="{% url 'pledge_campaign_list' %}" class="{% if request.resolver_match.url_name|slice:":15" == 'pledge_campaign' %}active{% endif %}">Pledge campaigns</a>{% endif %}
           <a href="{% url 'campaign_list' %}" class="{% if request.resolver_match.url_name|slice:":8" == 'campaign' %}active{% endif %}">Campaigns</a>
         </div>
       </details>
@@ -228,10 +228,10 @@
         <summary><span class="ic">🏦</span> Funds &amp; setup <span class="chev">▾</span></summary>
         <div class="grp-links">
           <a href="{% url 'department_list' %}" class="{% if 'department' in request.resolver_match.url_name %}active{% endif %}">Funds &amp; departments</a>
-          <a href="{% url 'fund_leader_list' %}" class="{% if 'fund_leader' in request.resolver_match.url_name %}active{% endif %}">Leaders</a>
+          {% if mod.leaders %}<a href="{% url 'fund_leader_list' %}" class="{% if 'fund_leader' in request.resolver_match.url_name %}active{% endif %}">Leaders</a>{% endif %}
           <a href="{% url 'transfer_list' %}" class="{% if 'transfer' in request.resolver_match.url_name %}active{% endif %}">Fund transfers</a>
-          <a href="{% url 'budget' %}" class="{% if request.resolver_match.url_name == 'budget' %}active{% endif %}">Budgeting</a>
-          <a href="{% url 'asset_list' %}" class="{% if request.resolver_match.url_name == 'asset_list' %}active{% endif %}">Fixed assets</a>
+          {% if mod.budget %}<a href="{% url 'budget' %}" class="{% if request.resolver_match.url_name == 'budget' %}active{% endif %}">Budgeting</a>{% endif %}
+          {% if mod.assets %}<a href="{% url 'asset_list' %}" class="{% if request.resolver_match.url_name == 'asset_list' %}active{% endif %}">Fixed assets</a>{% endif %}
           <a href="{% url 'rule_list' %}" class="{% if 'rule' in request.resolver_match.url_name %}active{% endif %}">Allocation rules</a>
         </div>
       </details>
@@ -264,6 +264,7 @@
           <a href="{% url 'user_list' %}" class="{% if 'user' in request.resolver_match.url_name %}active{% endif %}">Users &amp; roles</a>
           <a href="{% url 'profile_list' %}" class="{% if 'profile' in request.resolver_match.url_name %}active{% endif %}">Profiles &amp; rights</a>
           <a href="{% url 'controls' %}" class="{% if request.resolver_match.url_name == 'controls' %}active{% endif %}">Period locks &amp; controls</a>
+          <a href="{% url 'module_settings' %}" id="navModules" class="{% if request.resolver_match.url_name == 'module_settings' %}active{% endif %}">Modules</a>
           <a href="{% url 'settings' %}" id="navSettings" class="{% if request.resolver_match.url_name == 'settings' or request.resolver_match.url_name == 'allocation_priority' or request.resolver_match.url_name == 'envelope_columns' %}active{% endif %}">Settings &amp; setup</a>
           <a href="/admin/">Django admin</a>
         </div>
