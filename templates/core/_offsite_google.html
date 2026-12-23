@@ -1,0 +1,22 @@
+{% if google.pending %}
+<div class="panel panel-brass u-mb" id="googleCode">
+  <p>Open <a class="link" href="{{ google.pending.url }}" target="_blank" rel="noopener">{{ google.pending.url }}</a>, sign in to the Google account that should hold the backups, and type this code:</p>
+  <p class="mono google-code">{{ google.pending.user_code }}</p>
+  <p class="muted u-m-0">This page carries on by itself once you have allowed it.</p>
+</div>
+{% elif google.connected %}
+<div class="btn-row u-mb-sm">Signed in{% if google.email %} as&nbsp;<b>{{ google.email }}</b>{% endif %}.
+  <button class="btn btn-ghost btn-sm" name="action" value="connect" formnovalidate>Sign in again</button>
+  <button class="btn btn-ghost btn-sm" name="action" value="disconnect" formnovalidate>Disconnect</button></div>
+{% elif google.platform %}
+<p class="help u-mt-0">Press <b>Save and test</b>. You will get a short code to type at Google.</p>
+{% endif %}
+<p class="help u-mt-0">Treasury can only see the files it puts in the Drive itself, never anything else there.</p>
+{% if not google.platform %}
+<details class="help u-mb-sm" {% if not google.ready %}open{% endif %}><summary>How to get the client ID and secret (once, about 10 minutes)</summary>
+  <ol>
+    <li>At <a class="link" href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>, make a project and switch on the <b>Google Drive API</b>.</li>
+    <li>Under <b>Google Auth Platform</b>, fill in the app name. Choose <b>External</b>, then <b>Publish app</b>. If it is left in Testing, Google ends the connection every 7 days.</li>
+    <li>Under <b>Clients</b>, create a client of type <b>TVs and Limited Input devices</b>, and copy its ID and secret here.</li>
+  </ol></details>
+{% endif %}

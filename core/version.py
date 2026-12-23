@@ -38,6 +38,11 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.57.0": "Backups can now go somewhere other than this server every night: "
+              "Google Drive, Backblaze, Amazon S3, another server or Nextcloud. "
+              "Set it up under Settings, Backups. Save the recovery key it gives "
+              "you somewhere safe, as it is the only way to open those backups if "
+              "the server is lost. Treasurers are told if a night's backup fails.",
     "3.56.0": "Payables fund typeahead no longer triples under Add a payable. "
               "Unassigned development offerings keep group picks across refresh, "
               "with searchable groups and one top Assign. Expense edit can open "

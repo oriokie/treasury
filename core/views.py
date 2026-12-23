@@ -423,8 +423,12 @@ class SettingsView(TreasurerRequiredMixin, View):
         form = SiteConfigForm(instance=cfg)
         from giving.services.contrib_link import payment_ready as contrib_payment_ready
         contrib_ready, contrib_ready_reason = contrib_payment_ready(cfg)
+        from core.models import OffsiteBackup
+        from core.services import offsite
+        offsite_level, offsite_health = offsite.health(OffsiteBackup.get())
         return render(request, self.template_name, {
             "form": form,
+            "offsite_level": offsite_level, "offsite_health": offsite_health,
             "unplaced_settings": _unplaced_setting_fields(form),
             "recent_sms": SmsLog.objects.all()[:10],
             "cbs_webhook_url": request.build_absolute_uri(reverse("cbs_webhook")),
@@ -1517,7 +1521,7 @@ class RestoreView(TreasurerRequiredMixin, View):
         if not f:
             messages.error(request, "Choose a backup file to restore.")
             return redirect("settings")
-        ok, msg = database_restore(f)
+        ok, msg = database_restore(f, recovery_key=request.POST.get("recovery_key", ""))
         if not ok:
             messages.error(request, msg)
             return redirect("settings")
@@ -1667,25 +1671,6 @@ def error_404(request, exception=None):
 def error_403(request, exception=None):
     from django.shortcuts import render
     return render(request, "403.html", status=403)
-
-
-class OffsiteBackupNowView(TreasurerRequiredMixin, View):
-    """Generate a backup now and upload it to the configured off-site storage."""
-    def post(self, request):
-        from core.services.backup import full_backup_bytes, upload_offsite
-        from core.fields import encrypt
-        import base64
-        try:
-            # The full backup — database and uploaded files — since off-site
-            # storage is exactly where the documents need a second copy.
-            filename, data = full_backup_bytes()
-        except RuntimeError as e:
-            messages.error(request, f"Backup failed: {e}")
-            return redirect("settings")
-        token = encrypt(base64.b64encode(data).decode("ascii"))
-        ok, detail = upload_offsite(filename + ".enc", token.encode("ascii"))
-        (messages.success if ok else messages.error)(request, detail)
-        return redirect("settings")
 
 
 # ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ Key rotation (after changing TREASURY_ENCRYPTION_KEY):
       with the *current* key). Run this immediately after changing the key, or
       the old values become unreadable.
 
-This only touches the SiteConfig singleton, where all encrypted fields live.
+This touches the SiteConfig singleton and the off-server backup details.
 """
 from django.conf import settings
 from django.core.management.base import BaseCommand
@@ -113,3 +113,23 @@ class Command(BaseCommand):
                 f"Re-encrypted {changed} secret(s) under the current key."))
         else:
             self.stdout.write("Nothing to re-encrypt.")
+        self._reencrypt_offsite(old_fernet)
+
+    def _reencrypt_offsite(self, old_fernet):
+        """The off-server backup details and recovery key (Settings -> Backups)."""
+        from core.models import OffsiteBackup
+        row = OffsiteBackup.objects.filter(pk=1).first()
+        if row is None:
+            return
+        for name in ("config", "recovery_key"):
+            stored = getattr(row, name)
+            if not enc.is_unreadable(stored):
+                continue
+            try:
+                plain = old_fernet.decrypt(stored[len(enc._PREFIX):].encode("ascii")).decode("utf-8")
+            except Exception:  # noqa: BLE001
+                self.stdout.write(self.style.WARNING(
+                    f"  ! off-server backup {name}: could not decrypt with the supplied old key"))
+                continue
+            OffsiteBackup.objects.filter(pk=1).update(**{name: plain})
+            self.stdout.write(f"Re-encrypted the off-server backup {name}.")

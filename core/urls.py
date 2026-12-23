@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 from . import views_jobs
+from . import views_offsite
 from . import views_favourites
 from . import views_modules
 from . import intelligence_views as iv
@@ -18,7 +19,9 @@ urlpatterns = [
     path("update/", views.UpdateRunView.as_view(), name="update_run"),
     path("update/status/", views.UpdateStatusView.as_view(), name="update_status"),
     path("backup/database/", views.BackupView.as_view(), name="backup_database"),
-    path("backup/offsite-now/", views.OffsiteBackupNowView.as_view(), name="backup_offsite_now"),
+    path("settings/backups/", views_offsite.OffsiteBackupView.as_view(), name="offsite_backups"),
+    path("settings/backups/status/", views_offsite.OffsiteStatusView.as_view(), name="offsite_status"),
+    path("settings/backups/google/", views_offsite.GoogleSignInView.as_view(), name="offsite_google"),
     path("backup/restore/", views.RestoreView.as_view(), name="backup_restore"),
     path("backup/data-export/", views.DataExportView.as_view(), name="data_export"),
     path("api/telegram/webhook/<str:token>/", TelegramWebhookView.as_view(), name="telegram_webhook"),

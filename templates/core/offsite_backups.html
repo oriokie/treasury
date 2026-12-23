@@ -1,0 +1,153 @@
+{% extends 'base.html' %}
+{% block title %}Backups · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+    <div>
+      <div class="eyebrow">Settings · {{ SITE_NAME }}</div>
+      <h1>Backups</h1>
+      <div class="desc">A nightly copy of everything, kept somewhere other than this server.</div>
+    </div>
+    <div class="rpt-actions no-print">
+      <a class="btn btn-ghost btn-sm" href="{% url 'settings' %}?tab=about">Settings</a></div>
+  </div>
+  <div class="rule"></div>
+</div>
+
+<div class="panel u-mb {% if level == 'ok' %}panel-forest{% elif level == 'warn' %}panel-amber{% else %}panel-danger{% endif %}" id="backupHealth">
+  <b>{{ health }}</b>
+  {% if is_copy %}
+  <form method="post" class="u-mt-sm">{% csrf_token %}
+    <button class="btn btn-sm" name="action" value="confirm_live"
+      onclick="return confirm('Only confirm if this is the live system. Two systems sending to one place would delete each other\'s backups. Continue?')">This is the live system</button></form>
+  {% endif %}
+  {% if cfg.enabled and not cfg.key_saved_at %}<div class="u-mt-sm">Save the recovery key in step 2. Without it these backups can't be opened if the server is lost.</div>{% endif %}
+</div>
+{% if cfg.enabled %}{% include "core/_worker_banner.html" %}{% endif %}
+
+<form method="post" class="card" id="destinationForm" autocomplete="off">{% csrf_token %}
+  {% comment %}First in the form, so pressing Enter saves rather than pressing whichever button comes first below.{% endcomment %}
+  <button class="sr-only" name="action" value="save" tabindex="-1" aria-hidden="true">Save and test</button>
+  <div class="hd">1. Where the backups go
+    {% if cfg.tested_at %}<span class="pill pill-green">Connected</span>{% elif cfg.kind %}<span class="pill pill-amber">Not connected</span>{% endif %}</div>
+  <div class="bd">
+    <fieldset class="dest-choices"><legend class="sr-only">Destination</legend>
+      {% for c in choices %}
+      <label class="dest-choice"><input type="radio" name="kind" value="{{ c.key }}" {% if c.checked %}checked{% endif %} required>
+        <span><b>{{ c.label }}</b><span class="muted u-small">{{ c.blurb }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    {% for c in choices %}
+    <div class="dest-fields" data-kind="{{ c.key }}">
+      {% if c.key == 'GDRIVE' %}{% include "core/_offsite_google.html" %}{% endif %}
+      {% if c.fields %}<div class="form-grid">
+        {% for x in c.fields %}
+        <div class="form-row"><label for="{{ x.id }}">{{ x.f.label }}{% if not x.f.required %} <span class="muted">(optional)</span>{% endif %}</label>
+          {% if x.f.multiline %}<textarea class="field mono" id="{{ x.id }}" name="{{ x.name }}" rows="4" spellcheck="false"
+            placeholder="{% if x.saved %}Saved. Leave blank to keep it.{% endif %}"></textarea>
+          {% else %}<input class="field" id="{{ x.id }}" name="{{ x.name }}" value="{{ x.value }}" spellcheck="false" autocapitalize="off"
+            {% if x.f.secret %}type="password" autocomplete="new-password"{% else %}type="text" autocomplete="off"{% endif %}
+            placeholder="{% if x.saved %}Saved. Leave blank to keep it.{% else %}{{ x.f.placeholder }}{% endif %}">{% endif %}
+          {% if x.f.help %}<div class="help">{{ x.f.help }}</div>{% endif %}</div>
+        {% endfor %}
+      </div>{% endif %}
+      {% if c.key == 'SFTP' and host_key %}
+      <div class="help">This server's identity is saved, and a different server answering in its place is refused.
+        <button class="btn btn-ghost btn-sm" name="action" value="forget_host" formnovalidate>Forget this server's identity</button></div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <div class="btn-row u-mt" id="destinationSave">
+      <button class="btn" name="action" value="save">Save and test</button>
+      <span class="help u-m-0">Sends a small file, reads it back and deletes it.</span>
+    </div>
+  </div>
+</form>
+
+<div class="card u-mt" id="recoveryKey">
+  <div class="hd">2. The recovery key {% if cfg.key_saved_at %}<span class="pill pill-green">Saved {{ cfg.key_saved_at|date:"d M Y" }}</span>{% endif %}</div>
+  <div class="bd">
+    <p class="help u-mt-0">Every backup is locked before it leaves this server. If the server is lost, this key is the only way to open one, so keep it somewhere else: printed in the church safe, or in a password manager.</p>
+    {% if recovery_key %}<p class="mono recovery-key" id="keyText">{{ recovery_key }}</p>{% endif %}
+    <form method="post" class="btn-row" autocomplete="off">{% csrf_token %}
+      {% if not recovery_key %}<button class="btn btn-ghost" name="action" value="show_key">Show the key</button>{% endif %}
+      <button class="btn btn-ghost" name="action" value="download_key">Download it</button>
+      {% if not cfg.key_saved_at %}<button class="btn" name="action" value="key_saved">I have saved it</button>{% endif %}
+    </form>
+  </div>
+</div>
+
+<form method="post" class="card u-mt" id="scheduleForm">{% csrf_token %}
+  <div class="hd">3. Every night {% if cfg.enabled %}<span class="pill pill-green">On</span>{% else %}<span class="pill pill-grey">Off</span>{% endif %}</div>
+  <div class="bd">
+    <div class="check-row u-mb-sm"><input type="checkbox" name="enabled" id="id_enabled" {% if cfg.enabled %}checked{% endif %}>
+      <label for="id_enabled" class="u-m-0">Send a backup every night</label></div>
+    <div class="form-grid">
+      <div class="form-row"><label for="id_hour">Time</label>
+        <select class="field field--select" name="hour" id="id_hour">{% for h, label in hours %}<option value="{{ h }}" {% if h == cfg.hour %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label for="id_keep">Backups to keep there</label>
+        <input class="field" type="number" min="3" max="365" name="keep" id="id_keep" value="{{ cfg.keep }}">
+        <div class="help">Older ones are deleted after a new one arrives safely.</div></div>
+    </div>
+    <div class="check-row"><input type="checkbox" name="include_files" id="id_include_files" {% if cfg.include_files %}checked{% endif %}>
+      <label for="id_include_files" class="u-m-0">Include uploaded files (receipts, slips, statements, documents)</label></div>
+    <div class="btn-row u-mt"><button class="btn" name="action" value="schedule">Save</button></div>
+  </div>
+</form>
+
+<div class="card u-mt" id="offsiteRuns">
+  <div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap"><span>Copies sent</span>
+    <form method="post" class="btn-row u-m-0">{% csrf_token %}
+      {% if newest and newest.kind == cfg.kind %}<input type="hidden" name="run" value="{{ newest.pk }}">
+      <button class="btn btn-ghost btn-sm" name="action" value="check" title="Downloads the newest copy and opens it">Check the newest can be restored</button>{% endif %}
+      <button class="btn btn-sm" name="action" value="send" {% if not cfg.tested_at or open_run %}disabled{% endif %}>{% if open_run %}Working…{% else %}Send one now{% endif %}</button></form></div>
+  <div class="table-wrap"><table class="ledger">
+    <thead><tr><th scope="col">When</th><th scope="col">Result</th><th scope="col">Where</th><th scope="col" class="num">Size</th><th scope="col">Checked by opening it</th></tr></thead>
+    <tbody>{% for r in runs %}<tr>
+      <td class="mono">{{ r.created_at|date:"d M Y H:i" }}<div class="muted u-xs">{{ r.get_trigger_display }}{% if r.created_by %}, {{ r.created_by.username }}{% endif %}</div></td>
+      <td><span class="pill {% if r.status == 'DONE' %}pill-green{% elif r.status == 'FAILED' %}pill-red{% else %}pill-amber{% endif %}">{{ r.get_status_display }}</span>
+        {% if r.removed_at %}<span class="pill pill-grey">Since deleted</span>{% endif %}
+        {% if r.detail %}<div class="u-xs">{{ r.detail }}</div>{% endif %}</td>
+      <td>{{ r.get_kind_display }}{% if r.place %}<div class="muted u-xs" style="overflow-wrap:anywhere">{{ r.place }}</div>{% endif %}</td>
+      <td class="num mono">{% if r.size %}{{ r.size|filesizeformat }}{% else %}—{% endif %}</td>
+      <td>{% if r.checked_at %}{{ r.checked_at|date:"d M Y H:i" }}{% else %}—{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5" class="empty">Nothing has been sent yet.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+<p class="help">The first copy at a new place, and then one a month, is downloaded again and opened to prove it can be restored. If a night's backup fails three times, treasurers get a notification.</p>
+
+<style>
+.dest-choices{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.6rem}
+.dest-choice{display:flex;gap:.6rem;align-items:flex-start;border:1px solid var(--line);border-radius:var(--radius-sm);padding:.7rem .8rem;cursor:pointer;margin:0}
+.dest-choice:has(input:checked){border-color:var(--forest);background:var(--forest-tint)}
+.dest-choice input{width:auto;margin-top:.2rem;accent-color:var(--forest)}
+.dest-choice span span{display:block}
+.js .dest-fields{display:none}.js .dest-fields.on{display:block}
+.recovery-key{font-size:1.15rem;letter-spacing:.04em;overflow-wrap:anywhere;user-select:all}
+.google-code{font-size:1.6rem;letter-spacing:.12em;font-weight:700;user-select:all}
+</style>
+<script>
+(function(){
+  var form=document.getElementById("destinationForm"); form.classList.add("js");
+  function show(){
+    var on=form.querySelector("input[name=kind]:checked"); var kind=on?on.value:"";
+    form.querySelectorAll(".dest-fields").forEach(function(d){d.classList.toggle("on",d.dataset.kind===kind);});
+    document.getElementById("destinationSave").style.display=kind?"":"none";
+  }
+  form.querySelectorAll("input[name=kind]").forEach(function(r){r.addEventListener("change",show);}); show();
+  {% if open_run %}
+  var poll=setInterval(function(){
+    fetch("{% url 'offsite_status' %}").then(function(r){return r.json();}).then(function(d){
+      if(!d.open){clearInterval(poll);location.href="{% url 'offsite_backups' %}#offsiteRuns";location.reload();}}).catch(function(){});
+  },5000);
+  {% endif %}
+  {% if google.pending %}
+  var token=form.querySelector("[name=csrfmiddlewaretoken]").value;
+  var wait=setInterval(function(){
+    fetch("{% url 'offsite_google' %}",{method:"POST",headers:{"X-CSRFToken":token}}).then(function(r){return r.json();}).then(function(d){
+      if(d.state==="done"){clearInterval(wait);location.href="{% url 'offsite_backups' %}";}}).catch(function(){});
+  },{{ google.pending.interval }}*1000);
+  {% endif %}
+})();
+</script>
+{% endblock %}

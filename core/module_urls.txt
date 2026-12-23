@@ -50,7 +50,6 @@ auto_reconcile_confirm core
 auto_reconcile_reject core
 auto_reconcile_run core
 backup_database core
-backup_offsite_now core
 backup_restore core
 bank_accounts core
 bank_feed_log core
@@ -376,6 +375,9 @@ mpesa_stk_callback core
 nameless_queue core
 next_receipt core
 notifications core
+offsite_backups core
+offsite_google core
+offsite_status core
 password_change core
 password_reset_confirm core
 payable_create payables
