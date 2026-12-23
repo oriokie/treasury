@@ -295,6 +295,21 @@ def off_modules():
     return {k for k, s in states().items() if s == OFF}
 
 
+def missing_dependencies(keys):
+    """Messages for each module in ``keys`` whose needed module is not in
+    ``keys`` too, so a plan or licence never lists a module that would
+    always be off (the Member portal without Benevolent, say)."""
+    keys = set(keys or ())
+    out = []
+    for m in MODULES:
+        if m.key not in keys or m.always_on:
+            continue
+        for dep in m.depends:
+            if dep not in keys and not BY_KEY[dep].always_on:
+                out.append(f"{m.label} needs {BY_KEY[dep].label}.")
+    return out
+
+
 def dependants(key):
     """Modules that need ``key`` (directly or through another module)."""
     out = set()

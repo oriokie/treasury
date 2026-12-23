@@ -161,6 +161,42 @@ class LicenceChangeTests(TestCase):
         self.assertEqual(change.before["staff_user_limit"], None)
         self.assertEqual(change.after["staff_user_limit"], 9)
 
+    def test_a_refused_change_leaves_the_licence_as_it_was(self):
+        lic = self._paid(dt.date(2027, 4, 30))
+        for call in (lambda: licensing.extend(lic, dt.date(2027, 5, 9), "staff", " "),
+                     lambda: licensing.renew(lic, "staff", ""),
+                     lambda: licensing.change_plan(lic, self.complete, "staff", ""),
+                     lambda: licensing.set_modules(lic, add=["loans"], by="staff"),
+                     lambda: licensing.update(lic, "staff", "", staff_user_limit=3),
+                     lambda: licensing.make_unlimited(lic, "staff", None)):
+            with self.assertRaises(ValueError):
+                call()
+        lic = Licence.objects.using("control").get(pk=lic.pk)
+        self.assertIsNone(lic.extended_until)
+        self.assertEqual(lic.ends_on, dt.date(2027, 4, 30))
+        self.assertEqual(lic.plan, self.standard)
+        self.assertNotIn("loans", lic.modules)
+        self.assertFalse(LicenceChange.objects.using("control").filter(licence=lic).exists())
+
+    def test_a_module_cannot_be_licensed_without_the_module_it_needs(self):
+        from django.core.exceptions import ValidationError
+        lic = self._paid(dt.date(2027, 4, 30))
+        with self.assertRaisesMessage(ValueError, "Member portal needs Benevolent"):
+            licensing.set_modules(lic, add=["portal"], by="staff", reason="Add-on")
+        self.assertNotIn("portal", Licence.objects.using("control").get(pk=lic.pk).modules)
+        licensing.set_modules(lic, add=["portal", "benevolent"], by="staff", reason="Add-on")
+        self.assertIn("portal", lic.modules)
+        plan = Plan(code="lite", name="Lite", modules=["portal"])
+        with self.assertRaises(ValidationError):
+            plan.full_clean()
+
+    def test_the_seeded_plans_only_list_modules_that_can_work(self):
+        import importlib
+        from core.modules import missing_dependencies
+        seed = importlib.import_module("tenants.migrations.0003_licensing_seed")
+        for code, _name, mods, _training, _order in seed.PLANS:
+            self.assertEqual(missing_dependencies(mods), [], code)
+
     def test_a_church_with_no_licence_row_has_everything(self):
         self.assertTrue(licensing.for_church(self.church).unlimited)
         lic = licensing.ensure_licence(self.church)
@@ -238,6 +274,17 @@ class LicenceFileTests(SimpleTestCase):
             lic = licensing.current()
             self.assertEqual(lic.state(), licensing.READONLY)
             self.assertIn("signature", lic.problem)
+
+    def test_an_unreadable_file_leaves_the_install_read_only(self):
+        # a folder where the file should be: stat works, open fails
+        path = os.path.join(self.tmp, "folder.licence")
+        os.mkdir(path)
+        licensing.clear()
+        with override_settings(TREASURY_LICENCE_FILE=path,
+                               TREASURY_LICENCE_PUBLIC_KEY=self.public.decode()):
+            lic = licensing.current()
+            self.assertEqual(lic.state(), licensing.READONLY)
+            self.assertTrue(lic.problem)
 
     def test_no_file_means_every_module(self):
         with override_settings(TREASURY_LICENCE_FILE=""):
@@ -416,6 +463,12 @@ class LicenceEnforcementTests(TransactionTestCase):
         pending.assert_not_called()
         tick.assert_called_once()
         self._ends_in(-20)
+        self.assertEqual(licensing.for_church(self.church).state(), licensing.READONLY)
+        with mock.patch("core.services.jobs.run_pending") as pending, \
+                mock.patch("core.services.offsite.tick") as tick:
+            run_for_every_church(30)          # read-only: nothing may be added
+        pending.assert_not_called()
+        tick.assert_called_once()
         out = io.StringIO()
         with mock.patch("tenants.management.commands.each_church.call_command") as run:
             from tenants.management.commands.each_church import Command

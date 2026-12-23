@@ -32,6 +32,7 @@ import time
 from decimal import Decimal
 
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from tenants import context
@@ -309,14 +310,32 @@ def member_count():
 # and the payment matcher). Every change is logged with who and why.
 # ---------------------------------------------------------------------------
 
-def _record(lic, by, action, reason, before):
-    from tenants.models import LicenceChange
+def _need_reason(reason):
+    """Checked before anything changes, so a refused change leaves the
+    licence exactly as it was."""
     if not (reason or "").strip():
         raise ValueError("Give a reason for the licence change.")
-    LicenceChange.objects.using("control").create(
-        licence=lic, by=by or "unknown", action=action, reason=reason.strip(),
-        before=before, after=lic.snapshot())
+
+
+def _save(lic, by, action, reason, before):
+    """Save the licence and its log entry together: either both are kept or
+    neither is."""
+    from tenants.models import LicenceChange
+    _need_reason(reason)
+    with transaction.atomic(using="control"):
+        lic.save(using="control")
+        LicenceChange.objects.using("control").create(
+            licence=lic, by=by or "unknown", action=action, reason=reason.strip(),
+            before=before, after=lic.snapshot())
     clear()
+
+
+def check_modules(keys):
+    """Refuse a module list with a module whose needed module is missing."""
+    from core.modules import missing_dependencies
+    problems = missing_dependencies(keys)
+    if problems:
+        raise ValueError(" ".join(problems))
 
 
 def _set_modules(lic, new_modules):
@@ -324,6 +343,7 @@ def _set_modules(lic, new_modules):
     history can still be seen; modules that come back are writable again."""
     old = set(lic.modules or ())
     new = set(new_modules)
+    check_modules(new)
     ro = (set(lic.readonly_modules or ()) | (old - new)) - new
     lic.modules = sorted(new)
     lic.readonly_modules = sorted(ro)
@@ -339,13 +359,13 @@ def ensure_licence(church, by="system"):
     from core.modules import OPTIONAL
     lic = Licence(church=church, plan=complete, term=Licence.OPEN,
                   modules=sorted(m.key for m in OPTIONAL), includes_training=True)
-    lic.save(using="control")
-    _record(lic, by, "created", "Every module, no end date.", {})
+    _save(lic, by, "created", "Every module, no end date.", {})
     return lic
 
 
 def start_trial(church, plan, by, reason="New church trial.", today=None):
     from tenants.models import Licence
+    _need_reason(reason)
     today = today or timezone.localdate()
     days = _platform_settings()["trial_days"]
     lic = Licence.objects.using("control").filter(church=church).first() or Licence(church=church)
@@ -362,14 +382,14 @@ def start_trial(church, plan, by, reason="New church trial.", today=None):
     lic.price = Decimal("0")
     lic.currency = plan.currency
     lic.includes_training = plan.includes_training
-    lic.save(using="control")
-    _record(lic, by, "trial", reason, before)
+    _save(lic, by, "trial", reason, before)
     return lic
 
 
 def change_plan(lic, plan, by, reason, term=None, price=None):
     """Move to another plan: its modules, limits and price. Modules it drops
     become read-only. Dates are left alone."""
+    _need_reason(reason)
     before = lic.snapshot()
     lic.plan = plan
     _set_modules(lic, plan.modules or ())
@@ -383,24 +403,25 @@ def change_plan(lic, plan, by, reason, term=None, price=None):
         lic.price = Decimal(str(price))
     else:
         lic.price = term_price(plan, lic.term)
-    lic.save(using="control")
-    _record(lic, by, "plan", reason, before)
+    _save(lic, by, "plan", reason, before)
     return lic
 
 
 def set_modules(lic, add=(), remove=(), by="", reason="", at_renewal=False):
     """Add modules now; remove them now, or (``at_renewal``) when the licence
     next renews, which is how the plan says a removal mid-term works."""
+    _need_reason(reason)
     before = lic.snapshot()
     pending = set(lic.remove_at_renewal or ()) - set(add)
     if at_renewal:
         pending |= set(remove) & set(lic.modules or ())
         remove = ()
-    lic.remove_at_renewal = sorted(pending)
     new = (set(lic.modules or ()) | set(add)) - set(remove)
+    # what is left after renewal must work too, or the renewal would fail
+    check_modules(new - pending)
+    lic.remove_at_renewal = sorted(pending)
     _set_modules(lic, new)
-    lic.save(using="control")
-    _record(lic, by, "modules", reason, before)
+    _save(lic, by, "modules", reason, before)
     return lic
 
 
@@ -409,13 +430,14 @@ def update(lic, by, reason, **fields):
     allowed = {"staff_user_limit", "member_limit", "price", "currency",
                "includes_training", "grace_days", "readonly_until_day",
                "starts_on", "ends_on", "term"}
-    before = lic.snapshot()
-    for name, value in fields.items():
+    _need_reason(reason)
+    for name in fields:
         if name not in allowed:
             raise ValueError(f"{name} cannot be changed here.")
+    before = lic.snapshot()
+    for name, value in fields.items():
         setattr(lic, name, value)
-    lic.save(using="control")
-    _record(lic, by, "update", reason, before)
+    _save(lic, by, "update", reason, before)
     return lic
 
 
@@ -451,6 +473,7 @@ def renew(lic, by, reason, term=None, today=None):
     new term on the day it renews, so it does not pay for time it could not
     use. A hand extension is cleared: the paid dates take over."""
     from tenants.models import Licence
+    _need_reason(reason)
     today = today or timezone.localdate()
     term = term or (lic.term if lic.term in (Licence.MONTHLY, Licence.ANNUAL)
                     else Licence.ANNUAL)
@@ -477,24 +500,24 @@ def renew(lic, by, reason, term=None, today=None):
         lic.remove_at_renewal = []
     if lic.plan_id:
         lic.price = term_price(lic.plan, term)
-    lic.save(using="control")
-    _record(lic, by, "renewed", reason, before)
+    _save(lic, by, "renewed", reason, before)
     return lic
 
 
 def extend(lic, until, by, reason):
     """A hand extension (a board still approving the payment). Renewal still
     counts from the paid end date."""
+    _need_reason(reason)
     before = lic.snapshot()
     lic.extended_until = until
-    lic.save(using="control")
-    _record(lic, by, "extended", reason, before)
+    _save(lic, by, "extended", reason, before)
     return lic
 
 
 def make_unlimited(lic, by, reason):
     from core.modules import OPTIONAL
     from tenants.models import Licence, Plan
+    _need_reason(reason)
     before = lic.snapshot()
     lic.plan = Plan.objects.using("control").filter(code="complete").first()
     _set_modules(lic, [m.key for m in OPTIONAL])
@@ -504,8 +527,7 @@ def make_unlimited(lic, by, reason):
     lic.staff_user_limit = None
     lic.member_limit = None
     lic.includes_training = True
-    lic.save(using="control")
-    _record(lic, by, "unlimited", reason, before)
+    _save(lic, by, "unlimited", reason, before)
     return lic
 
 
@@ -633,7 +655,7 @@ def from_file(path):
             raise ValueError(f"The licence file {path} is missing.")
         with open(path, encoding="utf-8") as fh:
             info = info_from_payload(verify(fh.read()))
-    except ValueError as exc:
+    except (ValueError, OSError, UnicodeDecodeError) as exc:
         logger.error("Licence file not accepted: %s", exc)
         info = LicenceInfo(source="file", plan_name="Unverified licence",
                            problem=str(exc))
