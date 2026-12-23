@@ -577,3 +577,41 @@ class Phase1bEdgeTests(TestCase):
         self.assertNotIn("/admin/vendors/vendor/add/", body)
         self.assertNotIn("/admin/cashbook/budgetline/add/", body)
 
+
+
+class Phase1bAuditTests(TestCase):
+    """Gaps found re-auditing phase 1b."""
+
+    def test_a_member_sees_a_notice_when_the_portal_is_off(self):
+        from benevolent.models_portal import MemberAccount
+        from members.models import Member
+        u, c = _user("pm1", roles.MEMBER)
+        MemberAccount.objects.create(user=u, member=Member.objects.create(name="PM ONE"),
+                                     status=MemberAccount.Status.ACTIVE)
+        _set(portal=modules.OFF)
+        r = c.get("/portal/", follow=True)
+        self.assertContains(r, 'id="navModuleOff"', status_code=404)
+        self.assertNotContains(r, 'id="navPortalGiving"', status_code=404)
+
+    def test_a_campaign_sms_job_pauses_while_messaging_is_off(self):
+        from unittest import mock
+        from core.models_jobs import BackgroundJob as Job
+        from core.services import jobs
+        from departments.models import Department
+        from giving.models import Campaign
+        tr, _ = _user("t9", roles.TREASURER, su=True)
+        dept = Department.objects.create(name="Harvest fund", fund_type="LOCAL",
+                                         category="MINISTRY")
+        campaign = Campaign.objects.create(name="Harvest", department=dept)
+        job = Job.objects.create(kind=Job.Kind.CAMPAIGN_SMS, title="Harvest SMS",
+                                 created_by=tr, status=Job.Status.RUNNING,
+                                 params={"campaign_id": campaign.pk, "group": "all",
+                                         "template": "hi",
+                                         "recipients": [["0712345678", "hi"]] * 3})
+        _set(messaging=modules.OFF)
+        with mock.patch("core.services.sms.send_sms") as send:
+            jobs._run_sms(job, None, lambda s: None)
+        send.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.status, Job.Status.QUEUED)
+        self.assertEqual(job.params["next"], 0)

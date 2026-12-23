@@ -210,6 +210,14 @@ def _run_sms(job, deadline, sleep):
             Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(
                 status=Job.Status.QUEUED, params=p, touched_at=timezone.now())
             return
+        from core.modules import messaging_on
+        if not messaging_on():
+            # Messaging was switched off (Settings -> Modules): pause where it
+            # is, so the rest are sent when it is back instead of all failing
+            p["next"] = i
+            Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(
+                status=Job.Status.QUEUED, params=p, touched_at=timezone.now())
+            return
         if wait:
             sleep(wait)
         if Job.objects.filter(pk=job.pk, status=Job.Status.CANCELLED).exists():

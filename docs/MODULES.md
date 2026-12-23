@@ -91,6 +91,8 @@ With a module off, nothing that is still open points into it:
   `telegram_active`). Sign-in and verification codes, password resets and
   error alerts to the administrator are always sent (`send_sms(..., system=True)`).
   The Telegram webhook still answers 200, so Telegram does not retry.
+  A campaign SMS run that is under way pauses where it is and carries on when
+  Messaging is back, instead of counting every remaining text as failed.
   Email is Core.
 - **Assistant.** It is not given the data of Payables, Fixed assets or Pledges
   while they are off, refuses questions about Budget or Fixed assets, drops
