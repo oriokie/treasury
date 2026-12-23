@@ -8,6 +8,8 @@ with an error at the end if any church failed.
 """
 import sys
 
+import argparse
+
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
@@ -19,15 +21,15 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("command_name")
-        parser.add_argument("args", nargs="*")
+        parser.add_argument("args", nargs=argparse.REMAINDER)
 
     def run_from_argv(self, argv):
         if len(argv) < 3:
             raise CommandError("Usage: manage.py each_church <command> [args]")
         self._run(argv[2], argv[3:])
 
-    def handle(self, command_name, *args, **options):
-        self._run(command_name, list(args))
+    def handle(self, *args, **options):
+        self._run(options["command_name"], list(args or options.get("args") or ()))
 
     def _run(self, command_name, args):
         if not context.multi_church():
@@ -38,7 +40,7 @@ class Command(BaseCommand):
             try:
                 with context.use(church):
                     call_command(command_name, *args)
-            except Exception as exc:  # noqa: BLE001 - one church must not stop the rest
+            except (Exception, SystemExit) as exc:  # noqa: BLE001 - one church must not stop the rest
                 failed.append(church.code)
                 self.stderr.write(f"{church.code}: {exc}")
         if failed:

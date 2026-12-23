@@ -59,6 +59,20 @@ def _mysql_tool(*names):
     return names[-1]
 
 
+def church_tagged(filename):
+    """In multi-church mode a backup's name carries the church code
+    (treasury-backup-kws-...), so churches' backups never collide in one
+    folder or one off-site store. Unchanged in single-church mode."""
+    from tenants.context import current_code
+    code = current_code()
+    if not code:
+        return filename
+    for prefix in ("treasury-full-backup-", "treasury-backup-"):
+        if filename.startswith(prefix):
+            return f"{prefix}{code}-{filename[len(prefix):]}"
+    return filename
+
+
 def connection_engine():
     from django.db import connection as _conn
     return _conn.settings_dict["ENGINE"]
@@ -82,7 +96,7 @@ def database_backup_bytes():
         if db_path is None or str(db_path).startswith("file:") \
                 or not os.path.exists(db_path):
             raise RuntimeError("No on-disk database to back up.")
-        return f"treasury-backup-{stamp}.sqlite3", _sqlite_snapshot(db_path)
+        return church_tagged(f"treasury-backup-{stamp}.sqlite3"), _sqlite_snapshot(db_path)
 
     defaults_file = None
     if engine.endswith("mysql"):
@@ -117,7 +131,7 @@ def database_backup_bytes():
     if proc.returncode != 0:
         raise RuntimeError("The database backup tool reported an error: "
                            + (proc.stderr.decode("utf-8", "replace")[:300] or "unknown"))
-    return f"treasury-backup-{stamp}.{ext}", proc.stdout
+    return church_tagged(f"treasury-backup-{stamp}.{ext}"), proc.stdout
 
 
 def _sqlite_snapshot(db_path):
@@ -265,7 +279,7 @@ def full_backup_archive(include_files=True):
         except OSError:
             pass
         raise
-    return f"treasury-full-backup-{stamp}.zip", tmp
+    return church_tagged(f"treasury-full-backup-{stamp}.zip"), tmp
 
 
 _FULL_BACKUP_README = """Treasury full backup

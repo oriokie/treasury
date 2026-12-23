@@ -428,6 +428,98 @@ class CrossChurchTests(TransactionTestCase):
             url.format("beta-token"), json.dumps({}), content_type="application/json")
         self.assertEqual(bad.status_code, 403)
 
+    # -- found in the phase 2 review ------------------------------------------
+
+    def test_content_type_memory_is_per_church(self):
+        """Two churches' databases can number content types differently;
+        Django's per-alias memory must not hand one church the other's id."""
+        from django.contrib.contenttypes.models import ContentType
+        from django.contrib.auth.models import Permission
+        with context.use(self.churches["beta"]):
+            Permission.objects.filter(content_type__app_label="core",
+                                      content_type__model="siteconfig").delete()
+            ContentType.objects.filter(app_label="core", model="siteconfig").update(id=99999)
+        ContentType.objects.clear_cache()
+        with context.use(self.churches["alpha"]):
+            a = ContentType.objects.get_for_model(SiteConfig).id
+        with context.use(self.churches["beta"]):
+            b = ContentType.objects.get_for_model(SiteConfig).id
+            self.assertEqual(ContentType.objects.get_for_id(99999).model, "siteconfig")
+        with context.use(self.churches["alpha"]):
+            self.assertEqual(ContentType.objects.get_for_model(SiteConfig).id, a)
+        self.assertEqual(b, 99999)
+        self.assertNotEqual(a, 99999)
+
+    def test_backups_carry_the_church_and_rotate_only_their_own(self):
+        import io
+        from core.services.backup import church_tagged, database_backup_bytes
+        self.assertEqual(church_tagged("treasury-backup-1.sqlite3"),
+                         "treasury-backup-1.sqlite3")
+        with context.use(self.churches["alpha"]):
+            name, _data = database_backup_bytes()
+            self.assertTrue(name.startswith("treasury-backup-alpha-"), name)
+        out = os.path.join(self.tmp, "bk")
+        os.makedirs(os.path.join(out, "beta"), exist_ok=True)
+        beta_old = os.path.join(out, "beta", "treasury-backup-beta-old.sqlite3")
+        open(beta_old, "w").close()
+        with context.use(self.churches["alpha"]):
+            call_command("backup_db", "--out", out, "--keep", "1", "--no-encrypt",
+                         stdout=io.StringIO())
+        made = os.listdir(os.path.join(out, "alpha"))
+        self.assertEqual(len(made), 1)
+        self.assertTrue(made[0].startswith("treasury-backup-alpha-"))
+        self.assertTrue(os.path.exists(beta_old))
+
+    def test_guard_is_put_on_a_connection_that_missed_it(self):
+        conn = connections["default"]
+        conn.execute_wrappers[:] = [w for w in conn.execute_wrappers
+                                    if w is not context._guard]
+        conn._tenants_guarded = False
+        with context.use(self.churches["alpha"]):
+            pass
+        self.assertIn(context._guard, conn.execute_wrappers)
+        with self.assertRaises(context.NoChurchSelected):
+            User.objects.count()
+
+    def test_each_church_carries_on_past_a_church_that_exits(self):
+        import io
+        from unittest import mock
+        seen = []
+
+        def fake(name, *a, **kw):
+            seen.append(context.current_code())
+            if context.current_code() == "alpha":
+                raise SystemExit(2)
+        with mock.patch("tenants.management.commands.each_church.call_command",
+                        side_effect=fake):
+            with self.assertRaises(SystemExit):
+                call_command("each_church", "check", stdout=io.StringIO(),
+                             stderr=io.StringIO())
+        self.assertEqual(seen, ["alpha", "beta"])
+
+    def test_health_probe_on_the_servers_own_address_answers_for_the_platform(self):
+        r = Client(HTTP_HOST="127.0.0.1").get("/healthz/")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["control_database"])
+        r = Client(HTTP_HOST="alpha.test").get("/healthz/")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["database"])
+        self.assertEqual(Client(HTTP_HOST="127.0.0.1").get("/").status_code, 404)
+
+    def test_church_commands_pass_flags_through(self):
+        import io
+        from unittest import mock
+        calls = []
+        with mock.patch("tenants.management.commands.each_church.call_command",
+                        side_effect=lambda *a, **k: calls.append(a)), \
+                mock.patch("tenants.management.commands.church.call_command",
+                           side_effect=lambda *a, **k: calls.append(a)):
+            call_command("each_church", "backup_db", "--out", "/x", "--no-encrypt",
+                         stdout=io.StringIO())
+            call_command("church", "beta", "run_jobs", "--seconds", "5")
+        self.assertEqual(calls, [("backup_db", "--out", "/x", "--no-encrypt")] * 2
+                         + [("run_jobs", "--seconds", "5")])
+
     def test_lookup_caches_unknown_and_known_hosts(self):
         self.assertIsNotNone(lookup.church_for_host("ALPHA.test:8000"))
         self.assertIsNone(lookup.church_for_host("ghost.test"))

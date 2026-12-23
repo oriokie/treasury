@@ -19,7 +19,12 @@ database is configured, the app runs exactly as before on
    the church's database for the length of the request. Then it is pointed
    home again. Existing code, `transaction.atomic()` included, needs no
    changes. Streamed downloads stay on the church while they stream.
-4. In multi-church mode, a query with no church selected is refused with
+4. `/healthz/` on an address that belongs to no church (such as the server's
+   own `127.0.0.1`, which uptime monitors and the install scripts probe)
+   answers for the platform: it checks the control database.
+5. A new church, a new address or a status change reaches every worker
+   process within a minute (the lookup cache).
+6. In multi-church mode, a query with no church selected is refused with
    `NoChurchSelected`. So a job or command that forgets to pick a church fails
    loudly. It can never read whichever church the connection last served.
 
@@ -30,7 +35,8 @@ database is configured, the app runs exactly as before on
 | Settings row (`SiteConfig`) | Already memoised per request only, so it is read from the church's own database |
 | Cache | Every key gets a `church:<code>:` prefix (`tenants.cache.make_key`). Single-church keys are unchanged |
 | Uploaded files | Stored under `MEDIA_ROOT/churches/<code>/`. One church may set `media_dir="."` to keep its files directly under `MEDIA_ROOT`, where KWS's files are today; its backups and restores leave out `churches/` |
-| Backups | Dump the church's own database and copy only its own file folder. A restore cannot write into another church's folder |
+| Backups | Dump the church's own database and copy only its own file folder. A restore cannot write into another church's folder. Backup names carry the church code (`treasury-backup-kws-...`), and `backup_db` writes into a folder per church, so `--keep` rotates only that church's backups |
+| Django's content-type memory | Keyed by church as well as database alias, since two churches can number content types differently |
 | Encrypted settings | A church with its own `encryption_key` encrypts its SMS and API credentials with it. A blank key means the deployment key, as today |
 | Platform tables | Live only in the control database (`tenants.router`). They are never in a church's database, admin, Excel export or backup |
 

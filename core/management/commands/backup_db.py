@@ -50,6 +50,11 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         out_dir = Path(opts["out"]) if opts["out"] else (
             Path(settings.BASE_DIR).parent / "treasury_backups")
+        from tenants.context import current_code
+        if current_code():
+            # multi-church: a folder per church, so --keep rotates only this
+            # church's backups and never deletes another church's
+            out_dir = out_dir / current_code()
         out_dir.mkdir(parents=True, exist_ok=True)
 
         try:
