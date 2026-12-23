@@ -552,6 +552,11 @@
           <span class="st-body"><span class="st-title">Profiles &amp; rights</span>
             <span class="st-desc">Which rights each profile grants</span></span>
           <span class="st-go" aria-hidden="true">›</span></a>
+        <a class="setup-tile" href="{% url 'offsite_backups' %}">
+          <span class="st-ic" aria-hidden="true">☁</span>
+          <span class="st-body"><span class="st-title">Backups</span>
+            <span class="st-desc">A nightly copy kept away from this server</span></span>
+          <span class="st-go" aria-hidden="true">›</span></a>
       </div>
     </div>
     {% endif %}
@@ -623,20 +628,13 @@
         The <strong>Excel export</strong> is a workbook with the report sheets (fund balances, trust funds, cash book, envelope schedules…) followed by a sheet for every table the app keeps, listed on its first Contents sheet. Passwords and API keys are left out. It is for reading and archiving — it can't be restored back into the app.
       </div>
 
-      <div class="u-bt u-mt-sm u-pt-sm">
-        <div class="hd u-m-0">Off-site backup storage</div>
-        <p class="help u-mt-0">Automatically upload each nightly backup to off-site storage over HTTPS — works with Nextcloud/ownCloud (WebDAV) or any endpoint that accepts an authenticated upload. The backup is encrypted with this app's key before it leaves the server.</p>
-        <label class="check-row">{{ form.offsite_backup_enabled }} Enable off-site upload</label>
-        <div class="form-row"><label for="{{ form.offsite_backup_url.id_for_label }}">Destination URL (folder)</label>{{ form.offsite_backup_url }}
-          {% if form.offsite_backup_url.help_text %}<div class="help">{{ form.offsite_backup_url.help_text }}</div>{% endif %}</div>
-        <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem">
-          <div class="form-row"><label for="{{ form.offsite_backup_user.id_for_label }}">Username</label>{{ form.offsite_backup_user }}</div>
-          <div class="form-row"><label for="{{ form.offsite_backup_password.id_for_label }}">Password / token</label>{{ form.offsite_backup_password }}</div>
-        </div>
-        <div class="btn-row u-mt-sm">
-          <button class="btn btn-ghost" formaction="{% url 'backup_offsite_now' %}" formmethod="post">⤴ Send a backup off-site now</button>
-        </div>
-        <div class="help">Tip: set up the nightly cron with <span class="mono">manage.py backup_db --email --offsite</span> for an automatic off-site copy every night.</div>
+      <div class="u-bt u-mt-sm u-pt-sm" id="offsiteBackups">
+        <div class="hd u-m-0">Off-server backups
+          {% if offsite_level == 'ok' %}<span class="pill pill-green">Working</span>{% elif offsite_level == 'warn' %}<span class="pill pill-amber">Check</span>{% else %}<span class="pill pill-red">Needs attention</span>{% endif %}</div>
+        <p class="help u-mt-0">{{ offsite_health }} Send a copy every night to Google Drive, Backblaze B2, Amazon S3, another server or Nextcloud.</p>
+        <a class="btn btn-ghost" href="{% url 'offsite_backups' %}">{% if offsite_level == 'ok' %}Open backups{% else %}Set up off-server backups{% endif %}</a>
+        <div class="form-row u-mt"><label for="{{ form.backup_email.id_for_label }}">Email the server's nightly file to</label>{{ form.backup_email }}
+          <div class="help">{{ form.backup_email.help_text }}</div></div>
       </div>
     </div></div>
   </section>
@@ -663,9 +661,11 @@
   {% csrf_token %}
   <div class="hd text-danger">⚠ Restore from backup</div>
   <div class="bd">
-    <p class="help u-mt-0">Restoring <strong>replaces all current data</strong> with the contents of a backup file — the full backup .zip (database and uploaded files), or an older .sqlite3 / .sql backup. The app takes a safety copy of the current database first, but use this only to recover from a problem. Treasurer only.</p>
+    <p class="help u-mt-0">Restoring <strong>replaces all current data</strong> with the contents of a backup file — the full backup .zip (database and uploaded files), an off-server backup (.zip.enc), or an older .sqlite3 / .sql backup. The app takes a safety copy of the current database first, but use this only to recover from a problem. Treasurer only.</p>
     <div class="form-row u-my-sm"><label for="id_backup_file">Backup file</label>
-      <input type="file" name="backup_file" id="id_backup_file" class="field" accept=".zip,.sqlite3,.sql" required></div>
+      <input type="file" name="backup_file" id="id_backup_file" class="field" accept=".zip,.sqlite3,.sql,.enc" required></div>
+    <div class="form-row u-my-sm"><label for="id_recovery_key">Recovery key <span class="muted">(only for an off-server backup made by another server)</span></label>
+      <input type="text" name="recovery_key" id="id_recovery_key" class="field mono" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></div>
     <div class="form-row u-my-sm"><label for="id_restore_confirm">Type <span class="mono">RESTORE</span> to confirm</label>
       <input type="text" name="confirm" id="id_restore_confirm" class="field mono" placeholder="RESTORE" autocomplete="off" required></div>
     <button class="btn" style="background:var(--danger);border-color:var(--danger)">Restore database</button>

@@ -85,3 +85,22 @@ class EncryptedCharField(models.CharField):
     def get_prep_value(self, value):
         value = super().get_prep_value(value)
         return encrypt(value)
+
+
+class EncryptedTextField(models.TextField):
+    """EncryptedCharField for values with no useful length limit (a private
+    key, a block of connection settings)."""
+
+    description = "Encrypted text field"
+
+    def from_db_value(self, value, expression, connection):
+        return decrypt(value)
+
+    def get_prep_value(self, value):
+        return encrypt(super().get_prep_value(value))
+
+
+def is_unreadable(value):
+    """True for a decrypted value that is still ciphertext: it was written with
+    a different key from the one this server has now."""
+    return isinstance(value, str) and value.startswith(_PREFIX)

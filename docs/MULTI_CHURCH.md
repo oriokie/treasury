@@ -36,6 +36,7 @@ database is configured, the app runs exactly as before on
 | Cache | Every key gets a `church:<code>:` prefix (`tenants.cache.make_key`). Single-church keys are unchanged |
 | Uploaded files | Stored under `MEDIA_ROOT/churches/<code>/`. One church may set `media_dir="."` to keep its files directly under `MEDIA_ROOT`, where KWS's files are today; its backups and restores leave out `churches/` |
 | Backups | Dump the church's own database and copy only its own file folder. A restore cannot write into another church's folder. Backup names carry the church code (`treasury-backup-kws-...`), and `backup_db` writes into a folder per church, so `--keep` rotates only that church's backups |
+| Off-server backups | Each church chooses its own destination, recovery key and hour in Settings → Backups ([OFFSITE_BACKUPS.md](OFFSITE_BACKUPS.md)). Churches on one server take turns. A private network address is refused as a destination |
 | Django's content-type memory | Keyed by church as well as database alias, since two churches can number content types differently |
 | Encrypted settings | A church with its own `encryption_key` encrypts its SMS and API credentials with it. A blank key means the deployment key, as today |
 | Platform tables | Live only in the control database (`tenants.router`). They are never in a church's database, admin, Excel export or backup |
@@ -67,7 +68,7 @@ exits with an error at the end if any church failed.
 | What | In multi-church mode |
 |---|---|
 | Job worker (`run_jobs`, every minute) | One pass visits every active church and shares the time budget between them. The starting church moves on each minute. A church that fails is logged and the rest still run |
-| Other scheduled commands | Run them through `each_church`, for example `manage.py each_church run_depreciation`. Run on their own, they stop with `NoChurchSelected` |
+| Other scheduled commands | Off-server backups are sent by the job worker above. Run the rest through `each_church`, for example `manage.py each_church run_depreciation`. Run on their own, they stop with `NoChurchSelected` |
 | Work a page hands to a background thread (Sabbath receipts, group report emails) | Wrapped with `tenants.context.carry`, so the thread uses the church the page was serving |
 | Telegram | Each church points its bot's webhook at its own address, `https://<church address>/api/telegram/webhook/<token>/`. The address picks the church, and the token is checked against that church's own bot. The in-app poller is not started. For long polling instead, run `manage.py church <code> telegram_bot` |
 | In-app updater | Off: one checkout serves every church, so updates come from the deploy pipeline |

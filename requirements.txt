@@ -5,6 +5,10 @@ django-simple-history==3.11.0
 # Security: credential encryption at rest + login brute-force protection
 cryptography==48.0.0
 
+# Off-server backups to another server over SFTP (Settings -> Backups).
+# Wheels only; nothing is compiled on the server.
+paramiko==5.1.0
+
 # Two-factor authentication (TOTP + QR provisioning)
 pyotp==2.9.0
 qrcode==8.2

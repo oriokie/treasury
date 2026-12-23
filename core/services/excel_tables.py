@@ -42,6 +42,8 @@ EXCLUDED_MODELS = {
     "core.formsubmission",
     "core.workerheartbeat",
     "core.backgroundjob",
+    "core.offsitebackup",
+    "core.offsiterun",
     "benevolent.portalclaimcode",
 }
 

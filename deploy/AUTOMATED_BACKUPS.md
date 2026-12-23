@@ -1,5 +1,10 @@
 # Automated encrypted backups
 
+> **Copies away from this server** are set up in the app, under **Settings →
+> Backups**, and need no cron line of their own. See
+> [docs/OFFSITE_BACKUPS.md](../docs/OFFSITE_BACKUPS.md). This page is about
+> the nightly file kept **on** the server, which does not survive losing it.
+
 The `backup_db` management command writes an **encrypted** database snapshot to a
 directory off the web root, keeps the most recent N copies, and can email the
 backup to an off-site address. Run it nightly from cron.
@@ -27,13 +32,9 @@ Set the off-site address in the app: **Settings → backup email** (comma-separa
 several). Email also requires the app's email settings to be configured.
 
 ## Restoring an encrypted backup
-1. Decrypt to a usable dump (run on a machine with the same key):
-
-       cd /home/oriokie/apps/treasury && .venv/bin/python -c "import base64,sys; from core.fields import decrypt; open(sys.argv[2],'wb').write(base64.b64decode(decrypt(open(sys.argv[1]).read())))" treasury-backup-YYYYMMDD-HHMMSS.sql.enc restored.sql
-
-   (For a SQLite snapshot the output is the `.sqlite3` file directly.)
-2. Restore the dump with the normal tool (`mysql < restored.sql`) **or** use the
-   in-app restore at Settings → About → Restore for a guided import.
+On the same server, choose the `.enc` file at **Settings → About & updates →
+Restore from backup**. It opens with the server's own key. On a server with a
+different key it cannot be opened: use an off-server copy there.
 
 ## Verify it's working
 After adding the cron line, run it once by hand and confirm a `*.enc` file

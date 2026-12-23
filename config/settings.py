@@ -59,6 +59,11 @@ ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
 # secrecy at another layer; existing encrypted values remain readable.
 ENCRYPTION_ENABLED = env_bool("TREASURY_ENCRYPTION_ENABLED", True)
 ENCRYPTION_KEY = os.environ.get("TREASURY_ENCRYPTION_KEY", "")
+# Google Drive backups: one Google client for every church on this server. Left
+# blank, Settings -> Backups asks the church for its own. See
+# docs/OFFSITE_BACKUPS.md.
+GOOGLE_BACKUP_CLIENT_ID = os.environ.get("GOOGLE_BACKUP_CLIENT_ID", "").strip()
+GOOGLE_BACKUP_CLIENT_SECRET = os.environ.get("GOOGLE_BACKUP_CLIENT_SECRET", "").strip()
 CSRF_TRUSTED_ORIGINS = [
     o for o in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o
 ]
