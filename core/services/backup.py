@@ -1157,7 +1157,10 @@ def _restore_media(zf):
             continue
         rel = name[len("media/"):]
         dest = os.path.realpath(os.path.join(root, rel))
-        other_church = (rel.split("/", 1)[0] == "churches"
+        # judged on where the file would really land, so "./churches/..." or
+        # "x/../churches/..." cannot reach another church's folder either
+        landed = os.path.relpath(dest, root).replace(os.sep, "/")
+        other_church = (landed.split("/", 1)[0] == "churches"
                         and root == os.path.realpath(os.fspath(settings.MEDIA_ROOT)))
         if not rel or os.path.isabs(rel) or not dest.startswith(root + os.sep) \
                 or other_church:

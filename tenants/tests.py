@@ -73,7 +73,8 @@ class ChurchValidationTests(TestCase):
     def test_bad_codes_and_media_folders_are_refused(self):
         from django.core.exceptions import ValidationError
         for kw in ({"code": "Bad Code"}, {"media_dir": "../etc"},
-                   {"media_dir": "/abs"}, {"media_dir": "churches/beta"}):
+                   {"media_dir": "/abs"}, {"media_dir": "churches/beta"},
+                   {"media_dir": "beta-uploads"}):
             with self.assertRaises(ValidationError, msg=kw):
                 self._church(**kw).full_clean()
 
@@ -288,6 +289,25 @@ class CrossChurchTests(TransactionTestCase):
             self.assertFalse(any(r.startswith("churches/") for r in rels))
             with context.use(self.churches["beta"]):
                 self.assertEqual([rel for _f, rel in _media_files()], ["b.txt"])
+
+    def test_root_church_restore_cannot_reach_another_churchs_folder(self):
+        import io
+        import zipfile
+        from core.services.backup import _restore_media
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for name in ("media/churches/beta/r.txt", "media/./churches/beta/r.txt",
+                         "media/x/../churches/beta/r.txt"):
+                zf.writestr(name, b"evil")
+            zf.writestr("media/own.txt", b"ok")
+        kws = self.churches["alpha"]
+        kws.media_dir = "."
+        with self.settings(MEDIA_ROOT=self.media):
+            with context.use(kws), zipfile.ZipFile(buf) as zf:
+                restored, skipped = _restore_media(zf)
+            self.assertEqual((restored, skipped), (1, 3))
+            self.assertFalse(os.path.exists(
+                os.path.join(self.media, "churches", "beta", "r.txt")))
 
     def test_a_church_key_is_not_another_churchs_key(self):
         from core import fields

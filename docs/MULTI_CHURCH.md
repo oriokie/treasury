@@ -29,7 +29,7 @@ database is configured, the app runs exactly as before on
 |---|---|
 | Settings row (`SiteConfig`) | Already memoised per request only, so it is read from the church's own database |
 | Cache | Every key gets a `church:<code>:` prefix (`tenants.cache.make_key`). Single-church keys are unchanged |
-| Uploaded files | Stored under `MEDIA_ROOT/churches/<code>/`, or the church's `media_dir`. `media_dir="."` keeps a church's files directly under `MEDIA_ROOT`, which is where KWS's files are today |
+| Uploaded files | Stored under `MEDIA_ROOT/churches/<code>/`. One church may set `media_dir="."` to keep its files directly under `MEDIA_ROOT`, where KWS's files are today; its backups and restores leave out `churches/` |
 | Backups | Dump the church's own database and copy only its own file folder. A restore cannot write into another church's folder |
 | Encrypted settings | A church with its own `encryption_key` encrypts its SMS and API credentials with it. A blank key means the deployment key, as today |
 | Platform tables | Live only in the control database (`tenants.router`). They are never in a church's database, admin, Excel export or backup |

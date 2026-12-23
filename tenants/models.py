@@ -58,9 +58,10 @@ class Church(models.Model):
     db_host = models.CharField(max_length=200, blank=True)
     db_port = models.CharField(max_length=10, blank=True)
 
-    # Its uploaded files, relative to MEDIA_ROOT. Blank means churches/<code>.
+    # Where its uploaded files live. Blank means MEDIA_ROOT/churches/<code>.
     # "." keeps them directly under MEDIA_ROOT, where KWS's files are today, so
-    # KWS can switch to multi-church mode without moving a file.
+    # KWS can switch to multi-church mode without moving a file. Nothing else
+    # is allowed, so every other church's folder is under churches/.
     media_dir = models.CharField(max_length=200, blank=True)
 
     # The church's own key for encrypted settings (SMS and API credentials).
@@ -83,10 +84,12 @@ class Church(models.Model):
         if self.parent_id and self.parent_id == self.pk:
             raise ValidationError({"parent": "A church cannot be its own training copy."})
         md = (self.media_dir or "").strip()
-        if md and md != "." and (md.startswith(("/", "\\")) or ".." in md.split("/")
-                                 or md.split("/")[0] == "churches"):
-            raise ValidationError({"media_dir": "Use a folder inside MEDIA_ROOT, "
-                                   "or leave it blank."})
+        if md not in ("", "."):
+            # Every church but one keeps its files under churches/<code>, so
+            # the one at MEDIA_ROOT can leave that single folder out of its
+            # backups and restores. Any other folder would sit inside its.
+            raise ValidationError({"media_dir": "Leave blank (churches/<code>) "
+                                   "or use \".\" for MEDIA_ROOT itself."})
         if md == "." and Church.objects.using("control").filter(
                 media_dir=".").exclude(pk=self.pk).exists():
             raise ValidationError({"media_dir": "Only one church can keep its files "
@@ -95,10 +98,9 @@ class Church(models.Model):
     @property
     def media_subdir(self):
         """Its file folder relative to MEDIA_ROOT ("" for MEDIA_ROOT itself)."""
-        md = (self.media_dir or "").strip().strip("/")
-        if md == ".":
+        if (self.media_dir or "").strip() == ".":
             return ""
-        return md or f"churches/{self.code}"
+        return f"churches/{self.code}"
 
     @property
     def is_active(self):
