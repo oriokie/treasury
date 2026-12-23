@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.64
+
+Automated patch release covering: Review fixes: root church backups cannot reach other churches' files; Phase 2b: background work follows the church; Phase 2a: multi-church routing, off by default.
+
 ## 3.56.63
 
 Automated patch release: Tests: fail if the server process grows with the number of requests.
