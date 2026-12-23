@@ -26,6 +26,11 @@ class Command(BaseCommand):
                             help="Generate the draft run without posting to the ledger.")
 
     def handle(self, *args, **opts):
+        from core.modules import get as _module, is_writable
+        if not is_writable("assets"):
+            self.stdout.write(f"{_module('assets').label} is not switched on "
+                              "(Settings -> Modules); nothing to do.")
+            return
         year, month = opts["year"], opts["month"]
         try:
             run = runs.generate_run(year, month)

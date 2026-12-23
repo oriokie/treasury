@@ -89,6 +89,10 @@ def site_context(request):
                     ctx["nav_favourites"].append({"key": key, "title": r.title})
         except Exception:  # noqa: BLE001 — the sidebar must always render
             pass
+    # Settings -> Modules: `mod.loans` is true when the Loans module can be
+    # seen (on or read-only); `mod_writable.loans` when it can be changed.
+    from . import modules as _modules
+    ctx["mod"], ctx["mod_writable"] = _modules.context()
     from . import rights as _rights
     _granted = _rights.user_rights(user) if user else set()
     ctx["rights"] = _granted

@@ -723,6 +723,13 @@ class SiteConfig(models.Model):
     opening_unremitted_trust = models.DecimalField(max_digits=14, decimal_places=2,
         default=0, help_text="Trust funds collected but not yet remitted at year start.")
 
+    # --- Modules (SaaS plan, phase 1) ---
+    # {module key: "readonly" | "off"}; a module not listed is on. Edited on
+    # Settings -> Modules (core.modules), never through the general form.
+    module_states = models.JSONField(
+        default=dict, blank=True,
+        help_text="Modules switched off or made read-only. Empty = all on.")
+
     updated_at = models.DateTimeField(auto_now=True)
     history = HistoricalRecords()
 

@@ -259,9 +259,14 @@ def user_rights(user):
     """
     if user is None or not getattr(user, "is_authenticated", False):
         return set()
+    # A right owned by a switched-off module (Settings -> Modules) is held but
+    # not in force: it stays on the profile and works again the moment the
+    # module is switched back on. Nothing changes while every module is on.
+    from core import modules
     if user.is_superuser:
-        return set(RIGHT_KEYS)
-    stamp = (_PROFILES_GENERATION, roles._GROUPS_GENERATION)
+        return modules.visible_rights(RIGHT_KEYS)
+    stamp = (_PROFILES_GENERATION, roles._GROUPS_GENERATION,
+             modules.generation())
     cached = getattr(user, "_treasury_rights", None)
     if cached is not None and cached[0] == stamp:
         return set(cached[1])
@@ -280,6 +285,10 @@ def user_rights(user):
         granted = set()
         for g in roles.user_roles(user):
             granted |= GROUP_RIGHTS.get(g, set())
+    granted = modules.visible_rights(granted)
+    # read the generation again: the first read of the settings row may have
+    # created it, and that save bumps the generation
+    stamp = stamp[:2] + (modules.generation(),)
     try:
         user._treasury_rights = (stamp, frozenset(granted))
     except AttributeError:
@@ -296,7 +305,8 @@ def role_defaults():
 
 def has_right(user, key):
     if user is not None and getattr(user, "is_superuser", False):
-        return True
+        from core.modules import is_on, module_for_right
+        return is_on(module_for_right(key))
     return key in user_rights(user)
 
 

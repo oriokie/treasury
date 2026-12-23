@@ -1,0 +1,67 @@
+"""Settings -> Modules: switch whole parts of the application on, to
+read-only, or off (SaaS plan, phase 1). See core/modules.py."""
+from django.contrib import messages
+from django.shortcuts import redirect, render
+from django.views import View
+
+from core import modules
+from core.models import SiteConfig
+from core.permissions import TreasurerRequiredMixin
+
+
+class ModuleSettingsView(TreasurerRequiredMixin, View):
+    template_name = "core/module_settings.html"
+    permission_message = "Only a treasurer can change which modules are on."
+
+    def get(self, request):
+        return render(request, self.template_name, self._context())
+
+    def _context(self):
+        stored = SiteConfig.get().module_states or {}
+        effective = modules.states()
+        licensed = modules.licensed_modules()
+        rows = []
+        for m in modules.OPTIONAL:
+            chosen = stored.get(m.key, modules.ON)
+            if chosen not in modules.STATES:
+                chosen = modules.ON
+            held_by = [modules.get(d).label for d in m.depends
+                       if effective.get(d) != modules.ON]
+            rows.append({
+                "module": m,
+                "chosen": chosen,
+                "effective": effective[m.key],
+                "effective_label": modules.STATE_LABELS[effective[m.key]],
+                "licensed": m.key in licensed,
+                "needs": [modules.get(d).label for d in m.depends],
+                "held_by": held_by,
+                "needed_by": sorted(modules.get(d).label
+                                    for d in modules.dependants(m.key)),
+            })
+        return {"rows": rows, "core": modules.get(modules.CORE),
+                "states": [(s, modules.STATE_LABELS[s]) for s in modules.STATES]}
+
+    def post(self, request):
+        cfg = SiteConfig.get()
+        before = dict(cfg.module_states or {})
+        new = {}
+        for m in modules.OPTIONAL:
+            value = request.POST.get(f"state_{m.key}", modules.ON)
+            if value not in modules.STATES:
+                value = modules.ON
+            if value != modules.ON:
+                new[m.key] = value
+        if new == before:
+            messages.info(request, "No change to the modules.")
+            return redirect("module_settings")
+        cfg.module_states = new
+        cfg.save(update_fields=["module_states", "updated_at"])
+        changed = []
+        for m in modules.OPTIONAL:
+            old_v, new_v = before.get(m.key, modules.ON), new.get(m.key, modules.ON)
+            if old_v != new_v:
+                changed.append(f"{m.label}: {modules.STATE_LABELS[new_v].lower()}")
+        messages.success(request, "Modules saved — " + "; ".join(changed) + ". "
+                         "Nothing was deleted; switching a module back on "
+                         "restores it as it was.")
+        return redirect("module_settings")

@@ -96,3 +96,64 @@ class PortalConfinementMiddleware:
 
     def _allowed(self, path):
         return any(path.startswith(p) for p in self.ALLOWED_PREFIXES)
+
+
+class ModuleGateMiddleware:
+    """Enforces Settings → Modules on every page (SaaS plan, phase 1).
+
+    A page of a switched-off module answers 404 with a page that says the
+    module is switched off, so a stale link, a bookmark, a form post, a file
+    download or an API call all meet the same rule in one place. A page of a
+    read-only module still opens, but any change to it (anything other than
+    GET, HEAD or OPTIONS) is refused and the user is sent back to the page.
+
+    Nothing happens while every module is on, which is the default, so an
+    install that never opens the Modules page behaves exactly as before.
+    """
+
+    SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        from core import modules
+        st = modules.states()
+        if all(s == modules.ON for s in st.values()):
+            return None
+        key = modules.module_for_match(getattr(request, "resolver_match", None),
+                                       request.path_info)
+        state = st.get(key, modules.ON)
+        if state == modules.ON:
+            return None
+        mod = modules.get(key)
+        if state == modules.OFF:
+            from django.shortcuts import render
+            user = getattr(request, "user", None)
+            can_manage = bool(user and user.is_authenticated and (
+                user.is_superuser or _is_treasurer(user)))
+            return render(request, "module_off.html",
+                          {"module": mod, "can_manage_modules": can_manage},
+                          status=404)
+        if request.method in self.SAFE_METHODS:
+            return None
+        message = (f"{mod.label} is read-only on this church's plan, so nothing "
+                   f"in it can be added or changed.")
+        wants_json = ("application/json" in request.headers.get("Accept", "")
+                      or request.headers.get("HX-Request")
+                      or request.headers.get("X-Requested-With") == "XMLHttpRequest")
+        if wants_json:
+            from django.http import JsonResponse
+            return JsonResponse({"ok": False, "error": message}, status=403)
+        from django.contrib import messages
+        from django.shortcuts import redirect
+        messages.error(request, message)
+        return redirect(request.get_full_path())
+
+
+def _is_treasurer(user):
+    from core.roles import is_treasurer
+    return is_treasurer(user)

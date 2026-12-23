@@ -1,0 +1,428 @@
+"""Modules: switchable parts of the application (SaaS plan, phase 1).
+
+Every page, right and report belongs to exactly one module. ``core`` is always
+on; every other module can be switched **on**, **read-only** or **off** on
+Settings → Modules. Nothing is ever deleted when a module goes off: its pages,
+menu entries, rights and reports are hidden, and they all come back unchanged
+when it is switched on again.
+
+The default for every module is *on*, so an install that has never opened the
+Modules page behaves exactly as it did before modules existed.
+
+Where the state is read
+    ``SiteConfig.module_states`` — ``{"loans": "off", "assets": "readonly"}``.
+    A module missing from the dict is on. (Phase 4 adds the licence: a module
+    is then on only when the licence includes it *and* the church has not
+    switched it off. ``licensed_modules()`` is the seam for that.)
+
+How a URL is matched to a module (``module_for_request``), first hit wins
+    1. an explicit URL name (``url_names``);
+    2. a registry report (``/reports/r/<key>/``) by the report's category;
+    3. the longest matching path prefix (``prefixes``);
+    4. the app that defines the view (``apps``);
+    5. otherwise ``core``.
+
+``core/module_urls.txt`` records the module of every named URL. A test fails
+when a URL is added or moves module without that file being regenerated
+(``python manage.py module_map --write``), so a new page always gets a
+deliberate decision about which module it belongs to.
+"""
+from dataclasses import dataclass
+from functools import lru_cache
+
+ON = "on"
+READONLY = "readonly"
+OFF = "off"
+STATES = (ON, READONLY, OFF)
+STATE_LABELS = {ON: "On", READONLY: "Read-only", OFF: "Off"}
+
+CORE = "core"
+
+
+@dataclass(frozen=True)
+class Module:
+    key: str
+    label: str
+    blurb: str
+    #: other modules this one cannot work without
+    depends: tuple = ()
+    #: Django apps whose views (and admin pages) wholly belong to this module
+    apps: tuple = ()
+    #: URL path prefixes, without the leading slash
+    prefixes: tuple = ()
+    #: individual URL names, for pages that live under another module's prefix
+    url_names: tuple = ()
+    #: rights (core.rights keys) this module owns
+    rights: tuple = ()
+    #: registry report categories (core.reporting Report.category)
+    report_categories: tuple = ()
+    #: individual registry report keys, outside those categories
+    report_keys: tuple = ()
+    #: roles that only make sense with this module on
+    roles: tuple = ()
+    always_on: bool = False
+
+
+MODULES = (
+    Module(
+        CORE, "Core",
+        "Members, giving, statement import, review queue, envelopes, cashbook, "
+        "funds, expenses, refunds, petty cash, general ledger, bank "
+        "reconciliation, period close, users, settings and backup.",
+        always_on=True),
+    Module(
+        "budget", "Budget",
+        "Annual budget, fund budgets and goals, budget vs actual, budget "
+        "documents and next-year estimates.",
+        prefixes=("budget/", "reports/budget-vs-actual/", "reports/budget-board/",
+                  "reports/budget-document/", "reports/budget-review/",
+                  "reports/budget-estimates/",
+                  "admin/departments/budget", "admin/cashbook/budgetline/"),
+        url_names=("fund_budget", "group_goals_png", "budget_items_png",
+                   "budget_template_download", "budget_lines", "budget_year"),
+        rights=("manage_budgets", "view_fund_budget"),
+        report_categories=("Budget",),
+        report_keys=("budget_vs_actual_v2",)),
+    Module(
+        "leaders", "Departmental leaders",
+        "Leader logins and dashboards, fund leaders, requests for funds from "
+        "leaders and departmental budget proposals.",
+        depends=("budget",),
+        apps=("leaders",),
+        prefixes=("leader/", "fund-leaders/", "expenses/requests/",
+                  "budget/proposals/", "admin/departments/fundleader/",
+                  "admin/departments/budgetproposal", "admin/cashbook/fundrequest"),
+        roles=("Leader",)),
+    Module(
+        "pledges", "Pledges",
+        "Pledges, pledge campaigns, public pledge forms, matching gifts to "
+        "pledges and pledge reminders.",
+        apps=("pledges",),
+        prefixes=("pledges/", "pledge/", "admin/pledges/"),
+        url_names=("leader_pledges", "leader_pledge_import",
+                   "leader_pledge_approvals", "portal_pledges")),
+    Module(
+        "loans", "Loans",
+        "Lenders, loans, receipts, repayments, interest, conversion and "
+        "write-off, and liability transactions.",
+        apps=("loans",),
+        prefixes=("loans/", "reports/loans/", "liabilities/", "admin/loans/"),
+        url_names=("leader_loans", "leader_loan_detail"),
+        rights=("view_loans", "manage_loans", "convert_loans",
+                "view_liabilities", "manage_liabilities"),
+        report_categories=("Loans",)),
+    Module(
+        "payables", "Payables and suppliers",
+        "Supplier register, payables, accruals and prepayments, the payment "
+        "register and cheques.",
+        apps=("vendors",),
+        prefixes=("vendors/", "payables/", "payments/", "cheques/",
+                  "admin/vendors/", "admin/cashbook/payable",
+                  "admin/cashbook/accrual/", "admin/cashbook/prepayment/",
+                  "admin/cashbook/paymentinstrument/",
+                  "admin/cashbook/paymentevent/",
+                  "admin/cashbook/paymentattachment/",
+                  "admin/cashbook/chequeregister/"),
+        url_names=("expense_raise_payable",),
+        rights=("manage_vendors", "manage_vendor_bank_details", "view_payments",
+                "manage_payments", "approve_payments", "clear_payments",
+                "void_payments")),
+    Module(
+        "assets", "Fixed assets",
+        "Asset register, acquisitions, depreciation runs, transfers and "
+        "disposals.",
+        apps=("assets",),
+        prefixes=("assets/", "admin/assets/"),
+        rights=("manage_assets",),
+        report_categories=("Assets",)),
+    Module(
+        "benevolent", "Benevolent",
+        "Benevolent schemes, member registry, cases, committee, contributions "
+        "and the scheme's automation.",
+        apps=("benevolent",),
+        prefixes=("benevolent/", "admin/benevolent/"),
+        rights=("view_benevolent", "manage_benevolent",
+                "benevolent_register_members", "benevolent_manage_cases",
+                "benevolent_manage_finance", "approve_benevolent",
+                "benevolent_committee", "manage_benevolent_schemes",
+                "manage_benevolent_settings"),
+        report_categories=("Benevolent",)),
+    Module(
+        "portal", "Member portal",
+        "Member self-service logins: my scheme, contributions, giving, "
+        "pledges, household, cases and requests.",
+        depends=("benevolent",),
+        prefixes=("portal/", "accounts/portal-claim/"),
+        roles=("Member",)),
+    Module(
+        "designer", "Report designer",
+        "Designing your own reports from components, KPIs and charts.",
+        prefixes=("reports/designer/", "reports/components/",
+                  "reports/metrics/")),
+    Module(
+        "assistant", "Assistant",
+        "The chat assistant and AI-written report narrative. The treasurer "
+        "workspace and the executive overview's insights stay in Core.",
+        prefixes=("assistant/", "reports/narrative/ai/")),
+)
+
+BY_KEY = {m.key: m for m in MODULES}
+OPTIONAL = tuple(m for m in MODULES if not m.always_on)
+
+
+def get(key):
+    return BY_KEY[key]
+
+
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
+
+_GENERATION = 0
+
+
+def generation():
+    """Bumped whenever the settings row is saved, so memos that depend on the
+    module states (a user's rights) are dropped at once, mid-request too."""
+    return _GENERATION
+
+
+def _bump_generation(**kwargs):
+    global _GENERATION
+    _GENERATION += 1
+
+
+def connect_signals():
+    from django.db.models.signals import post_save
+    from core.models import SiteConfig
+    post_save.connect(_bump_generation, sender=SiteConfig,
+                      dispatch_uid="core.modules.bump_generation")
+
+
+def licensed_modules():
+    """Modules the church may use. Every module until licences exist (phase 4)."""
+    return {m.key for m in MODULES}
+
+
+def _stored_states():
+    try:
+        from core.models import SiteConfig
+        raw = SiteConfig.get().module_states or {}
+    except Exception:  # noqa: BLE001 — no table yet (migrations), never block
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def states():
+    """``{module key: "on" | "readonly" | "off"}`` for every module.
+
+    A module is off when it is not licensed, when the church switched it off,
+    or when a module it depends on is off. It is read-only when it, or a
+    module it depends on, is read-only. Core is always on.
+    """
+    stored = _stored_states()
+    licensed = licensed_modules()
+    out = {}
+
+    def resolve(key, seen=()):
+        if key in out:
+            return out[key]
+        mod = BY_KEY[key]
+        if mod.always_on:
+            out[key] = ON
+            return ON
+        state = stored.get(key, ON)
+        if state not in STATES:
+            state = ON
+        if key not in licensed:
+            state = OFF
+        for dep in mod.depends:
+            if dep in seen:
+                continue
+            dep_state = resolve(dep, seen + (key,))
+            if dep_state == OFF:
+                state = OFF
+            elif dep_state == READONLY and state == ON:
+                state = READONLY
+        out[key] = state
+        return state
+
+    for m in MODULES:
+        resolve(m.key)
+    return out
+
+
+def state(key):
+    return states().get(key, ON)
+
+
+def is_on(key):
+    """True when the module's pages and features can be seen (on or read-only)."""
+    return state(key) != OFF
+
+
+def is_writable(key):
+    return state(key) == ON
+
+
+def off_modules():
+    return {k for k, s in states().items() if s == OFF}
+
+
+def dependants(key):
+    """Modules that need ``key`` (directly or through another module)."""
+    out = set()
+    changed = True
+    while changed:
+        changed = False
+        for m in MODULES:
+            if m.key not in out and (key in m.depends or out & set(m.depends)):
+                out.add(m.key)
+                changed = True
+    return out
+
+
+# ---------------------------------------------------------------------------
+# What belongs to which module
+# ---------------------------------------------------------------------------
+
+_RIGHT_MODULE = {r: m.key for m in MODULES for r in m.rights}
+_ROLE_MODULE = {r: m.key for m in MODULES for r in m.roles}
+_NAME_MODULE = {n: m.key for m in MODULES for n in m.url_names}
+_APP_MODULE = {a: m.key for m in MODULES for a in m.apps}
+_PREFIXES = sorted(((p, m.key) for m in MODULES for p in m.prefixes),
+                   key=lambda pm: -len(pm[0]))
+_CATEGORY_MODULE = {c: m.key for m in MODULES for c in m.report_categories}
+_REPORT_KEY_MODULE = {k: m.key for m in MODULES for k in m.report_keys}
+
+#: URL names that carry a registry report's key in their ``key`` argument
+_REPORT_URL_NAMES = {"engine_report", "report_drill"}
+
+
+def module_for_right(right):
+    return _RIGHT_MODULE.get(right, CORE)
+
+
+def module_for_role(role):
+    return _ROLE_MODULE.get(role, CORE)
+
+
+def module_for_report(report):
+    """The module of a registry report (``core.reporting.Report``) or its key."""
+    key = getattr(report, "key", report)
+    if key in _REPORT_KEY_MODULE:
+        return _REPORT_KEY_MODULE[key]
+    if not hasattr(report, "category"):
+        from core.reporting import registry
+        report = registry.get(key)
+    category = getattr(report, "category", None)
+    return _CATEGORY_MODULE.get(category, CORE)
+
+
+def module_for_path(path):
+    """Module by path prefix alone (no leading slash needed)."""
+    path = path.lstrip("/")
+    for prefix, key in _PREFIXES:
+        if path.startswith(prefix):
+            return key
+    return None
+
+
+def _app_of(func):
+    view = getattr(func, "view_class", None) or func
+    mod = getattr(view, "__module__", "") or ""
+    return mod.split(".", 1)[0]
+
+
+def module_for_match(match, path=""):
+    """The module a resolved URL (a ``ResolverMatch``) belongs to."""
+    if match is None:
+        return module_for_path(path) or CORE
+    name = match.url_name
+    if name in _NAME_MODULE:
+        return _NAME_MODULE[name]
+    if name in _REPORT_URL_NAMES and match.kwargs.get("key"):
+        found = module_for_report(match.kwargs["key"])
+        if found != CORE:
+            return found
+    by_path = module_for_path(path or match.route or "")
+    if by_path:
+        return by_path
+    return _APP_MODULE.get(_app_of(match.func), CORE)
+
+
+@lru_cache(maxsize=None)
+def module_for_url_name(url_name):
+    """The module of a named URL, or core when it cannot be reversed."""
+    from django.urls import NoReverseMatch, resolve, reverse
+    try:
+        path = reverse(url_name)
+    except NoReverseMatch:
+        # a URL with arguments: find its pattern instead
+        return _module_for_pattern_name(url_name)
+    try:
+        return module_for_match(resolve(path), path)
+    except Exception:  # noqa: BLE001
+        return CORE
+
+
+def _module_for_pattern_name(url_name):
+    for route, name, func in iter_url_patterns():
+        if name == url_name:
+            return module_for_route(route, name, func)
+    return CORE
+
+
+def module_for_route(route, name, func):
+    """Module of a URL pattern, from its full route, name and view."""
+    if name in _NAME_MODULE:
+        return _NAME_MODULE[name]
+    by_path = module_for_path(route)
+    if by_path:
+        return by_path
+    return _APP_MODULE.get(_app_of(func), CORE)
+
+
+def iter_url_patterns():
+    """``(full route, url name, view)`` for every URL pattern of the project."""
+    from django.urls import URLResolver, get_resolver
+
+    def walk(patterns, prefix):
+        for p in patterns:
+            if isinstance(p, URLResolver):
+                yield from walk(p.url_patterns, prefix + str(p.pattern))
+            else:
+                yield prefix + str(p.pattern), p.name, p.callback
+
+    yield from walk(get_resolver().url_patterns, "")
+
+
+def url_module_map():
+    """``{url name: module}`` for every named, non-admin URL (sorted)."""
+    out = {}
+    for route, name, func in iter_url_patterns():
+        if not name or route.startswith("admin/"):
+            continue
+        out.setdefault(name, module_for_route(route, name, func))
+    return dict(sorted(out.items()))
+
+
+def report_allowed(report, user=None):
+    """Registry access check: a report of a switched-off module is refused."""
+    return is_on(module_for_report(report))
+
+
+def visible_rights(rights):
+    """``rights`` without those owned by switched-off modules."""
+    off = off_modules()
+    if not off:
+        return set(rights)
+    return {r for r in rights if _RIGHT_MODULE.get(r, CORE) not in off}
+
+
+def context():
+    """Template context: ``mod.<key>`` is True when the module can be seen,
+    ``mod_writable.<key>`` when it can also be changed."""
+    st = states()
+    return ({k: s != OFF for k, s in st.items()},
+            {k: s == ON for k, s in st.items()})

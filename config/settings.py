@@ -170,6 +170,9 @@ MIDDLEWARE = [
     # before the view, so the confinement is one rule in one place rather than
     # a mixin every office view has to remember. See the class docstring.
     "core.middleware.PortalConfinementMiddleware",
+    # Settings -> Modules: a switched-off module's pages answer 404 and a
+    # read-only module refuses changes, in one place (core/modules.py).
+    "core.middleware.ModuleGateMiddleware",
     # a permission profile's "Report access" choice, for the hand-built report
     # pages on the reports menu (registry reports check it in the engine)
     "reports.middleware.ReportScopeMiddleware",

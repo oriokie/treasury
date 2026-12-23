@@ -33,6 +33,11 @@ class Command(BaseCommand):
                             help="Limit to one campaign id.")
 
     def handle(self, *args, **opts):
+        from core.modules import get as _module, is_writable
+        if not is_writable("pledges"):
+            self.stdout.write(f"{_module('pledges').label} is not switched on "
+                              "(Settings -> Modules); nothing to do.")
+            return
         cfg = SiteConfig.get()
         if not opts["force"] and not getattr(cfg, "pledge_cron_auto_match", False):
             self.stdout.write(self.style.WARNING(

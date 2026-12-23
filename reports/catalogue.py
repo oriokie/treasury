@@ -299,7 +299,11 @@ def _view_class(url_name):
 def _view_permits(url_name, user):
     """A named page's own permission check (its ``test_func``), so the menu
     never lists a page that would turn this reader away. A page whose check
-    cannot be asked this way stays listed, as before."""
+    cannot be asked this way stays listed, as before. A page of a module
+    switched off on Settings -> Modules is never listed."""
+    from core.modules import is_on, module_for_url_name
+    if not is_on(module_for_url_name(url_name)):
+        return False
     try:
         cls = _view_class(url_name)
         test = getattr(cls, "test_func", None) if cls else None

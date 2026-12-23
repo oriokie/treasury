@@ -40,6 +40,10 @@ class ReportsConfig(AppConfig):
         from core.reporting.engine import add_access_check
         from .report_access import report_allowed
         add_access_check(report_allowed)
+        # Settings -> Modules: a report of a switched-off module (Loans, Assets,
+        # Budget, Benevolent...) is refused everywhere the engine is asked.
+        from core.modules import report_allowed as module_report_allowed
+        add_access_check(module_report_allowed)
         # Admin-designed report definitions are compiled and registered lazily on
         # first request (see EngineReportView), NOT at startup — this avoids a
         # database query during app initialisation while keeping designed reports
