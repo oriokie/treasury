@@ -100,6 +100,10 @@ class TrainingTests(TransactionTestCase):
                 model.objects.all().delete()
             Claimant.objects.create(name="Peter Kamau Real")
             HistoricalYear.objects.create(year=2019, collection=1000)
+            from core.models import OffsiteBackup
+            OffsiteBackup.objects.all().delete()
+            OffsiteBackup.objects.create(kind="S3", config='{"S3": {"secret": "real"}}',
+                                         enabled=True)
             account = MemberAccount.objects.create(
                 user=User.objects.create_user("portal-grace", password="x"),
                 member=member)
@@ -166,6 +170,9 @@ class TrainingTests(TransactionTestCase):
             self.assertNotEqual(payload["phone"], "254722333444")
             self.assertNotEqual(payload["date_of_birth"], "2012-05-17")
             self.assertTrue(payload["date_of_birth"].startswith("2012-"))
+            # the real church's off-site backup destination is not copied
+            from core.models import OffsiteBackup
+            self.assertFalse(OffsiteBackup.objects.exists())
             # financial history is not audit history: it stays
             self.assertEqual(HistoricalYear.objects.get().collection, 1000)
 
