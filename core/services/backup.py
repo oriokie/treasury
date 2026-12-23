@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.http import FileResponse, HttpResponse
+from tenants.router import PLATFORM_APPS
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +202,7 @@ def _table_counts():
     for model in apps.get_models():
         if model.__name__.startswith("Historical") or model._meta.proxy:
             continue
-        if model._meta.app_label == "tenants":   # platform tables, not the church's
+        if model._meta.app_label in PLATFORM_APPS:   # platform tables, not the church's
             continue
         try:
             counts[model._meta.label] = model._base_manager.count()
@@ -218,7 +219,7 @@ def _secret_fields():
     out = []
     for model in apps.get_models():
         meta = model._meta
-        if meta.proxy or meta.app_label == "tenants" or model.__name__.startswith("Historical"):
+        if meta.proxy or meta.app_label in PLATFORM_APPS or model.__name__.startswith("Historical"):
             continue
         out += [(model, f.name) for f in meta.concrete_fields
                 if isinstance(f, (EncryptedCharField, EncryptedTextField))]
