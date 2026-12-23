@@ -229,7 +229,7 @@ class DataExportHasEveryTableTests(TestCase):
         for secret in ("sms_api_key", "llm_api_key", "telegram_bot_token",
                        "telegram_pin", "email_host_password",
                        "daraja_consumer_secret", "daraja_passkey",
-                       "bank_feed_password", "offsite_backup_password"):
+                       "bank_feed_password"):
             self.assertNotIn(secret, names)
         self.assertIn("church_name", names)
         from vendors.models import Vendor

@@ -5,6 +5,10 @@ Writes an encrypted snapshot to a directory off the web root, keeps the most
 recent N copies (rotating older ones away), and optionally emails the backup to
 an off-site address so a server failure never loses the books.
 
+Copies kept on another service (Google Drive, Backblaze, Amazon S3, another
+server) are set up in Settings -> Backups and normally sent by run_jobs. This
+command sends one too when tonight's has not gone yet.
+
 Usage (typical cron line, 02:30 nightly):
     30 2 * * *  cd /home/oriokie/apps/treasury && \
         .venv/bin/python manage.py backup_db --out ~/treasury_backups --keep 30 --email
@@ -12,6 +16,7 @@ Usage (typical cron line, 02:30 nightly):
 Flags:
     --out DIR     where to write backups (default: BASE_DIR/../treasury_backups)
     --keep N      how many recent backups to retain (default 30)
+    --offsite     send an off-server copy now unless tonight's has already gone
     --email       also email the backup to SiteConfig.backup_email if set
     --no-encrypt  write the raw dump (NOT recommended; default is encrypted)
     --with-files  write the full backup (.zip of the database AND every
@@ -41,7 +46,8 @@ class Command(BaseCommand):
         parser.add_argument("--email", action="store_true",
                             help="Also email the backup off-site if configured.")
         parser.add_argument("--offsite", action="store_true",
-                            help="Also upload the backup to off-site storage if configured.")
+                            help="Also send the off-server copy now, unless tonight's "
+                                 "has already gone.")
         parser.add_argument("--no-encrypt", action="store_true",
                             help="Write the raw dump instead of encrypting it.")
         parser.add_argument("--with-files", action="store_true",
@@ -88,12 +94,28 @@ class Command(BaseCommand):
         if opts["email"]:
             self._email(path, filename)
 
-        from core.models import SiteConfig
-        if opts["offsite"] or SiteConfig.get().offsite_backup_enabled:
-            from core.services.backup import upload_offsite
-            ok, detail = upload_offsite(filename, data_out)
-            style = self.style.SUCCESS if ok else self.style.WARNING
-            self.stdout.write(style(f"Off-site: {detail}"))
+        self._offsite(force=opts["offsite"])
+
+    def _offsite(self, force):
+        from core.models import OffsiteBackup, OffsiteRun
+        from core.services import offsite
+        cfg = OffsiteBackup.objects.filter(pk=1).first()
+        if cfg is None or not cfg.enabled:
+            if force:
+                self.stdout.write(self.style.WARNING(
+                    "Off-server backup is not switched on (Settings -> Backups)."))
+            return
+        if force and not OffsiteRun.objects.filter(
+                status=OffsiteRun.Status.DONE,
+                created_at__gte=offsite.last_slot(cfg)).exists():
+            offsite.queue(cfg, OffsiteRun.Trigger.NIGHTLY)
+        run = offsite.tick()
+        if run is None:
+            return
+        if run.status == OffsiteRun.Status.DONE:
+            self.stdout.write(self.style.SUCCESS(f"Off-server: sent {run.filename} to {run.place}"))
+        else:
+            self.stdout.write(self.style.WARNING(f"Off-server: failed. {run.detail}"))
 
     def _rotate(self, out_dir, keep):
         backups = sorted(

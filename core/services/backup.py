@@ -210,7 +210,74 @@ def _table_counts():
     return counts
 
 
-def full_backup_archive(include_files=True):
+def _secret_fields():
+    """Every (model, field name) whose value is encrypted with this server's
+    key. TwoFactor encrypts its own column, so it is named here."""
+    from django.apps import apps
+    from core.fields import EncryptedCharField, EncryptedTextField
+    out = []
+    for model in apps.get_models():
+        meta = model._meta
+        if meta.proxy or meta.app_label == "tenants" or model.__name__.startswith("Historical"):
+            continue
+        out += [(model, f.name) for f in meta.concrete_fields
+                if isinstance(f, (EncryptedCharField, EncryptedTextField))]
+    out.append((apps.get_model("accounts", "TwoFactor"), "secret_enc"))
+    return out
+
+
+def _credentials():
+    """The passwords, API keys and two-factor secrets, readable.
+
+    In the database they are locked with this server's own key, which is lost
+    with the server. An off-server copy carries them under the recovery key
+    instead, so a restore on a new server leaves nobody locked out."""
+    from core.fields import decrypt, is_unreadable
+    out = []
+    for model, name in _secret_fields():
+        for pk, value in model._base_manager.values_list("pk", name):
+            value = decrypt(value)
+            if value and not is_unreadable(value):
+                out.append([model._meta.label, pk, name, value])
+    return out
+
+
+def _restore_credentials(zf):
+    """Lock the archive's credentials with this server's key wherever the
+    restored ones cannot be read here. Returns how many were put back."""
+    import json
+    from core.fields import EncryptedCharField, EncryptedTextField, decrypt, encrypt, is_unreadable
+    if "credentials.json" not in zf.namelist():
+        return 0
+    allowed = {(m._meta.label, name): m for m, name in _secret_fields()}
+    done = 0
+    for label, pk, name, value in json.loads(zf.read("credentials.json")):
+        model = allowed.get((label, name))
+        if model is None:
+            continue
+        try:
+            rows = model._base_manager.filter(pk=pk)
+            now = rows.values_list(name, flat=True).first()
+            if not is_unreadable(decrypt(now)):
+                continue
+            own = isinstance(model._meta.get_field(name), (EncryptedCharField, EncryptedTextField))
+            done += rows.update(**{name: value if own else encrypt(value)})
+        except Exception:  # noqa: BLE001 - an older backup may lack the column
+            logger.exception("Restore: could not put back %s.%s", label, name)
+    return done
+
+
+def _forget_own_run():
+    """An off-server copy holds its own row, still marked as running. In the
+    restored system nothing is running."""
+    from core.models import OffsiteRun
+    try:
+        OffsiteRun.objects.filter(status__in=OffsiteRun.OPEN).delete()
+    except Exception:  # noqa: BLE001 - a backup from before that table existed
+        logger.info("Restore: no off-server backup history in this backup")
+
+
+def full_backup_archive(include_files=True, credentials=False, folder=None):
     """The full backup: one .zip holding everything needed to bring the system
     back — the database and every uploaded file.
 
@@ -228,6 +295,10 @@ def full_backup_archive(include_files=True):
         media/<path>          uploaded files, at their original paths
         README.txt            how to restore it
 
+    ``credentials`` adds credentials.json (see _credentials). Only for an
+    archive that is encrypted before it goes anywhere: the plain download must
+    never hold readable passwords. ``folder`` is where the file is made.
+
     Returns (filename, path to a temporary file); the caller deletes it.
     Raises RuntimeError like database_backup_bytes().
     """
@@ -241,7 +312,7 @@ def full_backup_archive(include_files=True):
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     files = _media_files() if include_files else []
 
-    fd, tmp = tempfile.mkstemp(suffix=".zip")
+    fd, tmp = tempfile.mkstemp(suffix=".zip", dir=folder)
     os.close(fd)
     total_bytes = 0
     try:
@@ -270,6 +341,8 @@ def full_backup_archive(include_files=True):
                 "tables": _table_counts(),
             }
             zf.writestr("manifest.json", json.dumps(manifest, indent=2))
+            if credentials:
+                zf.writestr("credentials.json", json.dumps(_credentials()))
             zf.writestr("README.txt", _FULL_BACKUP_README.format(
                 created=manifest["created_at"], version=manifest["app_version"],
                 db=db_name, count=written))
@@ -1031,11 +1104,57 @@ def _looks_like_sql_dump(path):
     return True, ""
 
 
-def database_restore(uploaded_file):
+def open_encrypted(path, recovery_key=""):
+    """If ``path`` is an encrypted backup, decrypt it and return the path of
+    the plain file (the caller deletes it); None if it is not encrypted.
+    Raises BackupKeyError with a message for the user.
+
+    Two kinds exist: off-server copies, opened with the church's recovery key,
+    and the nightly files backup_db writes on the server, opened with the
+    server's own key."""
+    import base64
+    import os
+    from core.fields import decrypt, is_unreadable
+    from core.models import OffsiteBackup
+    from core.services.backup_crypto import (BackupKeyError, decrypt_file,
+                                             is_encrypted_backup)
+    out = path + ".plain"
+    try:
+        if is_encrypted_backup(path):
+            typed = (recovery_key or "").strip()
+            if not typed:
+                cfg = OffsiteBackup.objects.filter(pk=1).first()
+                typed = cfg.recovery_key if cfg and not is_unreadable(cfg.recovery_key) else ""
+            if not typed:
+                raise BackupKeyError("Enter the recovery key that belongs to this backup.")
+            decrypt_file(path, out, typed)
+            return out
+        with open(path, "rb") as fh:
+            if fh.read(5) != b"enc1:":
+                return None
+            fh.seek(0)
+            text = decrypt(fh.read().decode("ascii", "replace").strip())
+        if is_unreadable(text):
+            raise BackupKeyError(
+                "That backup was encrypted with another server's key, so it can only be "
+                "opened there. Nothing has been changed.")
+        with open(out, "wb") as fh:
+            fh.write(base64.b64decode(text))
+        return out
+    except Exception:
+        try:
+            os.unlink(out)
+        except OSError:
+            pass
+        raise
+
+
+def database_restore(uploaded_file, recovery_key=""):
     """Restore the database from an uploaded backup. Returns (ok, message).
 
     Accepts the full backup .zip (database + uploaded files) as well as a bare
-    .sqlite3 snapshot or .sql dump from before the full backup existed.
+    .sqlite3 snapshot or .sql dump from before the full backup existed, each
+    also in its encrypted (.enc) form.
 
     SAFETY: takes a fresh backup of the CURRENT database first (so a bad restore
     is itself reversible), then loads the uploaded file. SQLite restores by
@@ -1062,15 +1181,19 @@ def database_restore(uploaded_file):
     suffix = ".sqlite3" if engine.endswith("sqlite3") else ".sql"
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
     archive = None
+    source, plain = tmp.name, None
+    from core.services.backup_crypto import BackupKeyError
     try:
         for chunk in uploaded_file.chunks():
             tmp.write(chunk)
         tmp.close()
+        plain = open_encrypted(tmp.name, recovery_key)
+        source = plain or tmp.name
 
         # A full backup (.zip): take the database out of it and restore that
         # through the same checks as a bare file; its uploaded files follow
         # once the database is safely in.
-        archive = _open_full_backup(tmp.name)
+        archive = _open_full_backup(source)
         if isinstance(archive, str):
             return False, archive
         if archive is not None:
@@ -1095,9 +1218,15 @@ def database_restore(uploaded_file):
             if skipped:
                 detail += (f" {skipped} file(s) could not be written — see the "
                            f"server log.")
+            back = _restore_credentials(archive["zip"])
+            _forget_own_run()
+            if back:
+                detail += f" {back} saved password(s) and key(s) set up for this server."
             return True, message + detail
 
-        return _restore_database_file(tmp.name, engine, db, stamp, connection)
+        return _restore_database_file(source, engine, db, stamp, connection)
+    except BackupKeyError as e:
+        return False, str(e)
     except subprocess.TimeoutExpired:
         return False, "Restore timed out."
     except Exception as e:  # noqa: BLE001
@@ -1110,10 +1239,12 @@ def database_restore(uploaded_file):
                     os.unlink(archive["db_path"])
                 except OSError:
                     pass
-        try:
-            os.unlink(tmp.name)
-        except OSError:
-            pass
+        for leftover in (tmp.name, plain):
+            try:
+                if leftover:
+                    os.unlink(leftover)
+            except OSError:
+                pass
 
 
 def _open_full_backup(path):
@@ -1292,42 +1423,3 @@ def _restore_database_file(path, engine, db, stamp, connection):
         return False, "Restore isn't supported for this database engine."
     except subprocess.TimeoutExpired:
         return False, "Restore timed out."
-
-
-def upload_offsite(filename, data, cfg=None):
-    """Upload a backup file to off-site storage over HTTPS (dependency-free).
-
-    Does an authenticated HTTP PUT to the configured destination URL with the
-    file name appended — compatible with WebDAV (Nextcloud/ownCloud) and any
-    object store / endpoint that accepts an authenticated PUT. Returns
-    (ok, detail); never raises into the caller.
-    """
-    import base64
-    import urllib.request
-    import urllib.error
-    from core.models import SiteConfig
-    cfg = cfg or SiteConfig.get()
-    if not getattr(cfg, "offsite_backup_enabled", False):
-        return False, "Off-site backup is not enabled."
-    base = (cfg.offsite_backup_url or "").strip()
-    if not base:
-        return False, "No off-site backup URL configured."
-    url = base if base.endswith("/") else base + "/"
-    url = url + filename
-    try:
-        req = urllib.request.Request(url, data=data, method="PUT")
-        req.add_header("Content-Type", "application/octet-stream")
-        user = (cfg.offsite_backup_user or "").strip()
-        pwd = cfg.offsite_backup_password or ""
-        if user:
-            token = base64.b64encode(f"{user}:{pwd}".encode()).decode("ascii")
-            req.add_header("Authorization", f"Basic {token}")
-        with urllib.request.urlopen(req, timeout=30) as r:
-            code = r.getcode()
-        if 200 <= code < 300:
-            return True, f"Uploaded {filename} to off-site storage."
-        return False, f"Upload returned HTTP {code}."
-    except urllib.error.HTTPError as e:
-        return False, f"HTTP {e.code}: {e.reason}"
-    except Exception as e:  # noqa: BLE001
-        return False, f"{type(e).__name__}: {e}"

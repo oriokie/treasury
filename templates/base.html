@@ -273,7 +273,7 @@
           <a href="{% url 'profile_list' %}" class="{% if 'profile' in request.resolver_match.url_name %}active{% endif %}">Profiles &amp; rights</a>
           <a href="{% url 'controls' %}" class="{% if request.resolver_match.url_name == 'controls' %}active{% endif %}">Period locks &amp; controls</a>
           <a href="{% url 'module_settings' %}" id="navModules" class="{% if request.resolver_match.url_name == 'module_settings' %}active{% endif %}">Modules</a>
-          <a href="{% url 'settings' %}" id="navSettings" class="{% if request.resolver_match.url_name == 'settings' or request.resolver_match.url_name == 'allocation_priority' or request.resolver_match.url_name == 'envelope_columns' %}active{% endif %}">Settings &amp; setup</a>
+          <a href="{% url 'settings' %}" id="navSettings" class="{% if request.resolver_match.url_name == 'settings' or request.resolver_match.url_name == 'allocation_priority' or request.resolver_match.url_name == 'envelope_columns' or request.resolver_match.url_name == 'offsite_backups' %}active{% endif %}">Settings &amp; setup</a>
           <a href="/admin/">Django admin</a>
         </div>
       </details>

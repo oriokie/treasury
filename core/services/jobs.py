@@ -124,6 +124,10 @@ def run_pending(budget_seconds=50, sleep=time.sleep):
             continue
         touched += 1
         run_job(Job.objects.get(pk=job_id), deadline=deadline, sleep=sleep)
+    # last, because sending a large backup can outlast the time budget; the
+    # next minute's worker carries on with the queue meanwhile
+    from core.services import offsite
+    offsite.tick()
     return touched
 
 
