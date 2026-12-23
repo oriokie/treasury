@@ -57,6 +57,7 @@ def _in_memory(conn):
 
 def _point_default_at(target):
     conn = connections["default"]
+    install_guard(None, conn)
     if _same_database(conn.settings_dict, target):
         conn.settings_dict = target
         return
@@ -145,6 +146,35 @@ def _guard(execute, sql, params, many, context):
             "query. Run it inside tenants.context.use(church), or through "
             "'manage.py church <code> <command>'.")
     return execute(sql, params, many, context)
+
+
+class ChurchKeyedCache(dict):
+    """A dict whose keys also carry the active church's code, so a process-wide
+    memo keyed by database alias (every church is "default") never hands one
+    church's rows to another. With no church active the keys are unchanged."""
+
+    @staticmethod
+    def _k(key):
+        code = current_code()
+        return (key, "church", code) if code else key
+
+    def __getitem__(self, key):
+        return super().__getitem__(self._k(key))
+
+    def __setitem__(self, key, value):
+        super().__setitem__(self._k(key), value)
+
+    def __contains__(self, key):
+        return super().__contains__(self._k(key))
+
+    def get(self, key, default=None):
+        return super().get(self._k(key), default)
+
+    def setdefault(self, key, default=None):
+        return super().setdefault(self._k(key), default)
+
+    def pop(self, key, *default):
+        return super().pop(self._k(key), *default)
 
 
 def install_guard(sender, connection, **kwargs):
