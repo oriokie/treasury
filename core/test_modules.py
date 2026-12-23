@@ -615,3 +615,12 @@ class Phase1bAuditTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(job.status, Job.Status.QUEUED)
         self.assertEqual(job.params["next"], 0)
+
+    def test_designer_catalogue_and_insights_skip_an_off_module(self):
+        from core.intelligence.engine import INSIGHT_MODULE, intelligence_registry
+        tr, c = _user("t10", roles.TREASURER, su=True)
+        _set(budget=modules.OFF)
+        body = c.get(reverse("component_catalogue")).content.decode()
+        self.assertNotIn("/reports/r/budget_vs_actual_v2/", body)
+        keys = {m.key for m in intelligence_registry.all()}
+        self.assertTrue(set(INSIGHT_MODULE) <= keys)

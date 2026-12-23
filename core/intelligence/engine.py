@@ -225,6 +225,11 @@ class IntelligenceRegistry:
 
 intelligence_registry = IntelligenceRegistry()
 
+#: insight modules that belong to an optional app module (core.modules)
+INSIGHT_MODULE = {"budget_overrun": "budget",
+                  "outstanding_instruments": "payables",
+                  "loan_position": "loans"}
+
 
 # ===========================================================================
 # Engine
@@ -245,7 +250,11 @@ class IntelligenceEngine:
         cfg = config or self.config
         mods = modules if modules is not None else intelligence_registry.all()
         insights = []
+        from core.modules import is_on
         for module in mods:
+            # Settings -> Modules: no insight about a switched-off module
+            if not is_on(INSIGHT_MODULE.get(getattr(module, "key", ""), "core")):
+                continue
             before = list(ctx.metrics_used())
             produced = module.evaluate(ctx, cfg) or []
             after = ctx.metrics_used()
