@@ -147,7 +147,7 @@ class WelfareSchemeCycle(BusinessWorkflowTest):
         self._write_the_constitution()
         self._take_the_opening_gift()
 
-    def _capture_sms(self, to, message, cfg=None):
+    def _capture_sms(self, to, message, cfg=None, *, system=False):
         self.sent_messages.append((to, message))
         return None
 

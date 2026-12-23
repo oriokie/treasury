@@ -1,6 +1,6 @@
 {% if fund %}
 <div class="wf-row">
   <a class="btn btn-ghost btn-sm" href="{% url 'engine_report' 'fund_ledger_v2' %}?fund={{ fund.id }}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}">← Fund ledger</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'fund_thank_sms' fund.id %}">✉ Thank givers by SMS</a>
+  {% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'fund_thank_sms' fund.id %}">✉ Thank givers by SMS</a>{% endif %}
 </div>
 {% endif %}

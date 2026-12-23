@@ -25,6 +25,15 @@ class StyledFormMixin:
                 w.attrs.setdefault("aria-required", "true")
 
 
+def role_choices(current=None):
+    """The roles that can be granted: a role whose module is switched off
+    (Leader with Departmental leaders off, Member with the Member portal off)
+    is left out, unless the user already holds it, so editing their other
+    details does not force a role change."""
+    from core.modules import role_allowed
+    return [(r, r) for r in ALL_ROLES if r == current or role_allowed(r)]
+
+
 class NewUserForm(StyledFormMixin, UserCreationForm):
     first_name = forms.CharField(max_length=150, required=False)
     last_name = forms.CharField(max_length=150, required=False)
@@ -43,6 +52,7 @@ class NewUserForm(StyledFormMixin, UserCreationForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         from departments.models import Department
+        self.fields["role"].choices = role_choices()
         self.fields["led_departments"].queryset = Department.objects.filter(
             active=True).order_by("name")
         self._style()
@@ -84,8 +94,10 @@ class EditRoleForm(StyledFormMixin, forms.Form):
         widget=forms.SelectMultiple(attrs={"size": 8}),
         help_text="For a Department leader: the department(s) they may view.")
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, current_role=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["role"].choices = role_choices(
+            current_role or self.initial.get("role"))
         from departments.models import Department
         self.fields["led_departments"].queryset = Department.objects.filter(
             active=True).order_by("name")

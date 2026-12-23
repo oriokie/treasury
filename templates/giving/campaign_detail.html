@@ -119,15 +119,15 @@ ones behind" without saying who is behind is a blind press — and this is the
 action that costs money and cannot be recalled.{% endcomment %}
 <div class="card u-mb"><div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
   <span><b>Against target</b>
-    <span class="muted">— from <a class="link" href="{% url 'fund_budget' campaign.department_id %}">{{ campaign.department.name }}'s budget page</a>{% if behind %},
+    <span class="muted">— from {% if mod.budget %}<a class="link" href="{% url 'fund_budget' campaign.department_id %}">{{ campaign.department.name }}'s budget page</a>{% else %}{{ campaign.department.name }}'s budget{% endif %}{% if behind %},
       {{ behind|length }} group{{ behind|length|pluralize }} still short by
       {{ CURRENCY }} {{ behind_short|money:0 }}{% endif %}</span></span>
   <span class="btn-row">
-  {% if is_treasurer and met and met_reachable %}
+  {% if is_treasurer and met and met_reachable and mod.messaging %}
   <button type="button" class="btn btn-xs btn-ghost"
           onclick="var b=document.getElementById('smsMet');b.hidden=!b.hidden">
     Thank the {{ met|length }} group{{ met|length|pluralize }} that finished</button>{% endif %}
-  {% if is_treasurer and behind and behind_reachable %}
+  {% if is_treasurer and behind and behind_reachable and mod.messaging %}
   <button type="button" class="btn btn-xs btn-brass"
           onclick="var b=document.getElementById('smsBehind');b.hidden=!b.hidden">
     Remind the {{ behind|length }} group{{ behind|length|pluralize }} behind</button>{% endif %}
@@ -151,7 +151,7 @@ action that costs money and cannot be recalled.{% endcomment %}
     </tbody>
   </table>
 
-  {% if is_treasurer and behind %}
+  {% if is_treasurer and behind and mod.messaging %}
   <div id="smsBehind" hidden class="panel u-mt">
     {% if not sms_enabled %}
     <p class="muted" style="border-left:3px solid var(--amber);padding-left:.6rem">
@@ -176,7 +176,7 @@ action that costs money and cannot be recalled.{% endcomment %}
   target should hear about it — a church whose members only get a message from
   the treasurer when they are short is teaching them what a message from the
   treasurer means.{% endcomment %}
-  {% if is_treasurer and met %}
+  {% if is_treasurer and met and mod.messaging %}
   <div id="smsMet" hidden class="panel u-mt">
     {% if not sms_enabled %}
     <p class="muted" style="border-left:3px solid var(--amber);padding-left:.6rem">
@@ -212,7 +212,7 @@ action that costs money and cannot be recalled.{% endcomment %}
 </div></div>
 {% endif %}
 
-{% if is_treasurer and groups and total_reachable %}
+{% if is_treasurer and groups and total_reachable and mod.messaging %}
 {% comment %}Writing to the whole campaign in one press. Its own box above the
 groups, not a checkbox inside one: the count beside the button is the point,
 and a treasurer should see the size of what they are about to do before they
@@ -259,14 +259,14 @@ compose it rather than on the confirmation screen afterwards.{% endcomment %}
     <span class="muted">— {{ g.count }} member{{ g.count|pluralize }},
       {{ g.reachable }} with a phone{% if g.unreachable %},
       <span class="text-amber">{{ g.unreachable }} without</span>{% endif %}</span></span>
-  {% if is_treasurer and g.reachable %}
+  {% if is_treasurer and g.reachable and mod.messaging %}
   <button type="button" class="btn btn-xs btn-brass"
           onclick="document.getElementById('sms{{ forloop.counter }}').hidden=!document.getElementById('sms{{ forloop.counter }}').hidden">
     SMS this group</button>{% endif %}
 </div>
 <div class="bd u-pad-cell">
 
-  {% if is_treasurer %}
+  {% if is_treasurer and mod.messaging %}
   <div id="sms{{ forloop.counter }}" hidden class="panel u-mb">
     {% if not sms_enabled %}
     <p class="muted" style="border-left:3px solid var(--amber);padding-left:.6rem">

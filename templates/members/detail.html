@@ -46,7 +46,7 @@
     {% endif %}
   </div>
   <button type="button" class="btn btn-sm btn-ghost" onclick="navigator.clipboard.writeText(document.getElementById('memberCode').textContent);this.textContent='Copied'">Copy code</button>
-  {% if is_treasurer and member.phone %}
+  {% if is_treasurer and member.phone and mod.messaging %}
   <form method="post" action="{% url 'member_contrib_sms_one' member.pk %}" class="u-inline" onsubmit="return confirm('Text {{ member.name }} their contribution link?');">{% csrf_token %}
     <button class="btn btn-sm btn-ghost">✉ Text the link</button>
   </form>
@@ -157,7 +157,7 @@
   </tbody>
 </table></div></div>
 
-{% if member_payments %}
+{% if member_payments and mod.payables %}
 <div class="card u-mt"><div class="hd"><strong>Payments to this member</strong><span class="muted u-xs">reimbursements and claims paid by cheque or transfer</span></div>
 <table class="ledger compact"><thead><tr><th scope="col">Method / No.</th><th scope="col">For</th><th scope="col">Issued</th><th scope="col" class="num">Amount</th><th scope="col">Status</th></tr></thead><tbody>
   {% for p in member_payments %}<tr><td><a class="link" href="{% url 'payment_register' %}?q={{ p.instrument_number|default:p.payee|urlencode }}">{{ p.get_method_display }} {{ p.instrument_number|default:"—" }}</a></td>
@@ -167,7 +167,7 @@
 {% endif %}
 
 {% with member_pledges=member.pledges.all %}
-{% if member_pledges %}
+{% if member_pledges and mod.pledges %}
 <div class="card u-mt"><div class="hd"><strong>Pledges</strong><span class="muted"><a href="{% url 'pledge_member_statement' member.id %}">year-end statement →</a></span></div>
 <table class="ledger compact"><thead><tr><th scope="col">Campaign</th><th scope="col">Status</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Outstanding</th></tr></thead><tbody>
   {% for p in member_pledges %}{% if p.status != 'CANCELLED' %}<tr><td><a class="link" href="{% url 'pledge_detail' p.id %}">{{ p.campaign.name }}</a></td><td><span class="pill {% if p.status == 'FULFILLED' %}pill-green{% elif p.status == 'ACTIVE' %}pill-blue{% elif p.status == 'LAPSED' %}pill-red{% else %}pill-amber{% endif %}">{{ p.get_status_display }}</span></td><td class="num mono">{{ p.amount|floatformat:0 }}</td><td class="num mono">{{ p.paid|floatformat:0 }}</td><td class="num mono">{{ p.outstanding|floatformat:0 }}</td></tr>{% endif %}{% endfor %}

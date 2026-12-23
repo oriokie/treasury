@@ -379,7 +379,10 @@ class UserCloneView(TreasurerRequiredMixin, View):
             last_name=request.POST.get("last_name", "").strip(),
             email=request.POST.get("email", "").strip(),
             password=temp_password)
-        new_user.groups.set(source.groups.all())
+        # Settings -> Modules: a role whose module is off (Leader, Member) is
+        # not granted by copying either
+        from core.modules import role_allowed
+        new_user.groups.set([g for g in source.groups.all() if role_allowed(g.name)])
         for dept_id in source.led_departments.values_list("department_id", flat=True):
             from departments.models import DepartmentLeadership
             DepartmentLeadership.objects.get_or_create(user=new_user, department_id=dept_id)
@@ -439,7 +442,8 @@ class UserEditRoleView(TreasurerRequiredMixin, View):
                            role_form=self._default_role_form(user))
 
     def _post_role(self, request, user):
-        form = EditRoleForm(request.POST)
+        form = EditRoleForm(request.POST,
+                            current_role=next(iter(user_roles(user)), None))
         if form.is_valid():
             from core.roles import TREASURER
             if user == request.user:
@@ -579,13 +583,16 @@ from core import rights as R
 from .models import Profile
 
 
+from core.modules import report_group_on  # noqa: E402
+
+
 class ProfileListView(RightRequiredMixin, View):
     required_right = "manage_profiles"
     permission_message = "Managing profiles requires the 'Manage profiles & users' right."
 
     def get(self, request):
         profiles = list(Profile.objects.prefetch_related("users").all())
-        grouped = R.grouped_rights()
+        grouped = R.grouped_rights(visible=True)
         rows = []
         for p in profiles:
             held = set(p.rights or []) & set(R.RIGHT_KEYS)
@@ -625,7 +632,7 @@ class ProfileListView(RightRequiredMixin, View):
         report_matrix = [{
             "key": g.key, "title": g.title, "icon": g.icon,
             "cells": [col[i] for col in previews],
-        } for i, g in enumerate(RA.CHOOSABLE)]
+        } for i, g in enumerate(RA.CHOOSABLE) if report_group_on(g.key)]
         report_totals = [sum(cell["n"] for cell in col) for col in previews]
         n_roles = len(R.role_defaults())
         for row, col in zip(rows, previews[n_roles:]):
@@ -680,7 +687,7 @@ class ProfileEditView(RightRequiredMixin, View):
     def get(self, request, pk=None):
         from reports import report_access as RA
         profile = self._get(pk)
-        grouped = R.grouped_rights()
+        grouped = R.grouped_rights(visible=True)
         total_rights = sum(len(items) for _g, items in grouped)
         chosen = profile.report_groups if profile else None
         needs = RA.group_needs()
@@ -691,7 +698,7 @@ class ProfileEditView(RightRequiredMixin, View):
             "group": next(g for g in RA.CHOOSABLE if g.key == row["key"]),
             "checked": chosen is None or row["key"] in chosen,
             "needs": needs[row["key"]],
-        } for row in preview]
+        } for row in preview if report_group_on(row["key"])]
         return render(request, "accounts/profile_form.html", {
             "report_groups": report_groups,
             "reports_narrowed": chosen is not None,
@@ -712,7 +719,13 @@ class ProfileEditView(RightRequiredMixin, View):
         if not name:
             messages.error(request, "Give the profile a name.")
             return redirect(request.path)
-        chosen = [k for k in R.RIGHT_KEYS if request.POST.get(f"right_{k}")]
+        # Rights of a switched-off module are not on the form; keep the ones
+        # the profile holds so they work again when the module comes back.
+        shown = R.visible_rights_set()
+        kept = [k for k in (profile.rights if profile else [])
+                if k in R.RIGHT_KEYS and k not in shown]
+        chosen = [k for k in R.RIGHT_KEYS
+                  if k in shown and request.POST.get(f"right_{k}")] + kept
         if profile is None:
             profile = Profile(name=name)
         elif profile.is_system and profile.name != name:
@@ -723,8 +736,14 @@ class ProfileEditView(RightRequiredMixin, View):
         profile.rights = chosen
         if request.POST.get("report_access") == "some":
             from reports.report_access import CHOOSABLE_KEYS
-            profile.report_groups = [k for k in CHOOSABLE_KEYS
-                                     if request.POST.get(f"report_group_{k}")]
+            before = profile.report_groups
+            profile.report_groups = [
+                k for k in CHOOSABLE_KEYS
+                if (request.POST.get(f"report_group_{k}")
+                    if report_group_on(k)
+                    # a switched-off module's group is not on the form: keep
+                    # what the profile had (all groups when it was unnarrowed)
+                    else (before is None or k in before))]
         else:
             profile.report_groups = None
         try:

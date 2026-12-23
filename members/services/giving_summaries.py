@@ -142,7 +142,7 @@ def plan(start, end, label, channel, cfg=None):
         "rows": rows, "skipped": skipped,
         "sms_count": sms_count, "email_count": email_count, "sms_parts": parts,
         "sms_price": price, "sms_cost": price * parts,
-        "sms_ready": _sms_really_configured(), "email_ready": email_svc.is_configured(cfg),
+        "sms_ready": _sms_really_configured() and cfg.sms_active, "email_ready": email_svc.is_configured(cfg),
     }
 
 

@@ -5,7 +5,7 @@
 <div class="sub">Every report — code-defined and designed — in one place. {{ definition_count }} designed, {{ schedule_count }} active schedules, {{ snapshot_count }} snapshots.</div></div>
 <div class="btn-row no-print">
   <a class="btn btn-ghost btn-sm" href="{% url 'adoption_dashboard' %}">Adoption dashboard</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>
+  {% if mod.designer %}<a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>{% endif %}
   <a class="btn btn-ghost btn-sm" href="{% url 'schedule_list' %}">Schedules</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'snapshot_history' %}">Snapshots</a>
 </div></div>

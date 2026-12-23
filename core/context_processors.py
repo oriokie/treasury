@@ -18,7 +18,7 @@ def site_context(request):
         "REPORT_FOOTER_NOTE": cfg.report_footer_note,
         "cfg": cfg,
         "show_mpesa_ref": cfg.show_mpesa_ref,
-        "sms_enabled": cfg.sms_enabled,
+        "sms_enabled": cfg.sms_active,
         "enable_dev_groups": cfg.enable_dev_groups,
         "is_treasurer": roles.is_treasurer(user) if user else False,
         "can_enter_data": roles.can_enter_data(user) if user else False,

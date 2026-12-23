@@ -311,6 +311,7 @@ class ComponentCatalogueView(ReportAccessMixin, TemplateView):
         ctx = super().get_context_data(**kwargs)
         ctx["by_category"] = component_registry.by_category()
         ctx["component_count"] = len(component_registry._factories)
-        ctx["reports"] = registry.all()
+        from core.modules import report_allowed
+        ctx["reports"] = [r for r in registry.all() if report_allowed(r)]
         ctx["formats"] = [(r.fmt, r.label) for r in renderer_registry.all()]
         return ctx

@@ -80,6 +80,13 @@ def notify(kind, message, link="", recipients=None, email=None, audience=None,
     written: a notice is never shown to everyone. Never raises into the caller.
     """
     try:
+        from core.modules import path_is_on
+        if link and str(link).startswith("/") and not path_is_on(str(link)):
+            # about a switched-off module (Settings -> Modules): nobody can
+            # open it, so neither the bell nor an email should raise it
+            log.info("notification %s skipped, its module is off: %s",
+                     kind, message[:80])
+            return
         if recipients is not None:
             users = [u for u in recipients if u is not None]
         else:
@@ -119,10 +126,10 @@ def tell_user(user, message, link="", phone="", kind="REQUEST"):
     try:
         from core.models import TelegramSession
         cfg = SiteConfig.get()
-        if cfg.sms_enabled and phone:
+        if cfg.sms_active and phone:
             from core.services.sms import send_sms
             send_sms(phone, f"{cfg.church_name}: {message}"[:300], cfg)
-        if getattr(cfg, "telegram_enabled", False):
+        if cfg.telegram_active:
             chats = list(TelegramSession.objects.filter(user=user)
                          .values_list("chat_id", flat=True))
             if chats:
@@ -157,10 +164,10 @@ def alert_admins_error(summary, detail=""):
         phone = (cfg.error_alert_phone or "").strip()
         if phone and cfg.sms_enabled:
             from core.services.sms import send_sms
-            send_sms(phone, msg, cfg)
+            send_sms(phone, msg, cfg, system=True)
         if phone and cfg.whatsapp_enabled:
             from core.services.whatsapp import send_whatsapp
-            send_whatsapp(phone, msg, cfg)
+            send_whatsapp(phone, msg, cfg, system=True)
     except Exception:
         pass
 
@@ -168,4 +175,15 @@ def alert_admins_error(summary, detail=""):
 def unread_count(user):
     if not getattr(user, "is_authenticated", False):
         return 0
-    return visible_to(user).filter(read=False).count()
+    qs = visible_to(user).filter(read=False)
+    from core.modules import off_modules
+    if not off_modules():
+        return qs.count()
+    return len(hide_off_modules(qs.only("id", "link")))
+
+
+def hide_off_modules(notifications):
+    """Notifications without those about a switched-off module (their link
+    opens one of its pages). They are kept, and show again when it is back."""
+    from core.modules import links_on
+    return links_on(list(notifications), key="link")

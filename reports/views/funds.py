@@ -78,8 +78,8 @@ class FundThankSmsView(ReportAccessMixin, TemplateView):
             "total": sum((t for _, t in recips), Decimal(0)),
             "template": self.DEFAULT_TEMPLATE,
             "church": SiteConfig.get().church_name or "",
-            "can_send": is_treasurer(self.request.user) and SiteConfig.get().sms_enabled,
-            "sms_enabled": SiteConfig.get().sms_enabled,
+            "can_send": is_treasurer(self.request.user) and SiteConfig.get().sms_active,
+            "sms_enabled": SiteConfig.get().sms_active,
         })
         return ctx
 

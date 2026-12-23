@@ -192,7 +192,7 @@ class ContributionLinkSmsView(TreasurerRequiredMixin, View):
         return render(request, self.template_name, {
             "recipients": recips,
             "recipient_count": self._recipients().count(),
-            "sms_enabled": cfg.sms_enabled,
+            "sms_enabled": cfg.sms_active,
             "links_enabled": cfg.contrib_links_enabled,
             "preview": render_sms(sample, request, cfg) if sample else "",
             "template": (cfg.contrib_sms_template or "").strip(),
@@ -200,7 +200,7 @@ class ContributionLinkSmsView(TreasurerRequiredMixin, View):
 
     def post(self, request):
         cfg = SiteConfig.get()
-        if not cfg.sms_enabled:
+        if not cfg.sms_active:
             messages.error(request, "SMS is switched off. Turn it on under Settings → SMS.")
             return redirect("member_contrib_sms")
         sent = failed = 0
@@ -229,7 +229,7 @@ class ContributionLinkSmsOneView(TreasurerRequiredMixin, View):
         if not phone:
             messages.error(request, f"{member.name} has no phone number on file.")
             return redirect("member_detail", pk=pk)
-        if not cfg.sms_enabled:
+        if not cfg.sms_active:
             messages.error(request, "SMS is switched off. Turn it on under Settings → SMS.")
             return redirect("member_detail", pk=pk)
         log = send_sms(phone, render_sms(member, request, cfg), cfg)

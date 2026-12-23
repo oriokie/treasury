@@ -61,7 +61,7 @@
     <span class="ic">📌</span><span class="t">Awaiting receipts{% if missing_receipts_count %} <span class="pill pill-amber">{{ missing_receipts_count }}</span>{% endif %}</span>
     <span class="s">{% if missing_receipts_count %}{{ CURRENCY }} {{ missing_receipts_value|money:0 }} without a document{% else %}All expenses documented ✓{% endif %}</span></a>
   {% endif %}
-  {% if pledge_summary %}
+  {% if pledge_summary and mod.pledges %}
   <a class="ld-link" href="{% url 'leader_pledges' dept.id %}">
     <span class="ic">🤝</span><span class="t">Pledges</span>
     <span class="s">{{ pledge_summary.count }} pledge{{ pledge_summary.count|pluralize }} · {{ pledge_summary.pct }}% fulfilled</span></a>
@@ -85,7 +85,7 @@
     {% if budget.over %}<p class="help text-danger u-mt-sm">Over budget for the year.</p>
     {% else %}<p class="help u-mt-sm">{{ budget.pct }}% of the annual budget used.</p>{% endif %}
   </div></div>
-  {% elif pledge_summary %}
+  {% elif pledge_summary and mod.pledges %}
   <div class="card"><div class="hd">Pledge fulfilment</div><div class="bd">
     <div class="kv u-mb-xs"><span>Paid</span><span class="mono">{{ pledge_summary.paid|money:0 }}</span></div>
     <div class="progress" style="height:14px"><span style="width:{{ pledge_summary.pct }}%"></span></div>

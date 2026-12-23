@@ -52,7 +52,7 @@ document.addEventListener("click", function(e){
     <div class="rpt-actions no-print"><span class="pill pill-amber">Unsaved preview — exports and filters work after you save</span></div>
     {% else %}
     <div class="rpt-actions no-print">
-      <a class="btn btn-sm" href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}">✨ Ask AI</a>
+      {% if mod.assistant %}<a class="btn btn-sm" href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}">✨ Ask AI</a>{% endif %}
       <span class="export-seg">
         {% if can.export_reports %}<span class="seg-lbl">Export</span>
         <a href="?{{ querystring }}&export=csv" title="Download as CSV">CSV</a>
@@ -133,7 +133,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
     {% if s.title %}
     <div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem">
       <h3>{{ s.title }}</h3>
-      {% if not preview_mode %}<a class="ask-ai-link no-print" title="Ask the AI about this section"
+      {% if not preview_mode and mod.assistant %}<a class="ask-ai-link no-print" title="Ask the AI about this section"
          href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}&element={{ s.title|urlencode }}">✨ Ask AI</a>{% endif %}
     </div>
     {% endif %}

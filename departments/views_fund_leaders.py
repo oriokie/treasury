@@ -28,7 +28,7 @@ class FundLeaderListView(TreasurerRequiredMixin, ListView):
         cfg = SiteConfig.get()
         start, end = svc.default_period()
         ctx.update({
-            "sms_enabled": cfg.sms_enabled,
+            "sms_enabled": cfg.sms_active,
             "email_enabled": bool(cfg.email_enabled and cfg.email_host
                                   and cfg.email_from),
             "default_start": start.isoformat(),
@@ -163,7 +163,7 @@ class FundLeaderSendView(TreasurerRequiredMixin, View):
             "form": form,
             "channel": channel,
             "leaders": leaders,
-            "sms_enabled": cfg.sms_enabled,
+            "sms_enabled": cfg.sms_active,
             "email_enabled": bool(cfg.email_enabled and cfg.email_host
                                   and cfg.email_from),
         })

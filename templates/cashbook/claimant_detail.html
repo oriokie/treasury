@@ -8,7 +8,7 @@
         {% if claimant.merged_into %}<span class="pill">Merged</span>{% elif not claimant.active %}<span class="pill">Inactive</span>{% endif %}</h1>
       <div class="desc">{{ claimant.get_kind_display }}
         {% if claimant.member %} · Member: <a class="link" href="{% url 'member_detail' claimant.member.pk %}">{{ claimant.member.name }}</a>{% endif %}
-        {% if claimant.vendor %} · Supplier: <a class="link" href="{% url 'vendor_detail' claimant.vendor.pk %}">{{ claimant.vendor.name }}</a>{% endif %}
+        {% if claimant.vendor %} · Supplier: {% if mod.payables %}<a class="link" href="{% url 'vendor_detail' claimant.vendor.pk %}">{{ claimant.vendor.name }}</a>{% else %}{{ claimant.vendor.name }}{% endif %}{% endif %}
         {% if claimant.phone %} · {{ claimant.phone|phone_for:request.user }}{% endif %}</div></div>
     <div class="rpt-actions no-print">
       <a class="btn btn-ghost btn-sm" href="?export=csv{% if start %}&start={{ start|date:'Y-m-d' }}{% endif %}{% if end %}&end={{ end|date:'Y-m-d' }}{% endif %}" id="claimantCsv">Download CSV</a>
@@ -112,9 +112,10 @@
     <div class="form-row"><label for="linkMember">Member</label>
       <input type="hidden" name="member" id="linkMemberId" value="{{ claimant.member_id|default:'' }}">
       <input class="field link-ac" id="linkMember" data-url="{% url 'member_search' %}" data-target="linkMemberId" value="{{ claimant.member.name|default:'' }}" placeholder="Type to find a member; clear to unlink" autocomplete="off"></div>
-    <div class="form-row"><label for="linkVendor">Supplier</label>
+    {% if mod_writable.payables %}<div class="form-row"><label for="linkVendor">Supplier</label>
       <input type="hidden" name="vendor" id="linkVendorId" value="{{ claimant.vendor_id|default:'' }}">
       <input class="field link-ac" id="linkVendor" data-url="{% url 'vendor_lookup' %}" data-target="linkVendorId" value="{{ claimant.vendor.name|default:'' }}" placeholder="Type to find a supplier; clear to unlink" autocomplete="off"></div>
+    {% else %}{# Payables is not on: keep the supplier link as it is #}<input type="hidden" name="vendor" value="{{ claimant.vendor_id|default:'' }}">{% endif %}
     <div class="form-row"><label for="editPhone">Phone</label><input class="field" id="editPhone" name="phone" value="{{ claimant.phone }}" maxlength="20"></div>
     <div class="form-row"><label for="editNote">Note</label><input class="field" id="editNote" name="note" value="{{ claimant.note }}" maxlength="200"></div>
     <div class="form-row"><label><input type="checkbox" name="active" {% if claimant.active %}checked{% endif %}> Active (offered when typing a claimant)</label></div>

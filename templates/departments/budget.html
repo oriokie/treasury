@@ -15,7 +15,7 @@
   <a class="btn btn-sm btn-ghost" href="{% report_url 'report_budget_board' year=year %}">📋 Board summary</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'budget_template_download' %}?year={{ year }}">⤓ Download template</a>
   <a class="btn btn-sm btn-ghost" href="{% url 'bulk_fund_import' %}">⬆ Bulk import</a>
-  <a class="btn btn-sm btn-ghost" id="budgetProposalsLink" href="{% url 'budget_proposal_list' %}">📝 Leader proposals</a></form></div>
+  {% if mod.leaders %}<a class="btn btn-sm btn-ghost" id="budgetProposalsLink" href="{% url 'budget_proposal_list' %}">📝 Leader proposals</a>{% endif %}</form></div>
 
 <div class="info-panel">
   <strong>B/F 1 Jan</strong> is what each fund brings into {{ year }}: last year's closing balance, worked out from

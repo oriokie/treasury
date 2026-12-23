@@ -43,6 +43,9 @@ def _money(v):
 def send_message(chat_id, text, cfg=None):
     """Send a message via the Telegram Bot API. Returns (ok, error)."""
     cfg = cfg or _cfg()
+    from core.modules import messaging_on
+    if not messaging_on(cfg):
+        return False, "Messaging is switched off (Settings -> Modules)."
     token = cfg.telegram_bot_token
     if not token:
         return False, "No bot token configured."
@@ -62,6 +65,9 @@ def send_document(chat_id, filename, content, caption="", cfg=None):
     urlencoded form sendMessage uses, so this builds the body by hand rather
     than pulling in a dependency for one endpoint."""
     cfg = cfg or _cfg()
+    from core.modules import messaging_on
+    if not messaging_on(cfg):
+        return False, "Messaging is switched off (Settings -> Modules)."
     token = cfg.telegram_bot_token
     if not token:
         return False, "No bot token configured."
@@ -776,7 +782,7 @@ def handle_update(update):
     if chat_id is None or not text:
         return []
     cfg = _cfg()
-    if not cfg.telegram_enabled:
+    if not cfg.telegram_active:
         return [{"chat_id": chat_id, "text": "The treasury bot is currently switched off."}]
 
     session = _session(chat_id)
@@ -836,6 +842,13 @@ def handle_update(update):
         return [{"chat_id": chat_id, "text": _do_trust()}]
     if low in ("/pending", "/receipt", "/receipts"):
         return [_do_pending(chat_id)]
+    if low.startswith(("/member", "/case", "/benevolent", "/ben", "/scheme",
+                       "/arrears")):
+        from core.modules import is_on
+        if not is_on("benevolent"):
+            return [{"chat_id": chat_id, "text": (
+                "The Benevolent module is switched off for this church "
+                "(Settings → Modules).")}]
     if low.startswith("/member"):
         return [{"chat_id": chat_id, "text": _do_member(text[7:].strip())}]
     if low.startswith("/case"):

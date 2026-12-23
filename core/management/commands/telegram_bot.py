@@ -28,7 +28,7 @@ class Command(BaseCommand):
     def handle(self, *args, **opts):
         cfg = SiteConfig.get()
         token = cfg.telegram_bot_token
-        if not cfg.telegram_enabled or not token:
+        if not cfg.telegram_active or not token:
             self.stderr.write("Telegram is disabled or no bot token is set (Settings → Telegram).")
             return
         self.stdout.write(self.style.SUCCESS("Telegram bot polling… (Ctrl-C to stop)"))

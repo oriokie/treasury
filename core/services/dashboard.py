@@ -127,7 +127,8 @@ def cards(start=None, end=None):
         cards.append({"label": "Payables & accruals", "value": commitments,
                       "money": True, "sub": "owed but unpaid", "tone": "warn",
                       "link": reverse("accruals")})
-    return cards
+    from core.modules import unlink_off
+    return unlink_off(cards)
 
 
 def _monthly_series(qs, date_field="date", months=12, end=None):

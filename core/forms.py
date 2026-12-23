@@ -91,8 +91,12 @@ class UserPreferenceForm(StyledFormMixin, forms.ModelForm):
         from core.models import UserPreference
         super().__init__(*args, **kwargs)
         self._style()
+        from core.modules import is_on, module_for_url_name
+        current = self.instance.landing_page or "dashboard"
         self.fields["landing_page"] = forms.ChoiceField(
-            choices=UserPreference.LANDING_CHOICES, required=False,
+            choices=[(k, label) for k, label in UserPreference.LANDING_CHOICES
+                     if k == current or is_on(module_for_url_name(k))],
+            required=False,
             initial=self.instance.landing_page or "dashboard")
         self.fields["landing_page"].widget.attrs.update({"class": "field field--select"})
         self.fields["accent_custom"].widget = forms.TextInput(

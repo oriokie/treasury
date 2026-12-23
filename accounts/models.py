@@ -191,7 +191,7 @@ class TwoFactor(models.Model):
         try:
             if self.method == self.Method.SMS:
                 from core.services.sms import send_sms
-                log = send_sms(self.phone, body)
+                log = send_sms(self.phone, body, system=True)
                 ok = str(getattr(log, "status", "")).upper() in (
                     "SENT", "OK", "QUEUED", "SUCCESS")
                 return ok, (self.destination_masked if ok else "couldn't send the SMS")

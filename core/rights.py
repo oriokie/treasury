@@ -179,10 +179,19 @@ RIGHT_CONTROLS = {
 }
 
 
-def grouped_rights():
-    """[(group, [(key, label), ...]), ...] preserving catalogue order."""
+def grouped_rights(visible=False):
+    """[(group, [(key, label), ...]), ...] preserving catalogue order.
+
+    ``visible``: leave out rights owned by switched-off modules (Settings ->
+    Modules), for the screens that grant rights. They stay on profiles."""
+    shown = None
+    if visible:
+        from core.modules import visible_rights
+        shown = visible_rights(RIGHT_KEYS)
     out, seen = [], {}
     for key, label, group in RIGHTS:
+        if shown is not None and key not in shown:
+            continue
         if group not in seen:
             seen[group] = []
             out.append((group, seen[group]))
@@ -243,6 +252,12 @@ def _bump_profiles_generation(**kwargs):
     """Any change to a profile or its holders invalidates every rights memo."""
     global _PROFILES_GENERATION
     _PROFILES_GENERATION += 1
+
+
+def visible_rights_set():
+    """Every right key not owned by a switched-off module."""
+    from core.modules import visible_rights
+    return visible_rights(RIGHT_KEYS)
 
 
 def memo_stamp():

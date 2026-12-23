@@ -37,12 +37,25 @@ def _format(template, **ctx):
     return out
 
 
-def send_sms(to, message, cfg=None):
-    """Send one SMS. Returns the SmsLog row. Never raises."""
+def send_sms(to, message, cfg=None, *, system=False):
+    """Send one SMS. Returns the SmsLog row. Never raises.
+
+    ``system`` marks a message the church cannot do without whatever modules
+    it uses: sign-in and verification codes, password resets and error alerts
+    to the administrator. Every other text needs the Messaging module on
+    (Settings -> Modules) and is logged as disabled while it is not."""
     cfg = cfg or SiteConfig.get()
     phone = normalize_phone(to) or (to or "")
     log = SmsLog(to=phone, message=message)
 
+    if not system:
+        from core.modules import messaging_on
+        if not messaging_on(cfg):
+            log.status = SmsLog.Status.DISABLED
+            log.response = ("Messaging is switched off or read-only "
+                            "(Settings -> Modules).")
+            log.save()
+            return log
     if not cfg.sms_enabled:
         log.status = SmsLog.Status.DISABLED
         log.response = "SMS is disabled in settings."
@@ -201,7 +214,7 @@ def send_receipt_sms(envelope, cfg=None):
     off, all envelope entries, or bank receipts only — and only if the member
     has a phone number."""
     cfg = cfg or SiteConfig.get()
-    if not cfg.sms_enabled:
+    if not cfg.sms_active:
         return None
     scope = cfg.sms_receipt_scope
     if scope == SiteConfig.SmsReceiptScope.OFF:

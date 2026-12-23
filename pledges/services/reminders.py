@@ -237,7 +237,7 @@ def maybe_send_submit_thanks(pledge_id):
         cfg = SiteConfig.get()
         if not getattr(cfg, "pledge_send_submit_thanks", True):
             return None
-        if not cfg.sms_enabled:
+        if not cfg.sms_active:
             return None
         pledge = (Pledge.objects
                   .select_related("member", "campaign", "item")
@@ -262,7 +262,7 @@ def maybe_send_fulfilled_thanks(pledge_id):
         cfg = SiteConfig.get()
         if not getattr(cfg, "pledge_send_fulfilled_thanks", True):
             return None
-        if not cfg.sms_enabled:
+        if not cfg.sms_active:
             return None
         pledge = (Pledge.objects.select_related("member", "campaign")
                   .filter(pk=pledge_id).first())

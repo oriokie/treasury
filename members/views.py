@@ -782,7 +782,7 @@ class MemberSmsView(TreasurerRequiredMixin, View):
             "recipient_count": recips.count(),
             "template": self.DEFAULT_TEMPLATES.get(crit, "Dear {name}, greetings from {church}. "),
             "church": cfg.church_name or "",
-            "sms_enabled": cfg.sms_enabled,
+            "sms_enabled": cfg.sms_active,
         })
 
     def post(self, request):

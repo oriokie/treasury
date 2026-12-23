@@ -8,10 +8,11 @@ from core.models import SiteConfig
 from core.services.net import post_json
 
 
-def send_whatsapp(to, message, cfg=None):
-    """Send a WhatsApp message. Returns (ok, detail). Never raises."""
+def send_whatsapp(to, message, cfg=None, *, system=False):
+    """Send a WhatsApp message. Returns (ok, detail). Never raises.
+    ``system``: an administrator error alert, sent whatever the modules."""
     cfg = cfg or SiteConfig.get()
-    if not cfg.whatsapp_enabled:
+    if not (cfg.whatsapp_enabled if system else cfg.whatsapp_active):
         return False, "WhatsApp delivery is disabled in settings."
     if not (cfg.whatsapp_api_key and cfg.whatsapp_api_url and to):
         return False, "WhatsApp is not fully configured."

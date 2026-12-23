@@ -111,7 +111,8 @@ class SelfPasswordResetRequestView(View):
         code_obj, raw_code = PasswordResetCode.issue(user, request=request)
         send_sms(user.profile.phone,
                  f"Your password reset code is {raw_code}. It expires in "
-                 f"10 minutes. If you didn't request this, ignore this message.")
+                 f"10 minutes. If you didn't request this, ignore this message.",
+                 system=True)
         request.session[PENDING_RESET_USER] = user.pk
         # A new code is a clean slate: the row's own counter starts at zero, so
         # the session's has to as well or a user who asked for a second code

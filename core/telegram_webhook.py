@@ -58,6 +58,10 @@ class TelegramWebhookView(View):
             return JsonResponse({"ok": False, "error": "disabled"}, status=403)
         if not self._token_ok(token, cfg.telegram_bot_token):
             return JsonResponse({"ok": False, "error": "bad token"}, status=403)
+        if not cfg.telegram_active:
+            # the Messaging module is off or read-only: take the update (so
+            # Telegram does not retry it for days) and do nothing with it
+            return JsonResponse({"ok": True, "ignored": "messaging is off"})
         try:
             update = json.loads(request.body.decode() or "{}")
         except (ValueError, UnicodeDecodeError):

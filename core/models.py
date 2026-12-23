@@ -740,6 +740,24 @@ class SiteConfig(models.Model):
     def __str__(self):
         return "Site configuration"
 
+    # --- channels as they actually work: switched on here AND the Messaging
+    # module on (core.modules). Read these, not the raw *_enabled flags,
+    # anywhere a message to a member or user would be sent or offered.
+    @property
+    def sms_active(self):
+        from core.modules import messaging_on
+        return bool(self.sms_enabled) and messaging_on(self)
+
+    @property
+    def whatsapp_active(self):
+        from core.modules import messaging_on
+        return bool(self.whatsapp_enabled) and messaging_on(self)
+
+    @property
+    def telegram_active(self):
+        from core.modules import messaging_on
+        return bool(self.telegram_enabled) and messaging_on(self)
+
     def save(self, *args, **kwargs):
         self.pk = 1  # enforce singleton
         super().save(*args, **kwargs)

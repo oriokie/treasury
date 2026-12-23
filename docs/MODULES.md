@@ -21,6 +21,7 @@ on restores it exactly as it was.
 | Benevolent | — | all benevolent rights |
 | Member portal | Benevolent | — (Member role) |
 | Report designer | — | — |
+| Messaging | — | — (SMS, WhatsApp and the Telegram bot) |
 | Assistant | — | — |
 
 The registry, with each module's URL prefixes, URL names, rights and report
@@ -62,10 +63,42 @@ Every named URL's module is recorded in `core/module_urls.txt`.
 
 and commit the diff, so each new page gets a deliberate module.
 
-## Not yet covered (phase 1b)
+## The edges (phase 1b)
 
-Dashboard widgets, the “+ New” menu, buttons and links inside core pages that
-point into a switched-off module (for example the supplier lookup on the
-claimant page), hiding rights in the profile editor, Leader and Member role
-grants, notifications and inbox items, a Messaging module, and the assistant's
-data.
+With a module off, nothing that is still open points into it:
+
+- **Links and buttons.** Core pages that offer a module's actions wrap them in
+  `{% if mod.<key> %}` (seen) or `{% if mod_writable.<key> %}` (an action).
+  `core.test_modules_links` crawls the demo data with every module off and
+  fails on any link, form, or HTMX call that would land on a switched-off page.
+  `MODULE_CRAWL=1` adds a slower sweep with each module off on its own.
+- **Settings.** The Pledges, Assets, SMS, Telegram and Assistant tabs hide.
+  Their fields stay in the form, hidden, so saving settings keeps them.
+- **Dashboards.** "Needs attention" rows into an off module go; a figure stays
+  but loses its link (the books are the books). A landing page in an off
+  module falls back to the dashboard.
+- **Rights and roles.** The profile editor and profile list hide the module's
+  rights and report groups. Saving a profile keeps the hidden ones, so they
+  work again when the module returns. Leader and Member cannot be granted
+  while Departmental leaders or the Member portal is off (someone who holds
+  the role keeps it). A leader or member whose module is off sees a short
+  notice in the sidebar, and their pages say the module is switched off.
+- **Notifications and inbox.** A notification whose link opens an off module
+  is not raised, and older ones are hidden (not marked read) until it is back.
+  Inbox queues of an off module are left out.
+- **Messaging.** Off or read-only stops every SMS, WhatsApp message and
+  Telegram reply (`SiteConfig.sms_active`, `whatsapp_active`,
+  `telegram_active`). Sign-in and verification codes, password resets and
+  error alerts to the administrator are always sent (`send_sms(..., system=True)`).
+  The Telegram webhook still answers 200, so Telegram does not retry.
+  A campaign SMS run that is under way pauses where it is and carries on when
+  Messaging is back, instead of counting every remaining text as failed.
+  Email is Core.
+- **Assistant.** It is not given the data of Payables, Fixed assets or Pledges
+  while they are off, refuses questions about Budget or Fixed assets, drops
+  their suggested questions, and never links into an off module.
+- **Django admin.** Related-field buttons ("add another", "change") and
+  raw-id lookups into an off module's tables disappear.
+
+The `manage_channels` right stays in Core: it opens the whole Settings page,
+not only messaging.

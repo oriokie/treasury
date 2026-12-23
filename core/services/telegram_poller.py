@@ -26,7 +26,7 @@ def _poll_loop():
     while True:
         try:
             cfg = SiteConfig.get()
-            if not (cfg.telegram_enabled and cfg.telegram_run_in_app):
+            if not (cfg.telegram_active and cfg.telegram_run_in_app):
                 time.sleep(10)
                 continue
             token = (cfg.telegram_bot_token or "").strip()
