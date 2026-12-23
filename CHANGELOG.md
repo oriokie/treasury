@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.61
+
+Automated patch release covering: Modules: fixes from the phase 1a re-audit and review; Modules: switch whole parts of the app on, read-only or off (SaaS phase 1a).
+
 ## 3.56.60
 
 Automated patch release covering: Bank reconciliation: carry refunds across a month end; Keep the dashboard's Expense import; Take refunds off spending in every report; Guard locked refund months and keep matched refunds out of the Sabbath reconciliation; Refunds: a register, bank-credit matching, editing, and fixes to how they post.
