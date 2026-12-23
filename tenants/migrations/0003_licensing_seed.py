@@ -5,9 +5,12 @@ Prices are not decided yet, so they start at 0 and are edited with
 ``manage.py licence plan``."""
 from django.db import migrations
 
-STARTER = ["portal", "messaging"]
+# The Member portal needs Benevolent (its logins are scheme members), so it
+# comes with Complete, next to Benevolent.
+STARTER = ["messaging"]
 STANDARD = STARTER + ["budget", "leaders", "pledges", "payables"]
-COMPLETE = STANDARD + ["loans", "assets", "benevolent", "designer", "assistant"]
+COMPLETE = STANDARD + ["loans", "assets", "benevolent", "portal", "designer",
+                       "assistant"]
 
 PLANS = [
     ("starter", "Starter", STARTER, False, 1),
