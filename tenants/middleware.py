@@ -17,6 +17,12 @@ class ChurchMiddleware:
         if not context.multi_church():
             request.church = None
             return self.get_response(request)
+        if is_platform_host(request):
+            # the platform's own address (billing callbacks, the console):
+            # no church, and none of the church middleware below
+            from tenants import platform
+            request.church = None
+            return platform.handle(request)
         church = lookup.church_for_host(request.get_host())
         if church is None and request.path == "/healthz/":
             # uptime monitors and the install scripts probe the server's own
@@ -39,6 +45,15 @@ class ChurchMiddleware:
             response.streaming_content = _in_church(church,
                                                     response.streaming_content)
         return response
+
+
+def is_platform_host(request):
+    from django.conf import settings
+    hosts = getattr(settings, "TREASURY_PLATFORM_HOSTS", ()) or ()
+    if not hosts:
+        return False
+    from tenants.models import normalise_host
+    return normalise_host(request.get_host()) in {normalise_host(h) for h in hosts}
 
 
 def _platform_health():
@@ -85,7 +100,8 @@ class LicenceMiddleware:
         "self_reset_email_confirm", "twofactor_setup", "twofactor_verify",
         "twofactor_disable", "twofactor_recovery_regen", "backup_database",
         "data_export", "offsite_backups", "offsite_status", "offsite_google",
-        "licence_billing", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
+        "licence_billing", "billing_invoice_pdf", "billing_pay_now",
+        "billing_credit_note_pdf", "billing_receipt_pdf", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
     }
     OPEN_PREFIXES = ("/static/", "/healthz/", "/accounts/forgot-password/",
                      "/accounts/2fa/")

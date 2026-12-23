@@ -1,0 +1,153 @@
+"""The daily billing run: raise renewal invoices before licences end, and
+chase them on the schedule in the billing settings.
+
+Each reminder is logged once per licence end date, day, channel and
+recipient, so a re-run or a missed day never sends one twice. When a day is
+missed, the latest reminder due is sent, not every one before it. Nothing
+goes to a training copy, a church whose reminders are paused, or a licence
+with no end date.
+"""
+import datetime as dt
+import logging
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from billing.models import BillingSettings, ChurchBilling, Invoice, ReminderLog
+from billing.services import invoices as inv_service
+from billing.services import notify
+from tenants import licensing
+from tenants.models import Church, Licence
+
+logger = logging.getLogger(__name__)
+
+
+def _d(day):
+    return day.strftime("%-d %b %Y")
+
+
+def message(info, day, invoice, settings, church=None):
+    """(subject, text, to every office user?) for a reminder ``day`` days from
+    the licence end date."""
+    end = info.end
+    ms = info.milestones()
+    pay = ""
+    if invoice is not None and invoice.balance > 0:
+        pay = (f" Invoice {invoice.number} for {invoice.currency} {invoice.balance:,.2f}"
+               f" is due.")
+        if settings.mpesa_shortcode:
+            pay += (f" Pay by M-Pesa Pay Bill {settings.mpesa_shortcode}, account "
+                    f"{invoice.payment_reference}.")
+    if day < 0:
+        n = -day
+        return (f"Treasury licence ends on {_d(end)}",
+                f"Your Treasury licence ends on {_d(end)}, in {n} day{'s' if n != 1 else ''}."
+                + pay, False)
+    if day == 0:
+        return (f"Treasury licence ends today",
+                f"Your Treasury licence ends today, {_d(end)}. Everything keeps working "
+                f"until {_d(ms['grace_ends'])}, then Treasury becomes read-only until it "
+                f"is renewed." + pay, True)
+    state = info.state(end + dt.timedelta(days=day))
+    if state == licensing.GRACE:
+        return (f"Treasury becomes read-only on {_d(ms['grace_ends'] + dt.timedelta(days=1))}",
+                f"Your Treasury licence ended on {_d(end)}. On "
+                f"{_d(ms['grace_ends'] + dt.timedelta(days=1))} Treasury becomes read-only: "
+                f"you can still see everything, but not add or change anything." + pay, True)
+    if state == licensing.READONLY:
+        return ("Treasury is read-only",
+                f"Your Treasury licence ended on {_d(end)}, so Treasury is read-only. Every "
+                f"page, report and backup is still there. On "
+                f"{_d(ms['readonly_ends'] + dt.timedelta(days=1))} it will be suspended."
+                + pay, True)
+    link = _data_link(church)
+    return ("Treasury is suspended",
+            f"Your Treasury licence ended on {_d(end)} and Treasury is now suspended. Your "
+            f"records are kept safely: a treasurer can sign in to renew or to download "
+            f"all of the church's data"
+            + (f" at {link}" if link else "") + "." + pay, True)
+
+
+def _data_link(church):
+    if church is None:
+        return ""
+    dom = church.domains.using("control").order_by("-is_primary", "host").first()
+    return f"https://{dom.host}/backup/data-export/" if dom else ""
+
+
+def due_day(schedule, day):
+    """The latest scheduled day on or before ``day``, or None."""
+    past = [d for d in schedule if d <= day]
+    return max(past) if past else None
+
+
+def _deliver(church, lic_end, day, invoice, subject, text, office, settings, today):
+    emails, phones = notify.recipients(church, office=office)
+    sent = 0
+    channels = []
+    if settings.remind_by_email:
+        channels += [("email", e) for e in emails]
+    if settings.remind_by_sms:
+        channels += [("sms", p) for p in phones]
+    for channel, to in channels:
+        log = ReminderLog(church=church, invoice=invoice, licence_end=lic_end, day=day,
+                          channel=channel, recipient=to[:200], subject=subject[:200])
+        try:
+            with transaction.atomic(using="control"):
+                log.save(using="control")
+        except IntegrityError:
+            continue                    # already sent to this person
+        try:
+            if channel == "email":
+                body = f"Dear {church.name},\n\n{text}\n"
+                if settings.business_name:
+                    body += f"\n{settings.business_name}\n"
+                notify.email([to], subject, body)
+            else:
+                notify.sms(to, f"{church.name}: {text}"[:480])
+            sent += 1
+        except Exception as exc:  # noqa: BLE001 - one failure must not stop the rest
+            log.status = ReminderLog.FAILED
+            log.detail = f"{type(exc).__name__}: {exc}"[:2000]
+            log.save(using="control", update_fields=["status", "detail"])
+    return sent
+
+
+def run(today=None, send=True):
+    """One daily pass over every church's licence. Returns a summary."""
+    today = today or timezone.localdate()
+    settings = BillingSettings.get()
+    schedule = settings.schedule()
+    summary = {"invoices": 0, "reminders": 0, "skipped": 0}
+    licences = (Licence.objects.using("control").select_related("church", "plan")
+                .filter(ends_on__isnull=False, church__is_training=False)
+                .exclude(church__status=Church.ARCHIVED))
+    for lic in licences:
+        church = lic.church
+        try:
+            info = licensing.info_from_licence(lic)
+            end = info.end
+            day = (today - end).days
+            billing = ChurchBilling.for_church(church)
+            invoice = inv_service.open_renewal(lic)
+            # the renewal invoice, from its day until the church is suspended
+            if invoice is None and -settings.invoice_days_before <= day <= info.readonly_until_day \
+                    and lic.term != "open":
+                invoice = inv_service.raise_renewal(lic, today=today, send=send)
+                if invoice is not None:
+                    summary["invoices"] += 1
+            if invoice is not None and invoice.status == Invoice.PAID:
+                continue
+            if billing.paused(today):
+                summary["skipped"] += 1
+                continue
+            rday = due_day(schedule, day)
+            if rday is None or (day - rday) > 7:
+                continue                 # nothing due, or too stale to send now
+            subject, text, office = message(info, rday, invoice, settings, church)
+            if send:
+                summary["reminders"] += _deliver(church, end, rday, invoice, subject, text,
+                                                 office, settings, today)
+        except Exception:  # noqa: BLE001 - one church must not stop the rest
+            logger.exception("Billing run failed for %s", church.code)
+    return summary

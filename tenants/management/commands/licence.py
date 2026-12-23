@@ -118,6 +118,10 @@ class Command(BaseCommand):
         p = church_cmd("modules", "Add or remove single modules.")
         p.add_argument("--add", default="")
         p.add_argument("--remove", default="")
+        p.add_argument("--at-renewal", action="store_true",
+                       help="Remove at the next renewal rather than now.")
+        p.add_argument("--invoice", action="store_true",
+                       help="Invoice what is added for the rest of the term.")
         p = church_cmd("update", "Change limits, price, dates or timings for one church.")
         p.add_argument("--staff-limit")
         p.add_argument("--member-limit")
@@ -181,6 +185,9 @@ class Command(BaseCommand):
         w(f"  Modules: {', '.join(sorted(info.modules)) or 'Core only'}")
         if info.readonly_modules:
             w(f"  Read-only (left the licence): {', '.join(sorted(info.readonly_modules))}")
+        lic = Licence.objects.using("control").filter(church=church).first()
+        if lic is not None and lic.remove_at_renewal:
+            w(f"  Leaving at renewal: {', '.join(lic.remove_at_renewal)}")
         w(f"  Office users limit: {info.staff_user_limit if info.staff_user_limit is not None else 'none'}")
         w(f"  Member limit: {info.member_limit if info.member_limit is not None else 'none'}")
         w(f"  Price: {info.currency} {info.price}")
@@ -296,8 +303,14 @@ class Command(BaseCommand):
 
     def do_modules(self, o):
         lic = self._licence(o["code"])
+        added = [k for k in _module_keys(o["add"]) if k not in (lic.modules or ())]
         licensing.set_modules(lic, add=_module_keys(o["add"]), remove=_module_keys(o["remove"]),
-                              by=self._by(o), reason=o["reason"])
+                              by=self._by(o), reason=o["reason"], at_renewal=o["at_renewal"])
+        if o["invoice"] and added:
+            from billing.services import invoices
+            inv = invoices.raise_change(lic, modules=added, by=self._by(o), reason=o["reason"])
+            self.stdout.write(f"Invoiced: {inv.number} for {inv.currency} {inv.total}"
+                              if inv else "Nothing to invoice (no price or no current term).")
         licensing.clear()
         self._show(lic.church)
 

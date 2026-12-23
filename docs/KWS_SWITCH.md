@@ -95,6 +95,12 @@ Replace the old lines in cPanel → Cron Jobs:
 church. `backup_control` backs up the list of churches every hour,
 encrypted with the deployment key.
 
+Once other churches are billed, add the daily billing run (renewal
+invoices and reminders; it does nothing for KWS, whose licence has no end
+date). See `docs/BILLING.md`:
+
+    0 7 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py billing daily
+
 ## 8. Create the KWS training copy
 
 1. In cPanel → MySQL Databases, create `tutoress_kwstrain` and its own user.

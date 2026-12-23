@@ -93,6 +93,7 @@ class LicenceBillingView(TreasurerRequiredMixin, View):
                                    if not info.includes(d)]})
         staff = licensing.staff_users().count()
         members = licensing.member_count()
+        billing = self._billing(request, info, rows)
         return render(request, self.template_name, {
             "licence": info, "state": state,
             "state_label": licensing.STATE_LABELS[state],
@@ -100,4 +101,25 @@ class LicenceBillingView(TreasurerRequiredMixin, View):
             "rows": rows, "staff": staff, "members": members,
             "over_members": info.member_limit is not None and members > info.member_limit,
             "locked": state in licensing.LOCKED,
+            **billing,
         })
+
+    def _billing(self, request, info, rows):
+        """Invoices, credit notes, receipts and Pay now (phase 5)."""
+        out = {"invoices": [], "mpesa_on": False, "pay_phone": "", "billing": None}
+        church = context.current()
+        if info.source != "control" or church is None or church.is_training:
+            return out
+        from billing.models import BillingSettings
+        from billing.views import church_invoices
+        settings = BillingSettings.get()
+        out["billing"] = settings
+        out["invoices"] = list(church_invoices(church)[:50])
+        out["mpesa_on"] = settings.mpesa_enabled and bool(settings.mpesa_shortcode)
+        out["pay_phone"] = getattr(getattr(request.user, "profile", None), "phone", "")
+        lic_term = info.term if info.term in ("monthly", "annual") else settings.default_term
+        for r in rows:
+            price = settings.module_price(r["module"].key, lic_term)
+            r["addon_price"] = price if price > 0 else None
+        out["addon_term"] = lic_term
+        return out

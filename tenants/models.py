@@ -238,6 +238,8 @@ class Licence(models.Model):
                                help_text="Optional modules included (Core always is).")
     #: modules that left the licence: still visible, nothing can be changed
     readonly_modules = models.JSONField(default=list, blank=True)
+    #: modules to drop at the next renewal (a removal takes effect then)
+    remove_at_renewal = models.JSONField(default=list, blank=True)
     term = models.CharField(max_length=10, choices=TERM_CHOICES, default=OPEN)
     starts_on = models.DateField(null=True, blank=True)
     ends_on = models.DateField(null=True, blank=True, help_text="Blank: no end date.")
@@ -261,6 +263,7 @@ class Licence(models.Model):
             "plan": self.plan.code if self.plan_id else None,
             "modules": sorted(self.modules or []),
             "readonly_modules": sorted(self.readonly_modules or []),
+            "remove_at_renewal": sorted(self.remove_at_renewal or []),
             "term": self.term,
             "starts_on": self.starts_on.isoformat() if self.starts_on else None,
             "ends_on": self.ends_on.isoformat() if self.ends_on else None,

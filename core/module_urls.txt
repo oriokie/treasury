@@ -133,6 +133,10 @@ benevolent_task_list benevolent
 benevolent_task_resolve benevolent
 benevolent_wizard benevolent
 benevolent_wizard_start benevolent
+billing_credit_note_pdf core
+billing_invoice_pdf core
+billing_pay_now core
+billing_receipt_pdf core
 board_settings core
 budget budget
 budget_items_json core

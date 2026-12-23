@@ -388,8 +388,15 @@ def change_plan(lic, plan, by, reason, term=None, price=None):
     return lic
 
 
-def set_modules(lic, add=(), remove=(), by="", reason=""):
+def set_modules(lic, add=(), remove=(), by="", reason="", at_renewal=False):
+    """Add modules now; remove them now, or (``at_renewal``) when the licence
+    next renews, which is how the plan says a removal mid-term works."""
     before = lic.snapshot()
+    pending = set(lic.remove_at_renewal or ()) - set(add)
+    if at_renewal:
+        pending |= set(remove) & set(lic.modules or ())
+        remove = ()
+    lic.remove_at_renewal = sorted(pending)
     new = (set(lic.modules or ()) | set(add)) - set(remove)
     _set_modules(lic, new)
     lic.save(using="control")
@@ -464,6 +471,10 @@ def renew(lic, by, reason, term=None, today=None):
     lic.ends_on = _add_term(start, term)
     lic.term = term
     lic.extended_until = None
+    if lic.remove_at_renewal:
+        # removals take effect at renewal: those modules go read-only now
+        _set_modules(lic, set(lic.modules or ()) - set(lic.remove_at_renewal))
+        lic.remove_at_renewal = []
     if lic.plan_id:
         lic.price = term_price(lic.plan, term)
     lic.save(using="control")

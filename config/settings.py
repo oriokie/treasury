@@ -143,6 +143,7 @@ INSTALLED_APPS = [
     # Multi-church routing (SaaS plan, phase 2). Its tables live only in the
     # control database; it does nothing until TREASURY_MULTI_CHURCH is on.
     "tenants",
+    "billing",
     # End-to-end business workflow tests. Holds no models — it is an app so
     # that core.test_ci_coverage, which derives its shard list from
     # INSTALLED_APPS, cannot let this suite go unrun (recommendations #131).
@@ -319,6 +320,10 @@ DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
 # A church on its own server (phase 4): its licence is a file signed by the
 # platform, checked offline against the platform's public key (a PEM, or the
 # path of one). Unset, a single-church install has every module, no end date.
+# The platform's own addresses (multi-church mode): payment callbacks and,
+# from phase 6, the platform console. Requests to them belong to no church.
+TREASURY_PLATFORM_HOSTS = [h.strip() for h in os.environ.get(
+    "TREASURY_PLATFORM_HOSTS", "").split(",") if h.strip()]
 TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
 TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 

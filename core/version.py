@@ -38,6 +38,11 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.60.0": "Billing for churches on a licence: renewal invoices raised 30 days "
+              "before the end date, with VAT on or off, PDFs, credit notes, M-Pesa "
+              "Pay Bill and Pay now prompts, bank payments, receipts and reminders by "
+              "email and SMS. A treasurer sees and pays the invoices under Plan and "
+              "billing. Nothing changes for your church.",
     "3.59.0": "Licences for running more than one church: each church can have a "
               "plan, an end date and a limit on office users, with reminders before "
               "it ends and a read-only period after it, never a lock-out from its "
