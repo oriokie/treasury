@@ -40,7 +40,9 @@ class Command(BaseCommand):
         if not o["host"]:
             raise CommandError("Give at least one --host, e.g. training-kws.oriokie.com.")
         code = o["code"] or f"training-{parent.code}"[:30]
+        # suspended until it has been filled and scrambled
         church = Church(code=code, name=f"{parent.name} (training)", is_training=True,
+                        status=Church.SUSPENDED,
                         parent=parent, db_name=o["db_name"], db_user=o["db_user"],
                         db_password=o["db_password"], db_host=o["db_host"],
                         db_port=o["db_port"])
@@ -48,7 +50,7 @@ class Command(BaseCommand):
             church.full_clean()
         except Exception as exc:
             raise CommandError(str(exc)) from exc
-        if church.db_name == parent.db_name and church.db_host == parent.db_host:
+        if training.shares_database(church, parent):
             raise CommandError("The training copy needs a database of its own.")
         with transaction.atomic(using="control"):
             church.save(using="control")

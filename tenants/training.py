@@ -36,6 +36,7 @@ LAST = ["Ochieng", "Wafula", "Kariuki", "Mutua", "Njoroge", "Odhiambo",
 PII = {
     "members.Member": {"name": "name", "phone": "phone", "email": "email"},
     "members.MemberAlias": {"name": "name"},
+    "members.MemberPhone": {"number": "phone"},
     "members.MemberMergeLog": {"absorb_name": "name", "absorb_phone": "phone"},
     "members.Household": {"name": "household"},
     "giving.Transaction": {"payer_name": "name", "payer_phone": "phone"},
@@ -96,6 +97,13 @@ DROP = ["core.SmsLog", "core.TelegramSession", "core.TelegramProfile",
         "axes.AccessFailureLog"]
 
 
+def is_audit_history(model):
+    """A django-simple-history audit table. core.HistoricalYear and
+    HistoricalMonth are financial figures that only share the prefix."""
+    names = {f.name for f in model._meta.concrete_fields}
+    return {"history_id", "history_date", "history_type"} <= names
+
+
 def _h(*parts):
     return int(hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest(), 16)
 
@@ -139,6 +147,7 @@ def scramble():
         raise RuntimeError("Scrambling runs only on a training church.")
     counts = {}
     renamed = {}          # real name (upper case) -> the made-up one
+    used_keys = {}        # alias model -> name keys already given out
     with transaction.atomic():
         for label in DROP:
             try:
@@ -148,7 +157,7 @@ def scramble():
             counts[label] = model._base_manager.all().delete()[0]
         # audit history keeps old copies of every name: training needs none
         for model in apps.get_models():
-            if model.__name__.startswith("Historical"):
+            if is_audit_history(model):
                 model._base_manager.all().delete()
             elif "offsite" in model.__name__.lower() and model._meta.app_label == "core":
                 model._base_manager.all().delete()
@@ -170,15 +179,26 @@ def scramble():
                     old = getattr(row, field)
                     if old in (None, ""):
                         continue
-                    changes[field] = fake(kind, label, row.pk, field, old)
-                    if isinstance(old, str) and old.isupper() and kind in ("name", "household"):
-                        changes[field] = changes[field].upper()   # the app's own casing
-                    if kind in ("name", "household") and isinstance(old, str) \
-                            and len(old.strip()) >= 4:
-                        renamed.setdefault(old.strip().upper(), changes[field])
+                    real = old.strip().upper() if isinstance(old, str) else None
+                    if kind in ("name", "household") and real in renamed:
+                        # the same person keeps the same made-up name in every
+                        # table, so claimant and alias lookups by name still work
+                        new = renamed[real]
+                    else:
+                        new = fake(kind, label, row.pk, field, old)
                     if kind == "name" and label.endswith("Alias"):
-                        # alias name keys are unique: keep each one apart
-                        changes[field] = f"{changes[field]} {row.pk}"
+                        # alias name keys are unique: two real spellings that
+                        # land on one made-up name are kept apart
+                        key = _name_key(new)
+                        if key in used_keys.setdefault(label, set()):
+                            new = f"{new} {row.pk}"
+                            key = _name_key(new)
+                        used_keys[label].add(key)
+                    if kind in ("name", "household") and real and len(real) >= 4:
+                        renamed.setdefault(real, new)
+                    if isinstance(old, str) and old.isupper() and kind in ("name", "household"):
+                        new = new.upper()   # the app's own casing
+                    changes[field] = new
                 for tf in text_fields:
                     text = getattr(row, tf) or ""
                     for field, kind in fields.items():
@@ -192,6 +212,7 @@ def scramble():
                     model._base_manager.filter(pk=row.pk).update(**changes)
                     n += 1
             counts[label] = n
+        counts["portal requests"] = _scramble_request_payloads(renamed)
         counts["portal member logins"] = _scramble_member_logins(renamed)
         counts["names elsewhere"] = _replace_everywhere(renamed)
         _clear_settings()
@@ -223,6 +244,52 @@ def _scramble_member_logins(renamed):
 _PHONE = re.compile(r"(?<!\d)(?:\+?254|0)[17]\d{8}(?!\d)")
 
 
+def _scramble_request_payloads(renamed):
+    """A portal request carries the person it is about in its payload: a new
+    dependant's name, phone and birth date, or a member's new name and phone,
+    often someone no other table knows yet."""
+    import datetime as dt
+    from django.apps import apps
+    try:
+        model = apps.get_model("benevolent.PortalRequest")
+    except LookupError:
+        return 0
+    if "payload" not in {f.name for f in model._meta.concrete_fields}:
+        return 0
+    n = 0
+    for pk, payload in model._base_manager.values_list("pk", "payload").iterator():
+        if not isinstance(payload, dict):
+            continue
+        new = dict(payload)
+        if new.get("name"):
+            real = str(new["name"]).strip().upper()
+            new["name"] = renamed.get(real) or fake("name", "portal-request", pk, "name")
+            if len(real) >= 4:
+                renamed.setdefault(real, new["name"])
+        if new.get("phone"):
+            new["phone"] = fake("phone", "portal-request", pk, "phone")
+        if new.get("date_of_birth"):
+            try:
+                born = dt.date.fromisoformat(str(new["date_of_birth"])[:10])
+                new["date_of_birth"] = fake("dob", "portal-request", pk, "dob",
+                                            born).isoformat()
+            except ValueError:
+                new["date_of_birth"] = ""
+        if new != payload:
+            model._base_manager.filter(pk=pk).update(payload=new)
+            n += 1
+    return n
+
+
+def _compound_unique_fields(meta):
+    names = set()
+    for group in meta.unique_together:
+        names.update(group)
+    for c in meta.constraints:
+        names.update(getattr(c, "fields", ()) or ())
+    return names
+
+
 def _replace_everywhere(renamed):
     """A real name also turns up copied into other text: journal memos, raw
     bank narrations, case and membership summaries, an expense's claimant.
@@ -250,12 +317,16 @@ def _replace_everywhere(renamed):
     for model in apps.get_models():
         meta = model._meta
         if meta.proxy or not meta.managed or meta.app_label in skip_apps \
-                or model.__name__.startswith("Historical"):
+                or is_audit_history(model):
             continue
+        # fields already given made-up values, and fields in a unique group
+        # (masking two numbers to one would break it), are left alone
+        done = set(PII.get(f"{meta.app_label}.{model.__name__}", {}))
+        done |= _compound_unique_fields(meta)
         text = [f for f in meta.concrete_fields
                 if isinstance(f, (m.CharField, m.TextField)) and not f.choices
                 and not isinstance(f, (m.SlugField, m.URLField))
-                and not f.primary_key and not f.unique]
+                and not f.primary_key and not f.unique and f.name not in done]
         jsons = [f for f in meta.concrete_fields if isinstance(f, m.JSONField)]
         if not text and not jsons:
             continue
@@ -358,20 +429,70 @@ def _load_into_current(dump_name, data):
             pass
 
 
+def _where(church):
+    """Where a church's database really is, after blank settings are filled
+    from the deployment's own (a blank host means the deployment's host)."""
+    db = church.database_settings()
+    engine = db.get("ENGINE", "")
+    if "sqlite" in engine:
+        return (engine, os.path.realpath(str(db.get("NAME") or "")))
+    host = (db.get("HOST") or "").strip().lower()
+    if host in ("", "localhost", "127.0.0.1", "::1"):
+        host = "localhost"
+    port = str(db.get("PORT") or "").strip()
+    if "mysql" in engine and port in ("", "3306"):
+        port = "3306"
+    if "postgresql" in engine and port in ("", "5432"):
+        port = "5432"
+    return (engine, host, port, str(db.get("NAME") or ""))
+
+
+def shares_database(a, b):
+    return _where(a) == _where(b)
+
+
+# How long the reset waits after shutting the copy, so every web worker's
+# cached church list (tenants.lookup) has seen it closed before real data lands.
+SETTLE_SECONDS = None
+
+
+def _set_status(church, status):
+    from tenants import lookup
+    from tenants.models import Church
+    Church.objects.using("control").filter(pk=church.pk).update(status=status)
+    church.status = status
+    lookup.clear()
+
+
 def reset(training_church):
     """Copy the real church's live data into its training copy, then scramble
-    it. Returns the scramble counts."""
+    it. Returns the scramble counts.
+
+    The copy is suspended for the whole reset: between the load and the end
+    of the scramble it holds real data, so no page or job may read it then.
+    If anything fails it stays suspended until a reset succeeds."""
+    import time
     from core.services.backup import database_backup_bytes
+    from tenants import lookup
+    from tenants.models import Church
     if not training_church.is_training or not training_church.parent_id:
         raise RuntimeError(f"{training_church.code} is not a training church.")
     parent = training_church.parent
-    if parent.db_name == training_church.db_name and \
-            (parent.db_host or "") == (training_church.db_host or ""):
+    if shares_database(parent, training_church):
         raise RuntimeError("A training church cannot share its parent's database.")
+    before = training_church.status
+    _set_status(training_church, Church.SUSPENDED)
+    settle = lookup.TTL_SECONDS + 1 if SETTLE_SECONDS is None else SETTLE_SECONDS
+    if settle:
+        time.sleep(settle)
     with context.use(parent):
         name, data = database_backup_bytes()
     with context.use(training_church):
         _load_into_current(name, data)
         counts = scramble()
+    # an archived copy stays archived; otherwise it opens again, also after
+    # a reset that failed earlier and left it suspended
+    _set_status(training_church, Church.ARCHIVED if before == Church.ARCHIVED
+                else Church.ACTIVE)
     logger.info("Training church %s reset from %s", training_church.code, parent.code)
     return counts

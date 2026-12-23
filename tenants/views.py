@@ -52,7 +52,7 @@ class TrainingResetView(View):
                 logging.getLogger(__name__).exception(
                     "Training reset failed for %s", fresh.code)
         threading.Thread(target=run, name="training-reset", daemon=True).start()
-        messages.success(request, "Reset started. The training data is copied fresh "
-                                  "from the real books and scrambled; it takes a few "
-                                  "minutes, and you will need to sign in again.")
+        messages.success(request, "Reset started. The training copy closes for a few "
+                                  "minutes while it is copied fresh from the real books "
+                                  "and scrambled; then sign in again.")
         return redirect("training_reset")

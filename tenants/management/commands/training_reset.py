@@ -21,7 +21,7 @@ class Command(BaseCommand):
             raise CommandError("Multi-church mode is off.")
         if o["all"]:
             churches = list(Church.objects.using("control").filter(
-                is_training=True, status=Church.ACTIVE))
+                is_training=True).exclude(status=Church.ARCHIVED))
         else:
             if not code:
                 raise CommandError("Name a training church, or pass --all.")

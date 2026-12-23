@@ -54,6 +54,9 @@ class TrainingTests(TransactionTestCase):
 
     def setUp(self):
         lookup.clear()
+        settle = mock.patch.object(training, "SETTLE_SECONDS", 0)
+        settle.start()
+        self.addCleanup(settle.stop)
         self.kws = Church(code="kws", name="KWS", db_name=self.files["kws"])
         self.kws.save(using="control")
         ChurchDomain(church=self.kws, host="kws.test").save(using="control")
@@ -64,6 +67,9 @@ class TrainingTests(TransactionTestCase):
         self.addCleanup(lookup.clear)
         from members.models import Member
         with context.use(self.kws):
+            from benevolent.models_portal import MemberAccount, PortalRequest
+            PortalRequest.objects.all().delete()
+            MemberAccount.objects.all().delete()
             Member.objects.all().delete()
             cfg = SiteConfig.get()
             cfg.church_name = "KWS Church"
@@ -82,6 +88,26 @@ class TrainingTests(TransactionTestCase):
                 statement_date=dt.date(2026, 11, 30), bank_balance=0, book_balance=0,
                 notes="Called Grace Wanjiku Real on 0711000111 about the deposit",
                 created_by=u)
+            from benevolent.models_portal import MemberAccount, PortalRequest
+            from cashbook.models import Claimant, ClaimantAlias
+            from core.models import HistoricalYear
+            from members.models import MemberPhone
+            member = Member.objects.get()
+            MemberPhone.objects.create(member=member, number="254711000112")
+            MemberPhone.objects.create(member=member, number="254711000113")
+            for model in (PortalRequest, MemberAccount, ClaimantAlias, Claimant,
+                          HistoricalYear):
+                model.objects.all().delete()
+            Claimant.objects.create(name="Peter Kamau Real")
+            HistoricalYear.objects.create(year=2019, collection=1000)
+            account = MemberAccount.objects.create(
+                user=User.objects.create_user("portal-grace", password="x"),
+                member=member)
+            PortalRequest.objects.create(
+                reference="REQ-2026-0001", account=account, kind="HOUSEHOLD",
+                subject="Add my son", payload={"op": "add", "name": "Brian Otieno Real",
+                                               "phone": "254722333444",
+                                               "date_of_birth": "2012-05-17"})
             from core.models import SmsLog
             SmsLog.objects.all().delete()
             SmsLog.objects.create(to="254711000111", message="Thanks Grace Wanjiku Real")
@@ -121,6 +147,61 @@ class TrainingTests(TransactionTestCase):
         self.assertNotIn("Grace", notes)
         self.assertNotIn("0711000111", notes)
         self.assertIn(fake_name.title(), notes.title())
+
+    def test_structured_records_survive_and_lose_their_real_values(self):
+        from benevolent.models_portal import PortalRequest
+        from cashbook.models import Claimant
+        from core.models import HistoricalYear
+        from members.models import MemberPhone
+        self._reset()
+        with context.use(self.train):
+            numbers = list(MemberPhone.objects.values_list("number", flat=True))
+            self.assertEqual(len(set(numbers)), 2)
+            self.assertFalse({"254711000112", "254711000113"} & set(numbers))
+            claimant = Claimant.objects.get()
+            self.assertNotIn("Real", claimant.name)
+            self.assertEqual(Claimant.id_for_name(claimant.name), claimant.pk)
+            payload = PortalRequest.objects.get().payload
+            self.assertNotIn("Real", payload["name"])
+            self.assertNotEqual(payload["phone"], "254722333444")
+            self.assertNotEqual(payload["date_of_birth"], "2012-05-17")
+            self.assertTrue(payload["date_of_birth"].startswith("2012-"))
+            # financial history is not audit history: it stays
+            self.assertEqual(HistoricalYear.objects.get().collection, 1000)
+
+    def test_copy_stays_shut_while_it_holds_real_data(self):
+        seen = {}
+
+        def spy():
+            seen["status"] = Church.objects.using("control").get(pk=self.train.pk).status
+            seen["page"] = Client(HTTP_HOST="training-kws.test").get("/healthz/").status_code
+            raise RuntimeError("scramble broke")
+        with mock.patch.object(training, "scramble", side_effect=spy):
+            with self.assertRaises(RuntimeError):
+                self._reset()
+        self.assertEqual(seen, {"status": Church.SUSPENDED, "page": 503})
+        # a failed reset leaves it shut; a good one opens it again
+        self.assertEqual(Church.objects.using("control").get(pk=self.train.pk).status,
+                         Church.SUSPENDED)
+        self._reset()
+        self.assertEqual(Church.objects.using("control").get(pk=self.train.pk).status,
+                         Church.ACTIVE)
+
+    def test_a_blank_host_is_the_deployment_host(self):
+        twin = Church(code="t2", name="T2", is_training=True, parent=self.kws,
+                      db_name=self.files["kws"], db_host="localhost")
+        self.assertTrue(training.shares_database(twin, self.kws))
+        mysql = {"ENGINE": "django.db.backends.mysql", "HOST": "", "PORT": "",
+                 "NAME": "tutoress_treasury"}
+        a = Church(code="a", name="A", db_name="tutoress_treasury", db_host="localhost")
+        b = Church(code="b", name="B", db_name="tutoress_treasury", db_port="3306")
+        with mock.patch.object(Church, "database_settings",
+                               lambda self: {**mysql, **({"HOST": self.db_host} if self.db_host else {}),
+                                             **({"PORT": self.db_port} if self.db_port else {}),
+                                             "NAME": self.db_name}):
+            self.assertTrue(training.shares_database(a, b))
+            b.db_name = "tutoress_training"
+            self.assertFalse(training.shares_database(a, b))
 
     def test_scramble_refuses_anything_but_a_training_church(self):
         with context.use(self.kws):
