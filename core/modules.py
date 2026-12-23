@@ -169,8 +169,7 @@ MODULES = (
                    "queue_inquiry_sms", "queue_inquiry_sms_send",
                    "campaign_group_sms", "envelope_send_receipt",
                    "envelope_send_bulk", "fund_thank_sms",
-                   "benevolent_sms_center"),
-        prefixes=("admin/core/smslog/", "admin/core/telegramsession/")),
+                   "benevolent_sms_center")),
     Module(
         "assistant", "Assistant",
         "The chat assistant and AI-written report narrative. The treasurer "
