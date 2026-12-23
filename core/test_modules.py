@@ -643,3 +643,43 @@ class Phase1bAuditTests(TestCase):
         src = get_template("giving/campaign_detail.html").template.source
         self.assertIn("met_reachable and mod.messaging", src)
         self.assertIn("behind_reachable and mod.messaging", src)
+
+
+class PhaseOneWholeReviewTests(TestCase):
+    """Bugs found reviewing phase 1 (1a and 1b) as a whole."""
+
+    def test_gate_keeps_no_per_request_cache(self):
+        """A cache keyed on the per-request ResolverMatch grew by one entry on
+        every request while any module was off: a slow memory leak."""
+        self.assertFalse(hasattr(modules.modules_for_match, "cache_info"))
+        _set(loans=modules.OFF)
+        _, c = _user("w1", roles.TREASURER, su=True)
+        for _ in range(3):
+            c.get(reverse("member_list"))
+        self.assertFalse(hasattr(modules.modules_for_match, "cache_info"))
+
+    def test_telegram_bot_refuses_benevolent_commands_when_it_is_off(self):
+        from core.services.telegram_bot import handle_update
+        cfg = SiteConfig.get()
+        cfg.telegram_enabled = True
+        cfg.save()
+        import datetime as dt
+        from django.utils import timezone
+        from core.models import TelegramSession
+        tr, _ = _user("w0", roles.TREASURER, su=True)
+        TelegramSession.objects.create(
+            chat_id="77", user=tr,
+            authenticated_until=timezone.now() + dt.timedelta(hours=1))
+        _set(benevolent=modules.OFF)
+        for cmd in ("/member Grace", "/benevolent", "/case 4", "/arrears"):
+            replies = handle_update({"message": {"chat": {"id": 77}, "text": cmd}})
+            texts = " ".join(r.get("text", "") for r in replies)
+            self.assertIn("switched off", texts, cmd)
+
+    def test_copying_a_leader_does_not_grant_leader_while_it_is_off(self):
+        tr, c = _user("w2", roles.TREASURER, su=True)
+        src, _ = _user("w3", roles.LEADER)
+        _set(leaders=modules.OFF)
+        c.post(reverse("user_clone", args=[src.pk]), {"username": "w3copy"})
+        copy = User.objects.get(username="w3copy")
+        self.assertFalse(copy.groups.filter(name=roles.LEADER).exists())

@@ -28,7 +28,6 @@ when a URL is added or moves module without that file being regenerated
 deliberate decision about which module it belongs to.
 """
 from dataclasses import dataclass
-from functools import lru_cache
 
 ON = "on"
 READONLY = "readonly"
@@ -371,14 +370,17 @@ def module_for_match(match, path=""):
     return _APP_MODULE.get(_app_of(match.func), CORE)
 
 
-@lru_cache(maxsize=None)
 def modules_for_match(match, path=""):
     """Every module a resolved URL belongs to, most specific first.
 
     A page can sit in two: ``/portal/pledges/`` is a Pledges page inside the
     Member portal, ``/leader/loans/`` a Loans page inside Departmental leaders.
     It is reachable only while *all* of them are, so the gate takes the most
-    restrictive state among these (``gate``)."""
+    restrictive state among these (``gate``).
+
+    Not memoised: a ``ResolverMatch`` is a new object on every request, so a
+    cache keyed on it would only grow (it did, in phase 1a). The work is a
+    few dict lookups and one pass over the path prefixes."""
     if match is None:
         found = [module_for_path(path)]
     else:

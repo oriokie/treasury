@@ -379,7 +379,10 @@ class UserCloneView(TreasurerRequiredMixin, View):
             last_name=request.POST.get("last_name", "").strip(),
             email=request.POST.get("email", "").strip(),
             password=temp_password)
-        new_user.groups.set(source.groups.all())
+        # Settings -> Modules: a role whose module is off (Leader, Member) is
+        # not granted by copying either
+        from core.modules import role_allowed
+        new_user.groups.set([g for g in source.groups.all() if role_allowed(g.name)])
         for dept_id in source.led_departments.values_list("department_id", flat=True):
             from departments.models import DepartmentLeadership
             DepartmentLeadership.objects.get_or_create(user=new_user, department_id=dept_id)

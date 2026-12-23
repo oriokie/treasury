@@ -842,6 +842,13 @@ def handle_update(update):
         return [{"chat_id": chat_id, "text": _do_trust()}]
     if low in ("/pending", "/receipt", "/receipts"):
         return [_do_pending(chat_id)]
+    if low.startswith(("/member", "/case", "/benevolent", "/ben", "/scheme",
+                       "/arrears")):
+        from core.modules import is_on
+        if not is_on("benevolent"):
+            return [{"chat_id": chat_id, "text": (
+                "The Benevolent module is switched off for this church "
+                "(Settings → Modules).")}]
     if low.startswith("/member"):
         return [{"chat_id": chat_id, "text": _do_member(text[7:].strip())}]
     if low.startswith("/case"):
