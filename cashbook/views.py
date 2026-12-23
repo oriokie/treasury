@@ -517,7 +517,9 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
         # when approval is required, this expense will start PENDING, so offer it
         # to a treasurer only (who can approve immediately after) — otherwise hide it.
         cfg = SiteConfig.get()
-        ctx["can_issue_payment_now"] = (not cfg.require_expense_approval) or is_treasurer(self.request.user)
+        ctx["can_issue_payment_now"] = (
+            ((not cfg.require_expense_approval) or is_treasurer(self.request.user))
+            and _payables_writable())
         ctx["require_expense_approval"] = cfg.require_expense_approval
         return ctx
 
@@ -563,7 +565,9 @@ class ExpenseCreate(DataEntryRequiredMixin, CreateView):
                 return _budget_warning_response(self, form, pos)
         exp.recorded_by = self.request.user
         exp.sabbath_week = sabbath_week_of(exp.date)
-        issue_now = bool(self.request.POST.get("issue_payment"))
+        # issuing a cheque/EFT at entry writes to the payment register, which
+        # belongs to Payables (Settings -> Modules)
+        issue_now = bool(self.request.POST.get("issue_payment")) and _payables_writable()
         auto = not SiteConfig.get().require_expense_approval
         # a treasurer issuing a payment at entry is implicitly approving it too —
         # matches the existing detail-page pattern where "Mark paid" also approves.
@@ -874,7 +878,8 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
         exp = self.object
         ctx["can_raise_payable"] = (
             exp and not exp.payable_id and not exp.accrual_id
-            and exp.doc_class == Expense.DocClass.EXPENSE)
+            and exp.doc_class == Expense.DocClass.EXPENSE
+            and _payables_writable())
         return ctx
 
 
@@ -1926,7 +1931,8 @@ class ExpenseDetailView(ReadAccessMixin, DetailView):
         ctx["today_iso"] = _dt.date.today().isoformat()
         ctx["can_raise_payable"] = (
             not self.object.payable_id and not self.object.accrual_id
-            and self.object.doc_class == Expense.DocClass.EXPENSE)
+            and self.object.doc_class == Expense.DocClass.EXPENSE
+            and _payables_writable())
         # every payment instrument behind this expense — its own, and any
         # EFT that covers it alongside other vouchers — newest first, so a
         # re-issued cheque shows beside the one it replaced
@@ -1944,6 +1950,13 @@ class ExpenseDetailView(ReadAccessMixin, DetailView):
         return ctx
 
 
+def _payables_writable():
+    """Payables (payables, accruals, the payment register) is switched on, not
+    read-only or off, on Settings -> Modules."""
+    from core.modules import is_writable
+    return is_writable("payables")
+
+
 def _raise_payable_from_expense(exp, user):
     """Open a payable mirroring an expense (leader reimbursement / credit buy).
 
@@ -1951,6 +1964,8 @@ def _raise_payable_from_expense(exp, user):
     accrual or is not an operational expense. Does not link expense→payable —
     linking marks settlement; this tracks what the church still owes.
     """
+    if not _payables_writable():
+        return None
     if exp.payable_id or exp.accrual_id:
         return None
     if exp.doc_class != Expense.DocClass.EXPENSE:

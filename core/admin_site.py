@@ -148,7 +148,19 @@ class TreasuryAdminSite(admin.AdminSite):
 
     def get_app_list(self, request, app_label=None):
         self.complete_registry()
-        return super().get_app_list(request, app_label)
+        apps = super().get_app_list(request, app_label)
+        # Settings -> Modules: a switched-off module's tables leave the admin
+        # index too (their pages already answer 404 through the module gate).
+        from core.modules import is_on, module_for_path
+        out = []
+        for app in apps:
+            models = [m for m in app["models"]
+                      if is_on(module_for_path(
+                          f"admin/{app['app_label']}/{m['object_name'].lower()}/")
+                          or "core")]
+            if models:
+                out.append({**app, "models": models})
+        return out
 
 
 class TreasuryAdminConfig(AdminConfig):

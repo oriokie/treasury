@@ -295,6 +295,9 @@ _PREFIXES = sorted(((p, m.key) for m in MODULES for p in m.prefixes),
 _CATEGORY_MODULE = {c: m.key for m in MODULES for c in m.report_categories}
 _REPORT_KEY_MODULE = {k: m.key for m in MODULES for k in m.report_keys}
 
+#: registry keys of reports built with the report designer
+DESIGNED_REPORT_PREFIX = "def__"
+
 #: URL names that carry a registry report's key in their ``key`` argument
 _REPORT_URL_NAMES = {"engine_report", "report_drill"}
 
@@ -312,6 +315,8 @@ def module_for_report(report):
     key = getattr(report, "key", report)
     if key in _REPORT_KEY_MODULE:
         return _REPORT_KEY_MODULE[key]
+    if isinstance(key, str) and key.startswith(DESIGNED_REPORT_PREFIX):
+        return "designer"
     if not hasattr(report, "category"):
         from core.reporting import registry
         report = registry.get(key)
@@ -352,6 +357,40 @@ def module_for_match(match, path=""):
 
 
 @lru_cache(maxsize=None)
+def modules_for_match(match, path=""):
+    """Every module a resolved URL belongs to, most specific first.
+
+    A page can sit in two: ``/portal/pledges/`` is a Pledges page inside the
+    Member portal, ``/leader/loans/`` a Loans page inside Departmental leaders.
+    It is reachable only while *all* of them are, so the gate takes the most
+    restrictive state among these (``gate``)."""
+    if match is None:
+        found = [module_for_path(path)]
+    else:
+        found = [_NAME_MODULE.get(match.url_name)]
+        if match.url_name in _REPORT_URL_NAMES and match.kwargs.get("key"):
+            found.append(module_for_report(match.kwargs["key"]))
+        found.append(module_for_path(path or match.route or ""))
+        found.append(_APP_MODULE.get(_app_of(match.func)))
+    out = []
+    for key in found:
+        if key and key != CORE and key not in out:
+            out.append(key)
+    return out or [CORE]
+
+
+_RANK = {ON: 0, READONLY: 1, OFF: 2}
+
+
+def gate(match, path=""):
+    """``(module key, state)`` that decides access to a resolved URL: the most
+    restrictive of the modules it belongs to."""
+    st = states()
+    keys = modules_for_match(match, path)
+    worst = max(keys, key=lambda k: _RANK[st.get(k, ON)])
+    return worst, st.get(worst, ON)
+
+
 def module_for_url_name(url_name):
     """The module of a named URL, or core when it cannot be reversed."""
     from django.urls import NoReverseMatch, resolve, reverse
@@ -405,6 +444,27 @@ def url_module_map():
             continue
         out.setdefault(name, module_for_route(route, name, func))
     return dict(sorted(out.items()))
+
+
+def module_for_full_path(path):
+    """The module of a site path such as a saved favourite ("/loans/?x=1")."""
+    from django.urls import Resolver404, resolve
+    clean = (path or "").split("?", 1)[0].split("#", 1)[0] or "/"
+    try:
+        return module_for_match(resolve(clean), clean)
+    except Resolver404:
+        return module_for_path(clean) or CORE
+
+
+def path_is_on(path):
+    """True when a site path can be opened (none of its modules is off)."""
+    from django.urls import Resolver404, resolve
+    clean = (path or "").split("?", 1)[0].split("#", 1)[0] or "/"
+    try:
+        match = resolve(clean)
+    except Resolver404:
+        match = None
+    return gate(match, clean)[1] != OFF
 
 
 def report_allowed(report, user=None):

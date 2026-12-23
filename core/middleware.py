@@ -124,9 +124,8 @@ class ModuleGateMiddleware:
         st = modules.states()
         if all(s == modules.ON for s in st.values()):
             return None
-        key = modules.module_for_match(getattr(request, "resolver_match", None),
-                                       request.path_info)
-        state = st.get(key, modules.ON)
+        key, state = modules.gate(getattr(request, "resolver_match", None),
+                                  request.path_info)
         if state == modules.ON:
             return None
         mod = modules.get(key)
@@ -135,7 +134,12 @@ class ModuleGateMiddleware:
             user = getattr(request, "user", None)
             can_manage = bool(user and user.is_authenticated and (
                 user.is_superuser or _is_treasurer(user)))
-            return render(request, "module_off.html",
+            # A public page (a pledge form, a contribution link) is opened by
+            # people with no login: they get a standalone page, never the
+            # office layout with its menu.
+            signed_in = bool(user and user.is_authenticated)
+            template = "module_off.html" if signed_in else "module_off_public.html"
+            return render(request, template,
                           {"module": mod, "can_manage_modules": can_manage},
                           status=404)
         if request.method in self.SAFE_METHODS:
@@ -150,8 +154,16 @@ class ModuleGateMiddleware:
             return JsonResponse({"ok": False, "error": message}, status=403)
         from django.contrib import messages
         from django.shortcuts import redirect
+        from django.utils.http import url_has_allowed_host_and_scheme
         messages.error(request, message)
-        return redirect(request.get_full_path())
+        # Back to the page the form was on. The form's own URL is often a
+        # POST-only action (".../delete/"), which would answer 405 to a GET.
+        back = request.headers.get("Referer", "")
+        if not url_has_allowed_host_and_scheme(
+                back, allowed_hosts={request.get_host()},
+                require_https=request.is_secure()):
+            back = "/"
+        return redirect(back)
 
 
 def _is_treasurer(user):

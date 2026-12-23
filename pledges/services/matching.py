@@ -1064,6 +1064,11 @@ def handle_new_contribution(txn, user=None, cfg=None,
     describing what happened (or None). Safe to call from any create path; never
     raises in a way that would break the contribution itself."""
     from core.models import SiteConfig
+    from core.modules import is_writable
+    if not is_writable("pledges"):
+        # Pledges is read-only or off (Settings -> Modules): its records are
+        # frozen. `manage.py resync_pledge_payments` catches up once it is on.
+        return None
     try:
         cfg = cfg or SiteConfig.get()
         mode = cfg.pledge_match_mode
@@ -1186,6 +1191,11 @@ def resync_contribution_pledges(txn, user=None, cfg=None, rematch=True):
     Never raises in a way that would break the surrounding save. Returns a
     summary dict ``{"removed", "touched", "rematched"}``.
     """
+    from core.modules import is_writable
+    if not is_writable("pledges"):
+        # frozen while Pledges is read-only or off; resync_pledge_payments
+        # catches up once it is back on
+        return {"removed": 0, "touched": 0, "rematched": None}
     from core.models import SiteConfig
     from pledges.models import PledgePayment, PledgeMatchSuggestion
     try:

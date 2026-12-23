@@ -64,7 +64,11 @@ def site_context(request):
         try:
             from .services.favourites import pages_for
             from .models import UserPreference as _UP
-            ctx["nav_fav_pages"] = pages_for(user, _UP.get_for(user))
+            from .modules import path_is_on
+            # a pinned page of a switched-off module waits, hidden, until the
+            # module comes back
+            ctx["nav_fav_pages"] = [p for p in pages_for(user, _UP.get_for(user))
+                                    if path_is_on(p["path"])]
             here = request.get_full_path()
             ctx["fav_here"] = any(p["path"] == here for p in ctx["nav_fav_pages"])
         except Exception:  # noqa: BLE001 — the sidebar must always render
@@ -75,6 +79,7 @@ def site_context(request):
                            else "entry")
         try:
             from core.reporting import registry
+            from core.modules import report_allowed as _module_report_allowed
             from reports.models import ReportFavourite
             for key in ReportFavourite.objects.filter(user=user).values_list(
                     "report_key", flat=True)[:6]:
@@ -85,7 +90,7 @@ def site_context(request):
                     # its saved definition so it shows after a restart too.
                     from reports.views.engine import EngineReportView
                     r = EngineReportView._resolve_definition(key)
-                if r is not None:
+                if r is not None and _module_report_allowed(r):
                     ctx["nav_favourites"].append({"key": key, "title": r.title})
         except Exception:  # noqa: BLE001 — the sidebar must always render
             pass

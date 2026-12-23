@@ -1,0 +1,13 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not available</title>
+<link rel="stylesheet" href="{% static 'css/app.css' %}">
+</head><body>
+<div class="error-page"><div class="ep-card" id="moduleOff">
+  <div class="ep-mark">₳</div>
+  <h1>This page isn't available</h1>
+  <p class="error-lead">{{ module.label }} is not in use at {{ CHURCH_NAME }} at the moment.
+  If you were sent this link, please contact the church office.</p>
+</div></div>
+</body></html>

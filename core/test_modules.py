@@ -246,3 +246,146 @@ class BackgroundCommandTests(TestCase):
                 out = StringIO()
                 call_command(cmd, *args, stdout=out)
                 self.assertIn("not switched on", out.getvalue())
+
+
+class AuditFixTests(TestCase):
+    """Gaps found re-auditing phase 1a."""
+
+    def setUp(self):
+        self.user, self.c = _user("t7", roles.TREASURER, su=True)
+
+    def test_public_page_of_an_off_module_is_standalone(self):
+        _set(pledges=modules.OFF)
+        r = Client().get(reverse("public_pledge"))
+        self.assertEqual(r.status_code, 404)
+        self.assertIn(b'id="moduleOff"', r.content)
+        self.assertNotIn(b'id="mainnav"', r.content)
+        self.assertNotIn(b"Settings", r.content)
+
+    def test_portal_pages_follow_the_portal_module(self):
+        self.assertEqual(modules.module_for_url_name("portal_home"), "portal")
+        _set(benevolent=modules.OFF)
+        self.assertEqual(modules.state("portal"), modules.OFF)
+
+    def test_read_only_sends_you_back_to_the_page_you_were_on(self):
+        _set(loans=modules.READONLY)
+        back = "http://testserver" + reverse("lender_list")
+        r = self.c.post(reverse("lender_new"), {"name": "x"}, HTTP_REFERER=back)
+        self.assertEqual(r["Location"], back)
+        r = self.c.post(reverse("lender_new"), {"name": "x"},
+                        HTTP_REFERER="https://evil.example/")
+        self.assertEqual(r["Location"], "/")
+
+    def test_pinned_pages_and_starred_reports_of_an_off_module_hide(self):
+        from core.services import favourites
+        from reports.models import ReportFavourite
+        favourites.toggle(self.user, reverse("lender_list"), "Lenders")
+        favourites.toggle(self.user, reverse("expense_list"), "Expenses")
+        ReportFavourite.objects.create(user=self.user,
+                                       report_key="loans_outstanding_v2")
+        body = self.c.get(reverse("dashboard")).content.decode()
+        fav = body.split('id="navFavourites"')[1][:3000]
+        self.assertIn(reverse("lender_list"), fav)
+        self.assertIn("loans_outstanding_v2", fav)
+        _set(loans=modules.OFF)
+        body = self.c.get(reverse("dashboard")).content.decode()
+        fav = body.split('id="navFavourites"')[1][:3000]
+        self.assertNotIn(reverse("lender_list"), fav)
+        self.assertNotIn("loans_outstanding_v2", fav)
+        self.assertIn(reverse("expense_list"), fav)
+        _set()
+        self.assertEqual(len(favourites.pages_for(self.user)), 2)  # kept
+
+    def test_designed_reports_belong_to_the_designer(self):
+        self.assertEqual(modules.module_for_report("def__my_report"), "designer")
+        _set(designer=modules.OFF)
+        r = self.c.get(reverse("engine_report", args=["def__my_report"]))
+        self.assertEqual(r.status_code, 404)
+        self.assertIn(b'id="moduleOff"', r.content)
+
+    def test_scheduled_reports_of_an_off_module_pause(self):
+        from django.utils import timezone
+        from reports.models import ReportSchedule
+        from reports.services.scheduling import run_due_schedules
+        s = ReportSchedule.objects.create(
+            name="Loans monthly", report_key="loans_outstanding_v2",
+            next_run=timezone.now() - timezone.timedelta(minutes=5))
+        _set(loans=modules.OFF)
+        self.assertEqual(run_due_schedules(), [])
+        s.refresh_from_db()
+        self.assertEqual(s.last_status, "")          # not failed, just waiting
+        _set()
+        self.assertEqual(len(run_due_schedules()), 1)
+
+    def test_django_admin_index_hides_off_modules(self):
+        self.user.is_staff = True
+        self.user.save()
+        body = self.c.get("/admin/").content.decode()
+        self.assertIn("/admin/loans/", body)
+        _set(loans=modules.OFF)
+        body = self.c.get("/admin/").content.decode()
+        self.assertNotIn("/admin/loans/", body)
+        self.assertIn("/admin/cashbook/", body)
+        self.assertEqual(self.c.get("/admin/loans/loan/").status_code, 404)
+
+    def test_pledge_matching_is_frozen_unless_pledges_is_on(self):
+        from pledges.services import matching
+        _set(pledges=modules.READONLY)
+        self.assertIsNone(matching.handle_new_contribution(object()))
+        self.assertEqual(matching.resync_contribution_pledges(object())["removed"], 0)
+
+
+class ReviewFixTests(TestCase):
+    """Findings from the automated review of PR 112."""
+
+    def setUp(self):
+        self.user, self.c = _user("t8", roles.TREASURER, su=True)
+
+    def test_a_page_inside_two_modules_needs_both(self):
+        from django.urls import resolve
+        path = reverse("leader_loans")
+        self.assertEqual(modules.modules_for_match(resolve(path), path),
+                         ["loans", "leaders"])
+        _set(leaders=modules.OFF)
+        self.assertEqual(modules.gate(resolve(path), path), ("leaders", modules.OFF))
+        r = self.c.get(path)
+        self.assertEqual(r.status_code, 404)
+        self.assertIn(b"Departmental leaders", r.content)
+        _set(budget=modules.OFF)   # leaders goes off with its dependency
+        self.assertEqual(self.c.get(path).status_code, 404)
+        _set(portal=modules.READONLY)
+        path = reverse("portal_pledges")
+        self.assertEqual(modules.gate(resolve(path), path),
+                         ("portal", modules.READONLY))
+
+    def test_expense_form_cannot_write_payables_when_payables_is_not_on(self):
+        from cashbook.models import Expense, Payable, PaymentInstrument
+        from departments.models import Department
+        dept = Department.objects.create(name="Church Expenses")
+        _set(payables=modules.READONLY)
+        body = self.c.get(reverse("expense_create")).content.decode()
+        self.assertNotIn('name="raise_payable"', body)
+        self.assertNotIn('name="issue_payment"', body)
+        self.c.post(reverse("expense_create"), {
+            "date": "2026-12-01", "department": dept.pk, "amount": "500",
+            "description": "Chairs", "method": "CASH", "claimant": "John",
+            "raise_payable": "1", "issue_payment": "1",
+            "payment_method": "CHEQUE", "payment_reference": "100200"})
+        self.assertEqual(Payable.objects.count(), 0)
+        self.assertEqual(PaymentInstrument.objects.count(), 0)
+        _set()
+        body = self.c.get(reverse("expense_create")).content.decode()
+        self.assertIn('name="raise_payable"', body)
+
+    def test_scheduled_report_run_by_hand_is_refused_when_its_module_is_off(self):
+        from reports.models import ReportSchedule, ScheduleRun
+        from reports.services.scheduling import execute_schedule
+        s = ReportSchedule.objects.create(name="Loans",
+                                          report_key="loans_outstanding_v2")
+        _set(loans=modules.OFF)
+        run = execute_schedule(s)
+        self.assertEqual(run.status, ScheduleRun.Status.SKIPPED)
+        self.assertIn("switched off", run.detail)
+        s.refresh_from_db()
+        self.assertEqual(s.last_status, "")   # the schedule itself is untouched
+        self.assertFalse(run.snapshot_id)

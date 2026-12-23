@@ -245,6 +245,14 @@ def _bump_profiles_generation(**kwargs):
     _PROFILES_GENERATION += 1
 
 
+def memo_stamp():
+    """The key a user's rights memo must carry to be trusted (see user_rights).
+    Code that builds a stand-in user with preset rights uses this, so its memo
+    stays valid as the generations move."""
+    from core.modules import generation
+    return (_PROFILES_GENERATION, roles._GROUPS_GENERATION, generation())
+
+
 def user_rights(user):
     """The set of right keys a user effectively holds.
 
@@ -265,8 +273,7 @@ def user_rights(user):
     from core import modules
     if user.is_superuser:
         return modules.visible_rights(RIGHT_KEYS)
-    stamp = (_PROFILES_GENERATION, roles._GROUPS_GENERATION,
-             modules.generation())
+    stamp = memo_stamp()
     cached = getattr(user, "_treasury_rights", None)
     if cached is not None and cached[0] == stamp:
         return set(cached[1])
