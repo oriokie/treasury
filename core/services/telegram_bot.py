@@ -44,6 +44,9 @@ def send_message(chat_id, text, cfg=None):
     """Send a message via the Telegram Bot API. Returns (ok, error)."""
     cfg = cfg or _cfg()
     from core.modules import messaging_on
+    from tenants.context import is_training
+    if is_training():
+        return False, "Training database: messages are never sent."
     if not messaging_on(cfg):
         return False, "Messaging is switched off (Settings -> Modules)."
     token = cfg.telegram_bot_token
@@ -66,6 +69,9 @@ def send_document(chat_id, filename, content, caption="", cfg=None):
     than pulling in a dependency for one endpoint."""
     cfg = cfg or _cfg()
     from core.modules import messaging_on
+    from tenants.context import is_training
+    if is_training():
+        return False, "Training database: messages are never sent."
     if not messaging_on(cfg):
         return False, "Messaging is switched off (Settings -> Modules)."
     token = cfg.telegram_bot_token

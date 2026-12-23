@@ -18,6 +18,7 @@
   <script src="{% static 'js/camera.js' %}" defer></script>
 </head>
 <body>
+{% include "tenants/_training_banner.html" %}
 <div id="htmx-progress" aria-hidden="true"></div>
 {% if user.is_authenticated %}
 <div class="toast-host" id="toastHost" aria-live="polite" aria-atomic="false"></div>

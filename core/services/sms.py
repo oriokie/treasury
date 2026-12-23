@@ -48,6 +48,13 @@ def send_sms(to, message, cfg=None, *, system=False):
     phone = normalize_phone(to) or (to or "")
     log = SmsLog(to=phone, message=message)
 
+    from tenants.context import is_training
+    if is_training():
+        # a training copy never texts anyone, sign-in codes included
+        log.status = SmsLog.Status.DISABLED
+        log.response = "Training database: messages are never sent."
+        log.save()
+        return log
     if not system:
         from core.modules import messaging_on
         if not messaging_on(cfg):

@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block title %}Reset training data · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="card" style="max-width:640px">
+  <h1>Reset training data</h1>
+  <p>This replaces everything in this training copy with a fresh copy of <strong>{{ church.parent.name }}</strong>'s books as they are now. Names, phone numbers and ID numbers are then made up again, stored passwords and keys are removed, and no messages can be sent.</p>
+  <p>Everything typed into the training copy since the last reset is lost, and everyone here is signed out. The real books are only read, never changed.</p>
+  <form method="post">{% csrf_token %}
+    <label>Type RESET to confirm <input name="confirm" autocomplete="off" required></label>
+    <button class="btn btn-danger" type="submit">Reset training data</button>
+  </form>
+</div>
+{% endblock %}

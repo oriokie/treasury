@@ -12,6 +12,9 @@ def send_whatsapp(to, message, cfg=None, *, system=False):
     """Send a WhatsApp message. Returns (ok, detail). Never raises.
     ``system``: an administrator error alert, sent whatever the modules."""
     cfg = cfg or SiteConfig.get()
+    from tenants.context import is_training
+    if is_training():
+        return False, "Training database: messages are never sent."
     if not (cfg.whatsapp_enabled if system else cfg.whatsapp_active):
         return False, "WhatsApp delivery is disabled in settings."
     if not (cfg.whatsapp_api_key and cfg.whatsapp_api_url and to):

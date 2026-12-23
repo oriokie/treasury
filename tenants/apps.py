@@ -22,3 +22,23 @@ class TenantsConfig(AppConfig):
         from django.contrib.contenttypes.models import ContentType
         from tenants.context import ChurchKeyedCache
         ContentType.objects._cache = ChurchKeyedCache(ContentType.objects._cache)
+        # a training copy never sends email, whichever code path builds it
+        _block_email_in_training()
+
+
+def _block_email_in_training():
+    from django.core.mail.message import EmailMessage
+    if getattr(EmailMessage.send, "_tenants_wrapped", False):
+        return
+    original = EmailMessage.send
+
+    def send(self, fail_silently=False):
+        from tenants.context import is_training
+        if is_training():
+            import logging
+            logging.getLogger("tenants").info(
+                "Training database: email to %s not sent", self.to)
+            return 0
+        return original(self, fail_silently=fail_silently)
+    send._tenants_wrapped = True
+    EmailMessage.send = send
