@@ -397,7 +397,10 @@ def _run_step(label, args):
 
 def _backup_db():
     from django.conf import settings
-    db = settings.DATABASES["default"]
+    # the database this thread is using: the church's own in multi-church
+    # mode (settings.DATABASES holds only the deployment's home database)
+    from django.db import connection as _conn
+    db = _conn.settings_dict
     if db["ENGINE"].endswith("sqlite3"):
         path = db["NAME"]
         if isinstance(path, (str, bytes)) and os.path.exists(path):

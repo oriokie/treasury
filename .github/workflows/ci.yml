@@ -75,7 +75,7 @@ jobs:
           - name: benevolent
             apps: benevolent
           - name: core
-            apps: core
+            apps: core tenants
           - name: cashbook
             apps: cashbook ledger
           - name: reports
