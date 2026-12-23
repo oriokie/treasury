@@ -60,7 +60,11 @@ treasurers get a notification, and a text if error alerts are on.
 
 A **clone** of the database (a training site, say) does not send: it would
 delete the live system's copies. The page says it is paused and has a button
-for when it really is the live system, such as after moving to a new server.
+for when it really is the live system, such as after moving to a new server. A copy
+is told apart by the server's name, the app's folder and the database. Where the
+server's name changes by itself (containers), set `TREASURY_INSTALLATION_ID`.
+A whole server cloned under the same name is not noticed: switch its nightly
+backup off.
 
 ## Restoring
 

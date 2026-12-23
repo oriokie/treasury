@@ -55,6 +55,16 @@ class RecoveryKeyTests(SimpleTestCase):
             bc.decrypt_file(sealed, out, key.lower().replace("-", " "))
             self.assertEqual(open(out, "rb").read(), data, size)
 
+    def test_an_opened_backup_is_private_to_the_user(self):
+        key, sealed, out = self._round(b"passwords")
+        os.unlink(out)
+        old = os.umask(0o022)
+        try:
+            bc.decrypt_file(sealed, out, key)
+        finally:
+            os.umask(old)
+        self.assertEqual(os.stat(out).st_mode & 0o777, 0o600)
+
     def test_a_wrong_or_partial_key_is_refused(self):
         _key, sealed, out = self._round(b"x")
         with self.assertRaisesMessage(bc.BackupKeyError, "does not belong"):
@@ -252,6 +262,19 @@ class ScheduleTests(_Base):
         self._post("confirm_live")
         self.assertEqual(self._run().status, "DONE")
 
+    def test_the_same_folder_and_database_on_another_server_is_a_clone(self):
+        with mock.patch("socket.gethostname", return_value="another-server"):
+            self.assertTrue(offsite.is_copy(OffsiteBackup.get()))
+            self.assertEqual(offsite.tick().status, "FAILED")
+        self.assertEqual(_Shelf.files, {})
+
+    def test_a_carried_over_setting_sends_before_anyone_opens_the_page(self):
+        OffsiteBackup.objects.update(recovery_key="", installation="")
+        run = offsite.tick()
+        self.assertEqual((run.status, run.detail), ("DONE", ""))
+        cfg = OffsiteBackup.objects.get()
+        self.assertTrue(cfg.recovery_key and cfg.installation)
+
     def test_a_run_whose_process_died_is_closed(self):
         old = timezone.now() - dt.timedelta(hours=1)
         run = OffsiteRun.objects.create(trigger="MANUAL", kind="S3", status="RUNNING",
@@ -400,6 +423,12 @@ class PageTests(_Base):
 
 
 class DestinationRulesTests(SimpleTestCase):
+    def test_same_bucket_name_at_two_services_is_two_places(self):
+        opts = {"bucket": "church", "folder": "t", "region": "x"}
+        places = {store.S3Destination({**opts, "endpoint": e}).place
+                  for e in ("", "https://s3.wasabisys.com", "https://r2.example.com")}
+        self.assertEqual(len(places), 3)
+
     def test_backblaze_endpoint(self):
         good = {"bucket": "church", "endpoint": "https://S3.eu-central-003.backblazeb2.com/",
                 "access_key": "a", "secret_key": "b"}

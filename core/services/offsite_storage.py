@@ -272,7 +272,11 @@ class S3Destination(Destination):
 
     @property
     def place(self):
-        return _join(self.opt("bucket"), self.opt("folder").strip("/")).rstrip("/")
+        # with the service's address, so that two services holding a bucket of
+        # the same name are never taken for one place
+        where = _join(self.opt("bucket"), self.opt("folder").strip("/")).rstrip("/")
+        host = urllib.parse.urlsplit(self.opt("endpoint")).netloc
+        return f"{host}/{where}" if host else where
 
     def _call(self, method, key, query="", body=b"", size=None, sha=None, out=None):
         check_url(self.base)
@@ -453,7 +457,9 @@ class SFTPDestination(Destination):
     @property
     def place(self):
         folder = self.opt("folder")
-        return f"{self.opt('username')}@{self.opt('host')}" + (f":{folder}" if folder else "")
+        port = self.opt("port")
+        return f"{self.opt('username')}@{self.opt('host')}" + (
+            f" port {port}" if port not in ("", "22") else "") + (f":{folder}" if folder else "")
 
     def _session(self):
         """An open (client, sftp) pair. The server's identity is remembered the
@@ -571,7 +577,7 @@ class WebDAVDestination(Destination):
     @property
     def place(self):
         parts = urllib.parse.urlsplit(self.opt("url"))
-        return ((parts.hostname or "") + parts.path).rstrip("/")
+        return (parts.netloc.rpartition("@")[2] + parts.path).rstrip("/")
 
     def _call(self, method, url, **kw):
         check_url(url)

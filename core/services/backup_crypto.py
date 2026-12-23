@@ -69,6 +69,14 @@ def _nonce(index, last):
     return index.to_bytes(11, "big") + (b"\x01" if last else b"\x00")
 
 
+def open_private(path):
+    """Open ``path`` for writing, readable by this user only. The temp folder
+    is shared with every account on the server."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0), 0o600)
+    return os.fdopen(fd, "wb")
+
+
 def is_encrypted_backup(path):
     with open(path, "rb") as fh:
         return fh.read(len(MAGIC)) == MAGIC
@@ -78,7 +86,7 @@ def encrypt_file(src, dst, recovery_key):
     raw, salt = _key_bytes(recovery_key), os.urandom(16)
     header = MAGIC + _key_id(raw) + salt
     aead = _aead(raw, salt)
-    with open(src, "rb") as fin, open(dst, "wb") as out:
+    with open(src, "rb") as fin, open_private(dst) as out:
         out.write(header)
         index, chunk = 0, fin.read(CHUNK)
         while True:
@@ -94,7 +102,7 @@ def decrypt_file(src, dst, recovery_key):
     """Raises BackupKeyError if the key is wrong or the file is damaged. The
     output is only complete when this returns."""
     raw = _key_bytes(recovery_key)
-    with open(src, "rb") as fin, open(dst, "wb") as out:
+    with open(src, "rb") as fin, open_private(dst) as out:
         header = fin.read(_HEADER)
         if len(header) != _HEADER or not header.startswith(MAGIC):
             raise BackupKeyError("That file is not an encrypted Treasury backup.")

@@ -1117,7 +1117,7 @@ def open_encrypted(path, recovery_key=""):
     from core.fields import decrypt, is_unreadable
     from core.models import OffsiteBackup
     from core.services.backup_crypto import (BackupKeyError, decrypt_file,
-                                             is_encrypted_backup)
+                                             is_encrypted_backup, open_private)
     out = path + ".plain"
     try:
         if is_encrypted_backup(path):
@@ -1138,7 +1138,7 @@ def open_encrypted(path, recovery_key=""):
             raise BackupKeyError(
                 "That backup was encrypted with another server's key, so it can only be "
                 "opened there. Nothing has been changed.")
-        with open(out, "wb") as fh:
+        with open_private(out) as fh:
             fh.write(base64.b64decode(text))
         return out
     except Exception:
@@ -1182,7 +1182,7 @@ def database_restore(uploaded_file, recovery_key=""):
     tmp = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
     archive = None
     source, plain = tmp.name, None
-    from core.services.backup_crypto import BackupKeyError
+    from core.services.backup_crypto import BackupKeyError, open_private
     try:
         for chunk in uploaded_file.chunks():
             tmp.write(chunk)
@@ -1206,7 +1206,7 @@ def database_restore(uploaded_file, recovery_key=""):
                                f"read back correctly), so nothing has been "
                                f"restored and your data is untouched.")
             db_member = archive["database"]
-            with archive["zip"].open(db_member) as src, open(tmp.name + ".db", "wb") as out:
+            with archive["zip"].open(db_member) as src, open_private(tmp.name + ".db") as out:
                 shutil.copyfileobj(src, out)
             archive["db_path"] = tmp.name + ".db"
             ok, message = _restore_database_file(archive["db_path"], engine, db,
@@ -1336,6 +1336,7 @@ def _restore_database_file(path, engine, db, stamp, connection):
     database, after a safety copy. Returns (ok, message)."""
     import os
     import subprocess
+    from core.services.backup_crypto import open_private
     tmp_name = path
     try:
 
@@ -1375,7 +1376,7 @@ def _restore_database_file(path, engine, db, stamp, connection):
             defaults_file = _write_mysql_defaults_file(db)
             env = dict(os.environ)
             try:
-                with open(safety, "wb") as out:
+                with open_private(safety) as out:
                     subprocess.run([_mysql_tool("mariadb-dump", "mysqldump"),
                                     f"--defaults-extra-file={defaults_file}",
                                     "--single-transaction", "--no-tablespaces",
@@ -1408,7 +1409,7 @@ def _restore_database_file(path, engine, db, stamp, connection):
             env = dict(os.environ, PGPASSWORD=db.get("PASSWORD", ""))
             host = db.get("HOST") or "localhost"
             port = str(db.get("PORT") or "5432")
-            with open(safety, "wb") as out:
+            with open_private(safety) as out:
                 subprocess.run(["pg_dump", "-h", host, "-p", port, "-U", db["USER"],
                                 db["NAME"]], stdout=out, env=env, timeout=300, check=True)
             with open(tmp_name, "rb") as src:

@@ -13,6 +13,7 @@ import hashlib
 import logging
 import os
 import shutil
+import socket
 import tempfile
 import time
 import zipfile
@@ -39,9 +40,14 @@ Status, Trigger = OffsiteRun.Status, OffsiteRun.Trigger
 
 
 def installation_id():
-    """Names this copy of the app and its database. A clone of the database
-    running elsewhere gets a different answer."""
-    text = f"{settings.BASE_DIR}|{connection.settings_dict.get('NAME')}"
+    """Names this copy of the app: which server, which folder, which database.
+    A clone of the database running anywhere else gets a different answer.
+    Where the server's name changes on its own (containers), set
+    TREASURY_INSTALLATION_ID instead."""
+    db = connection.settings_dict
+    server = os.environ.get("TREASURY_INSTALLATION_ID") or socket.gethostname()
+    text = "|".join(str(x or "") for x in (
+        server, settings.BASE_DIR, db.get("HOST"), db.get("PORT"), db.get("NAME")))
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -127,6 +133,7 @@ def tick(only_run=None):
         with _one_at_a_time() as mine:
             if not mine:
                 return None
+            cfg = OffsiteBackup.get()      # makes the recovery key if there is none
             _mark_stale()
             _clear_leftovers()
             run = OffsiteRun.objects.filter(status=Status.QUEUED).order_by("created_at").first()
