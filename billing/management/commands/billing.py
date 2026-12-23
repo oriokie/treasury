@@ -409,6 +409,9 @@ class Command(BaseCommand):
     def do_daily(self, o):
         from billing.services import reminders
         summary = reminders.run(send=not o["dry_run"])
+        if not o["dry_run"]:
+            from console.ops import heartbeat
+            heartbeat("last_billing_daily")
         self.stdout.write(f"{summary['invoices']} invoice(s) raised, {summary['reminders']} "
                           f"reminder(s) sent, {summary['skipped']} church(es) paused.")
 

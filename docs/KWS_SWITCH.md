@@ -101,6 +101,10 @@ date). See `docs/BILLING.md`:
 
     0 7 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py billing daily
 
+From phase 6, releases go through `deploy/release.sh`, which updates each
+church's database one at a time, and the platform console runs on its own
+address. See `docs/CONSOLE.md`.
+
 ## 8. Create the KWS training copy
 
 1. In cPanel → MySQL Databases, create `tutoress_kwstrain` and its own user.

@@ -54,6 +54,7 @@ urlpatterns = [
     # multi-church: a training copy's Reset button (404 everywhere else)
     path("", include("tenants.urls")),
     path("", include("billing.urls")),
+    path("", include("console.urls")),
     path("", include("accounts.urls")),
     path("", include("departments.urls")),
     path("", include("members.urls")),

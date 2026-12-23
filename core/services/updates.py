@@ -281,6 +281,30 @@ def _explain_failure(exc, repo, token):
             f"no outbound internet access, or DNS is failing.")
 
 
+def platform_managed():
+    """True once a second church shares this code: one copy of the code serves
+    every church, so updates are released by the platform for all of them at
+    once (console, Releases), never by one church's treasurer."""
+    import time as _time
+    try:
+        from tenants import context
+        if not context.multi_church():
+            return False
+        hit = _managed_cache.get("v")
+        if hit and hit[0] > _time.monotonic():
+            return hit[1]
+        from tenants.models import Church
+        value = Church.objects.using("control").filter(
+            is_training=False).exclude(status=Church.ARCHIVED).count() > 1
+        _managed_cache["v"] = (_time.monotonic() + 300, value)
+        return value
+    except Exception:  # noqa: BLE001 - when in doubt, the platform decides
+        return True
+
+
+_managed_cache = {}
+
+
 def update_available(force=False):
     """(bool, latest_tag, current) — whether a newer release exists on GitHub.
     Pass force=True (the "check now" button) to bypass the time cache."""
@@ -611,6 +635,8 @@ def _do_update():
 def start_update():
     """Kick off the update in a background thread. Returns False if one is
     already running or if this isn't a git checkout."""
+    if platform_managed():
+        return None
     with _update_lock:
         if _update_state["running"]:
             return False

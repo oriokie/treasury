@@ -1,0 +1,21 @@
+{% extends "console/base.html" %}
+{% block title %}Announcements{% endblock %}
+{% block content %}
+<h1>Announcements</h1>
+<form method="post" class="card">{% csrf_token %}
+  <h2>New announcement</h2>
+  <div class="field"><label>Title</label><input type="text" name="title" required maxlength="120"></div>
+  <div class="field"><label>Text</label><textarea name="body" rows="2"></textarea></div>
+  <div class="field"><label>Kind</label><select name="level"><option value="info">Information</option><option value="warn">Warning</option></select></div>
+  <div class="field"><label>From (blank: now)</label><input type="datetime-local" name="starts_at"></div>
+  <div class="field"><label>Until (blank: until ended)</label><input type="datetime-local" name="ends_at"></div>
+  <div class="field"><label>Only these churches (codes, comma-separated; blank: all)</label><input type="text" name="churches"></div>
+  <div class="field"><label><input type="checkbox" name="include_training" value="1"> Training copies too</label></div>
+  <button class="btn">Publish</button>
+</form>
+<div class="card u-mt" style="padding:0"><table class="ledger"><tbody>
+{% for a in rows %}<tr><td><b>{{ a.title }}</b><div class="u-xs">{{ a.body|truncatechars:120 }}</div></td><td class="u-xs">{{ a.starts_at|date:"j M H:i" }} – {{ a.ends_at|date:"j M H:i"|default:"open" }}</td>
+<td class="u-xs">{% if a.all_churches %}All churches{% else %}{% for c in a.churches.all %}{{ c.code }} {% endfor %}{% endif %}</td>
+<td>{% if not a.ends_at or a.ends_at > now %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="end"><input type="hidden" name="id" value="{{ a.pk }}"><button class="btn btn-sm">End now</button></form>{% else %}Ended{% endif %}</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

@@ -1,0 +1,632 @@
+"""Phase 6: the platform console, provisioning, signup, support login,
+releases, announcements and the console's billing pages."""
+import datetime as dt
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+from decimal import Decimal
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.core import mail
+from django.db import connections
+from django.http import HttpResponse
+from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
+
+from console import auth, provision
+from console.models import (Announcement, AuditEntry, MigrationRun, PlatformSettings,
+                            ProvisionJob, Signup, StaffUser, SupportSession)
+from tenants import context, licensing, lookup
+from tenants.models import Church, ChurchDomain, Licence, Plan
+
+PLATFORM = "admin.example.test"
+
+
+def make_staff(username="edwin", password="Correct-horse-9", owner=True, **kw):
+    s = StaffUser(username=username, full_name=username.title(), is_owner=owner, **kw)
+    s.set_password(password)
+    s.save(using="control")
+    return s
+
+
+def staff_client(staff):
+    c = Client(HTTP_HOST=PLATFORM)
+    response = auth.login(HttpResponse(), staff)
+    c.cookies[auth.COOKIE] = response.cookies[auth.COOKIE].value
+    return c
+
+
+def clean_control():
+    from billing.models import (ChurchBilling, CreditNote, Invoice, Payment, PaymentPrompt,
+                                ReminderLog)
+    for model in (SupportSession, AuditEntry, MigrationRun, ProvisionJob, Signup,
+                  Announcement, ReminderLog, PaymentPrompt, Payment, CreditNote, Invoice,
+                  ChurchBilling):
+        model.objects.using("control").all().delete()
+    from console.models import ChurchUsage
+    ChurchUsage.objects.using("control").all().delete()
+    Licence.objects.using("control").all().delete()
+    Church.objects.using("control").filter(parent__isnull=False).delete()
+    Church.objects.using("control").all().delete()
+    Plan.objects.using("control").all().delete()
+    StaffUser.objects.using("control").all().delete()
+    PlatformSettings.objects.using("control").all().delete()
+    licensing.clear()
+    lookup.clear()
+
+
+@override_settings(TREASURY_MULTI_CHURCH=True, ALLOWED_HOSTS=["*"],
+                   TREASURY_PLATFORM_HOSTS=[PLATFORM])
+class ConsoleAuthTests(TestCase):
+    databases = {"control"}
+
+    def setUp(self):
+        clean_control()
+        self.staff = make_staff()
+
+    def test_signed_out_staff_go_to_the_login_page(self):
+        r = Client(HTTP_HOST=PLATFORM).get("/console/churches/")
+        self.assertRedirects(r, "/console/login/?next=/console/churches/",
+                             fetch_redirect_response=False)
+
+    def test_login_wrong_password_locks_after_five_tries(self):
+        c = Client(HTTP_HOST=PLATFORM)
+        for _ in range(5):
+            r = c.post("/console/login/", {"username": "edwin", "password": "nope"})
+            self.assertContains(r, "not right")
+        r = c.post("/console/login/", {"username": "edwin", "password": "Correct-horse-9"})
+        self.assertContains(r, "Too many wrong tries")
+        StaffUser.objects.using("control").update(locked_until=None)
+        r = c.post("/console/login/?next=/console/plans/",
+                   {"username": "edwin", "password": "Correct-horse-9",
+                    "next": "/console/plans/"})
+        self.assertRedirects(r, "/console/plans/", fetch_redirect_response=False)
+        self.assertEqual(c.get("/console/").status_code, 200)
+        self.assertTrue(AuditEntry.objects.using("control").filter(action="staff.login").exists())
+
+    def test_next_never_leaves_the_console(self):
+        c = Client(HTTP_HOST=PLATFORM)
+        r = c.post("/console/login/", {"username": "edwin", "password": "Correct-horse-9",
+                                       "next": "https://evil.example/"})
+        self.assertRedirects(r, "/console/", fetch_redirect_response=False)
+
+    def test_authenticator_code_is_needed_once_set(self):
+        import pyotp
+        secret = pyotp.random_base32()
+        self.staff.totp_secret = secret
+        self.staff.save(using="control")
+        c = Client(HTTP_HOST=PLATFORM)
+        r = c.post("/console/login/", {"username": "edwin", "password": "Correct-horse-9"})
+        self.assertContains(r, "authenticator app is not right")
+        r = c.post("/console/login/", {"username": "edwin", "password": "Correct-horse-9",
+                                       "code": pyotp.TOTP(secret).now()})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(StaffUser.objects.using("control").get().totp_secret, secret)
+
+    def test_signing_out_everywhere_and_switching_off(self):
+        c = staff_client(self.staff)
+        self.assertEqual(c.get("/console/").status_code, 200)
+        self.staff.session_epoch += 1
+        self.staff.save(using="control")
+        self.assertEqual(c.get("/console/").status_code, 302)
+
+    def test_only_owners_manage_staff(self):
+        helper = make_staff("helper", owner=False)
+        self.assertEqual(staff_client(helper).get("/console/staff/").status_code, 403)
+        c = staff_client(self.staff)
+        r = c.post("/console/staff/", {"action": "add", "username": "anne",
+                                       "full_name": "Anne", "password": "Another-long-pass-7"})
+        self.assertEqual(r.status_code, 302)
+        anne = StaffUser.objects.using("control").get(username="anne")
+        self.assertFalse(anne.is_owner)
+        self.assertTrue(anne.check_password("Another-long-pass-7"))
+
+    def test_a_church_login_cookie_never_opens_the_console(self):
+        c = Client(HTTP_HOST=PLATFORM)
+        c.cookies[auth.COOKIE] = "forged"
+        self.assertEqual(c.get("/console/").status_code, 302)
+
+    def test_every_console_page_opens(self):
+        c = staff_client(self.staff)
+        for url in ("/console/", "/console/churches/", "/console/churches/new/",
+                    "/console/signups/", "/console/billing/", "/console/billing/payments/",
+                    "/console/billing/reminders/", "/console/billing/reports/",
+                    "/console/billing/settings/", "/console/plans/", "/console/releases/",
+                    "/console/health/", "/console/announcements/", "/console/staff/",
+                    "/console/settings/", "/console/audit/", "/console/account/",
+                    "/terms/", "/privacy/", "/dpa/", "/signup/"):
+            self.assertEqual(c.get(url).status_code, 200, url)
+
+    def test_plans_and_prices_are_edited_on_screen(self):
+        c = staff_client(self.staff)
+        c.post("/console/plans/", {"code": "basic", "name": "Basic", "modules": ["portal"],
+                                   "monthly_price": "1,000", "annual_price": "10000",
+                                   "active": "1"})
+        p = Plan.objects.using("control").get(code="basic")
+        self.assertEqual((p.monthly_price, p.modules), (Decimal("1000"), ["portal"]))
+        c.post("/console/billing/settings/", {
+            "vat_enabled": "1", "vat_rate": "16", "prices_include_vat": "1",
+            "extra_staff_monthly": "200", "extra_staff_annual": "2000",
+            "training_monthly": "0", "training_annual": "5000",
+            "reminder_days": "-10, -1, 0, 10", "invoice_days_before": "21",
+            "module_loans_annual": "6000", "mpesa_passkey": "secret-pass"})
+        from billing.models import BillingSettings
+        s = BillingSettings.get()
+        self.assertTrue(s.vat_enabled and s.prices_include_vat)
+        self.assertEqual(s.schedule(), [-10, -1, 0, 10])
+        self.assertEqual(s.module_price("loans", "annual"), Decimal("6000"))
+        self.assertEqual(s.mpesa_passkey, "secret-pass")
+        # a blank secret keeps the stored one
+        c.post("/console/billing/settings/", {"vat_rate": "16", "reminder_days": "0",
+                                              "invoice_days_before": "30"})
+        self.assertEqual(BillingSettings.get().mpesa_passkey, "secret-pass")
+        self.assertFalse(BillingSettings.get().vat_enabled)
+
+
+@override_settings(TREASURY_MULTI_CHURCH=True, ALLOWED_HOSTS=["*"],
+                   TREASURY_PLATFORM_HOSTS=[PLATFORM])
+class PlatformCase(TransactionTestCase):
+    """Real church databases (SQLite files), set up through provisioning from
+    a ready-built empty database taken from the test database."""
+
+    databases = {"default", "control"}
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.tmp = tempfile.mkdtemp(prefix="console-")
+        cls.template_dir = os.path.join(cls.tmp, "templates")
+        os.makedirs(cls.template_dir)
+        conn = connections["default"]
+        conn.ensure_connection()
+        dest = sqlite3.connect(os.path.join(cls.template_dir, "church-template.sqlite3"))
+        conn.connection.backup(dest)
+        dest.close()
+        cls._settings = override_settings(TREASURY_TEMPLATE_DIR=cls.template_dir)
+        cls._settings.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._settings.disable()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+        super().tearDownClass()
+
+    @classmethod
+    def _fixture_setup(cls):
+        with context.home_database():
+            super()._fixture_setup()
+
+    def _fixture_teardown(self):
+        with context.home_database():
+            super()._fixture_teardown()
+
+    def setUp(self):
+        clean_control()
+        self.addCleanup(licensing.clear)
+        self.addCleanup(lookup.clear)
+        from console import context_processors, support
+        context_processors.clear()
+        support._banner_cache.clear()
+        self.staff = make_staff()
+        self.console = staff_client(self.staff)
+        ps = PlatformSettings.get()
+        ps.provision_backend = ps.BACKEND_SQLITE
+        ps.sqlite_dir = os.path.join(self.tmp, f"dbs-{self._testMethodName}")
+        ps.product_domain = "example.test"
+        ps.console_url = f"https://{PLATFORM}"
+        ps.save(using="control")
+        self.plan = Plan.objects.using("control").create(
+            code="standard", name="Standard", modules=["budget", "pledges"],
+            annual_price=Decimal("25000"), staff_user_limit=5)
+        sync = mock.patch.object(provision, "start_in_background", side_effect=self._run_now)
+        sync.start()
+        self.addCleanup(sync.stop)
+
+    @staticmethod
+    def _run_now(job):
+        if provision.claim(job.pk):
+            job.refresh_from_db(using="control")
+            provision.run(job, by=job.requested_by)
+
+    def new_church(self, code="grace", name="Grace SDA Church"):
+        r = self.console.post("/console/churches/new/", {
+            "church_name": name, "code": code, "licence": "trial", "plan": self.plan.pk,
+            "treasurer_name": "Mary Atieno", "treasurer_email": f"mary@{code}.example",
+            "treasurer_phone": "0712345678"})
+        self.assertEqual(r.status_code, 302, getattr(r, "context", None) and r.content[:500])
+        job = ProvisionJob.objects.using("control").get(code=code)
+        self.assertEqual(job.status, ProvisionJob.DONE, job.log + job.error)
+        return Church.objects.using("control").get(code=code), job
+
+    def church_client(self, church, username=None):
+        c = Client(HTTP_HOST=f"{church.code}.example.test")
+        if username:
+            with context.use(church):
+                c.force_login(User.objects.get(username=username))
+        return c
+
+
+class ProvisioningTests(PlatformCase):
+    def test_new_church_in_one_go(self):
+        mail.outbox = []
+        church, job = self.new_church()
+        self.assertEqual(church.status, Church.ACTIVE)
+        self.assertEqual(church.domains.using("control").get().host, "grace.example.test")
+        self.assertIn("Started from the ready-built empty database", job.log)
+        self.assertLess(job.seconds, 120)
+        info = licensing.for_church(church)
+        self.assertEqual((info.state(), info.plan_name), (licensing.TRIAL, "Standard"))
+        from billing.models import ChurchBilling
+        self.assertEqual(ChurchBilling.for_church(church).email, "mary@grace.example")
+        with context.use(church):
+            from core.models import SiteConfig
+            from departments.models import Department
+            mary = User.objects.get(email="mary@grace.example")
+            self.assertFalse(mary.has_usable_password())
+            self.assertTrue(mary.groups.filter(name="Treasurer").exists())
+            self.assertFalse(mary.is_superuser)
+            cfg = SiteConfig.get()
+            self.assertEqual(cfg.church_name, "Grace SDA Church")
+            self.assertTrue(cfg.setup_pending)
+            self.assertTrue(Department.objects.filter(name="Tithe").exists())
+        email = mail.outbox[-1]
+        self.assertEqual(email.to, ["mary@grace.example"])
+        link = re.search(r"https://grace\.example\.test(/\S+)", email.body).group(1)
+        # the link lets her choose a password, on her church's address only
+        c = self.church_client(church)
+        r = c.get(link, follow=True)
+        self.assertContains(r, "new_password1")
+        c.post(r.redirect_chain[-1][0], {"new_password1": "Sabbath-offering-77",
+                                         "new_password2": "Sabbath-offering-77"})
+        with context.use(church):
+            self.assertTrue(User.objects.get(pk=mary.pk).check_password("Sabbath-offering-77"))
+        # the welcome banner and the setup steps
+        c = self.church_client(church, mary.username)
+        self.assertContains(c.get("/settings/setup/"), "Set up your church")
+        r = c.get("/settings/plan/")
+        self.assertContains(r, "Finish setting up your church")
+        c.post("/settings/setup/", {"action": "details", "church_name": "Grace Church",
+                                    "field_name": "Central Kenya", "church_address": "Box 1"})
+        c.post("/settings/setup/", {"action": "finish"})
+        self.assertNotContains(c.get("/settings/plan/"), "Finish setting up")
+        # the console page opens, with the church's figures
+        self.console.post(f"/console/churches/{church.code}/do/usage/")
+        r = self.console.get(f"/console/churches/{church.code}/")
+        self.assertContains(r, "Grace SDA Church")
+        self.assertContains(r, "Office users")
+
+    def test_taken_and_reserved_addresses_are_refused(self):
+        self.new_church()
+        for code, why in (("grace", "taken"), ("admin", "reserved"), ("Bad Code", "Lower-case")):
+            r = self.console.post("/console/churches/new/", {
+                "church_name": "X", "code": code, "licence": "open",
+                "treasurer_name": "Y", "treasurer_email": "y@example.org"})
+            self.assertContains(r, why)
+
+    def test_a_failed_setup_can_be_retried(self):
+        with mock.patch("console.seed.starter_data", side_effect=RuntimeError("disk full")):
+            self.console.post("/console/churches/new/", {
+                "church_name": "Hope", "code": "hope", "licence": "open",
+                "treasurer_name": "Y", "treasurer_email": "y@example.org"})
+        job = ProvisionJob.objects.using("control").get(code="hope")
+        self.assertEqual(job.status, ProvisionJob.FAILED)
+        self.assertIn("disk full", job.error)
+        self.assertEqual(Church.objects.using("control").get(code="hope").status,
+                         Church.SUSPENDED)
+        r = self.console.post(f"/console/jobs/{job.pk}/")
+        self.assertEqual(r.status_code, 302)
+        job.refresh_from_db(using="control")
+        self.assertEqual(job.status, ProvisionJob.DONE, job.log)
+        self.assertEqual(Church.objects.using("control").get(code="hope").status, Church.ACTIVE)
+
+    def test_licence_changes_from_the_console_need_a_reason(self):
+        church, _ = self.new_church()
+        url = f"/console/churches/{church.code}/do/"
+        r = self.console.post(url + "extend/", {"until": "2099-01-01"}, follow=True)
+        self.assertContains(r, "Give a reason")
+        self.console.post(url + "modules/", {"add": ["loans"], "reason": "Asked for loans",
+                                             "when": "renewal"})
+        lic = Licence.objects.using("control").get(church=church)
+        self.assertIn("loans", lic.modules)
+        self.assertEqual(lic.changes.using("control").first().reason, "Asked for loans")
+        staff = make_staff("helper", owner=False)
+        r = staff_client(staff).post(url + "unlimited/", {"reason": "x"}, follow=True)
+        self.assertContains(r, "Only an owner")
+
+
+class SupportLoginTests(PlatformCase):
+    def setUp(self):
+        super().setUp()
+        self.church, _ = self.new_church()
+        with context.use(self.church):
+            self.mary = User.objects.get(email="mary@grace.example").username
+
+    def _enter(self, mode="view"):
+        r = self.console.post(f"/console/churches/{self.church.code}/do/support/",
+                              {"mode": mode, "reason": "Help with the bank statement"})
+        self.assertEqual(r.status_code, 302, r.content[:300])
+        url = r["Location"]
+        self.assertTrue(url.startswith("https://grace.example.test/support/enter/?t="), url)
+        c = self.church_client(self.church)
+        path = url.replace("https://grace.example.test", "")
+        self.assertRedirects(c.get(path), "/", fetch_redirect_response=False)
+        return c, path
+
+    def test_view_only_support(self):
+        c, path = self._enter()
+        r = c.get("/settings/setup/")
+        self.assertContains(r, "as Treasury support, view only")
+        # nothing can be changed, and the full data download is closed
+        c.post("/settings/setup/", {"action": "details", "church_name": "Hacked"})
+        with context.use(self.church):
+            from core.models import SiteConfig
+            self.assertEqual(SiteConfig.get().church_name, "Grace SDA Church")
+        self.assertNotEqual(c.get("/backup/data-export/").status_code, 200)
+        # the link works once
+        self.assertEqual(self.church_client(self.church).get(path).status_code, 403)
+        # the church's own users see the banner
+        m = self.church_client(self.church, self.mary)
+        self.assertContains(m.get("/settings/plan/"), "is signed in to your church now")
+        # both audit logs
+        self.assertTrue(AuditEntry.objects.using("control").filter(
+            action="support.entered", church=self.church).exists())
+        with context.use(self.church):
+            from accounts.models import SupportVisit, UserAdminLogEntry
+            self.assertEqual(SupportVisit.objects.get().mode, "view")
+            self.assertTrue(UserAdminLogEntry.objects.filter(action="SUPPORT_ENTERED").exists())
+            self.assertEqual(licensing.staff_users().filter(
+                username__startswith="treasury-support-").count(), 0)
+        # leaving ends the session and signs out
+        c.post("/support/exit/")
+        self.assertIsNotNone(SupportSession.objects.using("control").get().ended_at)
+        self.assertEqual(c.get("/settings/setup/").status_code, 302)
+
+    def test_edits_need_the_treasurers_permission(self):
+        r = self.console.post(f"/console/churches/{self.church.code}/do/support/",
+                              {"mode": "edit", "reason": "Fix a fund"}, follow=True)
+        self.assertContains(r, "hasn&#x27;t allowed support")
+        m = self.church_client(self.church, self.mary)
+        m.post("/settings/support/", {"action": "grant", "hours": "4", "note": "Funds"})
+        c, _ = self._enter("edit")
+        c.post("/settings/setup/", {"action": "details", "church_name": "Grace (fixed)"})
+        with context.use(self.church):
+            from core.models import SiteConfig
+            self.assertEqual(SiteConfig.get().church_name, "Grace (fixed)")
+        # support can't extend its own permission
+        c.post("/settings/support/", {"action": "grant", "hours": "72"})
+        # the treasurer withdraws it: support is signed out on its next page
+        m.post("/settings/support/", {"action": "revoke"})
+        r = c.get("/settings/setup/")
+        self.assertRedirects(r, "/accounts/login/?support_ended=1",
+                             fetch_redirect_response=False)
+        with context.use(self.church):
+            from accounts.models import SupportGrant
+            self.assertEqual(SupportGrant.objects.count(), 1)
+
+    def test_ended_or_expired_sessions_sign_support_out(self):
+        c, _ = self._enter()
+        SupportSession.objects.using("control").update(expires_at=timezone.now()
+                                                       - dt.timedelta(minutes=1))
+        r = c.get("/settings/setup/")
+        self.assertEqual(r.status_code, 302)
+        with context.use(self.church):
+            self.assertFalse(User.objects.get(username="treasury-support-edwin").is_active)
+
+    def test_an_old_entry_link_is_refused(self):
+        r = self.console.post(f"/console/churches/{self.church.code}/do/support/",
+                              {"mode": "view", "reason": "x"})
+        SupportSession.objects.using("control").update(
+            created_at=timezone.now() - dt.timedelta(minutes=10))
+        path = r["Location"].replace("https://grace.example.test", "")
+        self.assertEqual(self.church_client(self.church).get(path).status_code, 403)
+
+
+class SignupTests(PlatformCase):
+    def setUp(self):
+        super().setUp()
+        ps = PlatformSettings.get()
+        ps.signup_open = True
+        ps.alert_email = "edwin@example.test"
+        ps.save(using="control")
+
+    def _form(self, **kw):
+        data = {"church_name": "Faith SDA", "code": "faith", "contact_name": "John Otieno",
+                "email": "john@faith.example", "phone": "0722 000 111", "plan": self.plan.pk,
+                "accept": "on", "website": ""}
+        data.update(kw)
+        return data
+
+    def test_signup_confirm_approve_set_up(self):
+        mail.outbox = []
+        c = Client(HTTP_HOST=PLATFORM)
+        r = c.post("/signup/", self._form())
+        self.assertContains(r, "Check your email")
+        s = Signup.objects.using("control").get()
+        self.assertEqual(s.status, Signup.EMAIL)
+        link = re.search(r"https://\S+/signup/confirm/\S+/", mail.outbox[-1].body).group(0)
+        r = c.get(link.replace(f"https://{PLATFORM}", ""))
+        self.assertContains(r, "Email confirmed")
+        s.refresh_from_db(using="control")
+        self.assertEqual(s.status, Signup.PENDING)
+        self.assertEqual(mail.outbox[-1].to, ["edwin@example.test"])
+        r = self.console.post(f"/console/signups/{s.pk}/approve/")
+        s.refresh_from_db(using="control")
+        self.assertEqual(s.status, Signup.DONE)
+        self.assertEqual(s.church.code, "faith")
+        self.assertEqual(licensing.for_church(s.church).state(), licensing.TRIAL)
+
+    def test_robots_reserved_and_taken_addresses(self):
+        c = Client(HTTP_HOST=PLATFORM)
+        self.assertContains(c.post("/signup/", self._form(website="spam")), "try again")
+        self.assertContains(c.post("/signup/", self._form(code="www")), "reserved")
+        c.post("/signup/", self._form())
+        self.assertContains(c.post("/signup/", self._form(email="x@y.example")),
+                            "asked for that address")
+        self.assertContains(c.post("/signup/", self._form(code="hope", accept="")),
+                            "required")
+
+    def test_closed_signup(self):
+        ps = PlatformSettings.get()
+        ps.signup_open = False
+        ps.save(using="control")
+        self.assertContains(Client(HTTP_HOST=PLATFORM).get("/signup/"), "not open yet")
+
+
+class OperationsTests(PlatformCase):
+    def test_a_failed_update_holds_the_church_read_only_until_retried(self):
+        from console import ops
+        church, _ = self.new_church()
+        real = ops.call_command
+
+        def broken(name, *a, **kw):
+            if name == "migrate":
+                raise RuntimeError("table already exists")
+            return real(name, *a, **kw)
+        with mock.patch.object(ops, "call_command", side_effect=broken):
+            run = ops.migrate_church(church, by="test")
+        self.assertFalse(run.ok)
+        church.refresh_from_db(using="control")
+        self.assertTrue(church.update_held)
+        lookup.clear()
+        with context.use(church):
+            mary = User.objects.get(email="mary@grace.example").username
+        c = self.church_client(church, mary)
+        c.post("/settings/setup/", {"action": "details", "church_name": "Changed"})
+        with context.use(church):
+            from core.models import SiteConfig
+            self.assertEqual(SiteConfig.get().church_name, "Grace SDA Church")
+        self.assertEqual(c.get("/settings/setup/").status_code, 200)
+        r = self.console.post("/console/releases/", {"action": "migrate", "code": church.code})
+        church.refresh_from_db(using="control")
+        self.assertFalse(church.update_held)
+        self.assertContains(self.console.get("/console/releases/"), church.code)
+
+    def test_announcements_reach_the_chosen_churches(self):
+        a, _ = self.new_church("alpha", "Alpha")
+        b, _ = self.new_church("beta", "Beta")
+        self.console.post("/console/announcements/", {
+            "title": "Maintenance on Sunday", "body": "From 2am", "level": "warn",
+            "churches": "alpha"})
+        with context.use(a):
+            ua = User.objects.get(email="mary@alpha.example").username
+        with context.use(b):
+            ub = User.objects.get(email="mary@beta.example").username
+        self.assertContains(self.church_client(a, ua).get("/settings/plan/"),
+                            "Maintenance on Sunday")
+        self.assertNotContains(self.church_client(b, ub).get("/settings/plan/"),
+                               "Maintenance on Sunday")
+        self.console.post("/console/announcements/", {
+            "action": "end", "id": Announcement.objects.using("control").get().pk})
+        self.assertNotContains(self.church_client(a, ua).get("/settings/plan/"),
+                               "Maintenance on Sunday")
+
+    def test_health_usage_and_the_jobs_heartbeat(self):
+        from console import ops
+        church, _ = self.new_church()
+        u = ops.measure(church)
+        self.assertTrue(u.reachable, u.error)
+        self.assertEqual((u.office_users, u.pending_migrations), (1, 0))
+        checks = ops.health()
+        names = [c["name"] for c in checks]
+        self.assertIn("Grace SDA Church (grace)", names)
+        self.assertIn("Scheduled jobs (run_jobs)", names)
+        ProvisionJob.objects.using("control").create(
+            code="later", church_name="Later", host="later.example.test", licence="open",
+            treasurer_name="T", treasurer_email="t@later.example", requested_by="test")
+        from django.core.management import call_command
+        with mock.patch("core.services.jobs.run_pending", return_value=0):
+            call_command("run_jobs", seconds=5)
+        self.assertIsNotNone(PlatformSettings.get().last_jobs_run)
+        self.assertEqual(ProvisionJob.objects.using("control").get(code="later").status,
+                         ProvisionJob.DONE)
+
+    def test_archive_then_delete_the_data(self):
+        church, _ = self.new_church()
+        url = f"/console/churches/{church.code}/do/"
+        with mock.patch("django.core.management.call_command") as backup:
+            self.console.post(url + "archive/", {"reason": "Left Treasury"})
+        backup.assert_called_once()
+        church.refresh_from_db(using="control")
+        self.assertEqual(church.status, Church.ARCHIVED)
+        self.assertEqual(self.church_client(church).get("/").status_code, 503)
+        path = church.db_name
+        self.assertTrue(os.path.exists(path))
+        r = self.console.post(url + "erase/", {"reason": "Asked to leave", "confirm": "nope"},
+                              follow=True)
+        self.assertContains(r, "Type the church")
+        self.console.post(url + "erase/", {"reason": "Asked to leave", "confirm": "grace"})
+        self.assertFalse(os.path.exists(path))
+        church.refresh_from_db(using="control")
+        self.assertTrue(church.db_name.startswith("erased:"))
+        self.assertTrue(AuditEntry.objects.using("control").filter(action="church.erased")
+                        .exists())
+
+    def test_paying_from_the_console_renews_the_licence(self):
+        church, _ = self.new_church()
+        lic = Licence.objects.using("control").get(church=church)
+        licensing.change_plan(lic, self.plan, by="test", reason="Paid plan", term="annual")
+        lic.refresh_from_db(using="control")
+        old_end = licensing.info_from_licence(lic).end
+        from billing.services import invoices
+        inv = invoices.raise_renewal(lic, today=old_end - dt.timedelta(days=10), send=False)
+        r = self.console.post(f"/console/billing/invoices/{inv.pk}/pay/", {
+            "method": "bank", "amount": str(inv.total), "reference": "FT2701",
+            "date": timezone.localdate().isoformat()})
+        self.assertEqual(r.status_code, 302)
+        inv.refresh_from_db(using="control")
+        self.assertEqual(inv.status, inv.PAID)
+        lic.refresh_from_db(using="control")
+        self.assertGreater(lic.ends_on, old_end)
+        r = self.console.get("/console/billing/reports/?format=xlsx")
+        self.assertEqual(r["Content-Type"].split(";")[0],
+                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+class SingleChurchTests(TestCase):
+    """KWS today: one church, no control database in use. Nothing new shows."""
+
+    def test_no_platform_banners_or_support_in_single_church_mode(self):
+        from django.test import RequestFactory
+        from console.context_processors import platform
+        request = RequestFactory().get("/")
+        request.user = User(username="t")
+        self.assertEqual(platform(request), {})
+
+
+@override_settings(TREASURY_MULTI_CHURCH=True, ALLOWED_HOSTS=["*"],
+                   TREASURY_PLATFORM_HOSTS=[PLATFORM])
+class TrainingFromConsoleTests(PlatformCase):
+    def test_create_reset_and_delete_a_training_copy(self):
+        church, _ = self.new_church()
+        url = f"/console/churches/{church.code}/do/"
+        r = self.console.post(url + "training_create/", {}, follow=True)
+        self.assertContains(r, "doesn&#x27;t include a training copy")
+        self.console.post(url + "training_create/", {"not_in_licence": "1"})
+        copy = Church.objects.using("control").get(code="training-grace")
+        self.assertEqual(copy.status, Church.ACTIVE)
+        self.assertEqual(copy.domains.using("control").get().host,
+                         "training-grace.example.test")
+        path = copy.db_name
+        self.assertTrue(os.path.exists(path))
+        self.console.post(f"/console/churches/{copy.code}/do/training_reset/")
+        r = self.console.post(f"/console/churches/{copy.code}/do/training_delete/",
+                              {"confirm": "training-grace"})
+        self.assertRedirects(r, "/console/churches/grace/#training",
+                             fetch_redirect_response=False)
+        self.assertFalse(Church.objects.using("control").filter(code="training-grace").exists())
+        self.assertFalse(os.path.exists(path))
+        self.assertTrue(os.path.exists(church.db_name))
+
+    def test_the_in_app_updater_stops_once_a_second_church_joins(self):
+        from core.services import updates
+        updates._managed_cache.clear()
+        self.new_church("alpha", "Alpha")
+        self.assertFalse(updates.platform_managed())
+        updates._managed_cache.clear()
+        self.new_church("beta", "Beta")
+        self.assertTrue(updates.platform_managed())
+        self.assertIsNone(updates.start_update())
+        updates._managed_cache.clear()

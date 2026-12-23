@@ -144,6 +144,7 @@ INSTALLED_APPS = [
     # control database; it does nothing until TREASURY_MULTI_CHURCH is on.
     "tenants",
     "billing",
+    "console",
     # End-to-end business workflow tests. Holds no models — it is an app so
     # that core.test_ci_coverage, which derives its shard list from
     # INSTALLED_APPS, cannot let this suite go unrun (recommendations #131).
@@ -175,6 +176,9 @@ MIDDLEWARE = [
     # sets request.user) and before the app's own lock/2FA gates, so an
     # unauthenticated request is turned away at the door.
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    # Treasury support inside a church (phase 6): keeps a support browser
+    # within its session; does nothing for the church's own users.
+    "console.support.SupportMiddleware",
     "accounts.auth.AccountLockMiddleware",
     "accounts.auth.TwoFactorMiddleware",
     "accounts.auth.ForcePasswordChangeMiddleware",
@@ -220,6 +224,7 @@ TEMPLATES = [
                 "core.context_processors.breadcrumb",
                 "tenants.context_processors.church",
                 "tenants.context_processors.licence",
+                "console.context_processors.platform",
             ],
         },
     },
@@ -324,6 +329,11 @@ DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
 # from phase 6, the platform console. Requests to them belong to no church.
 TREASURY_PLATFORM_HOSTS = [h.strip() for h in os.environ.get(
     "TREASURY_PLATFORM_HOSTS", "").split(",") if h.strip()]
+# the console's forms post to its own address
+CSRF_TRUSTED_ORIGINS += [f"https://{h}" for h in TREASURY_PLATFORM_HOSTS
+                         if f"https://{h}" not in CSRF_TRUSTED_ORIGINS]
+# where the ready-built empty church database is kept (blank: ../treasury_templates)
+TREASURY_TEMPLATE_DIR = os.environ.get("TREASURY_TEMPLATE_DIR", "")
 TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
 TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 

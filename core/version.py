@@ -38,6 +38,11 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.61.0": "The platform console for running Treasury for many churches: churches, "
+              "licences, billing, releases and health in one place, new churches set "
+              "up in seconds, self-service signup with setup steps, and support "
+              "access that a treasurer controls under Settings, Support access. "
+              "Nothing changes for your church.",
     "3.60.0": "Billing for churches on a licence: renewal invoices raised 30 days "
               "before the end date, with VAT on or off, PDFs, credit notes, M-Pesa "
               "Pay Bill and Pay now prompts, bank payments, receipts and reminders by "

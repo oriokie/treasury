@@ -1,0 +1,158 @@
+"""Self-service signup: a church fills in the form, confirms its email, and
+staff approve it (or it is set up at once, with auto-approve on). The
+church then gets its setup email from provisioning."""
+import datetime as dt
+import logging
+
+from django.conf import settings
+from django.core import signing
+from django.core.mail import send_mail
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+SALT = "console.signup"
+CONFIRM_DAYS = 3
+#: signups from one address in a day
+PER_IP_PER_DAY = 5
+
+
+class SignupError(Exception):
+    pass
+
+
+def too_many(ip):
+    from console.models import Signup
+    if not ip:
+        return False
+    return Signup.objects.using("control").filter(
+        ip=ip, created_at__gte=timezone.now() - dt.timedelta(days=1)).count() >= PER_IP_PER_DAY
+
+
+def confirm_token(signup):
+    return signing.dumps({"s": signup.pk, "e": signup.email}, salt=SALT)
+
+
+def send_confirmation(signup, base_url):
+    link = f"{base_url.rstrip('/')}/signup/confirm/{confirm_token(signup)}/"
+    body = (f"Dear {signup.contact_name},\n\n"
+            f"Thank you for signing {signup.church_name} up for Treasury. Please "
+            f"confirm your email address (the link works for {CONFIRM_DAYS} days):\n"
+            f"{link}\n\nIf you didn't ask for this, ignore this email.\n")
+    try:
+        send_mail("Confirm your email for Treasury", body,
+                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [signup.email])
+        return True
+    except Exception:  # noqa: BLE001
+        logger.exception("Signup confirmation to %s failed", signup.email)
+        return False
+
+
+def confirm(token):
+    """The signup the token confirms, now waiting for staff (or being set up)."""
+    from console.models import PlatformSettings, Signup
+    try:
+        data = signing.loads(token, salt=SALT, max_age=CONFIRM_DAYS * 86400)
+    except signing.BadSignature as exc:
+        raise SignupError("This link has expired or is not valid. Please sign up again.") from exc
+    s = Signup.objects.using("control").filter(pk=data.get("s"), email=data.get("e")).first()
+    if s is None:
+        raise SignupError("This signup was not found.")
+    if s.status != Signup.EMAIL:
+        return s
+    s.status = Signup.PENDING
+    s.email_confirmed_at = timezone.now()
+    s.save(using="control", update_fields=["status", "email_confirmed_at"])
+    ps = PlatformSettings.get()
+    from console.auth import audit
+    audit("signup", "signup.confirmed", None, f"{s.church_name} ({s.code}), {s.email}")
+    if ps.auto_approve:
+        try:
+            job = approve(s, None)
+            from console import provision
+            provision.start_in_background(job)
+        except SignupError:
+            logger.exception("Auto-approve of signup %s failed", s.pk)
+    else:
+        _tell_staff(s, ps)
+    return s
+
+
+def _tell_staff(s, ps):
+    if not ps.alert_email:
+        return
+    link = f"{ps.console_url.rstrip('/')}/console/signups/" if ps.console_url else ""
+    try:
+        send_mail(f"New Treasury signup: {s.church_name}",
+                  f"{s.church_name} ({s.code}) asked to join on the "
+                  f"{s.plan.name if s.plan_id else 'no'} plan.\n"
+                  f"Contact: {s.contact_name}, {s.email}, {s.phone}\n"
+                  f"Field: {s.field_name}  Location: {s.location}\n\n{link}\n",
+                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [ps.alert_email])
+    except Exception:  # noqa: BLE001
+        logger.exception("Signup alert failed")
+
+
+def approve(s, staff):
+    """Queue the church's setup. Returns the ProvisionJob."""
+    from console.auth import audit
+    from console.forms import check_code
+    from console.models import PlatformSettings, ProvisionJob, Signup
+    from django import forms
+    if s.status not in (Signup.PENDING, Signup.FAILED):
+        raise SignupError(f"This signup is {s.get_status_display().lower()}.")
+    if s.status == Signup.FAILED:
+        failed = s.jobs.using("control").filter(status=ProvisionJob.FAILED).first()
+        if failed is not None:
+            from console.church_actions import ActionError, reset_failed_job
+            try:
+                reset_failed_job(failed, staff or "auto-approve")
+            except ActionError as exc:
+                raise SignupError(str(exc)) from exc
+            s.status = Signup.APPROVED
+            s.save(using="control", update_fields=["status"])
+            return failed
+    ps = PlatformSettings.get()
+    host = ps.host_for(s.code)
+    if not host:
+        raise SignupError("Set the product domain in Settings first.")
+    if ps.provision_backend == ps.BACKEND_MANUAL:
+        raise SignupError("Signups need cPanel to create databases (Settings). With "
+                          "databases created by hand, use New church instead.")
+    try:
+        check_code(s.code, host, exclude_signup=s)
+    except forms.ValidationError as exc:
+        raise SignupError(" ".join(exc.messages)) from exc
+    s.status = Signup.APPROVED
+    s.decided_by = staff.username if staff else "auto-approve"
+    s.decided_at = timezone.now()
+    s.save(using="control", update_fields=["status", "decided_by", "decided_at"])
+    job = ProvisionJob.objects.using("control").create(
+        code=s.code, church_name=s.church_name, field_name=s.field_name, host=host,
+        plan=s.plan, licence="trial" if s.plan_id else "open",
+        treasurer_name=s.contact_name, treasurer_email=s.email, treasurer_phone=s.phone,
+        signup=s, requested_by=s.decided_by)
+    audit(staff or "auto-approve", "signup.approved", None, f"{s.church_name} ({s.code})")
+    return job
+
+
+def reject(s, staff, reason):
+    from console.auth import audit
+    from console.models import Signup
+    if not reason:
+        raise SignupError("Give a reason. It is sent to the church.")
+    if s.status not in (Signup.EMAIL, Signup.PENDING, Signup.FAILED):
+        raise SignupError(f"This signup is {s.get_status_display().lower()}.")
+    s.status = Signup.REJECTED
+    s.reason = reason
+    s.decided_by = staff.username
+    s.decided_at = timezone.now()
+    s.save(using="control", update_fields=["status", "reason", "decided_by", "decided_at"])
+    audit(staff, "signup.rejected", None, f"{s.church_name} ({s.code}): {reason}")
+    try:
+        send_mail("Your Treasury signup",
+                  f"Dear {s.contact_name},\n\nWe could not set Treasury up for "
+                  f"{s.church_name}: {reason}\n",
+                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [s.email])
+    except Exception:  # noqa: BLE001
+        logger.exception("Rejection email failed")

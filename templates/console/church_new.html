@@ -1,0 +1,16 @@
+{% extends "console/base.html" %}
+{% block title %}New church{% endblock %}
+{% block content %}
+<h1>New church</h1>
+<p class="muted">Creates the database{% if ps.provision_backend == "cpanel" %} in cPanel{% endif %}, builds its tables, adds the starter funds and chart of accounts, creates the first treasurer and emails them a link to choose their password. It usually takes a minute or two.</p>
+{% if ps.provision_backend == "manual" %}<div class="console-flash error">Databases are created by hand (Settings): create the database and its user in cPanel first, then fill in the last three fields.</div>{% endif %}
+<form method="post" class="card">{% csrf_token %}
+  {% if form.non_field_errors %}<div class="console-flash error">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+  {% for field in form %}
+  <div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+    {% if field.help_text %}<div class="u-xs muted">{{ field.help_text }}{% if field.name == "host" and ps.product_domain %} ({{ ps.product_domain }}){% endif %}</div>{% endif %}
+    {% for e in field.errors %}<div class="u-xs" style="color:#a00">{{ e }}</div>{% endfor %}</div>
+  {% endfor %}
+  <button class="btn btn-brass" type="submit">Set up the church</button>
+</form>
+{% endblock %}

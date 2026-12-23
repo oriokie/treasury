@@ -1,0 +1,10 @@
+{% extends "console/base.html" %}
+{% block title %}Invoices{% endblock %}
+{% block content %}
+<h1>Billing</h1>
+{% include "console/_billing_tabs.html" %}
+<form method="get"><select name="status">{% for k, l in statuses %}<option value="{{ k }}" {% if k == status %}selected{% endif %}>{{ l }}</option>{% endfor %}</select> <input type="search" name="q" value="{{ q }}" placeholder="Invoice or church"> <button class="btn btn-sm">Show</button></form>
+<div class="card u-mt" style="padding:0"><table class="ledger">
+<thead><tr><th scope="col">Invoice</th><th scope="col">Church</th><th scope="col">Issued</th><th scope="col">Due</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th><th scope="col">Status</th></tr></thead>
+<tbody>{% for inv in rows %}<tr><td><a href="/console/billing/invoices/{{ inv.pk }}/">{{ inv.number|default:"Draft" }}</a></td><td><a href="/console/churches/{{ inv.church.code }}/">{{ inv.church.name }}</a></td><td>{{ inv.issue_date|date:"j M Y" }}</td><td>{{ inv.due_date|date:"j M Y" }}</td><td class="num">{{ inv.currency }} {{ inv.total }}</td><td class="num">{{ inv.balance }}</td><td>{{ inv.status_label }}</td></tr>{% empty %}<tr><td colspan="7" class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

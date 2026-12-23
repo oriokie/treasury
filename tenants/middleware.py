@@ -101,7 +101,8 @@ class LicenceMiddleware:
         "twofactor_disable", "twofactor_recovery_regen", "backup_database",
         "data_export", "offsite_backups", "offsite_status", "offsite_google",
         "licence_billing", "billing_invoice_pdf", "billing_pay_now",
-        "billing_credit_note_pdf", "billing_receipt_pdf", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
+        "billing_credit_note_pdf", "billing_receipt_pdf", "support_enter", "support_exit",
+        "support_access", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
     }
     OPEN_PREFIXES = ("/static/", "/healthz/", "/accounts/forgot-password/",
                      "/accounts/2fa/")
@@ -126,7 +127,28 @@ class LicenceMiddleware:
         name = (match.url_name if match else "") or ""
         return any(w in name for w in self.EXPORT_WORDS)
 
+    HELD_MESSAGE = ("Treasury is finishing an update for this church, so it is "
+                    "read-only for now: every page and report opens, but nothing "
+                    "can be added or changed. Please try again later.")
+    SUPPORT_MESSAGE = ("This is a view-only support session: nothing can be "
+                       "changed. The church's treasurer can allow edits under "
+                       "Settings, Support access.")
+    #: closed to a view-only support session even though they only read
+    SUPPORT_CLOSED = {"data_export", "backup_database"}
+    SUPPORT_OPEN = {"support_exit", "logout"}
+
     def process_view(self, request, view_func, view_args, view_kwargs):
+        unsafe = request.method not in self.SAFE_METHODS
+        support = getattr(request, "support_session", None)
+        if support is not None and support.mode == "view":
+            match = getattr(request, "resolver_match", None)
+            name = (match.url_name if match else "") or ""
+            if name in self.SUPPORT_CLOSED or (unsafe and name not in self.SUPPORT_OPEN):
+                return self._refuse(request, None, self.SUPPORT_MESSAGE)
+        church = getattr(request, "church", None)
+        if (church is not None and church.update_held and unsafe
+                and not self._open(request) and not self._export(request)):
+            return self._refuse(request, None, self.HELD_MESSAGE)
         from tenants import licensing
         info = licensing.current()
         if info.unlimited:
@@ -153,11 +175,11 @@ class LicenceMiddleware:
             "is_treasurer_here": treasurer,
             "milestones": info.milestones()}, status=402)
 
-    def _refuse(self, request, info):
-        message = ("This church's licence has ended, so Treasury is read-only: "
-                   "every page and report opens, but nothing can be added or "
-                   "changed until it is renewed.")
-        if info.problem:
+    def _refuse(self, request, info, message=None):
+        message = message or ("This church's licence has ended, so Treasury is read-only: "
+                              "every page and report opens, but nothing can be added or "
+                              "changed until it is renewed.")
+        if info is not None and info.problem:
             message = ("Treasury is read-only because its licence file could not "
                        "be checked. " + info.problem)
         wants_json = ("application/json" in request.headers.get("Accept", "")

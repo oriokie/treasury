@@ -28,6 +28,11 @@ class Command(BaseCommand):
         budget = max(5, opts["seconds"])
         from tenants import context
         if context.multi_church() and context.current() is None:
+            try:
+                from console.ops import platform_tick
+                platform_tick()
+            except Exception:  # noqa: BLE001 - the churches' jobs still run
+                logger.exception("run_jobs: the platform step failed")
             n = run_for_every_church(budget)
         else:
             from tenants import licensing

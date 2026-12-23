@@ -1,0 +1,27 @@
+{% extends "console/base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<h1>Overview</h1>
+<div class="stats">
+  <div class="stat"><b>{{ churches }}</b>Churches</div>
+  {% for label, n in states %}<div class="stat"><b>{{ n }}</b>{{ label }}</div>{% endfor %}
+  <div class="stat"><b>{{ signups }}</b><a href="/console/signups/">Signups waiting</a></div>
+  <div class="stat"><b>{{ income }}</b>Received this month</div>
+  <div class="stat"><b>{{ outstanding_count }}</b><a href="/console/billing/">Invoices open</a></div>
+  <div class="stat"><b>{{ overdue|length }}</b><a href="/console/billing/?status=overdue">Overdue</a></div>
+  <div class="stat"><b>{{ unmatched }}</b><a href="/console/billing/payments/">Payments to match</a></div>
+</div>
+{% if held %}<div class="console-flash error u-mt">Update failed, read-only until retried: {% for c in held %}<a href="/console/churches/{{ c.code }}/">{{ c.code }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}. <a href="/console/releases/">Releases</a></div>{% endif %}
+{% if not last_jobs %}<div class="console-flash error u-mt">The scheduled jobs have never run here. Check the run_jobs cron line. <a href="/console/health/">Health</a></div>{% endif %}
+{% if jobs %}<div class="card u-mt"><h2>Churches being set up</h2><table class="ledger"><tbody>
+{% for j in jobs %}<tr><td><a href="/console/jobs/{{ j.pk }}/">{{ j.church_name }}</a></td><td>{{ j.host }}</td><td>{{ j.get_status_display }}</td><td>{{ j.created_at|date:"j M H:i" }}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+<div class="grid2 u-mt">
+<div class="card"><h2>Licences ending soon</h2><table class="ledger"><tbody>
+{% for r in ending %}<tr><td>{{ r.church }}</td><td>{{ r.plan }}</td><td>{{ r.ends|date:"j M Y" }}</td><td class="num">{{ r.days_left }} days</td></tr>{% empty %}<tr><td class="muted">None in the next 90 days.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="card"><h2>Recent activity</h2><table class="ledger"><tbody>
+{% for a in audit %}<tr><td class="u-xs">{{ a.at|date:"j M H:i" }}</td><td>{{ a.who }}</td><td>{{ a.action }}</td><td>{{ a.church_code }}</td></tr>{% empty %}<tr><td class="muted">Nothing yet.</td></tr>{% endfor %}
+</tbody></table></div>
+</div>
+{% endblock %}

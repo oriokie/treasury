@@ -1,0 +1,22 @@
+{% extends "console/base.html" %}
+{% block title %}Signups{% endblock %}
+{% block content %}
+<h1>Signups</h1>
+<p>{% for key, label in statuses %}<a href="?status={{ key }}" class="btn btn-sm {% if status == key %}btn-brass{% endif %}">{{ label }}</a> {% endfor %}<a href="?status=all" class="btn btn-sm {% if status == 'all' %}btn-brass{% endif %}">All</a></p>
+{% for s in rows %}
+<div class="card u-mt" id="signup-{{ s.pk }}">
+  <h2 style="margin:0">{{ s.church_name }} <span class="u-xs muted">{{ s.code }}</span></h2>
+  <p>{{ s.contact_name }} · {{ s.email }} · {{ s.phone }}<br>
+  {% if s.field_name %}{{ s.field_name }} · {% endif %}{{ s.location }} · Plan: {{ s.plan.name|default:"—" }}<br>
+  <span class="u-xs">Signed up {{ s.created_at|date:"j M Y H:i" }} · terms {{ s.terms_version }} · {{ s.get_status_display }}{% if s.decided_by %} by {{ s.decided_by }}{% endif %}{% if s.reason %}: {{ s.reason }}{% endif %}</span>
+  {% if s.church %}<br><a href="/console/churches/{{ s.church.code }}/">Church page</a>{% endif %}</p>
+  {% if s.status == "pending" or s.status == "failed" %}
+  <div class="actions">
+    <form method="post" action="/console/signups/{{ s.pk }}/approve/">{% csrf_token %}<button class="btn btn-brass" type="submit">{% if s.status == "failed" %}Try the set-up again{% else %}Approve and set up{% endif %}</button></form>
+    <form method="post" action="/console/signups/{{ s.pk }}/reject/">{% csrf_token %}<input name="reason" placeholder="Reason, sent to them" required> <button class="btn" type="submit">Reject</button></form>
+  </div>{% elif s.status == "email" %}
+  <div class="actions"><form method="post" action="/console/signups/{{ s.pk }}/reject/">{% csrf_token %}<input name="reason" placeholder="Reason" required> <button class="btn btn-sm" type="submit">Reject</button></form></div>
+  {% endif %}
+</div>
+{% empty %}<p class="muted">None.</p>{% endfor %}
+{% endblock %}

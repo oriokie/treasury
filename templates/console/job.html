@@ -1,0 +1,22 @@
+{% extends "console/base.html" %}
+{% block title %}Setting up {{ job.church_name }}{% endblock %}
+{% block content %}
+<h1>Setting up {{ job.church_name }}</h1>
+<p>Address: <b>{{ job.host }}</b> · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p>
+<p>Status: <b id="jobStatus">{{ job.get_status_display }}</b>{% if job.seconds %} in {{ job.seconds }} seconds{% endif %}
+{% if job.church %} · <a href="/console/churches/{{ job.church.code }}/">Church page</a>{% endif %}</p>
+{% if job.error %}<div class="console-flash error">{{ job.error }}</div>
+<form method="post">{% csrf_token %}<button class="btn" type="submit">Try again</button></form>{% endif %}
+<pre class="log" id="jobLog">{{ job.log|default:"Waiting to start…" }}</pre>
+{% if job.status == "done" %}<div class="card u-mt"><h2>Still to do on the server</h2>
+<p>If the subdomain wasn't created automatically, add it and its Apache include:</p>
+<pre class="log">sudo bash deploy/add_church_site.sh {{ sub }} {{ root }}</pre>
+<p class="u-xs">AutoSSL adds the certificate within the hour.</p></div>{% endif %}
+{% if job.status == "pending" or job.status == "running" %}
+<script>
+(function poll(){setTimeout(function(){fetch("?format=json").then(function(r){return r.json()}).then(function(d){
+  document.getElementById("jobLog").textContent=d.log||"Waiting to start…";
+  if(d.status==="pending"||d.status==="running"){poll();}else{location.reload();}
+}).catch(poll);},2000);})();
+</script>{% endif %}
+{% endblock %}

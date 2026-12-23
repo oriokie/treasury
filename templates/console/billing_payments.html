@@ -1,0 +1,13 @@
+{% extends "console/base.html" %}
+{% block title %}Payments{% endblock %}
+{% block content %}
+<h1>Payments</h1>
+{% include "console/_billing_tabs.html" %}
+{% if unmatched %}<div class="card"><h2>To match</h2><p class="u-xs">Payments whose account number matched no invoice.</p><table class="ledger"><tbody>
+{% for p in unmatched %}<tr><td>{{ p.received_at|date:"j M Y H:i" }}</td><td>{{ p.get_method_display }} {{ p.reference }}</td><td>{{ p.payer_name }} {{ p.payer_phone }}</td><td>Typed: <b>{{ p.account_text }}</b></td><td class="num">{{ p.amount }}</td>
+<td><form method="post">{% csrf_token %}<input type="hidden" name="payment" value="{{ p.pk }}"><input name="invoice" placeholder="INV-2027-0001" required size="14"> <button class="btn btn-sm">Match</button></form></td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+<div class="card u-mt" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Received</th><th scope="col">How</th><th scope="col">Reference</th><th scope="col">Church</th><th scope="col">Invoice</th><th scope="col" class="num">Amount</th><th scope="col">Receipt</th></tr></thead><tbody>
+{% for p in rows %}<tr><td>{{ p.received_at|date:"j M Y" }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference }}</td><td>{{ p.church.name|default:"—" }}</td><td>{% if p.invoice %}<a href="/console/billing/invoices/{{ p.invoice.pk }}/">{{ p.invoice.number }}</a>{% else %}—{% endif %}</td><td class="num">{{ p.amount }}</td><td>{% if p.receipt_number %}<a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">{{ p.receipt_number }}</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="7" class="muted">None.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

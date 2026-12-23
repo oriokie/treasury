@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}Support access · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Support access</h1></div>
+
+<div class="card" id="supportGrant">
+  <p>Treasury support can look at your church's pages to help you, and every visit is listed below.
+  They can only make changes while you allow it here.</p>
+  {% if grant %}
+    <p><span class="pill pill-amber">Allowed</span> Support may make changes until
+      <b>{{ grant.expires_at|date:"j M Y H:i" }}</b> (allowed by {{ grant.granted_by.get_full_name|default:grant.granted_by.username }}).</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="revoke">
+      <button class="btn" type="submit">Stop it now</button></form>
+  {% else %}
+    <p><span class="pill">Not allowed</span> Support can look, but not change anything.</p>
+    <form method="post" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:end">{% csrf_token %}
+      <input type="hidden" name="action" value="grant">
+      <label>Allow changes for<br><select name="hours">{% for h in hours %}<option value="{{ h }}">{{ h }} hour{{ h|pluralize }}</option>{% endfor %}</select></label>
+      <label>What for (optional)<br><input name="note" maxlength="300" style="width:20rem"></label>
+      <button class="btn" type="submit">Allow</button>
+    </form>
+  {% endif %}
+</div>
+
+<div class="card u-mt" style="padding:0" id="supportVisits">
+  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Support visits</h2></div>
+  <table class="ledger">
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Access</th><th scope="col">Why</th><th scope="col">Left</th></tr></thead>
+    <tbody>
+    {% for v in visits %}
+      <tr><td>{{ v.started_at|date:"j M Y H:i" }}</td><td>{{ v.staff_name }}</td>
+        <td>{% if v.mode == "edit" %}Could make changes{% else %}View only{% endif %}</td>
+        <td>{{ v.reason }}</td><td>{{ v.ended_at|date:"H:i"|default:"—" }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="muted">No visits yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if grants %}
+<div class="card u-mt" style="padding:0">
+  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Permission history</h2></div>
+  <table class="ledger"><thead><tr><th scope="col">Allowed</th><th scope="col">By</th><th scope="col">For</th><th scope="col">Until</th><th scope="col">Stopped</th></tr></thead>
+  <tbody>{% for g in grants %}<tr><td>{{ g.granted_at|date:"j M Y H:i" }}</td><td>{{ g.granted_by.get_full_name|default:g.granted_by.username }}</td><td>{{ g.hours }} h{% if g.note %}: {{ g.note }}{% endif %}</td><td>{{ g.expires_at|date:"j M H:i" }}</td><td>{% if g.revoked_at %}{{ g.revoked_at|date:"j M H:i" }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
+</div>
+{% endif %}
+{% endblock %}
