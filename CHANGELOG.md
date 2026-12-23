@@ -6,6 +6,18 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.56.63
+
+Automated patch release: Tests: fail if the server process grows with the number of requests.
+
+## 3.56.62
+
+Automated patch release covering: Phase 1 whole review: fix gate memory leak, bot Benevolent commands, user copy roles; Review fixes: notifications page fills past hidden notices; campaign SMS buttons hide with their panels; Phase 1b re-audit: benevolent SMS buttons follow Messaging; SMS log stays in the admin; Budget page: hide Leader proposals when Departmental leaders is off; Phase 1b re-audit: report designer's catalogue and treasurer insights skip off modules; Phase 1b re-audit: campaign SMS runs pause while Messaging is off; giving summaries respect it; portal notice test; Each-module crawl: one module per run; e2e SMS stub takes the system flag; Modules phase 1b: no link, job or message into a switched-off module.
+
+## 3.56.61
+
+Automated patch release covering: Modules: fixes from the phase 1a re-audit and review; Modules: switch whole parts of the app on, read-only or off (SaaS phase 1a).
+
 ## 3.56.60
 
 Automated patch release covering: Bank reconciliation: carry refunds across a month end; Keep the dashboard's Expense import; Take refunds off spending in every report; Guard locked refund months and keep matched refunds out of the Sabbath reconciliation; Refunds: a register, bank-credit matching, editing, and fixes to how they post.
