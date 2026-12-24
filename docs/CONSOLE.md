@@ -38,12 +38,44 @@ only shows for churches on a limited licence.
 7. Fill in **Billing, Settings and prices**, and **Plans**. These were the
    `billing settings` and `licence plan` commands in phase 5. Both still work.
 
+## Every church on this server (the simple way)
+
+When the churches live on the same server as the console, under one domain,
+prepare it once and each new church needs only the wizard. No cPanel or
+Cloudflare token is needed.
+
+1. In the folder of this copy of Treasury, as root:
+
+       sudo bash deploy/setup_same_server.sh oriokie.com tutoress 8000
+
+   The port is `GUNICORN_BIND` in this copy's `.env`. The command:
+   - lets this copy's database user create databases named
+     `tutoress_ch8000_...`. Existing databases, and other copies of Treasury,
+     stay out of its reach
+   - sets the console to create each church's database here
+   - adds `.oriokie.com` to `DJANGO_ALLOWED_HOSTS`, keeping the old `.env`
+   - installs the server helper (below)
+
+   It stops without changing anything if this copy runs a single church, or
+   listens on another port.
+2. Restart this copy of the app if the command says so.
+3. In Cloudflare, add one record: type `A`, name `*`, the server's address,
+   proxy on. It covers every new church. Addresses that have a record of their
+   own, such as `kws`, keep it.
+
+The churches' databases share this copy's database user, as Alpha's and
+Beta's do. For a user of its own for each church, use cPanel's API below.
+
+If MySQL's users are ever restored or rebuilt from cPanel, run the command
+again. **Test now** in Settings shows whether the right is still there.
+
 ## Creating new church databases
 
-Settings, "New church databases", has three choices:
+Settings, "New church databases", has four choices:
 
 | Choice | What happens | What you need |
 |---|---|---|
+| On this server | Treasury creates the database next to its own | The command above, once |
 | I create each database myself | You create the database and its user in cPanel, then type them on the New church form | Nothing more |
 | cPanel creates the database | The console calls cPanel's API: a database and its own user for each church, with rights on that database only | A cPanel API token (cPanel, Security, Manage API Tokens), the cPanel user and the database prefix (for example `tutoress_`) |
 | SQLite file | For testing only | |

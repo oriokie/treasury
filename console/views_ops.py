@@ -218,7 +218,8 @@ def _settings_page(request, ps, tests=None):
     from tenants.models import Plan
     return page(request, "console/settings.html", {
         "ps": ps, "plans": Plan.objects.using("control").filter(active=True),
-        "tests": tests, "helper": onboarding.helper_alive()}, "settings")
+        "tests": tests, "helper": onboarding.helper_alive(),
+        "same_server": onboarding.same_server_command(ps)}, "settings")
 
 
 # ---------------------------------------------------------------- public

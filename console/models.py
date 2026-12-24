@@ -77,7 +77,9 @@ class PlatformSettings(models.Model):
     BACKEND_SQLITE = "sqlite"
     BACKEND_CPANEL = "cpanel"
     BACKEND_MANUAL = "manual"
-    BACKENDS = [(BACKEND_MANUAL, "I create each database myself"),
+    BACKEND_SERVER = "server"
+    BACKENDS = [(BACKEND_SERVER, "On this server: Treasury creates it"),
+                (BACKEND_MANUAL, "I create each database myself"),
                 (BACKEND_CPANEL, "cPanel creates the database (API token)"),
                 (BACKEND_SQLITE, "SQLite file (testing only)")]
 

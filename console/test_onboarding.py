@@ -307,6 +307,80 @@ class CloudflareTests(WizardCase):
         self.assertEqual((ps.server_ip, ps.cloudflare_token), ("203.0.113.11", "tok"))
 
 
+class SameServerTests(WizardCase):
+    """Every church on the console's own server, set up with nothing by hand."""
+
+    def setUp(self):
+        super().setUp()
+        self.ps = self.save(provision_backend="server", db_prefix="acct_ch8001_",
+                            cpanel_user="acct")
+        self.sql = self._patch(provision, "_server_sql")
+
+    def ran(self):
+        return [c.args[0] for c in self.sql.call_args_list]
+
+    def test_a_database_is_made_under_the_prefix_and_cleared_after_a_failure(self):
+        job = ProvisionJob(code="hope-hill", church_name="Hope", host="hope.example.test")
+        lines = []
+        db = provision.create_database(self.ps, job, lines.append)
+        self.assertEqual(db["name"], "acct_ch8001_hope_hill")
+        self.assertEqual(db["user"], "")
+        job.log = "10:00:00 " + lines[0]
+        self.assertEqual(provision.leftover_database(self.ps, job)["name"], db["name"])
+        provision.discard_database(self.ps, db, lines.append)
+        self.assertEqual(self.ran(), [
+            "CREATE DATABASE `acct_ch8001_hope_hill` CHARACTER SET utf8mb4",
+            "DROP DATABASE `acct_ch8001_hope_hill`"])
+        job.log += "\n10:00:01 " + lines[1]
+        self.assertIsNone(provision.leftover_database(self.ps, job))
+
+    def test_only_databases_under_the_prefix_can_be_deleted(self):
+        for name in ("acct_kws", "acct_ch8000_hope", "acct_ch8001_", "acct_ch8001_x`; drop"):
+            with self.assertRaises(provision.ProvisionError):
+                provision.drop_server_database(self.ps, name)
+        kws = Church(code="kws", name="Kilimani", db_name="acct_kws")
+        with self.assertRaisesMessage(provision.ProvisionError, "didn't create"):
+            provision.drop_database(self.ps, kws)
+        self.ps.db_prefix = ""
+        with self.assertRaises(provision.ProvisionError):
+            provision.create_server_database(self.ps, "hope")
+        self.assertEqual(self.ran(), [])
+
+    def test_the_wizard_has_nothing_left_to_do_by_hand(self):
+        self.resolves.return_value = True           # one record named *
+        self.helper_runs()
+        self.save(last_jobs_run=timezone.now())
+        with override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend"):
+            r = self.console.get("/console/churches/new/")
+        self.assertContains(r, "Everything is automatic")
+        self.assertNotContains(r, "Needs you")
+        self.assertNotContains(r, "setup_same_server.sh")
+
+    def test_one_dns_record_covers_every_church(self):
+        self.resolves.return_value = True
+        self.save(provision_backend="sqlite")
+        self.probe.return_value = (False, "not yet")
+        _, job = self.new_church()
+        step = self.step(job, "dns")
+        self.assertEqual(step.state, "done")
+        self.assertIn("every address under example.test", step.note)
+
+    def test_the_command_saves_the_settings_once_it_works(self):
+        from django.core.management import CommandError, call_command
+        args = dict(domain="example.test", db_prefix="acct_ch9_", server_ip="203.0.113.10")
+        self.sql.side_effect = provision.ProvisionError("Treasury may not create databases")
+        with self.assertRaisesMessage(CommandError, "may not create"):
+            call_command("platform", "same-server", **args)
+        self.assertEqual(PlatformSettings.get().db_prefix, "acct_ch8001_")
+        self.sql.side_effect = None
+        call_command("platform", "same-server", **args)
+        ps = PlatformSettings.get()
+        self.assertEqual((ps.db_prefix, ps.server_ip, ps.provision_backend),
+                         ("acct_ch9_", "203.0.113.10", "server"))
+        with self.assertRaisesMessage(CommandError, "not other.test"):
+            call_command("platform", "same-server", **dict(args, domain="other.test"))
+
+
 class CpanelSubdomainTests(WizardCase):
     def test_a_subdomain_that_exists_is_left_alone(self):
         ps = self.save(cpanel_host="h", cpanel_user="acct", cpanel_token="t")

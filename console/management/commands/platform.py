@@ -34,6 +34,12 @@ class Command(BaseCommand):
         p = sub.add_parser("health")
         p.add_argument("--alert", action="store_true")
         sub.add_parser("provision-pending")
+        p = sub.add_parser("same-server", help="Used by deploy/setup_same_server.sh: every "
+                           "church on this server, under one domain.")
+        p.add_argument("--domain", required=True)
+        p.add_argument("--db-prefix", required=True)
+        p.add_argument("--cpanel-user", default="")
+        p.add_argument("--server-ip", default="")
         p = sub.add_parser("build-template", help="Build the ready-built empty church "
                            "database from an empty database you created, so the first "
                            "new church is set up in seconds too.")
@@ -122,6 +128,28 @@ class Command(BaseCommand):
                 raise CommandError("Could not save it.")
         self.stdout.write(f"Saved in {schema_template.folder()}. You can delete the "
                           f"scratch database now.")
+
+    def do_same_server(self, o):
+        from console import onboarding, provision
+        from console.auth import audit
+        from console.models import PlatformSettings
+        ps = PlatformSettings.get()
+        domain = o["domain"].strip().lower()
+        if ps.product_domain and ps.product_domain.lower() != domain:
+            raise CommandError(f"The console's Settings say churches are under "
+                               f"{ps.product_domain}, not {domain}. Change it there first.")
+        ps.product_domain, ps.db_prefix = domain, o["db_prefix"]
+        ps.provision_backend = ps.BACKEND_SERVER
+        ps.cpanel_user = o["cpanel_user"] or ps.cpanel_user
+        try:
+            ps.server_ip = onboarding.clean_ip(o["server_ip"]) or ps.server_ip
+            name = provision.create_server_database(ps, "connection_test")
+            provision.drop_server_database(ps, name)
+        except (ValueError, provision.ProvisionError) as exc:
+            raise CommandError(str(exc)) from exc
+        ps.save(using="control")
+        audit("command line", "platform.settings", None, "Churches on this server.")
+        self.stdout.write(f"Treasury can create church databases ({ps.db_prefix}…).")
 
     def do_provision_pending(self, o):
         from console import provision

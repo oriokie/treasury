@@ -13,6 +13,20 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AlterField(
+            model_name="platformsettings",
+            name="provision_backend",
+            field=models.CharField(
+                choices=[
+                    ("server", "On this server: Treasury creates it"),
+                    ("manual", "I create each database myself"),
+                    ("cpanel", "cPanel creates the database (API token)"),
+                    ("sqlite", "SQLite file (testing only)"),
+                ],
+                default="manual",
+                max_length=10,
+            ),
+        ),
         migrations.AddField(
             model_name="platformsettings",
             name="cloudflare_proxied",

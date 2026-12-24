@@ -369,6 +369,8 @@ class PlatformCase(TransactionTestCase):
         queue.enable()
         self.addCleanup(queue.disable)
         self.probe = self._patch(onboarding, "probe", return_value=(True, "It opens."))
+        self.resolves = self._patch(onboarding, "resolves", return_value=False)
+        onboarding._wildcard.clear()
         self.backup = self._patch(onboarding, "first_backup", return_value="Saved.")
 
     def _patch(self, target, name, **kw):

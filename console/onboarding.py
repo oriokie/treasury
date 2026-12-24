@@ -167,6 +167,31 @@ def dns_ready(ps):
     return bool(ps.cloudflare_token and ps.server_ip)
 
 
+def resolves(host):
+    """Whether the address has a DNS record."""
+    try:
+        socket.getaddrinfo(host, 443)
+        return True
+    except OSError:
+        return False
+
+
+_wildcard = {}
+
+
+def wildcard_dns(ps):
+    """Whether every address under the product domain has a DNS record already
+    (one record named *). Remembered for five minutes."""
+    domain = ps.product_domain
+    if not domain:
+        return False
+    at, found = _wildcard.get(domain, (0, False))
+    if time.monotonic() - at > 300 or not at:
+        found = resolves(f"any-new-church-{int(time.time())}.{domain}")
+        _wildcard[domain] = (time.monotonic(), found)
+    return found
+
+
 # ---------------------------------------------------------------- web server helper
 
 def queue_dir():
@@ -221,9 +246,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def probe(host, code):
     """Open the church's address from outside. Returns (ok, words)."""
-    try:
-        socket.getaddrinfo(host, 443)
-    except OSError:
+    if not resolves(host):
         return False, "The address has no DNS record yet, or it hasn't spread."
     req = urllib.request.Request(f"https://{host}/healthz/",
                                  headers={"User-Agent": USER_AGENT})
@@ -323,7 +346,10 @@ def advance(job, by="system", check=True):
 
     s = steps.get(SetupStep.DNS)
     if s and s.state in waiting:
-        if dns_ready(ps):
+        if job.host.endswith(f".{ps.product_domain}") and wildcard_dns(ps):
+            _run(s, lambda: f"Covered by the record for every address under "
+                            f"{ps.product_domain}.")
+        elif dns_ready(ps):
             _run(s, lambda: Cloudflare(ps).add_address(job.host, ps.server_ip))
         elif s.state != SetupStep.TODO:
             _set(s, SetupStep.TODO)
@@ -470,6 +496,12 @@ def app_port():
     return port if port.isdigit() else ""
 
 
+def same_server_command(ps):
+    """The one command that prepares this server for new churches."""
+    return (f"sudo bash deploy/setup_same_server.sh {ps.product_domain or '<domain>'} "
+            f"{ps.cpanel_user or '<cpanel user>'} {app_port() or '<port>'}")
+
+
 def retry(step):
     """Put a failed step back in the line."""
     from console.models import SetupStep
@@ -512,7 +544,7 @@ def unfinished():
 
 def readiness(ps):
     """What the wizard does by itself and what is left to a person:
-    dict(key, title, auto, detail). Reads settings only, so it is instant."""
+    dict(key, title, auto, detail)."""
     from django.http.request import validate_host
     out = []
 
@@ -521,11 +553,12 @@ def readiness(ps):
                     "detail": yes if auto else no})
 
     add("database", "Database", ps.provision_backend != ps.BACKEND_MANUAL,
-        "Created for you, with its own user.",
+        "Created for you, for this church only.",
         "You create it in cPanel. Add a cPanel API token to have it done for you.")
-    add("dns", "DNS record", dns_ready(ps), "Added in Cloudflare.",
-        "You add it in Cloudflare. Add an API token and the server's IP address to have it "
-        "done for you.")
+    every = wildcard_dns(ps)
+    add("dns", "DNS record", every or dns_ready(ps),
+        "One record covers every church." if every else "Added in Cloudflare.",
+        "You add it in Cloudflare. One record named * covers every church from then on.")
     add("web", "Subdomain and web server", helper_alive(), "Done by the server helper.",
         "You run one command on the server. Install the server helper to have it done for you.")
     domain = ps.product_domain
@@ -547,7 +580,8 @@ def readiness(ps):
 
 def test_connections(ps):
     """Try cPanel and Cloudflare with what is saved. (title, ok, words) each;
-    nothing is changed on either."""
+    nothing is changed on either. On this server, an empty database is created
+    and removed again."""
     out = []
 
     def attempt(title, fn):
@@ -570,6 +604,14 @@ def test_connections(ps):
         _, zone = Cloudflare(ps).zone(ps.product_domain)
         return f"It answers, and can see {zone}."
 
+    def server():
+        from console import provision
+        name = provision.create_server_database(ps, "connection_test")
+        provision.drop_server_database(ps, name)
+        return f"Treasury can create databases named {ps.db_prefix}…"
+
+    if ps.provision_backend == ps.BACKEND_SERVER:
+        attempt("Databases on this server", server)
     if ps.cpanel_token:
         attempt("cPanel", cpanel)
     if ps.cloudflare_token:

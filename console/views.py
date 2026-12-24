@@ -334,14 +334,18 @@ def church_new(request):
         return redirect(f"/console/jobs/{job.pk}/")
     from core.modules import OPTIONAL
     names = {m.key: m.label for m in OPTIONAL}
+    ready = onboarding.readiness(ps)
     plans = list(form.fields["plan"].queryset)
     for p in plans:
         p.module_names = [names.get(k, k) for k in p.modules or []]
     return page(request, "console/church_new.html", {
         "form": form, "ps": ps, "plans": plans, "module_count": len(OPTIONAL),
         "manual_db": ps.provision_backend == ps.BACKEND_MANUAL,
+        "same_server": onboarding.same_server_command(ps)
+        if ps.provision_backend == ps.BACKEND_MANUAL else "",
+        "all_auto": all(r["auto"] for r in ready),
         "db_prefix": ps.db_prefix, "trial_days": LicenceSettings.get().trial_days,
-        "ready": onboarding.readiness(ps), "reserved": ",".join(sorted(RESERVED_CODES)),
+        "ready": ready, "reserved": ",".join(sorted(RESERVED_CODES)),
         "open_step": form.first_step_with_errors() if form.is_bound else "church"},
         "churches")
 

@@ -10,7 +10,7 @@
   <label class="cf"><span>Alert email (signups, health)</span><input type="text" name="alert_email" value="{{ ps.alert_email }}"></label>
   <label class="cf"><span>Support session length, hours</span><input type="number" name="support_hours" value="{{ ps.support_hours }}" min="1" max="24"></label>
 </div></section>
-<section class="card"><div class="card-head"><h2>New church databases</h2></div><div class="fields one">
+<section class="card"><div class="card-head"><h2>New church databases</h2></div><details class="more"><summary>Keep every church on this server</summary><p class="muted">Run this once in the Treasury folder on the server, as root. Treasury then creates each church's database, subdomain and web server settings by itself, with no cPanel or Cloudflare token.</p>{% include "console/_copy.html" with text=same_server %}</details><div class="fields one">
   <label class="cf"><span>Created by</span><select name="provision_backend">{% for k, l in ps.BACKENDS %}<option value="{{ k }}" {% if ps.provision_backend == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
   <label class="cf"><span>cPanel host</span><input type="text" name="cpanel_host" value="{{ ps.cpanel_host }}"></label>
   <label class="cf"><span>cPanel user</span><input type="text" name="cpanel_user" value="{{ ps.cpanel_user }}"></label>

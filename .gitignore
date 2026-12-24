@@ -18,3 +18,4 @@ data/
 logs/
 # Requests from the console to the root site helper (deploy/site_helper.sh).
 site_queue/
+.env.before-same-server

@@ -4,6 +4,7 @@
 <p class="crumb"><a href="/console/churches/">Churches</a></p>
 <header class="page-head"><div><h1>Add a church</h1><p class="sub">Answer a few questions. Treasury then builds the church's own database, opens its address and emails the treasurer.</p></div></header>
 {% if form.non_field_errors %}<div class="flash error" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+{% if same_server %}<div class="flash info"><div><b>Keeping every church on this server?</b> Run this once in the Treasury folder on the server, as root. After that a new church needs only this form.{% include "console/_copy.html" with text=same_server %}</div></div>{% endif %}
 <form method="post" class="wizard" data-wizard data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}" data-prefix="{{ db_prefix }}" novalidate>{% csrf_token %}
 <ol class="wiz-steps" aria-label="Steps">
   <li><button type="button" data-go="church"><i>1</i><span>Church</span></button></li>
@@ -60,11 +61,12 @@
     <div><dt>Field or conference</dt><dd data-sum="field_name"></dd></div>
   </dl><hr>
   <h3>What happens next</h3>
-  <ul class="rows ready">
+  {% if all_auto and not manual_db %}<p>Everything is automatic: the church's own database, its starter funds, its address and certificate, a first backup, then an email to the treasurer. You can leave the page while it works.</p>
+  {% else %}  <ul class="rows ready">
     <li><span class="grow"><b>Tables, funds and chart of accounts</b><span class="sub-line">Built in the church's own database, apart from every other church.</span></span><span class="pill pill-green">Automatic</span></li>
     {% if manual_db %}<li><span class="grow"><b>Database</b><span class="sub-line">The one you created: it opens, and it is empty.</span></span><span class="pill pill-green">Checked</span></li>{% endif %}
     {% for r in ready %}{% if r.key != "database" or not manual_db %}<li><span class="grow"><b>{{ r.title }}</b><span class="sub-line">{{ r.detail }}</span></span><span class="pill pill-{{ r.auto|yesno:'green,amber' }}">{% if r.auto %}Automatic{% else %}Needs you{% endif %}</span></li>{% endif %}{% endfor %}
-  </ul></section>
+  </ul>{% endif %}</section>
 
 <div class="wiz-nav"><button type="button" class="btn btn-ghost" data-back>Back</button><button type="button" class="btn btn-brass" data-next>Continue</button><button type="submit" class="btn btn-brass" data-finish>Set up the church</button></div>
 </div>
