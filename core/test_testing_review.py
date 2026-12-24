@@ -110,6 +110,13 @@ class MovableDateDefaultInventoryTests(TestCase):
                                # which does not depend on the size of the gap.
                                # Any NEW test creating a BenevolentCase must pin
                                # reported_date for the same reason.
+        "console/models.py",   # SupportCase.updated_at defaults to timezone.now.
+                               #
+                               # REVIEWED (support cases). It is a "last
+                               # changed" time, only sorted by and shown, never
+                               # compared with a date window. console.cases sets
+                               # it on every change, and no test pairs it with
+                               # an absolute date.
     }
 
     def test_no_new_movable_date_default_files_without_review(self):
