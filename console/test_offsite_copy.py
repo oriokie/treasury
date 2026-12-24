@@ -131,6 +131,20 @@ class OffsiteCopyTests(ControlCase):
         self.assertIn("0 sent; 3 already there", detail)
         self.assertEqual(OffsiteCopy.objects.using("control").count(), 3)
 
+    def test_a_new_bucket_gets_every_newest_backup_again(self):
+        ps = self.set_up_s3()
+        self.assertTrue(offsite_copy.run(ps)[0])
+        # a new password for the same bucket is the same place
+        offsite_copy.save(ps, Kind.S3, {**S3_DETAILS, "secret_key": "n3w"})
+        ok, detail = offsite_copy.run(PlatformSettings.get())
+        self.assertIn("0 sent; 3 already there", detail)
+        # another bucket is not: everything goes there too
+        offsite_copy.save(ps, Kind.S3, {**S3_DETAILS, "bucket": "new-bucket"})
+        ok, detail = offsite_copy.run(PlatformSettings.get())
+        self.assertTrue(ok, detail)
+        self.assertIn("3 sent", detail)
+        self.assertEqual(OffsiteCopy.objects.using("control").count(), 6)
+
     def test_a_copy_that_arrives_short_is_a_problem(self):
         ps = self.set_up_s3()
         FakeS3.short_by = 1
@@ -149,8 +163,8 @@ class OffsiteCopyTests(ControlCase):
         for name, source in (("grace--old.enc", "grace"), ("hope--only.enc", "hope")):
             FakeS3.store[name] = b"x"
             OffsiteCopy.objects.using("control").create(
-                name=name, source=source, kind=Kind.S3, remote_id=f"remote/{name}",
-                size=1, sent_at=long_ago)
+                name=name, source=source, kind=Kind.S3, place=offsite_copy.place_key(ps),
+                remote_id=f"remote/{name}", size=1, sent_at=long_ago)
         # hope's backup on the server is missing tonight, so its old copy is
         # still its newest and must stay
         shutil.rmtree(self.root / "hope")

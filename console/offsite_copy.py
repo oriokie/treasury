@@ -117,6 +117,21 @@ def _remember(ps, dest):
     ps.save(using="control", update_fields=["offsite_config", "updated_at"])
 
 
+#: the details that say where copies land, as against how to sign in there
+PLACE_FIELDS = ("bucket", "region", "endpoint", "folder", "host", "port", "url")
+
+
+def place_key(ps):
+    """Which place the chosen destination sends to. A different service,
+    bucket, server or folder is a different place, so its copies start
+    afresh; a new password for the same place is not."""
+    import hashlib
+    o = options(ps)
+    ident = [ps.offsite_kind] + [(o.get(n) or "").strip().rstrip("/").lower()
+                                 for n in PLACE_FIELDS]
+    return hashlib.sha256(json.dumps(ident).encode()).hexdigest()
+
+
 def destination(ps):
     if ps.offsite_kind not in KINDS:
         raise CopyError("No off-server destination is set up. Choose one under "
@@ -178,6 +193,7 @@ def run(ps=None, root=None, now=None):
     sent, skipped, problems = [], 0, []
     try:
         dest = destination(ps)
+        place = place_key(ps)
         found = files(root)
         if not any(source == "control" for source, _ in found):
             problems.append("no backup of the list of churches on the server "
@@ -185,7 +201,7 @@ def run(ps=None, root=None, now=None):
         failures = 0
         for source, path in found:
             name = remote_name(source, path)
-            if OffsiteCopy.objects.using("control").filter(name=name).exists():
+            if OffsiteCopy.objects.using("control").filter(place=place, name=name).exists():
                 skipped += 1
                 continue
             if failures >= MAX_FAILURES:
@@ -203,8 +219,8 @@ def run(ps=None, root=None, now=None):
                 continue
             failures = 0
             OffsiteCopy.objects.using("control").create(
-                name=name, source=source, kind=ps.offsite_kind, remote_id=remote,
-                size=size, sent_at=now)
+                name=name, source=source, kind=ps.offsite_kind, place=place,
+                remote_id=remote, size=size, sent_at=now)
             sent.append(source)
         _remember(ps, dest)
         problems += tidy(dest, ps, now)
@@ -221,17 +237,18 @@ def run(ps=None, root=None, now=None):
 
 def tidy(dest, ps, now):
     """Delete copies older than the days kept, but never the newest copy of
-    any church or of the control database. Returns problems."""
+    any church or of the control database. Only copies at the place now
+    chosen: what went to an earlier place is left there. Returns problems."""
     from console.models import OffsiteCopy
+    place = place_key(ps)
     keep = max(3, ps.offsite_keep_days or 30)
     cutoff = now - dt.timedelta(days=keep)
     newest = {}
-    for c in OffsiteCopy.objects.using("control").filter(kind=ps.offsite_kind) \
+    for c in OffsiteCopy.objects.using("control").filter(place=place) \
             .order_by("source", "-sent_at"):
         newest.setdefault(c.source, c.pk)
     problems = []
-    old = OffsiteCopy.objects.using("control").filter(kind=ps.offsite_kind,
-                                                       sent_at__lt=cutoff) \
+    old = OffsiteCopy.objects.using("control").filter(place=place, sent_at__lt=cutoff) \
         .exclude(pk__in=newest.values())
     for c in old:
         try:

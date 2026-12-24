@@ -35,13 +35,18 @@ class Migration(migrations.Migration):
             fields=[
                 ("id", models.BigAutoField(auto_created=True, primary_key=True,
                                            serialize=False, verbose_name="ID")),
-                ("name", models.CharField(max_length=255, unique=True)),
+                ("name", models.CharField(max_length=255)),
                 ("source", models.CharField(max_length=40)),
                 ("kind", models.CharField(max_length=8)),
+                ("place", models.CharField(default="", max_length=64)),
                 ("remote_id", models.CharField(max_length=500)),
                 ("size", models.BigIntegerField(default=0)),
                 ("sent_at", models.DateTimeField(default=django.utils.timezone.now)),
             ],
-            options={"ordering": ["-sent_at"]},
+            options={
+                "ordering": ["-sent_at"],
+                "constraints": [models.UniqueConstraint(
+                    fields=("place", "name"), name="offsite_copy_once_per_place")],
+            },
         ),
     ]

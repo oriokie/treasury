@@ -480,16 +480,21 @@ class CaseFile(models.Model):
 class OffsiteCopy(models.Model):
     """One backup file sent to the platform's off-server destination, so it
     is sent once and tidied away after the days kept."""
-    name = models.CharField(max_length=255, unique=True)
+    name = models.CharField(max_length=255)
     #: the church's code, or "control" for the list of churches
     source = models.CharField(max_length=40)
     kind = models.CharField(max_length=8)
+    #: which place it went to (offsite_copy.place_key): a copy sent to an
+    #: earlier bucket or server doesn't count for a new one
+    place = models.CharField(max_length=64, default="")
     remote_id = models.CharField(max_length=500)
     size = models.BigIntegerField(default=0)
     sent_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         ordering = ["-sent_at"]
+        constraints = [models.UniqueConstraint(fields=["place", "name"],
+                                               name="offsite_copy_once_per_place")]
 
     def __str__(self):
         return self.name
