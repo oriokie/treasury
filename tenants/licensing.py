@@ -338,12 +338,13 @@ def check_modules(keys):
         raise ValueError(" ".join(problems))
 
 
-def _set_modules(lic, new_modules):
+def _set_modules(lic, new_modules, check=True):
     """Modules that leave the licence stay visible as read-only, so their
     history can still be seen; modules that come back are writable again."""
     old = set(lic.modules or ())
     new = set(new_modules)
-    check_modules(new)
+    if check:
+        check_modules(new)
     ro = (set(lic.readonly_modules or ()) | (old - new)) - new
     lic.modules = sorted(new)
     lic.readonly_modules = sorted(ro)
@@ -425,6 +426,25 @@ def set_modules(lic, add=(), remove=(), by="", reason="", at_renewal=False):
     return lic
 
 
+def _kept_at_renewal(lic):
+    """The modules left once the removals booked for renewal are made. A
+    module that a kept module needs stays, so a payment can never fail to
+    renew because of the module list."""
+    from core.modules import BY_KEY
+    current = set(lic.modules or ())
+    kept = current - set(lic.remove_at_renewal or ())
+    changed = True
+    while changed:
+        changed = False
+        for key in list(kept):
+            mod = BY_KEY.get(key)
+            for dep in (mod.depends if mod else ()):
+                if dep in current and dep not in kept:
+                    kept.add(dep)
+                    changed = True
+    return kept
+
+
 def update(lic, by, reason, **fields):
     """Change plain fields (limits, price, dates, overrides)."""
     allowed = {"staff_user_limit", "member_limit", "price", "currency",
@@ -496,7 +516,7 @@ def renew(lic, by, reason, term=None, today=None):
     lic.extended_until = None
     if lic.remove_at_renewal:
         # removals take effect at renewal: those modules go read-only now
-        _set_modules(lic, set(lic.modules or ()) - set(lic.remove_at_renewal))
+        _set_modules(lic, _kept_at_renewal(lic), check=False)
         lic.remove_at_renewal = []
     if lic.plan_id:
         lic.price = term_price(lic.plan, term)

@@ -105,11 +105,22 @@ sends reminders on the days in the schedule, counted from the end date:
 Reminders before the end go to the billing contact and the treasurers. From
 the end date on, every office user is told: the licence has ended, then
 read-only is coming, then it is read-only, then it is suspended (with the
-data download address).
+data download address). The first day of suspension always gets a reminder
+of its own, even when it is not in the schedule, so the suspended notice is
+never skipped.
 
 Each reminder is logged once per person, so a re-run never repeats one. On a
-missed day, only the latest reminder due is sent. Nothing goes to a training
-copy or to a paid invoice. SMS uses the platform's own SMS account
+missed day, only the latest reminder due is sent, worded for the day it goes
+out. Nothing goes to a training copy or to a paid invoice.
+
+`billing daily --dry-run` only counts what a real run would raise and send:
+no invoice is raised, no number is used, nothing is logged or sent.
+
+The daily run also finishes any paid invoice whose licence renewal did not
+complete (a database error in the middle of a payment callback), and numbers
+and sends any receipt that was missed. A repeated M-Pesa callback does the
+same at once. The database keeps one payment per M-Pesa code, whichever of
+the two callbacks (paybill or prompt) brings it. SMS uses the platform's own SMS account
 (`--sms-api-key`, `--sms-partner-id`, `--sms-shortcode`).
 
 To pause one church, for example when a payment has been promised:

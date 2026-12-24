@@ -15,7 +15,9 @@ ZERO = Decimal("0")
 
 def income_by_month(months=12, today=None):
     today = today or timezone.localdate()
-    start = (today.replace(day=1) - dt.timedelta(days=31 * (months - 1))).replace(day=1)
+    # ``months`` calendar months, this one included
+    index = today.year * 12 + (today.month - 1) - (max(1, months) - 1)
+    start = dt.date(index // 12, index % 12 + 1, 1)
     totals = defaultdict(lambda: ZERO)
     for p in Payment.objects.using("control").filter(received_at__date__gte=start,
                                                       invoice__isnull=False):
