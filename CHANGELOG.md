@@ -6,9 +6,29 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
-## 3.61.1
+## 3.64.3
+
+Billing can be settled in cash: staff record cash on the invoice and a receipt is issued. A monthly test restore checks that each church's backups really read back. Report previews work while a licence is read-only, and the Telegram bot listens from one place only. Nothing changes for your church.
+
+## 3.64.2
+
+Fixes for running several churches on one server: system checks pass for a church whose plan leaves a module out, a newly registered church gets its own name, and gunicorn reads its address from .env. Nothing changes for your church.
+
+## 3.64.1
 
 Billing and console fixes: one renewal invoice per term, a payment is never matched twice, payment prompts work with long invoice numbers, and an agreed price carries on at renewal. Nothing changes for your church.
+
+## 3.64.0
+
+Help and support for churches on the platform: any office user can raise a case from the menu, attach screenshots and follow the reply. Treasury support can also help someone who is locked out by emailing them a link to choose a new password; it never sees or sets one, and treasurers see every reset under Settings, Support access.
+
+## 3.63.0
+
+The platform console adds a new church step by step, then follows it until it is open: the DNS record, the web server, the certificate, a first backup and the treasurer's email, each done for you where the server allows it. Nothing changes for your church.
+
+## 3.62.0
+
+The platform console has a new design. Its Overview shows the money, the licence end dates and how busy each church is as pictures, next to what needs doing. The list of churches can be filtered by licence state, each church's page is split into tabs, and every page works on a phone. Nothing changes for your church.
 
 ## 3.61.0
 
