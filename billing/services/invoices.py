@@ -9,7 +9,7 @@ import logging
 import re
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from billing.models import (BillingSettings, ChurchBilling, CreditNote, Invoice,
@@ -131,21 +131,57 @@ def renewal_lines(lic, today=None, settings=None):
 def raise_renewal(lic, by="billing", today=None, send=True):
     """Raise and send the renewal invoice for a licence's next term, once.
     Nothing is raised for a licence with no end date, or while its prices
-    are not set (a total of nothing)."""
+    are not set (a total of nothing).
+
+    The check and the creation happen under a lock on the licence row, and
+    the invoice's ``renewal_key`` is unique, so the daily run and staff
+    raising one at the same moment still make only one."""
+    from tenants.models import Licence
     if lic.ends_on is None or lic.term == "open":
         return None
     existing = open_renewal(lic)
     if existing is not None:
         return existing
     settings = BillingSettings.get()
-    term, start, end, lines = renewal_lines(lic, today, settings)
-    if sum((line.amount for line in lines), ZERO) <= 0:
-        logger.info("No renewal invoice for %s: its prices are not set", lic.church.code)
-        return None
-    info = licensing.info_from_licence(lic)
-    inv = create(lic.church, lines, kind=Invoice.RENEWAL, licence=lic, term=term,
-                 due_date=info.end, period=(start, end), by=by, settings=settings)
-    return issue(inv, by=by, send=send, today=today)
+    try:
+        with transaction.atomic(using="control"):
+            Licence.objects.using("control").select_for_update().filter(pk=lic.pk).first()
+            existing = open_renewal(lic)
+            if existing is not None:
+                return existing
+            term, start, end, lines = renewal_lines(lic, today, settings)
+            if sum((line.amount for line in lines), ZERO) <= 0:
+                logger.info("No renewal invoice for %s: its prices are not set",
+                            lic.church.code)
+                return None
+            info = licensing.info_from_licence(lic)
+            inv = create(lic.church, lines, kind=Invoice.RENEWAL, licence=lic, term=term,
+                         due_date=info.end, period=(start, end), by=by, settings=settings)
+            inv.renewal_key = renewal_key(lic, start)
+            inv.save(using="control", update_fields=["renewal_key"])
+            inv = issue(inv, by=by, send=False, today=today)
+    except IntegrityError:
+        # raised at the same moment elsewhere: that one stands
+        existing = open_renewal(lic)
+        if existing is None:
+            raise
+        return existing
+    if send:
+        send_issued(inv)
+    return inv
+
+
+def renewal_key(lic, start):
+    return f"{lic.pk}:{start.isoformat()}"
+
+
+def send_issued(invoice):
+    """Email an issued invoice and note when it went."""
+    from billing.services import notify
+    notify.send_invoice(invoice)
+    Invoice.objects.using("control").filter(pk=invoice.pk).update(sent_at=timezone.now())
+    invoice.refresh_from_db(using="control")
+    return invoice
 
 
 def raise_change(lic, *, modules=(), staff=0, training=False, by="", reason="",
@@ -221,6 +257,7 @@ def void(invoice, reason, by=""):
         credit(invoice, invoice.total - invoice.amount_credited, f"Void: {reason}", by=by)
         invoice.refresh_from_db(using="control")
     invoice.status = Invoice.VOID
+    invoice.renewal_key = None          # a new renewal invoice may be raised
     invoice.voided_at = timezone.now()
     invoice.void_reason = reason.strip()[:200]
     invoice.save(using="control")

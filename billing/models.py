@@ -233,6 +233,11 @@ class Invoice(models.Model):
     paid_at = models.DateTimeField(null=True, blank=True)
     voided_at = models.DateTimeField(null=True, blank=True)
     void_reason = models.CharField(max_length=200, blank=True, default="")
+    #: "<licence id>:<period start>" on a live renewal invoice, cleared when
+    #: it is voided: the database keeps one renewal invoice per licence term
+    #: even when the daily run and staff raise one at the same moment
+    renewal_key = models.CharField(max_length=40, unique=True, null=True, blank=True,
+                                   editable=False)
 
     class Meta:
         ordering = ["-issue_date", "-pk"]

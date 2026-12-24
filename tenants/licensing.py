@@ -381,6 +381,7 @@ def start_trial(church, plan, by, reason="New church trial.", today=None):
     lic.staff_user_limit = plan.staff_user_limit
     lic.member_limit = plan.member_limit
     lic.price = Decimal("0")
+    lic.price_negotiated = False
     lic.currency = plan.currency
     lic.includes_training = plan.includes_training
     _save(lic, by, "trial", reason, before)
@@ -402,8 +403,10 @@ def change_plan(lic, plan, by, reason, term=None, price=None):
         lic.term = term
     if price is not None:
         lic.price = Decimal(str(price))
+        lic.price_negotiated = True
     else:
         lic.price = term_price(plan, lic.term)
+        lic.price_negotiated = False
     _save(lic, by, "plan", reason, before)
     return lic
 
@@ -457,6 +460,8 @@ def update(lic, by, reason, **fields):
     before = lic.snapshot()
     for name, value in fields.items():
         setattr(lic, name, value)
+    if "price" in fields:
+        lic.price_negotiated = True        # a price set by hand is an agreed one
     _save(lic, by, "update", reason, before)
     return lic
 
@@ -498,6 +503,7 @@ def renew(lic, by, reason, term=None, today=None):
     term = term or (lic.term if lic.term in (Licence.MONTHLY, Licence.ANNUAL)
                     else Licence.ANNUAL)
     before = lic.snapshot()
+    old_term = lic.term
     info = info_from_licence(lic)
     if lic.ends_on is None:
         start = today
@@ -518,8 +524,11 @@ def renew(lic, by, reason, term=None, today=None):
         # removals take effect at renewal: those modules go read-only now
         _set_modules(lic, _kept_at_renewal(lic), check=False)
         lic.remove_at_renewal = []
-    if lic.plan_id:
+    if lic.plan_id and not (lic.price_negotiated and term == old_term):
+        # the plan's current price, unless an agreed price runs on for the
+        # same term
         lic.price = term_price(lic.plan, term)
+        lic.price_negotiated = False
     _save(lic, by, "renewed", reason, before)
     return lic
 
