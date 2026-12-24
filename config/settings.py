@@ -11,29 +11,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-def _load_dotenv(path):
-    """Minimal, dependency-free .env reader.
-
-    Loads KEY=VALUE lines from a .env file into os.environ if not already set,
-    so the app works without exporting variables manually (and without the
-    fragile `export $(... | xargs)` trick, which breaks on spaces or #). Lines
-    starting with # are ignored; surrounding single/double quotes are stripped.
-    Existing environment variables always win, so a real export still overrides.
-    """
-    try:
-        with open(path, encoding="utf-8") as fh:
-            for raw in fh:
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, _, val = line.partition("=")
-                key = key.strip()
-                val = val.strip()
-                if (len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'"):
-                    val = val[1:-1]
-                os.environ.setdefault(key, val)
-    except OSError:
-        pass
+from config.dotenv import load_dotenv as _load_dotenv  # noqa: E402
 
 
 _load_dotenv(BASE_DIR / ".env")

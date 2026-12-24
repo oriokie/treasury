@@ -6,6 +6,16 @@ poller and the SQLite write-lock both prefer one process). Move to PostgreSQL
 and raise `workers` for larger or multi-user-heavy deployments.
 """
 import os
+import sys
+from pathlib import Path
+
+# .env first, as the app itself does: started by hand, gunicorn would
+# otherwise miss GUNICORN_BIND there and take 0.0.0.0:8000. A variable that
+# is already set (systemd's EnvironmentFile, an export) still wins.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config.dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 bind = os.environ.get("GUNICORN_BIND", "0.0.0.0:8000")
 workers = int(os.environ.get("GUNICORN_WORKERS", "1"))

@@ -38,6 +38,10 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.64.2": "Fixes for running several churches on one server: system checks pass for "
+              "a church whose plan leaves a module out, a newly registered church gets "
+              "its own name, and gunicorn reads its address from .env. Nothing changes "
+              "for your church.",
     "3.64.1": "Billing and console fixes: one renewal invoice per term, a payment is "
               "never matched twice, payment prompts work with long invoice numbers, and "
               "an agreed price carries on at renewal. Nothing changes for your church.",
