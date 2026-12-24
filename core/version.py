@@ -38,6 +38,12 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.58.0": "Groundwork for running more than one church, and a training copy: "
+              "a separate copy of the books where every name, phone number and ID "
+              "is made up, so new treasurers can practise safely. It shows a "
+              "yellow TRAINING banner on every page and never sends SMS, email, "
+              "WhatsApp or Telegram. Nothing changes for your church until the "
+              "switch is made.",
     "3.57.0": "Backups can now go somewhere other than this server every night: "
               "Google Drive, Backblaze, Amazon S3, another server or Nextcloud. "
               "Set it up under Settings, Backups. Save the recovery key it gives "

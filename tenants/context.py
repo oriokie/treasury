@@ -36,6 +36,13 @@ def current():
     return getattr(_state, "church", None)
 
 
+def is_training():
+    """True while serving a training copy: nothing may leave it (SMS, email,
+    Telegram, WhatsApp), and its data is scrambled."""
+    church = current()
+    return bool(church is not None and church.is_training)
+
+
 def current_code():
     church = current()
     return church.code if church is not None else ""

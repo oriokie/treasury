@@ -593,6 +593,7 @@ table_state core
 telegram_set_pin messaging
 telegram_webhook core
 toggle_favourite core
+training_reset core
 transaction_bulk_reverse core
 transaction_edit core
 transaction_history core

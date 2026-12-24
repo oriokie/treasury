@@ -1680,3 +1680,7 @@ table:is(.ledger,.table) tr.row-grand > td{
 
 /* Settings -> Modules: the sidebar of a leader or member whose module is off */
 .nav-off-note{margin:.6rem .8rem;padding:.6rem .7rem;border-radius:8px;font-size:.85rem;line-height:1.35;color:var(--muted);background:var(--surface-2,rgba(0,0,0,.04))}
+
+/* Multi-church: every page of a training copy says so (tenants.training) */
+.training-banner{position:sticky;top:0;z-index:1000;padding:.45rem .9rem;text-align:center;font-weight:700;font-size:.9rem;color:#1a1300;background:repeating-linear-gradient(45deg,#ffd23f,#ffd23f 14px,#ffc400 14px,#ffc400 28px)}
+.training-banner a{color:#1a1300;text-decoration:underline;margin-left:.5rem}
