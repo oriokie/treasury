@@ -41,6 +41,10 @@ class ChurchMiddleware:
             response = self.get_response(request)
         finally:
             context.deactivate()
+        if request.path == "/healthz/":
+            # lets the console tell this church from another site at its address
+            from console.onboarding import site_token
+            response["X-Treasury-Site"] = site_token(church.code)
         if getattr(response, "streaming", False):
             response.streaming_content = _in_church(church,
                                                     response.streaming_content)

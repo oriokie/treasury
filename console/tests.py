@@ -362,6 +362,19 @@ class PlatformCase(TransactionTestCase):
         sync = mock.patch.object(provision, "start_in_background", side_effect=self._run_now)
         sync.start()
         self.addCleanup(sync.stop)
+        # no test opens a real address or writes to the real backup folder
+        from console import onboarding
+        self.queue = os.path.join(self.tmp, f"queue-{self._testMethodName}")
+        queue = override_settings(TREASURY_SITE_QUEUE=self.queue)
+        queue.enable()
+        self.addCleanup(queue.disable)
+        self.probe = self._patch(onboarding, "probe", return_value=(True, "It opens."))
+        self.backup = self._patch(onboarding, "first_backup", return_value="Saved.")
+
+    def _patch(self, target, name, **kw):
+        patcher = mock.patch.object(target, name, **kw)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
 
     @staticmethod
     def _run_now(job):

@@ -318,28 +318,63 @@ def church_action(request, code, action):
 
 @staff_required
 def church_new(request):
-    from console.forms import NewChurchForm
+    """The new-church wizard: one form, shown a step at a time."""
+    from console import onboarding, provision
+    from console.forms import RESERVED_CODES, NewChurchForm
+    from tenants.models import LicenceSettings
     ps = PlatformSettings.get()
-    form = NewChurchForm(request.POST or None, settings=ps)
+    form = NewChurchForm(request.POST or None, settings=ps,
+                         initial={"licence": "trial"})
+    if request.method == "POST" and form.is_valid():
+        form.check_database()
     if request.method == "POST" and form.is_valid():
         job = form.make_job(request.staff.username)
         audit(request, "church.provision_requested", None, f"{job.code}: {job.church_name}")
-        from console import provision
         provision.start_in_background(job)
         return redirect(f"/console/jobs/{job.pk}/")
+    from core.modules import OPTIONAL
+    names = {m.key: m.label for m in OPTIONAL}
+    plans = list(form.fields["plan"].queryset)
+    for p in plans:
+        p.module_names = [names.get(k, k) for k in p.modules or []]
     return page(request, "console/church_new.html", {
-        "form": form, "ps": ps,
-        "manual_db": ps.provision_backend == ps.BACKEND_MANUAL}, "churches")
+        "form": form, "ps": ps, "plans": plans, "module_count": len(OPTIONAL),
+        "manual_db": ps.provision_backend == ps.BACKEND_MANUAL,
+        "db_prefix": ps.db_prefix, "trial_days": LicenceSettings.get().trial_days,
+        "ready": onboarding.readiness(ps), "reserved": ",".join(sorted(RESERVED_CODES)),
+        "open_step": form.first_step_with_errors() if form.is_bound else "church"},
+        "churches")
 
 
 @staff_required
-def job_detail(request, pk):
+def church_new_check(request):
+    """One step of the wizard, checked before moving on: {field: message}."""
+    bad = post_only(request)
+    if bad:
+        return bad
+    from console.forms import NewChurchForm
+    step = request.POST.get("step", "")
+    fields = NewChurchForm.STEPS.get(step)
+    if fields is None:
+        raise Http404
+    form = NewChurchForm(request.POST, settings=PlatformSettings.get())
+    form.is_valid()
+    if step == "database":
+        form.check_database()
+    return JsonResponse({"errors": {f: " ".join(form.errors[f]) for f in fields
+                                    if f in form.errors}})
+
+
+@staff_required
+def job_detail(request, pk, link=None):
+    from console import onboarding
+    from console.models import SetupStep
     job = get_object_or_404(ProvisionJob.objects.using("control"), pk=pk)
     if request.GET.get("format") == "json":
         return JsonResponse({"status": job.status, "log": job.log, "error": job.error,
                              "seconds": job.seconds,
                              "church": job.church.code if job.church_id else None})
-    if request.method == "POST" and job.status == ProvisionJob.FAILED:
+    if request.method == "POST" and link is None and job.status == ProvisionJob.FAILED:
         # a retry: the church record from the failed attempt is removed first
         from console import church_actions
         try:
@@ -349,9 +384,68 @@ def job_detail(request, pk):
         from console import provision
         provision.start_in_background(job)
         return redirect(f"/console/jobs/{job.pk}/")
+    ps = PlatformSettings.get()
+    # the helper's answer shows as soon as the page is looked at
+    onboarding.collect(job)
+    steps = list(job.steps.using("control").all())
     sub, _, root = job.host.partition(".")
-    return page(request, "console/job.html", {"job": job, "sub": sub, "root": root},
-                "churches")
+    left = [s for s in steps if s.state != SetupStep.DONE]
+    port = onboarding.app_port()
+    return page(request, "console/job.html", {
+        "job": job, "steps": steps, "sub": sub, "root": root, "ps": ps, "link": link,
+        "port": port, "cpanel_user": ps.cpanel_user or "<cpanel user>",
+        "is_open": bool(steps) and not [s for s in left if s.key != SetupStep.LOGIN],
+        "done_count": len(steps) - len(left),
+        "live": job.status in (ProvisionJob.PENDING, ProvisionJob.RUNNING)
+        or any(s.state in (SetupStep.WAITING, SetupStep.RUNNING) for s in left
+               if s.key != SetupStep.LOGIN),
+        # changes whenever something on the page does, so it is redrawn only then
+        "signature": "|".join([job.status, str(len(job.log))]
+                              + [f"{s.key}:{s.state}:{s.updated_at.timestamp()}" for s in steps]),
+    }, "churches")
+
+
+@staff_required
+def job_step(request, pk, key, action):
+    """The buttons on a church's set-up page."""
+    bad = post_only(request)
+    if bad:
+        return bad
+    from console import onboarding, provision
+    from console.models import SetupStep
+    job = get_object_or_404(ProvisionJob.objects.using("control"), pk=pk)
+    step = job.steps.using("control").filter(key=key).first()
+    if step is None or job.church is None:
+        raise Http404
+    url = f"/console/jobs/{job.pk}/"
+    if action == "retry":
+        onboarding.retry(step)
+        onboarding.advance(job, by=request.staff.username, check=False)
+        step.refresh_from_db(using="control")
+        if step.state == SetupStep.FAILED:
+            return done(url, step.note, "error")
+        return done(url, "Trying again.")
+    if action == "check" and key == SetupStep.LIVE:
+        onboarding.advance(job, by=request.staff.username)
+        step.refresh_from_db(using="control")
+        ok = step.state == SetupStep.DONE
+        return done(url, step.note, "ok" if ok else "error")
+    if action == "send" and key == SetupStep.EMAIL:
+        onboarding.send_now(step, job.church)
+        audit(request, "church.setup_resent", job.church, job.treasurer_email)
+        return done(url, step.note, "ok" if step.state == SetupStep.DONE else "error")
+    if action == "link" and key == SetupStep.EMAIL:
+        # whoever holds the link becomes the treasurer: owners only, and only
+        # until the treasurer has signed in (fresh_link refuses after that)
+        if not request.staff.is_owner:
+            return done(url, "Only an owner can see the link.", "error")
+        try:
+            _name, _email, username, link = provision.fresh_link(job.church)
+        except provision.ProvisionError as exc:
+            return done(url, str(exc), "error")
+        audit(request, "church.setup_link_shown", job.church, username)
+        return job_detail(request, pk, link={"username": username, "url": link})
+    raise Http404
 
 
 # ---------------------------------------------------------------- signups

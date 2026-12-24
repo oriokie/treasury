@@ -48,24 +48,67 @@ Settings, "New church databases", has three choices:
 | cPanel creates the database | The console calls cPanel's API: a database and its own user for each church, with rights on that database only | A cPanel API token (cPanel, Security, Manage API Tokens), the cPanel user and the database prefix (for example `tutoress_`) |
 | SQLite file | For testing only | |
 
-With cPanel, tick "Also create the subdomain in cPanel" to have the console
-add `code.oriokie.com` as well. The Apache proxy include still needs root.
-After each new church, run:
+A database you made yourself is opened and checked first. One that has
+anything in it, or that belongs to another church, is refused.
 
-    sudo bash deploy/add_church_site.sh <code> oriokie.com
+## New church addresses
 
-The church's set-up page shows the exact line. AutoSSL adds the certificate
-within the hour.
+Each church also needs a DNS record, a subdomain, and its web server settings.
+Set these up once and every new church's address opens by itself:
+
+| Part | Set up once | Without it |
+|---|---|---|
+| The app accepts the address | `.oriokie.com` (with the dot) in `DJANGO_ALLOWED_HOSTS` in `.env`, then restart | Each new address must be added to `.env` |
+| DNS record | Settings, "New church addresses": the server's IP address and a Cloudflare API token ("Edit zone DNS", for your domain only) | The set-up page shows the record to add |
+| Subdomain, Apache, certificate | The server helper, below | The set-up page shows the one command to run as root |
+
+**Test the connections**, at the foot of Settings, tries cPanel and Cloudflare
+without changing anything. An existing DNS record is never changed.
+
+### The server helper
+
+Apache's settings need root, and the app must never have it. So the console
+leaves a request (just the address) in the `site_queue` folder, and a small
+script, owned by root, picks it up within a minute. Install it once for each
+copy of the app, giving that copy's port:
+
+    sudo bash deploy/install_site_helper.sh oriokie.com tutoress 8000
+
+It copies the scripts to `/usr/local/lib/treasury-site-helper/`, so the app's
+user can't change what root runs. After a release that changes
+`deploy/site_helper.sh` or `deploy/add_church_site.sh`, run it again.
+
+It only adds addresses directly under the domain it was installed for. It
+refuses an address that already goes to another port (such as the live site,
+asked for from a test copy) or that has a website of its own. Apache's
+settings are tested before a graceful reload, so other sites aren't
+interrupted.
+
+To remove it: `sudo rm /etc/cron.d/treasury-site-helper-<port>`.
 
 ## New churches
 
-**Churches, New church** (or approving a signup) does it all:
+**Churches, New church** is a wizard: the church and its address, the licence,
+the first treasurer, the database (only when you create it yourself), and a
+review that says which parts are automatic and which need you. Each step is
+checked before the next one opens.
+
+It (or approving a signup) then does it all:
 - creates the database
 - builds the tables
 - adds the starter data: roles, the standard SDA funds with Combined Offering and Thanksgiving split 50/50, the reference rules that sort M-Pesa and bank narrations, and the chart of accounts
 - creates the first treasurer with no password
 - starts the licence (a trial of the plan, or every module with no end date)
-- emails the treasurer a link to choose their password
+- adds the DNS record and the web server settings, or shows you what to do
+- checks that the address opens with its certificate and reaches this church
+- takes a first backup (the nightly backup includes the church from then on)
+- emails the treasurer a link to choose their password, once the address opens
+
+The church's set-up page follows each of these, and the Overview lists a
+church until its address opens. `run_jobs` carries on when nobody has the page
+open. If email isn't set up, an owner can show the treasurer's link and send
+it another way. That is written to the audit log, and stops working once the
+treasurer has signed in.
 
 **Speed:** building the tables from scratch takes about three minutes. The
 first church saves its freshly built, still empty database as a ready-built

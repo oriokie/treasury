@@ -22,7 +22,8 @@ def _names(names, most=3):
     return names[0] if names else ""
 
 
-def todo(*, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, currency):
+def todo(*, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, currency,
+         opening=()):
     """Everything waiting for someone, the most serious first. Each is
     dict(red, icon, title, detail, url, go)."""
     from console import ops
@@ -49,6 +50,10 @@ def todo(*, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, 
         if j.status == ProvisionJob.FAILED:
             add(f"Setting up {j.church_name} failed", j.error or "Open its log for the reason.",
                 f"/console/jobs/{j.pk}/", "Open the log", "church", red=True)
+    if opening:
+        add(f"{_count(len(opening), 'new church', 'new churches')} not open yet",
+            f"{_names(j.church_name for j in opening)}: see what is left to do.",
+            f"/console/jobs/{opening[0].pk}/", "Carry on", "church")
     if signups:
         add(f"{_count(len(signups), 'signup')} to approve",
             _names(s.church_name for s in signups), "/console/signups/", "Review", "inbox")
@@ -105,6 +110,7 @@ def income_chart(rows):
 
 
 def context(today=None):
+    from console import onboarding
     from billing.models import Invoice
     from billing.services import payments, reports
     from tenants import licensing
@@ -143,7 +149,7 @@ def context(today=None):
             unmatched=payments.unmatched().count(), overdue=overdue,
             lapsed=[r for r in reports.lapsed(today) if r["code"] in codes],
             drafts=Invoice.objects.using("control").filter(status=Invoice.DRAFT).count(),
-            currency=currency),
+            currency=currency, opening=onboarding.unfinished()),
         "running": [j for j in jobs if j.status != ProvisionJob.FAILED],
         "income": income[-1]["received"], "income_year": sum(r["received"] for r in income),
         "chart": income_chart(income),

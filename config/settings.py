@@ -334,6 +334,8 @@ CSRF_TRUSTED_ORIGINS += [f"https://{h}" for h in TREASURY_PLATFORM_HOSTS
                          if f"https://{h}" not in CSRF_TRUSTED_ORIGINS]
 # where the ready-built empty church database is kept (blank: ../treasury_templates)
 TREASURY_TEMPLATE_DIR = os.environ.get("TREASURY_TEMPLATE_DIR", "")
+# where the console leaves new addresses for the root helper (blank: ./site_queue)
+TREASURY_SITE_QUEUE = os.environ.get("TREASURY_SITE_QUEUE", "")
 TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
 TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 

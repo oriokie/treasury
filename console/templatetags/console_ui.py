@@ -28,6 +28,7 @@ ICONS = {
     "lock": '<path d="M5 11h14v10H5z"/><path d="M8 11V7.5a4 4 0 018 0V11"/>',
     "logout": '<path d="M14 4h5v16h-5"/><path d="M4 12h11M11 8l4 4-4 4"/>',
     "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    "copy": '<path d="M9 9h11v11H9z"/><path d="M5 15H4V4h11v1"/>',
     "right": '<path d="M9 5l7 7-7 7"/>',
 }
 
@@ -39,6 +40,7 @@ TONES = {
     "overdue": "red",
     "email": "grey", "pending": "amber", "approved": "blue", "done": "green",
     "rejected": "grey", "failed": "red", "running": "blue",
+    "waiting": "grey", "todo": "amber",
 }
 
 ACTIONS = {
@@ -65,7 +67,9 @@ ACTIONS = {
     "church.provision_retry": "Tried the set-up again",
     "church.provisioned": "Set up a church",
     "church.reactivated": "Opened the church again",
+    "church.setup_link_shown": "Viewed the treasurer's sign-in link",
     "church.setup_resent": "Resent the setup email",
+    "church.site_live": "The church's address opened",
     "church.suspended": "Closed the church for now",
     "licence.settings": "Changed the licence lengths",
     "plan.saved": "Saved a plan",

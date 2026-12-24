@@ -265,10 +265,11 @@ def platform_tick():
     """For run_jobs in multi-church mode, before visiting the churches: the
     heartbeat, churches waiting to be set up, and once a day the usage
     figures and health check."""
-    from console import provision
+    from console import onboarding, provision
     from console.models import PlatformSettings
     heartbeat("last_jobs_run")
     done = provision.run_pending()
+    onboarding.tick()
     ps = PlatformSettings.get()
     if ps.last_usage_run is None or timezone.now() - ps.last_usage_run > dt.timedelta(hours=24):
         measure_all()

@@ -21,6 +21,12 @@
   <label class="cf"><span>Subdomain folder</span><input type="text" name="subdomain_root" value="{{ ps.subdomain_root }}"></label>
   <label class="cf"><span>SQLite folder (testing only)</span><input type="text" name="sqlite_dir" value="{{ ps.sqlite_dir }}"></label>
 </div></section>
+<section class="card"><div class="card-head"><h2>New church addresses</h2></div><p class="muted">With these, a new church's address opens without anyone touching Cloudflare or the server.</p><div class="fields one">
+  <label class="cf"><span>Server IP address</span><input type="text" name="server_ip" value="{{ ps.server_ip }}" placeholder="203.0.113.10"></label>
+  <label class="cf"><span>Cloudflare API token</span><input type="password" name="cloudflare_token" autocomplete="new-password"><span class="hint">{% if ps.cloudflare_token %}Set. Leave blank to keep it.{% else %}In Cloudflare: My Profile, API Tokens, "Edit zone DNS", for your domain only.{% endif %}</span></label>
+  <label class="ck"><input type="checkbox" name="cloudflare_proxied" value="1" {% if ps.cloudflare_proxied %}checked{% endif %}><span>Send visitors through Cloudflare (proxy on)</span></label>
+  <div class="cf"><span>Server helper</span><span class="pill pill-{{ helper|yesno:'green,grey' }}">{{ helper|yesno:"Running,Not running" }}</span><span class="hint">Sets up the web server for each new church. Install it once, as root: see docs/CONSOLE.md, "The server helper".</span></div>
+</div></section>
 <section class="card"><div class="card-head"><h2>Signup</h2></div><div class="fields one">
   <label class="ck"><input type="checkbox" name="signup_open" value="1" {% if ps.signup_open %}checked{% endif %}><span>The signup page is open</span></label>
   <label class="ck"><input type="checkbox" name="auto_approve" value="1" {% if ps.auto_approve %}checked{% endif %}><span>Set churches up as soon as their email is confirmed</span></label>
@@ -35,4 +41,6 @@
 </div>
 {% if staff.is_owner %}<div class="save-bar"><button class="btn">Save</button><span>Saves everything on this page.</span></div>{% endif %}
 </form>
+{% if staff.is_owner %}<section class="card u-mt-sm" id="connections"><div class="card-head"><h2>Test the connections</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="test"><button class="btn btn-ghost btn-sm">Test now</button></form></div>
+{% if tests %}<ul class="rows">{% for title, ok, words in tests %}<li><span class="grow"><b>{{ title }}</b><span class="sub-line">{{ words }}</span></span><span class="pill pill-{{ ok|yesno:'green,amber' }}">{{ ok|yesno:"Works,Not ready" }}</span></li>{% endfor %}</ul>{% else %}<p class="muted u-mb-0">Tries cPanel and Cloudflare with what is saved. Nothing is changed.</p>{% endif %}</section>{% endif %}
 {% endblock %}

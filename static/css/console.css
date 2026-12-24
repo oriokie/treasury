@@ -281,3 +281,69 @@
 .console .price{text-align:right;font-weight:600;white-space:nowrap}
 .console .qr{width:12rem;background:#fff;padding:.6rem;border-radius:var(--radius-sm)}
 .console .qr svg{display:block;width:100%;height:auto}
+
+/* ---------- The new-church wizard ---------- */
+.console .wizard{max-width:54rem}
+.console .wiz-steps{display:none;list-style:none;margin:0 0 1.2rem;padding:0;gap:.4rem}
+.console .wizard.on .wiz-steps{display:flex}
+.console .wiz-steps li{flex:1;min-width:0}
+.console .wiz-steps button{width:100%;display:flex;align-items:center;gap:.6rem;background:none;border:0;border-top:3px solid var(--line-strong);
+  padding:.65rem .1rem;font:inherit;font-size:.88rem;color:var(--muted);text-align:left;cursor:pointer}
+.console .wiz-steps button:disabled{cursor:default}
+.console .wiz-steps i{font-style:normal;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;
+  border:1px solid var(--line-strong);font-size:.78rem;font-weight:600}
+.console .wiz-steps .past button{border-top-color:var(--forest);color:var(--ink-soft)}
+.console .wiz-steps .past i{background:var(--forest-soft);border-color:var(--forest-soft);color:var(--forest-deep)}
+.console .wiz-steps .now button{border-top-color:var(--brass);color:var(--ink);font-weight:600}
+.console .wiz-steps .now i{background:var(--forest);border-color:var(--forest);color:#fff}
+.console .wizard.on [data-step]:not(.now){display:none}
+.console .wizard:not(.on) :is([data-step=review],[data-back],[data-next],.choices){display:none}
+.console .wizard.on .plain-plan .cf>:not(.err){display:none}
+.console .wizard.on .plain-plan{margin:0}
+.console .wizard h2:focus{outline:none}
+.console .wiz-nav{display:flex;justify-content:space-between;gap:.7rem}
+.console .wiz-nav [hidden]{display:none}
+.console .wiz-nav .btn:not([data-back]){margin-left:auto;padding:.6rem 1.5rem}
+.console .addr{display:flex;align-items:stretch}
+.console .addr span{display:flex;align-items:center;padding:0 .8rem;background:var(--paper-2);border:1px solid var(--line-strong);border-left:0;
+  border-radius:0 var(--radius-sm) var(--radius-sm) 0;color:var(--ink-soft);font-size:.92rem;white-space:nowrap}
+.console .cf .addr input:not(:only-child){border-radius:var(--radius-sm) 0 0 var(--radius-sm);min-width:0}
+.console details.more>summary{cursor:pointer;color:var(--forest);font-size:.86rem;font-weight:600;margin-bottom:.5rem}
+.console .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:.8rem;margin-bottom:.8rem}
+.console .choice{position:relative;display:block;cursor:pointer}
+.console .choice input{position:absolute;top:1.05rem;right:1rem;width:1.05rem;height:1.05rem;margin:0}
+.console .choice .box{display:block;height:100%;border:1px solid var(--line-strong);border-radius:var(--radius);padding:.95rem 1.1rem;background:var(--paper);
+  transition:border-color var(--t),box-shadow var(--t)}
+.console .choice:hover .box{border-color:var(--forest)}
+.console .choice input:checked+.box{border-color:var(--forest);box-shadow:inset 0 0 0 1px var(--forest);background:var(--forest-tint)}
+.console .choice input:focus-visible+.box{box-shadow:var(--ring)}
+.console .choice .box>*{display:block;font-size:.85rem;margin-top:.25rem}
+.console .choice .box b{font-size:1.05rem;margin:0;padding-right:1.6rem}
+.console .choice .box em{font-style:normal;font-weight:600;color:var(--forest)}
+.console .how{margin:0 0 1.1rem;padding-left:1.2rem}
+.console .how li{margin:.3rem 0}
+
+/* ---------- Progress of a new church ---------- */
+.console .track{list-style:none;margin:0;padding:0 1.3rem .6rem}
+.console .track>li{position:relative;display:flex;gap:.95rem;align-items:flex-start;padding:.75rem 0}
+.console .track>li:not(:last-child)::before{content:"";position:absolute;left:15px;top:44px;bottom:-8px;width:2px;background:var(--line)}
+.console .track .grow{flex:1;min-width:0;padding-top:.3rem}
+.console .track .grow p{margin:.2rem 0 .5rem;font-size:.89rem;overflow-wrap:anywhere}
+.console .track .pill{margin-top:.3rem;flex:none}
+.console .track .mk{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--paper-2);color:var(--muted)}
+.console .track .st-done>.mk{background:var(--forest-soft);color:var(--forest)}
+.console .track .st-todo>.mk{background:var(--amber-soft);color:var(--amber)}
+.console .track .st-failed>.mk{background:var(--danger-soft);color:var(--danger)}
+.console .track summary{cursor:pointer;font-size:.84rem;color:var(--muted)}
+.console .track .acts{display:flex;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .3rem}
+.console .record{display:flex;flex-wrap:wrap;gap:.5rem 1.6rem;margin:.3rem 0 .6rem;padding:.7rem .95rem;background:var(--paper-2);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.console .record dt{font-size:.76rem;color:var(--muted)}
+.console .record dd{margin:0;font-weight:600;font-size:.9rem}
+.console .copy{display:flex;gap:.6rem;align-items:center;margin:.5rem 0;padding:.5rem .6rem .5rem .9rem;background:#14211d;border-radius:var(--radius-sm)}
+.console .copy code{flex:1;min-width:0;background:none;border:0;padding:0;color:#dbe7e1;overflow-wrap:anywhere;font-size:.8rem}
+@media(max-width:640px){
+  .console .wiz-steps span{display:none}.console .wiz-steps .now span{display:inline}
+  .console .wiz-steps li{flex:0 1 3rem}.console .wiz-steps li.now{flex:1}
+  .console .track>li{flex-wrap:wrap}.console .track .pill{margin-left:47px;margin-top:0}
+  .console .track .grow{flex-basis:calc(100% - 47px)}
+}

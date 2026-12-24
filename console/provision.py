@@ -78,6 +78,13 @@ def create_database(ps, job, log):
     if backend == ps.BACKEND_MANUAL:
         if not job.db_name:
             raise ProvisionError("Give the name of the database you created in cPanel.")
+        if not job.db_checked:
+            # never build a church on top of someone's books: a retry of this
+            # job is the only time the database may have anything in it
+            from console.onboarding import check_database
+            check_database(ps, job.db_name, job.db_user, job.db_password)
+            job.db_checked = True
+            job.save(using="control", update_fields=["db_checked"])
         log(f"Using the database {job.db_name} created by hand.")
         return {"name": job.db_name, "user": job.db_user, "password": job.db_password,
                 "host": ps.db_host if job.db_user else ""}
@@ -182,19 +189,6 @@ def drop_database(ps, church, log=lambda m: None):
     raise ProvisionError("Delete the database in cPanel yourself, then remove the church.")
 
 
-def create_subdomain(ps, host, log):
-    if ps.provision_backend != ps.BACKEND_CPANEL or not ps.create_subdomain:
-        return False
-    if not ps.product_domain or not host.endswith("." + ps.product_domain):
-        return False
-    sub = host[: -len(ps.product_domain) - 1]
-    root = (ps.subdomain_root or "public_html").strip("/")
-    CpanelAPI(ps).call("SubDomain", "addsubdomain", domain=sub,
-                       rootdomain=ps.product_domain, dir=f"{root}/{sub}")
-    log(f"cPanel: created the subdomain {host}. AutoSSL adds its certificate within the hour.")
-    return True
-
-
 # ---------------------------------------------------------------- the job
 
 def claim(job_id):
@@ -209,7 +203,7 @@ def run(job, by="system"):
     """Set the church up. The job must already be claimed (see claim)."""
     from console.auth import audit
     from console.models import PlatformSettings, ProvisionJob
-    from console.seed import first_treasurer, setup_link, starter_data
+    from console.seed import first_treasurer, starter_data
     from tenants import context, licensing, lookup
     from tenants.models import Church, ChurchDomain, Licence
 
@@ -255,7 +249,6 @@ def run(job, by="system"):
                 f"{counts['split_funds']} split offerings, the chart of accounts.")
             user = first_treasurer(job.treasurer_name, job.treasurer_email,
                                    job.treasurer_phone)
-            link = setup_link(user, job.host)
             log(f"Created the first treasurer, {user.username}.")
 
         if job.licence == "open":
@@ -274,16 +267,7 @@ def run(job, by="system"):
         church.save(using="control", update_fields=["status"])
         lookup.clear()
         licensing.clear()
-        try:
-            create_subdomain(ps, job.host, log)
-        except ProvisionError as exc:
-            log(f"The subdomain was not created ({exc}). Add it in cPanel.")
-        log("The church is open.")
-
-        sent = send_setup_email(church, job.treasurer_email, job.treasurer_name, user.username,
-                                link)
-        log("Setup email sent." if sent else "The setup email could not be sent: "
-            "resend it from the church's page.")
+        log("The church is built. The treasurer is emailed once its address opens.")
         job.status = ProvisionJob.DONE
         job.error = ""
         if job.signup_id:
@@ -309,6 +293,9 @@ def run(job, by="system"):
         audit(by, "church.provision_failed", church, str(exc)[:500])
     job.finished_at = timezone.now()
     job.save(using="control")
+    if job.status == ProvisionJob.DONE:
+        from console import onboarding
+        onboarding.after_setup(job, by=by)
     return job
 
 
@@ -342,8 +329,9 @@ def send_setup_email(church, email, name, username, link):
         return False
 
 
-def resend_setup(church):
-    """A fresh setup link for the church's treasurer who hasn't signed in yet."""
+def fresh_link(church):
+    """(name, email, username, link) for the church's treasurer who hasn't
+    signed in yet. The link lets them choose their password, once."""
     from django.contrib.auth.models import User
     from console.seed import setup_link
     from tenants import context
@@ -359,7 +347,12 @@ def resend_setup(church):
             raise ProvisionError("Every treasurer has signed in already. They can use "
                                  "Forgot password on the sign-in page.")
         link = setup_link(user, host.host)
-        name, email, username = user.get_full_name() or user.username, user.email, user.username
+        return user.get_full_name() or user.username, user.email, user.username, link
+
+
+def resend_setup(church):
+    """Email the first treasurer a fresh link."""
+    name, email, username, link = fresh_link(church)
     if not send_setup_email(church, email, name, username, link):
         raise ProvisionError("The email could not be sent. Check the email settings.")
     return email

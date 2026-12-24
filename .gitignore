@@ -16,3 +16,5 @@ data/
 # creates the directory itself (os.makedirs on _LOG_DIR), so nothing needs the
 # folder to be in version control.
 logs/
+# Requests from the console to the root site helper (deploy/site_helper.sh).
+site_queue/

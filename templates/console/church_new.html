@@ -1,28 +1,72 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}New church{% endblock %}
 {% block content %}
 <p class="crumb"><a href="/console/churches/">Churches</a></p>
-<header class="page-head"><div><h1>New church</h1><p class="sub">Creates the database{% if ps.provision_backend == "cpanel" %} in cPanel{% endif %}, builds its tables, adds the starter funds and chart of accounts, creates the first treasurer and emails them a link to choose their password. It usually takes a minute or two.</p></div></header>
-{% if manual_db %}<div class="flash info"><span>Create the database and its user in cPanel first, then give them under Database. cPanel can do it for you: see <a href="/console/settings/">Settings</a>.</span></div>{% endif %}
+<header class="page-head"><div><h1>Add a church</h1><p class="sub">Answer a few questions. Treasury then builds the church's own database, opens its address and emails the treasurer.</p></div></header>
 {% if form.non_field_errors %}<div class="flash error" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
-<form method="post" class="stack-y narrow">{% csrf_token %}
-  <section class="card"><div class="card-head"><h2>The church</h2></div><div class="fields">
-    {% include "console/_form_field.html" with field=form.church_name label="Name" span=True %}
-    {% include "console/_form_field.html" with field=form.code label="Code" %}
-    {% if ps.product_domain %}{% include "console/_form_field.html" with field=form.host label="Address" hint="Blank: the code, then ."|add:ps.product_domain %}
-    {% else %}{% include "console/_form_field.html" with field=form.host label="Address" must=True hint="A full address, such as hope.example.org. Set the product domain in Settings to leave this blank." %}{% endif %}
-    {% include "console/_form_field.html" with field=form.field_name span=True %}</div></section>
-  <section class="card"><div class="card-head"><h2>The licence</h2></div><div class="fields">
-    {% include "console/_form_field.html" with field=form.licence %}
-    {% include "console/_form_field.html" with field=form.plan must=True hint="A trial needs one." %}</div></section>
-  <section class="card"><div class="card-head"><h2>The first treasurer</h2></div><div class="fields">
-    {% include "console/_form_field.html" with field=form.treasurer_name label="Name" span=True %}
-    {% include "console/_form_field.html" with field=form.treasurer_email label="Email" %}
-    {% include "console/_form_field.html" with field=form.treasurer_phone label="Phone" %}</div></section>
-  <section class="card"><div class="card-head"><h2>Database</h2></div>{% if not manual_db %}<p class="muted">Leave these blank: the database is created for you.</p>{% endif %}<div class="fields">
-    {% include "console/_form_field.html" with field=form.db_name label="Database name" span=True must=manual_db %}
-    {% include "console/_form_field.html" with field=form.db_user label="Database user" %}
-    {% include "console/_form_field.html" with field=form.db_password label="Database password" %}</div></section>
-  <div class="submit"><button class="btn btn-brass" type="submit">Set up the church</button></div>
+<form method="post" class="wizard" data-wizard data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}" data-prefix="{{ db_prefix }}" novalidate>{% csrf_token %}
+<ol class="wiz-steps" aria-label="Steps">
+  <li><button type="button" data-go="church"><i>1</i><span>Church</span></button></li>
+  <li><button type="button" data-go="licence"><i>2</i><span>Licence</span></button></li>
+  <li><button type="button" data-go="treasurer"><i>3</i><span>Treasurer</span></button></li>
+  {% if manual_db %}<li><button type="button" data-go="database"><i>4</i><span>Database</span></button></li>{% endif %}
+  <li><button type="button" data-go="review"><i>{% if manual_db %}5{% else %}4{% endif %}</i><span>Review</span></button></li>
+</ol>
+<div class="wiz-body stack-y">
+
+<section class="card" data-step="church"><div class="card-head"><h2 tabindex="-1">Which church is it?</h2></div><div class="fields">
+  {% include "console/_form_field.html" with field=form.church_name label="Church name" hint="As it should appear on receipts and reports." span=True %}
+  <div class="cf span"><label for="id_code">Address</label>
+    <div class="addr">{{ form.code }}{% if ps.product_domain %}<span>.{{ ps.product_domain }}</span>{% endif %}</div>
+    <span class="hint">Lower-case letters, digits and hyphens. Hard to change later, so keep it short.</span>
+    {% for e in form.code.errors %}<span class="err" role="alert">{{ e }}</span>{% endfor %}</div>
+  {% if ps.product_domain %}<details class="span more"{% if form.host.value %} open{% endif %}><summary>Use a different address</summary>{% include "console/_form_field.html" with field=form.host label="Full address" hint="For a church with its own domain, such as treasury.hope.org." %}</details>
+  {% else %}{% include "console/_form_field.html" with field=form.host label="Full address" must=True hint="Such as hope.example.org. Set the product domain in Settings to leave this blank." span=True %}{% endif %}
+  {% include "console/_form_field.html" with field=form.field_name span=True %}</div></section>
+
+<section class="card" data-step="licence"><div class="card-head"><h2 tabindex="-1">What can they use?</h2></div>
+  <div class="fields plain-plan">{% include "console/_form_field.html" with field=form.licence %}{% include "console/_form_field.html" with field=form.plan must=True hint="A trial needs one." %}</div>
+  <div class="choices" role="radiogroup" aria-label="Licence">
+  {% for p in plans %}<label class="choice"><input type="radio" name="choice" value="{{ p.pk }}" data-label="{{ trial_days }}-day trial of {{ p.name }}"><span class="box"><b>{{ p.name }}</b><em>{{ trial_days }}-day trial</em>
+    <span>{% if p.annual_price %}Then {{ p.currency }} {{ p.annual_price|floatformat:"0g" }} a year{% else %}No price set yet{% endif %}</span>
+    <span>{% if p.staff_user_limit %}Up to {{ p.staff_user_limit }} office users{% else %}No limit on office users{% endif %}</span>
+    <span class="muted">{% if p.module_names %}Core, {{ p.module_names|join:", " }}{% else %}Core only{% endif %}</span></span></label>{% endfor %}
+  <label class="choice"><input type="radio" name="choice" value="open" data-label="Every module, no end date"><span class="box"><b>Everything</b><em>No end date</em><span>No invoices are raised</span><span>No limit on office users</span><span class="muted">All {{ module_count }} optional modules</span></span></label>
+  </div>
+  <p class="hint">You can change the plan, modules and limits at any time from the church's page.</p></section>
+
+<section class="card" data-step="treasurer"><div class="card-head"><h2 tabindex="-1">Who is the first treasurer?</h2></div><p class="muted">They get a link to choose their own password. You never see it.</p><div class="fields">
+  {% include "console/_form_field.html" with field=form.treasurer_name label="Full name" span=True %}
+  {% include "console/_form_field.html" with field=form.treasurer_email label="Email" %}
+  {% include "console/_form_field.html" with field=form.treasurer_phone label="Phone" %}</div></section>
+
+{% if manual_db %}<section class="card" data-step="database"><div class="card-head"><h2 tabindex="-1">Create its database in cPanel</h2></div>
+  <ol class="how"><li>In cPanel, open <b>Manage My Databases</b>.</li>
+  <li>Create the database <code data-db-name></code> and a user <code data-db-user></code> with a strong password.</li>
+  <li>Add the user to the database with <b>All privileges</b>.</li><li>Fill these in. Treasury opens the database and checks that it is empty before anything is built.</li></ol>
+  <div class="fields">
+  {% include "console/_form_field.html" with field=form.db_name label="Database name" span=True must=True hint=" " %}
+  {% include "console/_form_field.html" with field=form.db_user label="Database user" %}
+  {% include "console/_form_field.html" with field=form.db_password label="Database password" %}</div>
+  <p class="hint">A cPanel API token in <a href="/console/settings/">Settings</a> does this step for you.</p></section>{% endif %}
+
+<section class="card" data-step="review"><div class="card-head"><h2 tabindex="-1">Ready to set up</h2></div>
+  <dl class="facts three" data-summary>
+    <div><dt>Church</dt><dd data-sum="church_name"></dd></div>
+    <div><dt>Address</dt><dd data-sum="host"></dd></div>
+    <div><dt>Licence</dt><dd data-sum="licence"></dd></div>
+    <div><dt>Treasurer</dt><dd data-sum="treasurer_name"></dd></div>
+    <div><dt>Their email</dt><dd data-sum="treasurer_email"></dd></div>
+    <div><dt>Field or conference</dt><dd data-sum="field_name"></dd></div>
+  </dl><hr>
+  <h3>What happens next</h3>
+  <ul class="rows ready">
+    <li><span class="grow"><b>Tables, funds and chart of accounts</b><span class="sub-line">Built in the church's own database, apart from every other church.</span></span><span class="pill pill-green">Automatic</span></li>
+    {% if manual_db %}<li><span class="grow"><b>Database</b><span class="sub-line">The one you created: it opens, and it is empty.</span></span><span class="pill pill-green">Checked</span></li>{% endif %}
+    {% for r in ready %}{% if r.key != "database" or not manual_db %}<li><span class="grow"><b>{{ r.title }}</b><span class="sub-line">{{ r.detail }}</span></span><span class="pill pill-{{ r.auto|yesno:'green,amber' }}">{% if r.auto %}Automatic{% else %}Needs you{% endif %}</span></li>{% endif %}{% endfor %}
+  </ul></section>
+
+<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-back>Back</button><button type="button" class="btn btn-brass" data-next>Continue</button><button type="submit" class="btn btn-brass" data-finish>Set up the church</button></div>
+</div>
 </form>
 {% endblock %}

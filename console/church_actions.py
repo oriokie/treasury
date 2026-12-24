@@ -530,6 +530,7 @@ def reset_failed_job(job, staff):
                 pass
         church.delete(using="control")
         lookup.clear()
+        job.steps.using("control").all().delete()
     else:
         # nothing registered, but a database may be left from an attempt that
         # stopped after making it

@@ -102,6 +102,12 @@ class PlatformSettings(models.Model):
         default=False, help_text="Also create the church's subdomain in cPanel.")
     subdomain_root = models.CharField(max_length=300, blank=True, default="public_html",
                                       help_text="Folder the cPanel subdomain points at.")
+    #: DNS records for new churches (console.onboarding.Cloudflare)
+    cloudflare_token = PlatformEncryptedCharField(max_length=500, blank=True)
+    cloudflare_proxied = models.BooleanField(
+        default=True, help_text="Send visitors through Cloudflare, not straight to the server.")
+    server_ip = models.CharField(max_length=45, blank=True,
+                                 help_text="The web server's IPv4 address, for DNS records.")
     signup_open = models.BooleanField(default=False)
     auto_approve = models.BooleanField(
         default=False, help_text="Set a church up as soon as its email is confirmed.")
@@ -203,6 +209,8 @@ class ProvisionJob(models.Model):
     db_name = models.CharField(max_length=200, blank=True)
     db_user = models.CharField(max_length=100, blank=True)
     db_password = PlatformEncryptedCharField(max_length=300, blank=True)
+    #: this job found the database above empty, so what is in it now is its own
+    db_checked = models.BooleanField(default=False)
     signup = models.ForeignKey(Signup, null=True, blank=True, on_delete=models.SET_NULL,
                                related_name="jobs")
     church = models.ForeignKey(Church, null=True, blank=True, on_delete=models.SET_NULL,
@@ -223,6 +231,36 @@ class ProvisionJob(models.Model):
         if self.started_at and self.finished_at:
             return round((self.finished_at - self.started_at).total_seconds(), 1)
         return None
+
+
+class SetupStep(models.Model):
+    """One of the things left once a church is built, before it is open to the
+    web (console.onboarding). Shown on the church's set-up page."""
+
+    DNS, SUBDOMAIN, WEB, LIVE = "dns", "subdomain", "web", "live"
+    BACKUP, EMAIL, LOGIN = "backup", "email", "login"
+    KEYS = [(DNS, "DNS record"), (SUBDOMAIN, "Subdomain"), (WEB, "Web server"),
+            (LIVE, "The address opens"), (BACKUP, "First backup"),
+            (EMAIL, "Sign-in email"), (LOGIN, "First sign-in")]
+
+    WAITING = "waiting"       # done by itself, when it can be
+    TODO = "todo"             # needs a person
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    STATES = [(WAITING, "Waiting"), (TODO, "For you to do"), (RUNNING, "Working"),
+              (DONE, "Done"), (FAILED, "Failed")]
+
+    job = models.ForeignKey(ProvisionJob, on_delete=models.CASCADE, related_name="steps")
+    key = models.CharField(max_length=10, choices=KEYS)
+    position = models.PositiveSmallIntegerField(default=0)
+    state = models.CharField(max_length=8, choices=STATES, default=WAITING)
+    note = models.TextField(blank=True)
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["position"]
+        unique_together = [("job", "key")]
 
 
 class SupportSession(models.Model):
