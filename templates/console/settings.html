@@ -7,8 +7,10 @@
 <section class="card"><div class="card-head"><h2>Addresses</h2></div><div class="fields one">
   <label class="cf"><span>Product domain</span><input type="text" name="product_domain" value="{{ ps.product_domain }}" placeholder="oriokie.com"><span class="hint">Churches get code.domain.</span></label>
   <label class="cf"><span>This console's address</span><input type="text" name="console_url" value="{{ ps.console_url }}" placeholder="https://admin.oriokie.com"></label>
-  <label class="cf"><span>Alert email (signups, health)</span><input type="text" name="alert_email" value="{{ ps.alert_email }}"></label>
+  <label class="cf"><span>Alert email (signups, health, support cases)</span><input type="text" name="alert_email" value="{{ ps.alert_email }}"></label>
   <label class="cf"><span>Support session length, hours</span><input type="number" name="support_hours" value="{{ ps.support_hours }}" min="1" max="24"></label>
+  <label class="cf"><span>Support case is late after, hours</span><input type="number" name="case_hours_normal" value="{{ ps.case_hours_normal }}" min="1" max="720"></label>
+  <label class="cf"><span>Urgent case is late after, hours</span><input type="number" name="case_hours_urgent" value="{{ ps.case_hours_urgent }}" min="1" max="720"></label>
 </div></section>
 <section class="card"><div class="card-head"><h2>New church databases</h2></div><div class="fields one">
   <label class="cf"><span>Created by</span><select name="provision_backend">{% for k, l in ps.BACKENDS %}<option value="{{ k }}" {% if ps.provision_backend == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>

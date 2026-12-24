@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Ask for help · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Ask for help</h1></div>
+<form method="post" class="card case-form" enctype="multipart/form-data">{% csrf_token %}
+  <label class="case-field"><span>What do you need help with?</span><input class="field" name="subject" value="{{ data.subject }}" maxlength="150" required placeholder="The June bank statement won't import"></label>
+  <label class="case-field"><span>What is it about?</span><select class="field" name="category">{% for k, l in categories %}<option value="{{ k }}"{% if k == data.category %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="case-field"><span>Tell us more</span><textarea class="field" name="body" rows="7" required placeholder="What you did, what you expected, and what happened instead">{{ data.body }}</textarea></label>
+  <label class="case-field"><span>Screenshots or files (optional)</span><input class="field" type="file" name="files" multiple accept="{{ accept }}"><small class="muted">Up to {{ max_files }} files, 2 MB each. Don't send passwords.</small></label>
+  <label class="case-urgent"><input type="checkbox" name="priority" value="urgent"{% if data.priority == "urgent" %} checked{% endif %}> <span>It's urgent: it stops our work now</span></label>
+  <input type="hidden" name="page" value="{{ data.page }}">
+  <p class="u-small muted">Treasury support can look at your church's pages to help, and you see a banner while they do. They can only change something if a treasurer allows it under Settings, Support access.</p>
+  <button class="btn" type="submit">Send</button> <a class="btn btn-ghost" href="{% url 'support_cases' %}">Cancel</a>
+</form>
+{% endblock %}

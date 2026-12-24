@@ -284,6 +284,7 @@
       </details>
       {% endif %}
       {% endif %}{# end is_leader / staff nav #}
+      {% if HELP_CASES %}<a href="{% url 'support_cases' %}" id="navHelp" class="{% if 'support_case' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🛟</span> Help &amp; support{% if HELP_CASES.unread %}<span class="badge">{{ HELP_CASES.unread }}</span>{% endif %}</a>{% endif %}
     </nav>
     <div class="nav-foot">
       <span><kbd>Ctrl</kbd>+<kbd>K</kbd> to search</span>

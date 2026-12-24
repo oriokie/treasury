@@ -132,6 +132,7 @@ class ConsoleAuthTests(TestCase):
     def test_every_console_page_opens(self):
         c = staff_client(self.staff)
         for url in ("/console/", "/console/churches/", "/console/churches/new/",
+                    "/console/users/", "/console/cases/", "/console/cases/new/",
                     "/console/signups/", "/console/billing/", "/console/billing/payments/",
                     "/console/billing/reminders/", "/console/billing/reports/",
                     "/console/billing/settings/", "/console/plans/", "/console/releases/",

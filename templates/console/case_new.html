@@ -1,0 +1,16 @@
+{% extends "console/base.html" %}{% load console_ui %}
+{% block title %}Log a call{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/console/cases/">Support cases</a></p>
+<header class="page-head"><div><h1>Log a call</h1><p class="sub">For a church that called or wrote instead of using Help and support. The church's treasurers see the case too.</p></div></header>
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="card narrow" enctype="multipart/form-data">{% csrf_token %}{% if data.user %}<input type="hidden" name="user" value="{{ data.user }}">{% endif %}<div class="fields">
+  <label class="cf"><span>Church</span><select name="church" required>{% if not data.church %}<option value="">Choose</option>{% endif %}{% for c in churches %}{% if not data.user or c.code == data.church %}<option value="{{ c.code }}"{% if c.code == data.church %} selected{% endif %}>{{ c.name }}</option>{% endif %}{% endfor %}</select></label>
+  <label class="cf"><span>Who asked</span><input type="text" name="raised_by" value="{{ data.raised_by }}" maxlength="150"{% if data.user %} readonly{% endif %}>{% if data.user %}<span class="hint">Your reply is emailed to them.</span>{% else %}<span class="hint">To email them your reply, start from their page under Users.</span>{% endif %}</label>
+  <label class="cf span"><span>Title</span><input type="text" name="subject" value="{{ data.subject }}" required maxlength="150"></label>
+  <label class="cf"><span>About</span><select name="category">{% for k, l in categories %}<option value="{{ k }}"{% if k == data.category %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="cf"><span>Priority</span><select name="priority">{% for k, l in priorities %}<option value="{{ k }}"{% if k == data.priority %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="cf span"><span>What they said</span><textarea name="body" rows="6" required>{{ data.body }}</textarea></label>
+  <label class="cf span"><span>Files <span class="opt">(optional)</span></span><input type="file" name="files" multiple></label></div>
+  <div class="submit"><button class="btn">Log it</button></div></form>
+{% endblock %}

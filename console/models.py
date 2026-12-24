@@ -113,6 +113,9 @@ class PlatformSettings(models.Model):
     dpa_text = models.TextField(blank=True)
     support_hours = models.PositiveSmallIntegerField(
         default=2, help_text="How long a support session lasts.")
+    #: a case with no reply for this long is shown as late
+    case_hours_normal = models.PositiveSmallIntegerField(default=24)
+    case_hours_urgent = models.PositiveSmallIntegerField(default=4)
     #: heartbeats, written by the jobs that run on a schedule
     last_jobs_run = models.DateTimeField(null=True, blank=True)
     last_billing_daily = models.DateTimeField(null=True, blank=True)
@@ -313,3 +316,104 @@ class ChurchUsage(models.Model):
     reachable = models.BooleanField(default=True)
     error = models.TextField(blank=True)
     measured_at = models.DateTimeField()
+
+
+# ---------------------------------------------------------------- support cases
+
+class SupportCase(models.Model):
+    """A question or problem a church raised, from its own site (Help and
+    support) or logged by staff after a call. The church is known by its row
+    here; who raised it is kept as text, because church users live in the
+    church's own database."""
+
+    OPEN = "open"
+    WAITING = "waiting"
+    SOLVED = "solved"
+    #: how staff see each status, and how the church does
+    STATUSES = [(OPEN, "Needs our reply"), (WAITING, "Waiting for the church"),
+                (SOLVED, "Solved")]
+    CHURCH_LABELS = {OPEN: "With support", WAITING: "Waiting for you", SOLVED: "Solved"}
+
+    NORMAL = "normal"
+    URGENT = "urgent"
+    PRIORITIES = [(NORMAL, "Normal"), (URGENT, "Urgent")]
+
+    CATEGORIES = [("question", "How do I…?"), ("problem", "Something isn't working"),
+                  ("signin", "Signing in and users"), ("figures", "Figures look wrong"),
+                  ("billing", "Plan and billing"), ("idea", "An idea or request")]
+
+    church = models.ForeignKey(Church, on_delete=models.CASCADE, related_name="+")
+    subject = models.CharField(max_length=150)
+    category = models.CharField(max_length=10, choices=CATEGORIES, default="question")
+    priority = models.CharField(max_length=6, choices=PRIORITIES, default=NORMAL)
+    status = models.CharField(max_length=7, choices=STATUSES, default=OPEN)
+    #: the church user's id in the church's own database; empty when staff
+    #: logged the case for someone they couldn't match to a login
+    church_user_id = models.PositiveBigIntegerField(null=True, blank=True)
+    raised_by = models.CharField(max_length=150)
+    raised_by_email = models.EmailField(blank=True)
+    #: the page they were on when they asked for help
+    page = models.CharField(max_length=300, blank=True)
+    logged_by = models.CharField(max_length=150, blank=True,
+                                 help_text="The staff member who logged it, if any.")
+    assigned_to = models.ForeignKey(StaffUser, null=True, blank=True,
+                                    on_delete=models.SET_NULL, related_name="cases")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(default=timezone.now)
+    #: since when the church has been waiting for a reply; empty once we reply
+    waiting_since = models.DateTimeField(null=True, blank=True)
+    first_reply_at = models.DateTimeField(null=True, blank=True)
+    solved_at = models.DateTimeField(null=True, blank=True)
+    #: a reply the church hasn't opened yet
+    church_unread = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-updated_at", "-id"]
+        indexes = [models.Index(fields=["status", "waiting_since"]),
+                   models.Index(fields=["church", "-updated_at"])]
+
+    def __str__(self):
+        return f"{self.number} {self.subject}"
+
+    @property
+    def number(self):
+        return f"C-{self.pk}"
+
+    @property
+    def church_label(self):
+        return self.CHURCH_LABELS.get(self.status, self.status)
+
+
+class CaseMessage(models.Model):
+    """One entry in a case: from the church, from staff, an internal note
+    only staff see, or something that was done (a support visit, a reset)."""
+
+    CHURCH = "church"
+    STAFF = "staff"
+    NOTE = "note"
+    EVENT = "event"
+    KINDS = [(CHURCH, "The church"), (STAFF, "Support"), (NOTE, "Internal note"),
+             (EVENT, "Event")]
+
+    case = models.ForeignKey(SupportCase, on_delete=models.CASCADE, related_name="messages")
+    kind = models.CharField(max_length=6, choices=KINDS)
+    author = models.CharField(max_length=150)
+    body = models.TextField()
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["at", "id"]
+
+
+class CaseFile(models.Model):
+    """A screenshot or document on a case. Kept in the control database, not
+    in the media folder: no church's address serves it by itself, it is in the
+    control backup, and it goes when its case does."""
+
+    message = models.ForeignKey(CaseMessage, on_delete=models.CASCADE, related_name="files")
+    name = models.CharField(max_length=150)
+    size = models.PositiveIntegerField()
+    data = models.BinaryField()
+
+    class Meta:
+        ordering = ["id"]

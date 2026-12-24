@@ -281,3 +281,19 @@
 .console .price{text-align:right;font-weight:600;white-space:nowrap}
 .console .qr{width:12rem;background:#fff;padding:.6rem;border-radius:var(--radius-sm)}
 .console .qr svg{display:block;width:100%;height:auto}
+
+/* ---------- Support cases ---------- */
+.console .talk{list-style:none;margin:0;padding:0}
+.console .talk li{padding:.85rem 1rem;border-radius:var(--radius-sm);border:1px solid var(--line);margin-bottom:.7rem;overflow-wrap:anywhere}
+.console .talk li:last-child{margin-bottom:0}
+.console .talk .by{display:flex;flex-wrap:wrap;gap:.2rem .6rem;align-items:baseline;font-size:.86rem;margin-bottom:.25rem}
+.console .talk time{color:var(--muted);font-size:.78rem;margin-left:auto}
+.console .talk .talk-staff{background:var(--forest-tint);margin-left:1.6rem}
+.console .talk .talk-note{background:var(--amber-soft);margin-left:1.6rem}
+.console .talk .talk-event{border-style:dashed;color:var(--ink-soft);font-size:.88rem;padding:.55rem 1rem}
+.console .talk .file{display:inline-flex;align-items:center;gap:.35rem;margin:.5rem .8rem 0 0;font-size:.85rem;font-weight:600}
+.console .talk .file small{color:var(--muted);font-weight:400}
+.console .rows .more{flex-basis:100%}
+.console .rows .more>summary{cursor:pointer;color:var(--forest);font-weight:600;font-size:.84rem}
+.console .rows .more[open]>summary{margin-bottom:.7rem}
+.console .ck input:disabled+span{color:var(--muted)}

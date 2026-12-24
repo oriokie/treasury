@@ -1,0 +1,34 @@
+{% extends "console/base.html" %}{% load console_ui %}
+{% block title %}{{ u.name }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/console/churches/{{ church.code }}/#users">{{ church.name }}</a></p>
+<header class="page-head">
+  <div class="church-top"><span class="mono-badge big" aria-hidden="true">{{ u.name|initials }}</span><div><h1>{{ u.name }}</h1>
+    <div class="meta"><span class="pill pill-{{ u.tone }}">{{ u.state_label }}</span><span class="muted">{{ u.username }} · {{ u.roles|join:", "|default:"No role" }}</span></div></div></div>
+  <div class="head-actions"><a class="btn btn-ghost" href="/console/cases/new/?church={{ church.code|urlencode }}&amp;user={{ u.pk }}&amp;raised_by={{ u.name|urlencode }}">Log a case for them</a></div>
+</header>
+<div class="cols">
+<div class="stack-y">
+<section class="card"><div class="card-head"><h2>Reset their sign-in</h2></div>
+{% if u.can_reset %}<form method="post">{% csrf_token %}{% if case %}<input type="hidden" name="case" value="{{ case.pk }}">{% endif %}<div class="fields one">
+  <fieldset class="cf"><legend>What to do</legend>
+    {% for key, label in steps %}<label class="ck"><input type="checkbox" name="step" value="{{ key }}"{% if key == "link" and not u.has_email or key == "two_factor" and not u.two_factor %} disabled{% elif key == "link" or key == "unlock" and u.failed %} checked{% endif %}><span>{{ label }}<span class="hint">{% if key == "link" %}{% if u.has_email %}To {{ u.email }}. Works once, for 3 days. Their old password works until they choose a new one.{% else %}No email address on this account. Another treasurer can add one, or set a password, under Users &amp; roles.{% if u.phone %} If the church sends SMS, “Forgot your password?” texts a code to {{ u.phone }}.{% endif %}{% endif %}{% elif key == "two_factor" %}{% if u.two_factor %}For a lost phone. Check it is really them first: until they set it up again, their password alone signs them in.{% else %}It is off.{% endif %}{% elif key == "unlock" %}{% if u.locked_until %}Locked out until {{ u.locked_until|date:"H:i" }}.{% elif u.failed %}{{ u.failed }} wrong password{{ u.failed|pluralize }} so far; not locked out now.{% else %}No wrong passwords.{% endif %}{% else %}For a lost or shared device.{% endif %}</span></span></label>
+    {% endfor %}</fieldset>
+  <label class="cf"><span>Reason</span><input type="text" name="reason" required maxlength="200"{% if case %} value="Case {{ case.number }}: {{ case.subject }}"{% endif %}><span class="hint">The church sees it, and its treasurers are emailed.</span></label></div>
+  <div class="submit"><button class="btn">Reset</button></div></form>
+{% else %}<p>{% if u.state == "off" %}The church has deactivated this user.{% else %}The church has suspended this user{% if u.suspended_why %}: “{{ u.suspended_why }}”{% endif %}.{% endif %} Only the church can bring them back, under Users &amp; roles.</p>{% endif %}
+</section>
+{% if cases %}<section class="card"><div class="card-head"><h2>Their support cases</h2></div>{% include "console/_case_rows.html" %}</section>{% endif %}
+</div>
+<div class="stack-y">
+<section class="card"><div class="card-head"><h2>Account</h2></div><dl class="facts">
+  <div><dt>Email</dt><dd>{{ u.email|default:"None" }}</dd></div>
+  <div><dt>Phone</dt><dd>{{ u.phone|default:"None" }}</dd></div>
+  <div><dt>Two-factor</dt><dd>{{ u.two_factor|default:"Off" }}</dd></div>
+  <div><dt>Last sign-in</dt><dd>{{ u.last_login|date:"j M Y H:i"|default:"Never" }}</dd></div>
+  <div><dt>Wrong passwords</dt><dd>{{ u.failed }}</dd></div>
+  <div><dt>Added</dt><dd>{{ u.joined|date:"j M Y" }}</dd></div></dl></section>
+<section class="card"><div class="card-head"><h2>What happened to this account</h2></div>
+  <ul class="rows">{% for e in u.log %}<li><span class="grow">{{ e.what }}<span class="sub-line">{% if e.by %}{{ e.by }}{% if e.detail %} · {% endif %}{% endif %}{{ e.detail }}</span></span><time>{{ e.at|date:"j M Y H:i" }}</time></li>{% empty %}<li class="muted">Nothing in the church's log.</li>{% endfor %}</ul></section>
+</div></div>
+{% endblock %}

@@ -148,9 +148,27 @@ def staff_list(request):
             audit(request, "staff.added", None, username)
             return done("/console/staff/", f"Added {username}.")
         s = get_object_or_404(StaffUser.objects.using("control"), pk=request.POST.get("id"))
-        if s.pk == request.staff.pk and action in ("off", "demote"):
+        if s.pk == request.staff.pk and action in ("off", "demote", "password"):
             return done("/console/staff/", "You can't do that to yourself.", "error")
-        if action == "off":
+        if action == "edited":
+            s.full_name = (request.POST.get("full_name") or "").strip()[:120] or s.full_name
+            s.email = (request.POST.get("email") or "").strip()
+        elif action == "promote":
+            s.is_owner = True
+        elif action == "demote":
+            # you can't demote yourself, so an owner is always left
+            s.is_owner = False
+        elif action == "password":
+            from django.contrib.auth.password_validation import validate_password
+            from django.core.exceptions import ValidationError
+            try:
+                validate_password(request.POST.get("password") or "")
+            except ValidationError as exc:
+                return done("/console/staff/", " ".join(exc.messages), "error")
+            s.set_password(request.POST["password"])
+            s.session_epoch += 1
+            s.locked_until, s.failed_logins = None, 0
+        elif action == "off":
             s.is_active = False
             s.session_epoch += 1
         elif action == "on":
@@ -198,6 +216,9 @@ def settings_view(request):
             ps.support_hours = max(1, min(24, int(request.POST.get("support_hours") or 2)))
         except ValueError:
             pass
+        for f in ("case_hours_normal", "case_hours_urgent"):
+            if (request.POST.get(f) or "").strip().isdecimal():
+                setattr(ps, f, max(1, min(720, int(request.POST[f]))))
         ps.save(using="control")
         audit(request, "platform.settings")
         return done("/console/settings/", "Saved.")
