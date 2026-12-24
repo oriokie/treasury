@@ -2,7 +2,7 @@
 {% block title %}{{ case.subject }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><p class="u-small u-mb-0"><a href="{% url 'support_cases' %}">Help and support</a></p><h1>{{ case.subject }}</h1>
-  <p class="sub"><span class="pill {% if case.status == 'solved' %}pill-green{% elif case.status == 'waiting' %}pill-amber{% else %}pill-blue{% endif %}">{{ case.church_label }}</span> {{ case.number }} · {{ case.get_category_display }}{% if case.assigned_to %} · with {{ case.assigned_to }}{% endif %}</p></div>
+  <p class="sub"><span class="pill {% if case.status == 'solved' %}pill-green{% elif case.status == 'waiting' %}pill-amber{% else %}pill-blue{% endif %}">{{ case.church_label }}</span> {{ case.number }} · {{ case.get_category_display }}{% if case.from_signin %} · sent from the sign-in page, by someone not signed in{% endif %}{% if case.assigned_to %} · with {{ case.assigned_to }}{% endif %}</p></div>
   {% if case.status != "solved" and not SUPPORT_SELF %}<form method="post">{% csrf_token %}<button class="btn btn-ghost" name="action" value="solve">This is solved</button></form>{% endif %}</div>
 <ol class="case-talk">{% for m in case_messages %}<li class="card case-{{ m.kind }}"><p class="u-xs muted u-mb-0"><b>{{ m.author }}</b>{% if m.kind == "staff" %}, Treasury support{% endif %} · {{ m.at|date:"j M Y H:i" }}</p>
   <div>{{ m.body|urlize|linebreaksbr }}</div>{% for f in m.files.all %}<p class="u-small u-mb-0">📎 <a href="{% url 'support_case_file' f.pk %}" target="_blank" rel="noopener">{{ f.name }}</a> ({{ f.size|filesizeformat }})</p>{% endfor %}</li>{% endfor %}</ol>

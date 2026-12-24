@@ -602,6 +602,7 @@ support_case_new core
 support_cases core
 support_enter core
 support_exit core
+support_signin core
 table_state core
 telegram_set_pin messaging
 telegram_webhook core

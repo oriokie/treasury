@@ -106,7 +106,7 @@ class LicenceMiddleware:
         "data_export", "offsite_backups", "offsite_status", "offsite_google",
         "licence_billing", "billing_invoice_pdf", "billing_pay_now",
         "billing_credit_note_pdf", "billing_receipt_pdf", "support_enter", "support_exit",
-        "support_access", "support_cases",
+        "support_access", "support_signin", "support_cases",
         "support_case_new", "support_case", "support_case_file", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
     }
     OPEN_PREFIXES = ("/static/", "/healthz/", "/accounts/forgot-password/",

@@ -182,6 +182,20 @@ def detail(church, pk):
         return row
 
 
+def find_login(username, email, pk=None):
+    """The one login in the current church that someone who can't sign in
+    means: ``pk`` when their password was just accepted, else the username,
+    or an email address, exactly as typed. None when there isn't one."""
+    if pk:
+        return _users().filter(pk=pk).first()
+    for field, value in (("username__iexact", username), ("email__iexact", username),
+                         ("email__iexact", email)):
+        found = list(_users().filter(**{field: value})[:2]) if value else []
+        if len(found) == 1:
+            return found[0]
+    return None
+
+
 def contact(church, pk):
     """(name, email) of one user, for a case staff log on their behalf."""
     from tenants import context

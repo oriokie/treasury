@@ -396,6 +396,10 @@ class SupportCase(models.Model):
     church_user_id = models.PositiveBigIntegerField(null=True, blank=True)
     raised_by = models.CharField(max_length=150)
     raised_by_email = models.EmailField(blank=True)
+    #: sent from the sign-in page: nobody had signed in, so the name and the
+    #: address are only what was typed. church_user_id is then the login they
+    #: named, not proof of who wrote.
+    from_signin = models.BooleanField(default=False)
     #: the page they were on when they asked for help
     page = models.CharField(max_length=300, blank=True)
     logged_by = models.CharField(max_length=150, blank=True,

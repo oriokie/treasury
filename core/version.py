@@ -38,6 +38,9 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.65.0": "Churches on the platform: someone who can't sign in can now ask Treasury "
+              "support for help from the sign-in page. Their treasurer sees the case "
+              "under Help and support.",
     "3.64.3": "Billing can be settled in cash: staff record cash on the invoice and a "
               "receipt is issued. A monthly test restore checks that each church's "
               "backups really read back. Report previews work while a licence is "

@@ -33,6 +33,10 @@ PUBLIC_URL_NAMES = {
     "self_reset_verify",     # "forgot password" code step
     "password_reset_confirm",  # Django's emailed-link reset confirm
     "twofactor_verify",      # the 2FA gate, completed mid-login before auth finishes
+    # Someone who can't sign in writes to Treasury support. Write-only, exists
+    # only for a real church in multi-church mode, says the same whether or not
+    # the login exists, and is limited per browser and per church a day.
+    "support_signin",
     "healthz",               # uptime/readiness probe, exposes nothing sensitive
     # Installing the app on a phone (G1): the manifest, the service worker and
     # the offline page. None carries church data, and the phone fetches them
