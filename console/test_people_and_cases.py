@@ -52,6 +52,25 @@ class UserResetTests(TwoChurches):
                             "Mary Atieno")
         self.assertContains(self.console.get("/console/churches/grace/"), "Jane Wanjiru")
 
+    def test_a_phone_stored_with_spacing_is_found(self):
+        from accounts.models import UserProfile
+        for stored in ("+254 722 345 678", "0722-345-678", "(0722) 345.678"):
+            with context.use(self.grace):
+                UserProfile.objects.update_or_create(user=self.jane, defaults={"phone": stored})
+            for typed in ("%2B254+722+345+678", "0722345678"):
+                with self.subTest(stored=stored, typed=typed):
+                    self.assertContains(self.console.get(f"/console/users/?q={typed}"), "Wanjiru")
+
+    def test_a_superuser_who_runs_the_church_is_told(self):
+        with context.use(self.grace):
+            User.objects.create_superuser("admin1", "admin@grace.example", "Old-pass-123")
+            User.objects.create_superuser("gone", "gone@grace.example", "Old-pass-123",
+                                          is_active=False)
+        self.console.post(self.user_url(self.jane), {
+            "step": ["sign_out"], "reason": "Lost phone"}, follow=True)
+        self.assertEqual({m.to[0] for m in mail.outbox}, {
+            "jane.w@gmail.example", "mary@grace.example", "admin@grace.example"})
+
     def test_one_church_being_down_does_not_stop_the_search(self):
         real = people._search
 
