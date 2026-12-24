@@ -14,6 +14,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from console.models import CaseFile, CaseMessage, PlatformSettings, StaffUser, SupportCase
+from tenants.letter import Button, Letter, Quote
 
 logger = logging.getLogger(__name__)
 
@@ -209,11 +210,18 @@ def _tell_church(case, staff, body):
     host = case.church.domains.using("control").order_by("-is_primary", "host").first()
     link = f"https://{host.host}/support/cases/{case.pk}/" if host else ""
     solved = case.status == SupportCase.SOLVED
-    return _send(
-        f"{'Solved' if solved else 'Reply'}: {case.subject} ({case.number})",
-        f"Dear {case.raised_by},\n\n{staff} from Treasury support replied:\n\n{body}\n\n"
-        + (f"See the case or reply here (please don't reply to this email):\n{link}\n"
-           if link and case.church_user_id else ""), [case.raised_by_email])
+    blocks = [f"{staff} from Treasury support replied:", Quote(body)]
+    if link and case.church_user_id:
+        blocks.append(Button("See the case or reply", link, "please don't reply to this email"))
+    letter = Letter(case.subject, f"Dear {case.raised_by}", blocks,
+                    footer=f"Case {case.number}, {case.church.name}")
+    try:
+        return bool(letter.send(
+            f"{'Solved' if solved else 'Reply'}: {case.subject} ({case.number})",
+            [case.raised_by_email]))
+    except Exception:  # noqa: BLE001 - the reply is saved either way
+        logger.exception("Case email failed")
+        return False
 
 
 # ---------------------------------------------------------------- reading: staff

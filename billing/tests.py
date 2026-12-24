@@ -119,7 +119,8 @@ class InvoiceTests(BillingCase):
         self.assertEqual(inv.total, Decimal("25000.00"))
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].attachments[0][0], "INV-2027-0001.pdf")
-        self.assertIn("Pay Bill 123456, account number INV20270001", mail.outbox[0].body)
+        self.assertIn("M-Pesa Pay Bill: Business number 123456, account number INV20270001",
+                      mail.outbox[0].body)
         # raised once
         self.assertEqual(invoices.raise_renewal(self.lic, today=D(2027, 4, 1)).pk, inv.pk)
         self.assertEqual(Invoice.objects.using("control").count(), 1)
@@ -253,6 +254,31 @@ class InvoiceTests(BillingCase):
         self.assertTrue(pdf.receipt_pdf(pay).startswith(b"%PDF"))
 
 
+    def test_what_the_invoice_pdf_says_at_the_top(self):
+        from billing.services import pdf
+        inv = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+
+        def top(today=D(2027, 4, 1)):
+            return pdf._standing(inv, today)[:3]
+        self.assertEqual(top(), ("Amount due", inv.total, f"Due on {pdf._fmt_date(inv.due_date)}"))
+        self.assertIn("Was due on", top(inv.due_date + dt.timedelta(days=1))[2])
+        inv.amount_paid = Decimal("10000")
+        self.assertEqual(top()[:2], ("Left to pay", inv.total - 10000))
+        inv.amount_paid, inv.status = inv.total, Invoice.PAID
+        self.assertEqual(top()[0], "Paid")
+        inv.status = Invoice.VOID
+        self.assertEqual(top()[:2], ("Nothing to pay", 0))
+        inv.status = Invoice.DRAFT
+        self.assertIn("not sent", top()[2])
+
+    def test_the_vat_rate_is_printed_as_people_write_it(self):
+        from billing.services import pdf
+        self.settings(vat_enabled=True, vat_rate=Decimal("16"))
+        inv = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+        inv.refresh_from_db()
+        self.assertIn("VAT 16%", [label for label, _, _ in pdf._totals(inv)])
+
+
 class PaymentTests(BillingCase):
     def setUp(self):
         super().setUp()
@@ -299,14 +325,14 @@ class PaymentTests(BillingCase):
         from billing.services import pdf
 
         def lines():
-            return " ".join(p.text for p in pdf._how_to_pay(self.inv, BillingSettings.get(),
-                                                             pdf._styles()))
+            ways = pdf.ways_to_pay(self.inv, BillingSettings.get())
+            return " ".join(f"{name}: {note}" for name, _, note in ways)
         self.settings(mpesa_shortcode="123456", mpesa_enabled=False)
         self.assertNotIn("Cash", lines())
         self.assertNotIn("matched to this invoice at once", lines())   # no Daraja: by hand
         self.settings(cash_enabled=True, cash_instructions="At our Nairobi office",
                       mpesa_enabled=True)
-        self.assertIn("<b>Cash:</b> At our Nairobi office", lines())
+        self.assertIn("Cash: At our Nairobi office Keep the receipt", lines())
         self.assertIn("matched to this invoice at once", lines())
 
     def test_part_payment_leaves_the_balance_due(self):
@@ -476,6 +502,9 @@ class ReminderTests(BillingCase):
         self.assertEqual(logs.count(), 1)
         self.assertIn("ends on 30 Apr 2027, in 14 days", mail.outbox[-1].body)
         self.assertIn("Invoice INV-2027-0001", mail.outbox[-1].body)
+        # the way to pay is listed once, not in the sentence as well
+        self.assertIn("M-Pesa Pay Bill: Business number 123456", mail.outbox[-1].body)
+        self.assertNotIn("Pay by M-Pesa Pay Bill", mail.outbox[-1].body)
 
     def test_a_missed_day_sends_only_the_latest_reminder(self):
         mail.outbox = []

@@ -156,7 +156,7 @@ class UserResetTests(TwoChurches):
         steps = {"step": ["link", "two_factor"], "reason": "Lost phone"}
         with context.use(self.grace):
             TwoFactor.objects.create(user=self.jane, confirmed=True)
-        with mock.patch("django.core.mail.send_mail", side_effect=OSError("down")):
+        with mock.patch("tenants.letter.Letter.send", side_effect=OSError("down")):
             r = self.console.post(self.user_url(self.jane), steps, follow=True)
         self.assertContains(r, "could not be sent, so nothing was changed")
         with context.use(self.grace):

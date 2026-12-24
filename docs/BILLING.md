@@ -58,9 +58,14 @@ A church's billing contact (who receives invoices with the treasurers):
   `billing credit INV-… --amount 500 --reason ...`, or
   `billing void INV-… --reason ...` for one nobody has paid. Voiding credits
   the full amount.
-- The invoice PDF shows your details, the church's, the lines and VAT, and
-  how to pay: the M-Pesa Pay Bill number with the invoice number as account
-  number, and your bank details.
+- The invoice PDF opens with the amount due and its date in a coloured box
+  (green, red once it is overdue), then your details, the church's, the lines
+  and VAT. A box at the end says how to pay: the M-Pesa Pay Bill number with
+  the invoice number as account number, your bank details, and cash if you
+  take it.
+- Emails to churches (invoices, receipts, reminders, sign-in links, signup and
+  case replies) share one design, in `tenants/letter.py`. Each goes with a
+  plain-text copy, and has at most one button, for the next step.
 
 ## Payments
 

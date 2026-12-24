@@ -806,7 +806,7 @@ class SignupTests(PlatformCase):
 
     def test_a_confirmation_email_that_fails_does_not_hold_the_address(self):
         c = Client(HTTP_HOST=PLATFORM)
-        with mock.patch("console.signup.send_mail", side_effect=OSError("SMTP down")):
+        with mock.patch("tenants.letter.Letter.send", side_effect=OSError("SMTP down")):
             r = c.post("/signup/", self._form())
         self.assertEqual(r.status_code, 503)
         self.assertContains(r, "couldn&#x27;t send the confirmation email", status_code=503)

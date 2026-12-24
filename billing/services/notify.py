@@ -4,9 +4,9 @@ goes to a training copy."""
 import logging
 
 from django.conf import settings as dj_settings
-from django.core.mail import EmailMessage
 
 from billing.models import BillingSettings, ChurchBilling
+from tenants.letter import Button, Facts, Letter, church_url
 
 logger = logging.getLogger(__name__)
 
@@ -57,13 +57,43 @@ def _reply_to():
     return [s.business_email] if s.business_email else None
 
 
-def email(to, subject, body, attachments=()):
-    if not to:
-        return 0
-    msg = EmailMessage(subject, body, _from(), to, reply_to=_reply_to())
-    for name, content, mime in attachments:
-        msg.attach(name, content, mime)
-    return msg.send(fail_silently=False)
+def _footer(church):
+    """Who to ask, at the end of every letter about money."""
+    from tenants.models import LicenceSettings
+    ask = LicenceSettings.get().support_contact
+    if BillingSettings.get().business_email:
+        return "Questions? Reply to this email" + (f", or contact {ask}." if ask else ".")
+    return f"Questions? {ask}" if ask else ""
+
+
+def letter(church, headline, blocks):
+    return Letter(headline, f"Dear {church.name}", blocks,
+                  sender=BillingSettings.get().business_name or "Treasury",
+                  footer=_footer(church))
+
+
+def email(to, subject, message, attachments=()):
+    return message.send(subject, to, attachments=attachments, from_email=_from(),
+                        reply_to=_reply_to())
+
+
+def plan_button(church, label):
+    """A button to the church's Plan and billing page."""
+    url = church_url(church, "/settings/plan/")
+    return Button(label, url) if url else \
+        "You can see and pay it under Administration, Plan and billing."
+
+
+def pay_facts(invoice, settings):
+    """How to pay, as the invoice says it, one line for each way."""
+    from billing.services.pdf import ways_to_pay
+    rows = []
+    for name, pairs, note in ways_to_pay(invoice, settings):
+        words = ", ".join(f"{k.lower()} {v}" for k, v in pairs if v and k != "Bank")
+        bank = next((v for k, v in pairs if k == "Bank"), "")
+        rows.append((name, ". ".join(x.rstrip(".") for x in (bank, words[:1].upper() + words[1:],
+                                                             note) if x) + "."))
+    return rows
 
 
 def sms(to, message):
@@ -95,22 +125,17 @@ def send_invoice(invoice):
     from billing.services import pdf
     s = BillingSettings.get()
     emails, _ = recipients(church)
-    body = (f"Dear {church.name},\n\n"
-            f"Invoice {invoice.number} for {invoice.currency} {invoice.total:,.2f} is attached"
-            + (f", for {invoice.period_start:%-d %b %Y} to {invoice.period_end:%-d %b %Y}"
-               if invoice.period_start and invoice.period_end else "")
-            + f". It is due on {invoice.due_date:%-d %b %Y}.\n\n")
-    if s.mpesa_shortcode:
-        body += (f"Pay by M-Pesa: Pay Bill {s.mpesa_shortcode}, account number "
-                 f"{invoice.payment_reference}. It is matched at once.\n")
-    if s.bank_account_number:
-        body += (f"Or by bank: {s.bank_name}, account {s.bank_account_number}, "
-                 f"reference {invoice.payment_reference}.\n")
-    body += "\nYou can also see and pay it under Administration, Plan and billing.\n"
-    if s.business_name:
-        body += f"\n{s.business_name}\n"
+    due = f"{invoice.due_date:%-d %b %Y}"
+    amount = f"{invoice.currency} {invoice.total:,.2f}"
+    message = letter(church, f"{amount}, due on {due}", [
+        f"Invoice {invoice.number} for {amount} is attached"
+        + (f", for {invoice.period_start:%-d %b %Y} to {invoice.period_end:%-d %b %Y}"
+           if invoice.period_start and invoice.period_end else "")
+        + f". It is due on {due}.",
+        Facts(pay_facts(invoice, s)),
+        plan_button(church, "See and pay it" if s.mpesa_enabled else "See the invoice")])
     try:
-        return email(emails, f"Invoice {invoice.number}", body,
+        return email(emails, f"Invoice {invoice.number}", message,
                      [(f"{invoice.number}.pdf", pdf.invoice_pdf(invoice), "application/pdf")])
     except Exception:  # noqa: BLE001
         logger.exception("Invoice %s not emailed", invoice.number)
@@ -124,14 +149,16 @@ def send_receipt(payment):
     from django.utils import timezone
     from billing.services import pdf
     emails, _ = recipients(inv.church)
-    body = (f"Dear {inv.church.name},\n\nThank you: {payment.currency} {payment.amount:,.2f} "
-            f"was received for invoice {inv.number}. Receipt {payment.receipt_number} is "
-            f"attached.\n")
+    amount = f"{payment.currency} {payment.amount:,.2f}"
+    blocks = [f"Thank you: {amount} was received for invoice {inv.number}. Receipt "
+              f"{payment.receipt_number} is attached."]
     if inv.status == inv.PAID and inv.kind == inv.RENEWAL:
-        body += "\nThe invoice is paid in full and the licence has been renewed.\n"
+        blocks.append("The invoice is paid in full and the licence has been renewed.")
     elif inv.balance > 0:
-        body += f"\n{inv.currency} {inv.balance:,.2f} is still due on it.\n"
-    sent = email(emails, f"Receipt {payment.receipt_number}", body,
+        blocks += [f"{inv.currency} {inv.balance:,.2f} is still due on it.",
+                   plan_button(inv.church, "See what is left to pay")]
+    sent = email(emails, f"Receipt {payment.receipt_number}",
+                 letter(inv.church, f"We received {amount}", blocks),
                  [(f"{payment.receipt_number}.pdf", pdf.receipt_pdf(payment),
                    "application/pdf")])
     payment.receipt_sent_at = timezone.now()

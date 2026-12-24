@@ -382,20 +382,20 @@ def _billing_contact(church, job):
 
 
 def send_setup_email(church, email, name, username, link):
-    from django.core.mail import send_mail
-    from django.conf import settings
+    from tenants.letter import Button, Facts, Letter, church_url
     from tenants.models import LicenceSettings
     support = LicenceSettings.get().support_contact
-    body = (f"Dear {name},\n\n"
-            f"Treasury is ready for {church.name}.\n\n"
-            f"Your username is {username}. Choose your password here (the link "
-            f"works once, for 3 days):\n{link}\n\n"
-            f"After signing in, the setup steps on the home page walk you through "
-            f"your church's details, bank accounts, funds and colleagues.\n\n"
-            + (f"Questions: {support}\n" if support else ""))
+    title = f"Treasury is ready for {church.name}"
+    letter = Letter(title, f"Dear {name}", [
+        "Choose your password to sign in for the first time. You are the church's treasurer "
+        "in Treasury.",
+        Facts([("Your username", username), ("Your church's address", church_url(church, ""))]),
+        Button("Choose your password", link, "the link works once, for 3 days"),
+        "After signing in, open Church setup under Administration. Its steps walk you through "
+        "your church's details, bank accounts, funds and colleagues."],
+        footer=f"Questions? {support}" if support else "")
     try:
-        send_mail(f"Treasury is ready for {church.name}", body,
-                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [email])
+        letter.send(title, [email])
         return True
     except Exception:  # noqa: BLE001
         logger.exception("Setup email to %s failed", email)

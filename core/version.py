@@ -38,6 +38,10 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.67.0": "Invoices, receipts and credit notes have a new design, with the amount at "
+              "the top and a box on how to pay. Emails from Treasury about your plan, "
+              "sign-in and support cases match it, each with one button for the next "
+              "step.",
     "3.66.0": "The page where a new church signs up has a new design: three short "
               "steps, with the plans side by side and their prices. Nothing changes "
               "for your church.",

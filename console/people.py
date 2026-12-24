@@ -252,7 +252,7 @@ def reset(church, pk, staff, steps, reason, request=None):
 
 def _send_link(church, host, user, staff):
     from console.seed import setup_link
-    from django.core.mail import send_mail
+    from tenants.letter import Button, Facts, Letter
     if not user.email:
         raise PeopleError("There is no email address on this account, so nothing was changed. "
                           "Another treasurer can add one, or set a password, under Users & roles.")
@@ -260,15 +260,16 @@ def _send_link(church, host, user, staff):
         raise PeopleError("The church has no address to link to.")
     if settings.EMAIL_BACKEND.rsplit(".", 2)[-2] in ("console", "dummy"):
         raise PeopleError("Email isn't set up on this server, so nothing was changed.")
-    body = (f"Dear {user.get_full_name() or user.username},\n\n"
-            f"Treasury support ({staff}) sent you this link to choose a new password for "
-            f"{church.name}. It works once, for 3 days:\n\n{setup_link(user, host.host)}\n\n"
-            f"Your username is {user.username}.\n\n"
-            f"If you didn't ask for this, ignore it: your password stays as it is. Please "
-            f"tell your church treasurer.\n")
+    letter = Letter("Choose a new password", f"Dear {user.get_full_name() or user.username}", [
+        f"Treasury support ({staff}) sent you this link to choose a new password for "
+        f"{church.name}.",
+        Facts([("Your username", user.username)]),
+        Button("Choose a new password", setup_link(user, host.host),
+               "the link works once, for 3 days"),
+        "If you didn't ask for this, ignore it: your password stays as it is. Please "
+        "tell your church treasurer."])
     try:
-        send_mail(f"Choose a new password for {church.name}", body,
-                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [user.email])
+        letter.send(f"Choose a new password for {church.name}", [user.email])
     except Exception as exc:  # noqa: BLE001 - nothing has changed yet
         logger.exception("Password link for %s failed", church.code)
         raise PeopleError("The email could not be sent, so nothing was changed. Check the "
@@ -277,23 +278,22 @@ def _send_link(church, host, user, staff):
 
 def _tell_church(church, user, staff, done, reason):
     """The church's treasurers, and the user, learn what support did."""
-    from django.core.mail import send_mail
     from django.db.models import Q
     from core.roles import TREASURER
+    from tenants.letter import Facts, Letter
     # A superuser counts as a treasurer, as in core.roles.is_treasurer().
     to = set(_users().filter(Q(is_superuser=True) | Q(groups__name=TREASURER), is_active=True)
              .exclude(email="").values_list("email", flat=True))
     if user.email:
         to.add(user.email)
-    body = (f"Treasury support ({staff}) reset a sign-in at {church.name}.\n\n"
-            f"User: {user.get_full_name() or user.username} ({user.username})\n"
-            f"What was done: {'; '.join(done)}\n"
-            f"Reason: {reason}\n\n"
-            f"Support never sees or sets passwords. Every reset is listed under Settings, "
-            f"Support access. If nobody at your church asked for this, please tell us.\n")
+    letter = Letter("Support helped someone sign in", f"Dear {church.name}", [
+        f"Treasury support ({staff}) reset a sign-in at {church.name}.",
+        Facts([("User", f"{user.get_full_name() or user.username} ({user.username})"),
+               ("What was done", "; ".join(done)), ("Reason", reason)]),
+        "Support never sees or sets passwords. Every reset is listed under Administration, "
+        "Support access. If nobody at your church asked for this, please tell us."])
     for address in sorted(to):
         try:
-            send_mail(f"Sign-in reset at {church.name}", body,
-                      getattr(settings, "DEFAULT_FROM_EMAIL", None), [address])
+            letter.send(f"Sign-in reset at {church.name}", [address])
         except Exception:  # noqa: BLE001 - the reset is done and logged
             logger.exception("Reset notice for %s failed", church.code)

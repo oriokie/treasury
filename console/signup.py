@@ -9,6 +9,9 @@ from django.core import signing
 from django.core.mail import send_mail
 from django.utils import timezone
 
+from tenants.letter import Button, Letter, Quote
+from tenants.models import LicenceSettings
+
 logger = logging.getLogger(__name__)
 
 SALT = "console.signup"
@@ -77,13 +80,13 @@ def confirm_token(signup):
 
 def send_confirmation(signup, base_url):
     link = f"{base_url.rstrip('/')}/signup/confirm/{confirm_token(signup)}/"
-    body = (f"Dear {signup.contact_name},\n\n"
-            f"Thank you for signing {signup.church_name} up for Treasury. Please "
-            f"confirm your email address (the link works for {CONFIRM_DAYS} days):\n"
-            f"{link}\n\nIf you didn't ask for this, ignore this email.\n")
+    letter = Letter("Confirm your email", f"Dear {signup.contact_name}", [
+        f"Thank you for signing {signup.church_name} up for Treasury. Confirm your email "
+        f"address, and we set your church up.",
+        Button("Confirm my email", link, f"the link works for {CONFIRM_DAYS} days"),
+        "If you didn't ask for this, ignore this email."])
     try:
-        send_mail("Confirm your email for Treasury", body,
-                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [signup.email])
+        letter.send("Confirm your email for Treasury", [signup.email])
         return True
     except Exception:  # noqa: BLE001
         logger.exception("Signup confirmation to %s failed", signup.email)
@@ -192,9 +195,10 @@ def reject(s, staff, reason):
     s.save(using="control", update_fields=["status", "reason", "decided_by", "decided_at"])
     audit(staff, "signup.rejected", None, f"{s.church_name} ({s.code}): {reason}")
     try:
-        send_mail("Your Treasury signup",
-                  f"Dear {s.contact_name},\n\nWe could not set Treasury up for "
-                  f"{s.church_name}: {reason}\n",
-                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [s.email])
+        support = LicenceSettings.get().support_contact
+        Letter("About your signup", f"Dear {s.contact_name}", [
+            f"We could not set Treasury up for {s.church_name}.", Quote(reason)],
+            footer=f"Questions? {support}" if support else "",
+        ).send("Your Treasury signup", [s.email])
     except Exception:  # noqa: BLE001
         logger.exception("Rejection email failed")
