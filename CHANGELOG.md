@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.65.0
+
+Churches on the platform: someone who can't sign in can now ask Treasury support for help from the sign-in page. Their treasurer sees the case under Help and support.
+
 ## 3.64.3
 
 Billing can be settled in cash: staff record cash on the invoice and a receipt is issued. A monthly test restore checks that each church's backups really read back. Report previews work while a licence is read-only, and the Telegram bot listens from one place only. Nothing changes for your church.
