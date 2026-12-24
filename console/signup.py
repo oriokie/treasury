@@ -21,6 +21,48 @@ class SignupError(Exception):
     pass
 
 
+def _money(plan, value):
+    return f"{plan.currency} {value:,.0f}" if value == value.to_integral_value() \
+        else f"{plan.currency} {value:,.2f}"
+
+
+def offers(plans, trial_days):
+    """Each plan as the signup page shows it: its price, who it is for, and
+    what it adds to the plan before it."""
+    from core.modules import OPTIONAL
+    out, before = [], None
+    for plan in plans:
+        mine = set(plan.modules or ())
+        builds_on = before if before and before.modules and set(before.modules) < mine else None
+        added = mine - set(builds_on.modules) if builds_on else mine
+        price, per, other = "", "", ""
+        if plan.annual_price > 0:
+            price, per = _money(plan, plan.annual_price), "a year"
+            if plan.monthly_price > 0:
+                other = f"or {_money(plan, plan.monthly_price)} a month"
+        elif plan.monthly_price > 0:
+            price, per = _money(plan, plan.monthly_price), "a month"
+        then = f"{price} {per}" if price else ""
+        free = f"Free for {trial_days} days" if trial_days else ""
+        out.append({
+            "plan": plan, "price": price, "per": per, "other": other,
+            "builds_on": builds_on, "adds": [m for m in OPTIONAL if m.key in added],
+            "terms": f"{free}, then {then}." if free and then else f"{free or then}."
+            if free or then else ""})
+        before = plan
+    return out
+
+
+def vat_note():
+    """How the prices shown treat VAT, or "" when none is charged."""
+    from billing.models import BillingSettings
+    s = BillingSettings.get()
+    if not s.vat_enabled or not s.vat_rate:
+        return ""
+    rate = f"{s.vat_rate.normalize():f}% {s.vat_label or 'VAT'}"
+    return f"Prices include {rate}." if s.prices_include_vat else f"{rate} is added to these prices."
+
+
 def too_many(ip):
     from console.models import Signup
     if not ip:

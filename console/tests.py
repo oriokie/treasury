@@ -761,8 +761,48 @@ class SignupTests(PlatformCase):
         c.post("/signup/", self._form())
         self.assertContains(c.post("/signup/", self._form(email="x@y.example")),
                             "asked for that address")
-        self.assertContains(c.post("/signup/", self._form(code="hope", accept="")),
-                            "required")
+        r = c.post("/signup/", self._form(code="hope", accept=""))
+        self.assertContains(r, "Please accept these to sign up")
+        self.assertContains(r, 'data-open="you"')
+
+    def test_the_plans_are_shown_with_their_prices(self):
+        from billing.models import BillingSettings
+        Plan.objects.using("control").filter(pk=self.plan.pk).update(
+            name="Standard", modules=["budget"], annual_price=Decimal("25000"),
+            monthly_price=Decimal("2500"), staff_user_limit=6, sort_order=1)
+        Plan.objects.using("control").create(
+            code="complete", name="Complete", modules=["budget", "loans"], sort_order=2,
+            annual_price=Decimal("45000"))
+        s = BillingSettings.get()
+        s.vat_enabled, s.vat_rate, s.prices_include_vat = True, Decimal("16"), False
+        s.save(using="control")
+        c = Client(HTTP_HOST=PLATFORM)
+        r = c.get("/signup/?plan=complete")
+        for words in ("KES 25,000", "or KES 2,500 a month", "6 office users", "KES 45,000",
+                      "Any number of office users", "Everything in Standard, and:",
+                      "Free for 30 days, then KES 45,000 a year.",
+                      "16% VAT is added to these prices."):
+            self.assertContains(r, words)
+        self.assertEqual(re.findall(r'data-label="(\w+)\.[^>]* checked', r.content.decode()),
+                         ["Complete"])
+
+    def test_each_step_is_checked_before_the_next(self):
+        c = Client(HTTP_HOST=PLATFORM)
+
+        def check(step, **kw):
+            return c.post("/signup/check/", {"step": step, **kw}).json()["errors"]
+        self.assertEqual(check("plan"), {"plan": "Choose a plan."})
+        self.assertEqual(check("plan", plan=self.plan.pk), {})
+        self.new_church("alpha", "Alpha")
+        self.assertEqual(check("church", church_name="Alpha", code="alpha"),
+                         {"code": "That address is taken. Choose another."})
+        self.assertEqual(check("church", church_name="Faith", code="faith"), {})
+        self.assertEqual(set(check("you")), {"contact_name", "email", "phone", "accept"})
+        self.assertEqual(c.post("/signup/check/", {"step": "x"}).status_code, 404)
+        self.assertEqual(c.get("/signup/check/").status_code, 405)
+        # a form sent back opens at the step to put right
+        r = c.post("/signup/", self._form(code="alpha"))
+        self.assertContains(r, 'data-open="church"')
 
     def test_a_confirmation_email_that_fails_does_not_hold_the_address(self):
         c = Client(HTTP_HOST=PLATFORM)
@@ -785,6 +825,14 @@ class SignupTests(PlatformCase):
     def test_closed_signup(self):
         ps = PlatformSettings.get()
         ps.signup_open = False
+        ps.save(using="control")
+        c = Client(HTTP_HOST=PLATFORM)
+        self.assertContains(c.get("/signup/"), "not open yet")
+        self.assertEqual(c.post("/signup/check/", {"step": "plan"}).status_code, 404)
+
+    def test_signup_is_closed_while_no_plan_is_offered(self):
+        ps = PlatformSettings.get()
+        ps.signup_plan_codes = ["none-of-them"]
         ps.save(using="control")
         self.assertContains(Client(HTTP_HOST=PLATFORM).get("/signup/"), "not open yet")
 

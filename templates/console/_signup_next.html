@@ -1,0 +1,5 @@
+<ol class="then">
+  <li{% if signup %} class="now"{% endif %}><b>Confirm your email</b><span>{% if signup %}Open the link we sent. It works for {{ confirm_days }} days.{% else %}We send you a link.{% endif %}</span></li>
+  <li><b>We set your church up</b><span>{% if ps.auto_approve %}It takes a few minutes.{% else %}Within one working day.{% endif %}</span></li>
+  <li><b>You sign in</b><span>We email you a link to choose your password.</span></li>
+</ol>

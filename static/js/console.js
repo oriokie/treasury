@@ -94,7 +94,7 @@
   };
   watch();
 
-  // ---- the new-church wizard: one form, a step at a time. Each step is
+  // ---- the new-church and signup wizards: one form, a step at a time. Each step is
   // checked by the server before the next one opens.
   var wiz = document.querySelector("[data-wizard]");
   if (wiz) {
@@ -131,7 +131,9 @@
       var code = (kept.length ? kept : words).join("-").replace(/^[^a-z]+/, "").slice(0, 30).replace(/-+$/, "");
       return reserved.indexOf(code) < 0 ? code : code + "-sda";
     };
-    el("church_name").addEventListener("input", function () { if (!typed) { el("code").value = suggest(); } });
+    el("church_name").addEventListener("input", function () {
+      if (!typed) { el("code").value = suggest(); clear(el("code").closest(".cf")); }
+    });
     el("code").addEventListener("input", function () { typed = !!val("code"); });
 
     var host = function () {
@@ -144,14 +146,16 @@
       if (el("db_name") && el("db_name").type !== "hidden") {
         el("db_name").placeholder = db.slice(0, 64); el("db_user").placeholder = db.slice(0, 47);
       }
-      var c = wiz.querySelector("[name=choice]:checked");
+      var c = wiz.querySelector("[name=choice]:checked, [type=radio][name=plan]:checked");
       Array.prototype.forEach.call(wiz.querySelectorAll("[data-sum]"), function (n) {
         var k = n.dataset.sum;
-        n.textContent = (k === "host" ? host() : k === "licence" ? (c ? c.dataset.label : "") : val(k)) || "Not given";
+        n.textContent = (k === "host" ? host() : k === "licence" || k === "plan" ? (c ? c.dataset.label : "") : val(k)) || "Not given";
       });
     };
 
-    var openStep = function (i, focus) {
+    // "back" on a phone goes to the step before, not off the page
+    var openStep = function (i, focus, keep) {
+      if (!keep) { history[focus ? "pushState" : "replaceState"]({ step: i }, ""); }
       at = i; reached = Math.max(reached, i);
       secs.forEach(function (s, n) { s.classList.toggle("now", n === i); });
       marks.forEach(function (m, n) {
@@ -172,7 +176,9 @@
     var complain = function (sec, errors) {
       clear(sec);
       Object.keys(errors).forEach(function (f, n) {
-        var input = el(f), box = input && input.closest(".cf");
+        var input = el(f);
+        if (input && !input.tagName) { input = input[0]; }      // radio buttons
+        var box = input && input.closest(".cf");
         var e = document.createElement("span");
         e.className = "err"; e.setAttribute("role", "alert"); e.textContent = errors[f];
         if (box) { var d = box.closest("details"); if (d) { d.open = true; } }
@@ -181,6 +187,11 @@
       });
     };
 
+    // a complaint goes as soon as its field is changed
+    ["input", "change"].forEach(function (kind) {
+      wiz.addEventListener(kind, function (e) { var b = e.target.closest(".cf"); if (b) { clear(b); } });
+    });
+
     // go to step i, checking every step from this one up to it
     var go = function (i) {
       if (i <= at) { openStep(i, true); return; }
@@ -188,7 +199,7 @@
       var data = new FormData(wiz), sec = secs[at];
       data.append("step", names[at]);
       busy = true; next.setAttribute("aria-busy", "true");
-      fetch("/console/churches/new/check/", { method: "POST", body: data, credentials: "same-origin" })
+      fetch(wiz.dataset.check, { method: "POST", body: data, credentials: "same-origin" })
         .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
         .then(function (d) {
           busy = false; next.removeAttribute("aria-busy");
@@ -209,6 +220,9 @@
     marks.forEach(function (m, i) { m.addEventListener("click", function () { go(i); }); });
     wiz.addEventListener("keydown", function (e) {
       if (e.key === "Enter" && e.target.tagName === "INPUT" && at < secs.length - 1) { e.preventDefault(); go(at + 1); }
+    });
+    window.addEventListener("popstate", function (e) {
+      if (e.state && e.state.step < secs.length) { openStep(Math.min(e.state.step, reached), true, true); }
     });
     wiz.classList.add("on");
     openStep(Math.max(0, names.indexOf(wiz.dataset.open)), false);

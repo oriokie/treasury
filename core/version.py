@@ -38,6 +38,9 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.66.0": "The page where a new church signs up has a new design: three short "
+              "steps, with the plans side by side and their prices. Nothing changes "
+              "for your church.",
     "3.65.0": "Plan and billing has a new design: what is due and how to pay it come "
               "first, a line shows what happens on which date, and the modules in your "
               "plan are listed together. Setting up a church shows your progress, "

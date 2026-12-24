@@ -2,7 +2,7 @@
 announcements, staff, settings; and the public signup and terms pages."""
 import datetime as dt
 
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
@@ -248,10 +248,53 @@ def _settings_page(request, ps, tests=None):
 def _public(request, template, ctx=None, status=200):
     from django.middleware.csrf import get_token
     from django.template.loader import render_to_string
+    from tenants.models import LicenceSettings
     ctx = dict(ctx or {})
     ctx["ps"] = PlatformSettings.get()
+    ctx["support_contact"] = LicenceSettings.get().support_contact
     ctx["csrf_token"] = get_token(request)
     return HttpResponse(render_to_string(template, ctx), status=status)
+
+
+def _signup_page(request, form, status=200, error=""):
+    """The signup form: one form, shown a step at a time."""
+    from console import signup
+    from console.forms import RESERVED_CODES
+    from tenants.models import LicenceSettings
+    days = LicenceSettings.get().trial_days
+    plans = signup.offers(form.fields["plan"].queryset, days)
+    picked = str(form["plan"].value() or "")
+    if not form.is_bound:
+        # /signup/?plan=standard opens with that plan chosen
+        asked = request.GET.get("plan", "")
+        picked = next((str(o["plan"].pk) for o in plans
+                       if len(plans) == 1 or o["plan"].code == asked), "")
+    return _public(request, "console/public_signup.html", {
+        "form": form, "error": error, "offers": plans, "picked": picked, "trial_days": days,
+        "vat_note": signup.vat_note(), "reserved": ",".join(sorted(RESERVED_CODES)),
+        "open_step": form.first_step_with_errors() if form.is_bound else "plan"}, status=status)
+
+
+def _signup_closed(ps, form=None):
+    from console.forms import SignupForm
+    form = form or SignupForm(settings=ps)
+    return not ps.signup_open or not form.fields["plan"].queryset.exists()
+
+
+@csrf_protect
+def signup_check(request):
+    """One step of the signup page, checked before moving on: {field: message}."""
+    from console.forms import SignupForm
+    bad = post_only(request)
+    if bad:
+        return bad
+    ps = PlatformSettings.get()
+    form = SignupForm(request.POST, settings=ps)
+    fields = form.STEPS.get(request.POST.get("step", ""))
+    if fields is None or _signup_closed(ps, form):
+        raise Http404
+    return JsonResponse({"errors": {f: " ".join(form.errors[f]) for f in fields
+                                    if f in form.errors}})
 
 
 @csrf_protect
@@ -259,15 +302,14 @@ def signup_view(request):
     from console import signup
     from console.forms import SignupForm
     ps = PlatformSettings.get()
-    if not ps.signup_open:
-        return _public(request, "console/public_closed.html")
     form = SignupForm(request.POST or None, settings=ps)
+    if _signup_closed(ps, form):
+        return _public(request, "console/public_closed.html")
     if request.method == "POST":
         ip = client_ip(request)
         if signup.too_many(ip):
-            return _public(request, "console/public_signup.html", {
-                "form": form, "error": "Too many signups from here today. Please email us."},
-                status=429)
+            return _signup_page(request, form, 429,
+                                "Too many signups from here today. Please email us.")
         if form.is_valid():
             s = form.save(ip=ip)
             base = ps.console_url or f"https://{request.get_host()}"
@@ -275,12 +317,12 @@ def signup_view(request):
                 # nothing was sent: don't keep a signup that holds the address
                 # with a link nobody has; the form can simply be sent again
                 s.delete(using="control")
-                return _public(request, "console/public_signup.html", {
-                    "form": form, "error": "We couldn't send the confirmation email just "
-                                           "now. Please try again in a few minutes."},
-                    status=503)
-            return _public(request, "console/public_signup_sent.html", {"signup": s})
-    return _public(request, "console/public_signup.html", {"form": form})
+                return _signup_page(request, form, 503,
+                                    "We couldn't send the confirmation email just now. "
+                                    "Please try again in a few minutes.")
+            return _public(request, "console/public_signup_sent.html", {
+                "signup": s, "confirm_days": signup.CONFIRM_DAYS})
+    return _signup_page(request, form)
 
 
 def signup_confirm(request, token):
@@ -289,9 +331,10 @@ def signup_confirm(request, token):
         s = signup.confirm(token)
     except signup.SignupError as exc:
         return _public(request, "console/public_message.html",
-                       {"title": "Link not valid", "text": str(exc)}, status=400)
+                       {"title": "Link not valid", "text": str(exc), "again": True},
+                       status=400)
     return _public(request, "console/public_message.html", {
-        "title": "Email confirmed",
+        "title": "Email confirmed", "done": True,
         "text": (f"Thank you. {s.church_name} is being set up: you'll get an email with "
                  f"your sign-in details shortly." if PlatformSettings.get().auto_approve else
                  f"Thank you. We'll set {s.church_name} up and email you within one "

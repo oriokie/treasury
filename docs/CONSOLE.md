@@ -175,12 +175,13 @@ The banner goes when they press "I've finished setting up".
 ## Self-service signup
 
 Turn it on under Settings, "Signup". The public page is
-`https://admin.oriokie.com/signup/`. A church gives:
-- its name and the address it wants
-- its field or conference
-- the treasurer's name, email and phone
-- a plan
-- its acceptance of the terms, privacy policy and data processing agreement
+`https://admin.oriokie.com/signup/`. It has three short steps, each checked
+before the next:
+1. **Plan.** The plans side by side, with the price, the office-user limit and what each adds to the one before. Prices, modules and VAT come from Plans and the billing settings. A link such as `/signup/?plan=standard` opens with that plan chosen.
+2. **Your church.** Its name, the address it wants (suggested from the name, and checked straight away), its field or conference, and its town.
+3. **You.** The treasurer's name, email and phone, and acceptance of the terms, privacy policy and data processing agreement.
+
+Signup shows as closed while no active plan is offered.
 
 The terms version is recorded with each signup.
 

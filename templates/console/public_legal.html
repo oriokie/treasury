@@ -1,4 +1,4 @@
 {% extends "console/public_base.html" %}
 {% block title %}{{ title }} · Treasury{% endblock %}
-{% block content %}<div class="card"><h2>{{ title }}</h2><p class="u-xs muted">Version {{ version }}</p>
-{% if text %}{{ text|linebreaks }}{% else %}<p class="muted">Not published yet.</p>{% endif %}</div>{% endblock %}
+{% block hero %}<h1>{{ title }}</h1><p>Version {{ version }}</p>{% endblock %}
+{% block content %}<div class="card slim legal">{% if text %}{{ text|linebreaks }}{% else %}<p class="muted u-mb-0">Not published yet.</p>{% endif %}</div>{% endblock %}

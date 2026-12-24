@@ -123,22 +123,54 @@ class NewChurchForm(forms.Form):
             requested_by=by)
 
 
+def _text(autocomplete, **attrs):
+    return forms.TextInput(attrs={"autocomplete": autocomplete, **attrs})
+
+
 class SignupForm(forms.Form):
-    church_name = forms.CharField(max_length=200, label="Church name")
-    code = forms.CharField(max_length=30, label="Your Treasury address",
-                           help_text="Lower-case letters, digits and hyphens, for example "
-                                     "kilimani.")
+    plan = forms.ModelChoiceField(queryset=Plan.objects.none(), empty_label=None,
+                                  error_messages={"required": "Choose a plan.",
+                                                  "invalid_choice": "Choose a plan."})
+    church_name = forms.CharField(
+        max_length=200, label="Church name", widget=_text("organization"),
+        error_messages={"required": "Give your church's name."})
+    code = forms.CharField(
+        max_length=30, label="Your Treasury address",
+        widget=_text("off", autocapitalize="none", spellcheck="false"),
+        help_text="This is where you sign in. Small letters, numbers and hyphens.",
+        error_messages={"required": "Choose an address."})
     field_name = forms.CharField(max_length=120, required=False,
-                                 label="Field or conference")
-    location = forms.CharField(max_length=200, required=False, label="Town or county")
-    contact_name = forms.CharField(max_length=150, label="Your name (the treasurer)")
-    email = forms.EmailField(label="Your email")
-    phone = forms.CharField(max_length=30, label="Your phone")
-    plan = forms.ModelChoiceField(queryset=Plan.objects.none(), empty_label=None)
-    accept = forms.BooleanField(label="I accept the terms of service, privacy policy and "
-                                      "data processing agreement")
+                                 label="Field or conference", widget=_text("off"))
+    location = forms.CharField(max_length=200, required=False, label="Town or county",
+                               widget=_text("off"))
+    contact_name = forms.CharField(
+        max_length=150, label="Your name", widget=_text("name"),
+        help_text="You become the church's first treasurer in Treasury.",
+        error_messages={"required": "Give your name."})
+    email = forms.EmailField(
+        label="Email", widget=forms.EmailInput(attrs={"autocomplete": "email"}),
+        error_messages={"required": "Give your email address."})
+    phone = forms.CharField(
+        max_length=30, label="Phone",
+        widget=_text("tel", type="tel", inputmode="tel", placeholder="0712 345 678"),
+        error_messages={"required": "Give a phone number we can reach you on."})
+    accept = forms.BooleanField(
+        label="I accept the terms of service, privacy policy and data processing agreement",
+        error_messages={"required": "Please accept these to sign up."})
     #: left empty by people; robots fill it in
-    website = forms.CharField(required=False, label="Leave this empty")
+    website = forms.CharField(required=False, label="Leave this empty",
+                              widget=_text("off", tabindex="-1"))
+
+    #: the steps of the page and the fields on each
+    STEPS = {"plan": ("plan",),
+             "church": ("church_name", "code", "field_name", "location"),
+             "you": ("contact_name", "email", "phone", "accept")}
+
+    def first_step_with_errors(self):
+        """Where to open the page again: the first step with something to put
+        right, or the last one when the trouble isn't in a field."""
+        return next((step for step, fields in self.STEPS.items()
+                     if any(f in self.errors for f in fields)), "you")
 
     def __init__(self, *args, settings=None, **kwargs):
         super().__init__(*args, **kwargs)

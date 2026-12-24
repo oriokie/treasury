@@ -12,6 +12,7 @@ urlpatterns = [
          name="platform_payment_callback"),
     # public
     path("signup/", vo.signup_view),
+    path("signup/check/", vo.signup_check),
     path("signup/confirm/<str:token>/", vo.signup_confirm),
     path("terms/", vo.legal, {"which": "terms"}),
     path("privacy/", vo.legal, {"which": "privacy"}),
