@@ -676,6 +676,21 @@ class OperationsTests(PlatformCase):
         self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),
                          [("precious",)])
         db.close()
+        # the whole test, refused there, doesn't empty it on the way out either
+        from pathlib import Path
+        root = Path(self.tmp) / f"backups-{self._testMethodName}"
+        (root / church.code).mkdir(parents=True)
+        (root / church.code / "treasury-backup-grace-1.sql").write_text("-- dump\n")
+        mysql = dict(church.database_settings(), ENGINE="django.db.backends.mysql")
+        with mock.patch.object(Church, "database_settings", return_value=mysql), \
+                mock.patch.object(restore_test, "scratch_church", return_value=scratch):
+            result = restore_test.run(church, root=root)
+        self.assertFalse(result.ok)
+        self.assertIn("left alone", result.summary())
+        db = sqlite3.connect(other)
+        self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),
+                         [("precious",)])
+        db.close()
         # MySQL: a church's own database (or the control one) is refused by name
         mysql = dict(church.database_settings(), ENGINE="django.db.backends.mysql")
         with mock.patch.object(Church, "database_settings", return_value=mysql), \
@@ -753,22 +768,29 @@ class OperationsTests(PlatformCase):
         url = f"/console/billing/invoices/{inv.pk}/pay/"
         r = self.console.post(url, {"method": "cash", "amount": str(inv.total)}, follow=True)
         self.assertContains(r, "whoever took the cash")
-        r = self.console.post(url, {"method": "cash", "amount": str(inv.total),
-                                    "received_by": "Edwin", "banked_on": "",
+        # part paid in cash, and the same form sent again: counted once
+        part = {"method": "cash", "amount": "1000", "received_by": "Edwin", "pay_token": "t1"}
+        self.console.post(url, part)
+        r = self.console.post(url, part, follow=True)
+        self.assertContains(r, "already recorded")
+        self.assertEqual(Payment.objects.using("control").filter(invoice=inv).count(), 1)
+        inv.refresh_from_db(using="control")
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.balance),
+                                    "received_by": "Edwin", "banked_on": "", "pay_token": "t2",
                                     "date": timezone.localdate().isoformat()}, follow=True)
         self.assertContains(r, "in cash, receipt")
         inv.refresh_from_db(using="control")
         self.assertEqual(inv.status, inv.PAID)
         lic.refresh_from_db(using="control")
         self.assertGreater(lic.ends_on, old_end)
-        pay = Payment.objects.using("control").get(invoice=inv)
+        pay = Payment.objects.using("control").filter(invoice=inv).latest("pk")
         self.assertEqual((pay.method, pay.received_by, pay.recorded_by),
                          ("cash", "Edwin", self.staff.username))
         # a second click records nothing
         r = self.console.post(url, {"method": "cash", "amount": str(inv.total),
                                     "received_by": "Edwin"}, follow=True)
         self.assertContains(r, "already paid in full")
-        self.assertEqual(Payment.objects.using("control").filter(invoice=inv).count(), 1)
+        self.assertEqual(Payment.objects.using("control").filter(invoice=inv).count(), 2)
         # the cash setting is saved from the billing settings page
         self.console.post("/console/billing/settings/", {
             "cash_enabled": "1", "cash_instructions": "At our office"})

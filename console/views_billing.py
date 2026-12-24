@@ -1,6 +1,7 @@
 """Console billing pages: invoices, payments, unmatched payments, reminder
 log, billing settings, plans and the reports (on screen and in Excel)."""
 import datetime as dt
+import secrets
 from decimal import Decimal, InvalidOperation
 
 from django.http import Http404, HttpResponse
@@ -51,6 +52,9 @@ def invoice_detail(request, pk):
     return page(request, "console/billing_invoice.html", {
         "inv": inv, "lines": inv.lines.all(), "notes": inv.credit_notes.all(),
         "payments": inv.payments.all(),
+        # one per page view: a cash payment sent twice (a retry, a double
+        # click) is recorded once
+        "pay_token": secrets.token_hex(8),
         "today": timezone.localdate()}, "billing")
 
 
@@ -86,6 +90,14 @@ def invoice_action(request, pk, action):
             if method == Payment.CASH:
                 if not received_by:
                     raise ValueError("Give the name of whoever took the cash.")
+                token = "".join(c for c in request.POST.get("pay_token", "") if c.isalnum())[:16]
+                if not reference and token:
+                    # a cash payment has no bank reference: the form's own
+                    # token stands in, so the same submission counts once
+                    reference = f"CASH-{token}"
+                    if Payment.objects.using("control").filter(
+                            dedupe_key=Payment.key_for(method, reference)).exists():
+                        return done(back, "That cash payment is already recorded.")
             elif not reference:
                 raise ValueError("Give the bank or M-Pesa reference.")
             day = request.POST.get("date") or ""

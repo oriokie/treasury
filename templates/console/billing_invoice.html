@@ -17,7 +17,7 @@
 <div class="grid2 u-mt">
 {% if inv.status == "draft" %}<div class="card"><h2>Issue</h2><form method="post" action="issue/">{% csrf_token %}<label><input type="checkbox" name="send" value="1" checked> Email it</label> <button class="btn">Issue</button></form></div>{% endif %}
 {% if inv.status == "sent" or inv.status == "part_paid" %}
-<div class="card"><h2>Record a payment</h2><form method="post" action="pay/">{% csrf_token %}
+<div class="card"><h2>Record a payment</h2><form method="post" action="pay/">{% csrf_token %}<input type="hidden" name="pay_token" value="{{ pay_token }}">
   <div class="field"><label>How</label><select name="method"><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="mpesa_c2b">M-Pesa paybill</option><option value="other">Other</option></select></div>
   <div class="field"><label>Amount</label><input type="text" name="amount" value="{{ inv.balance }}" required></div>
   <div class="field"><label>Reference</label><input type="text" name="reference"><div class="help">Needed for a bank or M-Pesa payment.</div></div>

@@ -22,11 +22,13 @@ _lock = threading.Lock()
 
 
 def _lock_path():
-    """One lock per database, so two apps on one server each keep their own."""
+    """One lock per database, so two apps on one server each keep their own
+    (the same database name on another host or port is another database)."""
     import hashlib
     import tempfile
     from django.db import connection
-    name = str(connection.settings_dict.get("NAME") or "")
+    db = connection.settings_dict
+    name = "|".join(str(db.get(k) or "") for k in ("ENGINE", "HOST", "PORT", "NAME"))
     digest = hashlib.sha1(name.encode()).hexdigest()[:12]
     return f"{tempfile.gettempdir()}/treasury-telegram-{digest}.lock"
 
