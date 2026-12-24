@@ -221,6 +221,13 @@ class Plan(models.Model):
     def __str__(self):
         return self.name
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        from core.modules import missing_dependencies
+        problems = missing_dependencies(self.modules)
+        if problems:
+            raise ValidationError({"modules": problems})
+
 
 class Licence(models.Model):
     """A church's current licence. A church with no licence row has every

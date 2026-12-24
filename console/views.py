@@ -277,7 +277,9 @@ def church_action(request, code, action):
         return done(f"/console/churches/{code}/", "Only an owner can do this.", "error")
     try:
         result = handler(request, church)
-    except church_actions.ActionError as exc:
+    except (church_actions.ActionError, ValueError) as exc:
+        # licensing refuses with a ValueError in plain words (a module
+        # without the module it needs, say)
         return done(f"/console/churches/{code}/", str(exc), "error")
     if hasattr(result, "status_code"):
         return result

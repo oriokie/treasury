@@ -142,11 +142,19 @@ class ConsoleAuthTests(TestCase):
 
     def test_plans_and_prices_are_edited_on_screen(self):
         c = staff_client(self.staff)
-        c.post("/console/plans/", {"code": "basic", "name": "Basic", "modules": ["portal"],
+        # the Member portal needs Benevolent: a plan with only the portal is refused
+        r = c.post("/console/plans/", {"code": "basic", "name": "Basic", "modules": ["portal"],
+                                       "monthly_price": "1,000", "annual_price": "10000",
+                                       "active": "1"}, follow=True)
+        self.assertContains(r, "Member portal needs Benevolent")
+        self.assertFalse(Plan.objects.using("control").filter(code="basic").exists())
+        c.post("/console/plans/", {"code": "basic", "name": "Basic",
+                                   "modules": ["portal", "benevolent"],
                                    "monthly_price": "1,000", "annual_price": "10000",
                                    "active": "1"})
         p = Plan.objects.using("control").get(code="basic")
-        self.assertEqual((p.monthly_price, p.modules), (Decimal("1000"), ["portal"]))
+        self.assertEqual((p.monthly_price, sorted(p.modules)),
+                         (Decimal("1000"), ["benevolent", "portal"]))
         c.post("/console/billing/settings/", {
             "vat_enabled": "1", "vat_rate": "16", "prices_include_vat": "1",
             "extra_staff_monthly": "200", "extra_staff_annual": "2000",
@@ -332,6 +340,10 @@ class ProvisioningTests(PlatformCase):
         lic = Licence.objects.using("control").get(church=church)
         self.assertIn("loans", lic.modules)
         self.assertEqual(lic.changes.using("control").first().reason, "Asked for loans")
+        r = self.console.post(url + "modules/", {"add": ["portal"], "reason": "Portal",
+                                                 "when": "now"}, follow=True)
+        self.assertContains(r, "Member portal needs Benevolent")
+        self.assertNotIn("portal", Licence.objects.using("control").get(church=church).modules)
         staff = make_staff("helper", owner=False)
         r = staff_client(staff).post(url + "unlimited/", {"reason": "x"}, follow=True)
         self.assertContains(r, "Only an owner")

@@ -324,6 +324,11 @@ def _save_plan(request):
     p.active = request.POST.get("active") == "1"
     text = (request.POST.get("sort_order") or "0").strip()
     p.sort_order = int(text) if text.isdigit() else 0
+    from django.core.exceptions import ValidationError
+    try:
+        p.clean()                       # each module comes with what it needs
+    except ValidationError as exc:
+        return done("/console/plans/", " ".join(exc.messages), "error")
     p.save(using="control")
     audit(request, "plan.saved", None, f"{p.code}: {p.name}")
     return done("/console/plans/", f"Saved {p.name}. Licences on it keep their own copy "

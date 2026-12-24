@@ -26,20 +26,20 @@ def find_invoice(account_text):
 def record(*, method, amount, reference="", account_text="", invoice=None, church=None,
            payer_name="", payer_phone="", received_at=None, raw=None, by="", note=""):
     """Record one payment and allocate it. A payment whose reference was seen
-    before (Safaricom retries a callback) is returned unchanged. A payment
-    that matches no invoice is kept, unmatched, for platform staff."""
+    before (Safaricom retries a callback) is not recorded again, but whatever
+    its first arrival left unfinished (the licence renewal, the receipt) is
+    finished now. A payment that matches no invoice is kept, unmatched, for
+    platform staff."""
     amount = pricing.money(amount)
     if amount <= 0:
         raise ValueError("A payment needs an amount.")
-    if reference:
-        # a paybill payment made from a prompt is confirmed twice, once by each
-        # callback, under the same M-Pesa code: count it once
-        same = ([Payment.MPESA_PAYBILL, Payment.MPESA_PROMPT]
-                if method in (Payment.MPESA_PAYBILL, Payment.MPESA_PROMPT) else [method])
-        seen = Payment.objects.using("control").filter(method__in=same,
-                                                       reference=reference).first()
+    # a paybill payment made from a prompt is confirmed twice, once by each
+    # callback, under the same M-Pesa code: the database keeps it once
+    key = Payment.key_for(method, reference)
+    if key:
+        seen = Payment.objects.using("control").filter(dedupe_key=key).first()
         if seen is not None:
-            return seen
+            return finish(seen)
     if invoice is None and account_text:
         invoice = find_invoice(account_text)
     if invoice is not None and invoice.status in (Invoice.DRAFT, Invoice.VOID):
@@ -62,15 +62,50 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
                 _allocate(pay, invoice)
     except IntegrityError:
         # the same transaction arrived twice at once: keep the first
-        return Payment.objects.using("control").get(method=method, reference=reference)
-    if invoice is not None:
-        invoice.refresh_from_db(using="control")
-        apply_if_paid(invoice)
-        _receipt(pay)
-    else:
+        seen = Payment.objects.using("control").filter(dedupe_key=key).first() if key else None
+        if seen is None:
+            raise
+        return finish(seen)
+    if invoice is None:
         logger.warning("Unmatched %s payment %s of %s (account '%s')",
                        method, reference, amount, account_text)
-    return pay
+    else:
+        invoice.refresh_from_db(using="control")      # the caller sees what was paid
+    return finish(pay)
+
+
+def finish(payment):
+    """What follows a matched payment, each step done once however often this
+    runs: the paid invoice's renewal, then the receipt. A step that failed
+    (a database error mid-renewal) is picked up by the next callback retry or
+    the daily billing run."""
+    if payment.invoice_id is None:
+        return payment
+    invoice = Invoice.objects.using("control").select_related("church", "licence").get(
+        pk=payment.invoice_id)
+    apply_if_paid(invoice)
+    _receipt(payment)
+    return payment
+
+
+def finish_unapplied():
+    """Paid invoices whose renewal was never applied: apply them now. Run by
+    the daily billing run."""
+    done = 0
+    for inv in (Invoice.objects.using("control").select_related("church", "licence")
+                .filter(status=Invoice.PAID, applied_at__isnull=True)):
+        try:
+            if apply_if_paid(inv):
+                done += 1
+        except Exception:  # noqa: BLE001 - one invoice must not stop the rest
+            logger.exception("Could not apply paid invoice %s", inv.number)
+    for pay in Payment.objects.using("control").filter(invoice__isnull=False,
+                                                       receipt_number__isnull=True):
+        try:
+            _receipt(pay)
+        except Exception:  # noqa: BLE001
+            logger.exception("Receipt for payment %s not made", pay.pk)
+    return done
 
 
 def allocate(payment, invoice, by=""):
@@ -83,10 +118,7 @@ def allocate(payment, invoice, by=""):
         payment.note = (payment.note + f" Matched by {by}.").strip()[:300]
         payment.save(using="control")
         _allocate(payment, invoice)
-    invoice.refresh_from_db(using="control")
-    apply_if_paid(invoice)
-    _receipt(payment)
-    return payment
+    return finish(payment)
 
 
 def _allocate(payment, invoice):

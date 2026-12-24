@@ -97,7 +97,8 @@ def issue(invoice, by="", send=True, today=None):
         inv.issue_date = today
         inv.due_date = inv.due_date or today + dt.timedelta(days=14)
         inv.status = Invoice.SENT
-        inv.sent_at = timezone.now()
+        if send:
+            inv.sent_at = timezone.now()
         inv.save(using="control")
     invoice.refresh_from_db(using="control")
     if send:
@@ -118,6 +119,15 @@ def open_renewal(lic):
             .exclude(status=Invoice.VOID).first())
 
 
+def renewal_lines(lic, today=None, settings=None):
+    """(term, start, end, lines) of the renewal invoice for the licence's
+    next term, without saving anything."""
+    settings = settings or BillingSettings.get()
+    term = pricing.renewal_term(lic, settings)
+    start, end = pricing.renewal_period(lic, term, today)
+    return term, start, end, pricing.term_lines(lic, term, start, end, settings)
+
+
 def raise_renewal(lic, by="billing", today=None, send=True):
     """Raise and send the renewal invoice for a licence's next term, once.
     Nothing is raised for a licence with no end date, or while its prices
@@ -128,9 +138,7 @@ def raise_renewal(lic, by="billing", today=None, send=True):
     if existing is not None:
         return existing
     settings = BillingSettings.get()
-    term = pricing.renewal_term(lic, settings)
-    start, end = pricing.renewal_period(lic, term, today)
-    lines = pricing.term_lines(lic, term, start, end, settings)
+    term, start, end, lines = renewal_lines(lic, today, settings)
     if sum((line.amount for line in lines), ZERO) <= 0:
         logger.info("No renewal invoice for %s: its prices are not set", lic.church.code)
         return None
@@ -201,6 +209,8 @@ def credit(invoice, amount, reason, by="", today=None):
 def void(invoice, reason, by=""):
     """Cancel an invoice nobody has paid. A draft is simply marked void; an
     issued one gets a credit note for its full amount, so the books show why."""
+    if invoice.pk:
+        invoice.refresh_from_db(using="control")       # payments may have come in
     if invoice.status == Invoice.VOID:
         return invoice
     if invoice.amount_paid > 0:

@@ -262,6 +262,52 @@ class PaymentTests(BillingCase):
                                           {"Name": "PhoneNumber", "Value": 254712345678}]}}}})
         self.assertEqual(Payment.objects.using("control").count(), 1)
 
+    def test_the_database_keeps_one_row_per_mpesa_code_whichever_callback(self):
+        from django.db import IntegrityError, transaction
+        Payment.objects.using("control").create(
+            method=Payment.MPESA_PAYBILL, amount=100, reference="SXY1", received_at=timezone.now())
+        with self.assertRaises(IntegrityError), transaction.atomic(using="control"):
+            Payment.objects.using("control").create(
+                method=Payment.MPESA_PROMPT, amount=100, reference="sxy1",
+                received_at=timezone.now())
+        # a bank reference that happens to match is another payment
+        Payment.objects.using("control").create(
+            method=Payment.BANK, amount=100, reference="SXY1", received_at=timezone.now())
+        Payment.objects.using("control").create(        # no reference: no limit
+            method=Payment.OTHER, amount=1, received_at=timezone.now())
+        Payment.objects.using("control").create(
+            method=Payment.OTHER, amount=1, received_at=timezone.now())
+
+    def test_a_retry_finishes_a_renewal_that_failed_after_the_payment(self):
+        real = licensing.renew
+        with mock.patch.object(licensing, "renew", side_effect=RuntimeError("db gone")):
+            with self.assertRaises(RuntimeError):
+                payments.record(method=Payment.MPESA_PAYBILL, amount=25000,
+                                reference="SAB99", invoice=self.inv)
+        self.inv.refresh_from_db(using="control")
+        self.assertEqual((self.inv.status, self.inv.applied_at), (Invoice.PAID, None))
+        self.lic.refresh_from_db(using="control")
+        self.assertEqual(self.lic.ends_on, D(2027, 4, 30))      # not renewed yet
+        with mock.patch.object(licensing, "renew", side_effect=real):
+            pay = payments.record(method=Payment.MPESA_PROMPT, amount=25000,
+                                  reference="SAB99", invoice=self.inv)
+        self.assertEqual(Payment.objects.using("control").count(), 1)
+        self.lic.refresh_from_db(using="control")
+        self.assertEqual(self.lic.ends_on, D(2028, 4, 30))
+        pay.refresh_from_db(using="control")
+        self.assertTrue(pay.receipt_number)
+
+    def test_the_daily_run_finishes_a_paid_but_unapplied_renewal(self):
+        with mock.patch.object(licensing, "renew", side_effect=RuntimeError("db gone")):
+            with self.assertRaises(RuntimeError):
+                payments.record(method=Payment.BANK, amount=25000, reference="FT9",
+                                invoice=self.inv)
+        s = reminders.run(today=D(2027, 4, 20))
+        self.assertEqual(s["applied"], 1)
+        self.lic.refresh_from_db(using="control")
+        self.assertEqual(self.lic.ends_on, D(2028, 4, 30))
+        self.assertTrue(Payment.objects.using("control").get().receipt_number)
+
     def test_an_unknown_account_number_is_kept_for_staff(self):
         self.assertEqual(mpesa.validate({"BillRefNumber": "NOPE"})["ResultCode"], "C2B00012")
         self.assertEqual(mpesa.validate({"BillRefNumber": "INV20270001"})["ResultCode"], 0)
@@ -312,9 +358,46 @@ class ReminderTests(BillingCase):
         self.assertIn("Invoice INV-2027-0001", mail.outbox[-1].body)
 
     def test_a_missed_day_sends_only_the_latest_reminder(self):
+        mail.outbox = []
         reminders.run(today=D(2027, 4, 25))               # -5: the -7 reminder is due
         days = set(ReminderLog.objects.using("control").values_list("day", flat=True))
         self.assertEqual(days, {-7})
+        # worded for the day it goes, not the day it was due
+        self.assertIn("ends on 30 Apr 2027, in 5 days", mail.outbox[-1].body)
+
+    def test_the_suspended_notice_is_sent_whatever_the_schedule(self):
+        from tenants.models import ChurchDomain
+        ChurchDomain.objects.using("control").create(church=self.church, host="grace.example.org",
+                                                     is_primary=True)
+        info = licensing.info_from_licence(self.lic)
+        first = info.readonly_until_day + 1
+        self.assertNotIn(first, BillingSettings.get().schedule())
+        mail.outbox = []
+        # the run on the first day of suspension was missed; three days later
+        reminders.run(today=D(2027, 4, 30) + dt.timedelta(days=first + 3))
+        log = ReminderLog.objects.using("control").get(day=first, channel="email")
+        self.assertIn("suspended", log.subject)
+        self.assertIn("https://grace.example.org/backup/data-export/", mail.outbox[-1].body)
+        reminders.run(today=D(2027, 4, 30) + dt.timedelta(days=first + 4))
+        self.assertEqual(ReminderLog.objects.using("control").filter(day=first).count(), 1)
+
+    def test_a_dry_run_changes_nothing(self):
+        from billing.models import NumberSequence
+        mail.outbox = []
+        with mock.patch("django.utils.timezone.localdate", return_value=D(2027, 4, 16)):
+            out = io.StringIO()
+            call_command("billing", "daily", "--dry-run", stdout=out)
+            self.assertIn("1 invoice(s) would be raised, 1 reminder(s) would be sent",
+                          out.getvalue())
+            self.assertFalse(Invoice.objects.using("control").exists())
+            self.assertFalse(NumberSequence.objects.using("control").exists())
+            self.assertFalse(ReminderLog.objects.using("control").exists())
+            self.assertEqual(mail.outbox, [])
+            call_command("billing", "daily", stdout=io.StringIO())
+        inv = Invoice.objects.using("control").get()
+        self.assertEqual(inv.number, "INV-2027-0001")
+        self.assertIsNotNone(inv.sent_at)
+        self.assertTrue(any(m.subject == "Invoice INV-2027-0001" for m in mail.outbox))
 
     def test_after_the_end_the_messages_follow_the_state(self):
         info = licensing.info_from_licence(self.lic)
@@ -341,10 +424,17 @@ class ReminderTests(BillingCase):
         reminders.run(today=D(2027, 4, 23))
         self.assertFalse(ReminderLog.objects.using("control").exists())
 
+    def test_the_income_report_covers_whole_calendar_months(self):
+        rows = reports.income_by_month(months=12, today=D(2027, 3, 1))
+        self.assertEqual((len(rows), rows[0]["month"], rows[-1]["month"]),
+                         (12, "2026-04", "2027-03"))
+        rows = reports.income_by_month(months=3, today=D(2027, 1, 31))
+        self.assertEqual([r["month"] for r in rows], ["2026-11", "2026-12", "2027-01"])
+
     def test_daily_command_and_report(self):
         out = io.StringIO()
         call_command("billing", "daily", "--dry-run", stdout=out)
-        self.assertIn("reminder(s) sent", out.getvalue())
+        self.assertIn("reminder(s) would be sent", out.getvalue())
         invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
         data = reports.workbook(today=D(2027, 4, 1))
         from openpyxl import load_workbook

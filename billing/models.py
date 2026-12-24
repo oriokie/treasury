@@ -330,15 +330,36 @@ class Payment(models.Model):
     raw = models.JSONField(default=dict, blank=True)
     recorded_by = models.CharField(max_length=150, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+    #: one row per real transaction, kept unique by the database itself: an
+    #: M-Pesa code counts once whichever callback (paybill or prompt) brings
+    #: it. Empty when there is no reference. A plain unique column, because
+    #: MySQL ignores unique constraints with a condition.
+    dedupe_key = models.CharField(max_length=80, unique=True, null=True, blank=True,
+                                  editable=False)
+
+    MPESA_METHODS = (MPESA_PAYBILL, MPESA_PROMPT)
 
     class Meta:
         ordering = ["-received_at", "-pk"]
-        constraints = [models.UniqueConstraint(
-            fields=["method", "reference"], condition=~models.Q(reference=""),
-            name="billing_payment_unique_reference")]
 
     def __str__(self):
         return f"{self.get_method_display()} {self.reference or self.pk}"
+
+    @classmethod
+    def key_for(cls, method, reference):
+        reference = (reference or "").strip()
+        if not reference:
+            return None
+        if method in cls.MPESA_METHODS:
+            return f"mpesa:{reference.upper()}"[:80]
+        return f"{method}:{reference}"[:80]
+
+    def save(self, *args, **kwargs):
+        self.dedupe_key = self.key_for(self.method, self.reference)
+        if "update_fields" in kwargs and kwargs["update_fields"] is not None \
+                and "reference" in kwargs["update_fields"]:
+            kwargs["update_fields"] = list(kwargs["update_fields"]) + ["dedupe_key"]
+        super().save(*args, **kwargs)
 
 
 class PaymentPrompt(models.Model):
