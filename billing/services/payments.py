@@ -15,12 +15,25 @@ logger = logging.getLogger(__name__)
 
 
 def find_invoice(account_text):
-    """The invoice a payer meant by what they typed as the account number."""
+    """The invoice a payer meant by what they typed as the account number.
+    A payment prompt can carry only 12 characters, so a longer reference is
+    sent as its last 12 (see mpesa.account_reference); that matches when it
+    names exactly one invoice."""
     ref = inv_service.normalise_reference(account_text)
     if not ref:
         return None
-    return (Invoice.objects.using("control").select_related("church", "licence")
-            .filter(payment_reference=ref).exclude(status=Invoice.VOID).first())
+    live = (Invoice.objects.using("control").select_related("church", "licence")
+            .exclude(status=Invoice.VOID))
+    found = live.filter(payment_reference=ref).first()
+    if found is None and len(ref) == PROMPT_REFERENCE_LENGTH:
+        tails = list(live.filter(payment_reference__endswith=ref)[:2])
+        if len(tails) == 1:
+            found = tails[0]
+    return found
+
+
+#: the longest account reference Safaricom accepts on a payment prompt
+PROMPT_REFERENCE_LENGTH = 12
 
 
 def record(*, method, amount, reference="", account_text="", invoice=None, church=None,
@@ -39,7 +52,7 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
     if key:
         seen = Payment.objects.using("control").filter(dedupe_key=key).first()
         if seen is not None:
-            return finish(seen)
+            return _seen_again(seen, invoice, account_text)
     if invoice is None and account_text:
         invoice = find_invoice(account_text)
     if invoice is not None and invoice.status in (Invoice.DRAFT, Invoice.VOID):
@@ -65,13 +78,29 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
         seen = Payment.objects.using("control").filter(dedupe_key=key).first() if key else None
         if seen is None:
             raise
-        return finish(seen)
+        return _seen_again(seen, invoice, account_text)
     if invoice is None:
         logger.warning("Unmatched %s payment %s of %s (account '%s')",
                        method, reference, amount, account_text)
     else:
         invoice.refresh_from_db(using="control")      # the caller sees what was paid
     return finish(pay)
+
+
+def _seen_again(seen, invoice, account_text):
+    """A payment arriving a second time (the other M-Pesa callback, or a
+    retry). If the first arrival could not be matched but this one names
+    the invoice (a prompt result after the paybill confirmation), it is
+    matched now."""
+    if seen.invoice_id is None:
+        if invoice is None and account_text:
+            invoice = find_invoice(account_text)
+        if invoice is not None and invoice.status not in (Invoice.DRAFT, Invoice.VOID):
+            try:
+                return allocate(seen, invoice, by="callback")
+            except ValueError:
+                pass                     # matched meanwhile by someone else
+    return finish(seen)
 
 
 def finish(payment):
@@ -110,14 +139,19 @@ def finish_unapplied():
 
 def allocate(payment, invoice, by=""):
     """Match an unmatched payment to an invoice (platform staff)."""
-    if payment.invoice_id:
-        raise ValueError("This payment is already matched.")
     with transaction.atomic(using="control"):
-        payment.invoice = invoice
-        payment.church = invoice.church
-        payment.note = (payment.note + f" Matched by {by}.").strip()[:300]
-        payment.save(using="control")
-        _allocate(payment, invoice)
+        # read again under a lock: two people matching the same payment at
+        # once must not both count it
+        pay = Payment.objects.using("control").select_for_update().get(pk=payment.pk)
+        if pay.invoice_id:
+            raise ValueError("This payment is already matched.")
+        pay.invoice = invoice
+        pay.church = invoice.church
+        pay.currency = invoice.currency
+        pay.note = (pay.note + f" Matched by {by}.").strip()[:300]
+        pay.save(using="control")
+        _allocate(pay, invoice)
+    payment.refresh_from_db(using="control")
     return finish(payment)
 
 

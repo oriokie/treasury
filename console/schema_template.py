@@ -55,10 +55,23 @@ def capture_current(log=lambda m: None):
     except Exception as exc:  # noqa: BLE001 - the church is fine without it
         log(f"Could not save the ready-built database ({exc}).")
         return False
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(data)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # a file of its own per capture, so two set-ups at once never trip
+        # over each other; the last one to finish wins, and both are good
+        import tempfile
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+    except OSError as exc:  # the church is fine without it
+        log(f"Could not save the ready-built database ({exc}).")
+        return False
     log("Saved the empty database to speed up the next new church.")
     return True

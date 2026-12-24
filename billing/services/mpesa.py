@@ -92,6 +92,16 @@ def normalise_phone(phone):
     return normalize_phone(phone) or ""
 
 
+def account_reference(invoice):
+    """The account number a prompt carries: the invoice's reference, or its
+    last 12 characters when it is longer (Safaricom's limit). The year and
+    number are at the end, so the tail stays unique, and
+    payments.find_invoice matches it."""
+    from billing.services.payments import PROMPT_REFERENCE_LENGTH
+    ref = invoice.payment_reference or ""
+    return ref[-PROMPT_REFERENCE_LENGTH:]
+
+
 def prompt(invoice, phone, by="", settings=None):
     """Send a payment prompt for an invoice's balance to a phone."""
     settings = settings or BillingSettings.get()
@@ -113,7 +123,7 @@ def prompt(invoice, phone, by="", settings=None):
         "TransactionType": "CustomerPayBillOnline",
         "Amount": whole, "PartyA": phone, "PartyB": settings.mpesa_shortcode,
         "PhoneNumber": phone, "CallBackURL": callback_url(settings, "prompt"),
-        "AccountReference": (invoice.payment_reference or "")[:12],
+        "AccountReference": account_reference(invoice),
         "TransactionDesc": "Treasury"[:13],
     }
     status, data = _post(settings, "/mpesa/stkpush/v1/processrequest", payload)

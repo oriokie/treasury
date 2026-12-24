@@ -38,6 +38,9 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.61.1": "Billing and console fixes: one renewal invoice per term, a payment is "
+              "never matched twice, payment prompts work with long invoice numbers, and "
+              "an agreed price carries on at renewal. Nothing changes for your church.",
     "3.61.0": "The platform console for running Treasury for many churches: churches, "
               "licences, billing, releases and health in one place, new churches set "
               "up in seconds, self-service signup with setup steps, and support "
