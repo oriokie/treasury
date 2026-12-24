@@ -344,6 +344,6 @@
 @media(max-width:640px){
   .console .wiz-steps span{display:none}.console .wiz-steps .now span{display:inline}
   .console .wiz-steps li{flex:0 1 3rem}.console .wiz-steps li.now{flex:1}
-  .console .track>li{flex-wrap:wrap}.console .track .pill{margin-left:47px;margin-top:0}
-  .console .track .grow{flex-basis:calc(100% - 47px)}
+  .console .track>li{display:grid;grid-template-columns:32px minmax(0,1fr);gap:.2rem .95rem}
+  .console .track .pill{grid-column:2;justify-self:start;margin:0}
 }

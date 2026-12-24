@@ -25,7 +25,7 @@
   <label class="cf"><span>Server IP address</span><input type="text" name="server_ip" value="{{ ps.server_ip }}" placeholder="203.0.113.10"></label>
   <label class="cf"><span>Cloudflare API token</span><input type="password" name="cloudflare_token" autocomplete="new-password"><span class="hint">{% if ps.cloudflare_token %}Set. Leave blank to keep it.{% else %}In Cloudflare: My Profile, API Tokens, "Edit zone DNS", for your domain only.{% endif %}</span></label>
   <label class="ck"><input type="checkbox" name="cloudflare_proxied" value="1" {% if ps.cloudflare_proxied %}checked{% endif %}><span>Send visitors through Cloudflare (proxy on)</span></label>
-  <div class="cf"><span>Server helper</span><span class="pill pill-{{ helper|yesno:'green,grey' }}">{{ helper|yesno:"Running,Not running" }}</span><span class="hint">Sets up the web server for each new church. Install it once, as root: see docs/CONSOLE.md, "The server helper".</span></div>
+  <div class="cf"><span>Server helper</span><div><span class="pill pill-{{ helper|yesno:'green,grey' }}">{{ helper|yesno:"Running,Not running" }}</span></div><span class="hint">Sets up the web server for each new church. Install it once, as root: see docs/CONSOLE.md, "The server helper".</span></div>
 </div></section>
 <section class="card"><div class="card-head"><h2>Signup</h2></div><div class="fields one">
   <label class="ck"><input type="checkbox" name="signup_open" value="1" {% if ps.signup_open %}checked{% endif %}><span>The signup page is open</span></label>
