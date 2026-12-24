@@ -84,7 +84,8 @@ aren't possible.
 
 ### Option B — a scheduler thread inside gunicorn
 
-Start a loop from `CoreConfig.ready()` exactly as the Telegram poller does. It
+Start a loop from `config/wsgi.py` as the Telegram poller does (it moved there
+from `CoreConfig.ready()` in 3.64.3, so management commands never start it). It
 then genuinely "starts with the gunicorn command" — nothing else to configure.
 
 Three caveats, and they are not small:

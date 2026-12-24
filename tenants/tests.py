@@ -160,6 +160,43 @@ class CrossChurchTests(TransactionTestCase):
             c.force_login(u)
         return c
 
+    # -- setting churches up ---------------------------------------------------
+
+    def test_church_add_names_a_new_church_and_keeps_an_existing_name(self):
+        import io
+        path = os.path.join(self.tmp, "gamma.sqlite3")
+        conn = connections["default"]
+        with context.home_database():
+            conn.ensure_connection()
+            dest = sqlite3.connect(path)
+            conn.connection.backup(dest)
+            dest.close()
+        call_command("church_add", "gamma", "Gamma SDA Church", db_name=path,
+                     host=["gamma.test"], stdout=io.StringIO())
+        gamma = Church.objects.using("control").get(code="gamma")
+        with context.use(gamma):
+            self.assertEqual(SiteConfig.get().church_name, "Gamma SDA Church")
+        # a church registered with books of its own keeps its name (KWS)
+        from tenants.management.commands.church_add import Command
+        Command(stdout=io.StringIO())._name_church(self.churches["alpha"], "Something else")
+        with context.use(self.churches["alpha"]):
+            self.assertEqual(SiteConfig.get().church_name, "Alpha Church")
+
+    def test_system_checks_pass_for_a_church_whose_plan_leaves_modules_out(self):
+        import io
+        from django.contrib import admin
+        from tenants import licensing
+        from tenants.models import Plan
+        admin.site.complete_registry()
+        plan = Plan.objects.using("control").create(code="lite", name="Lite",
+                                                    modules=["budget"])
+        licensing.start_trial(self.churches["beta"], plan, by="test")
+        self.addCleanup(licensing.clear)
+        out, err = io.StringIO(), io.StringIO()
+        call_command("each_church", "check", stdout=out, stderr=err)   # no SystemExit
+        self.assertNotIn("Failed", err.getvalue())
+        self.assertIn("== beta", out.getvalue())
+
     # -- routing -------------------------------------------------------------
 
     def test_unknown_address_is_refused_before_anything_runs(self):

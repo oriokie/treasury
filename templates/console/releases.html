@@ -1,18 +1,17 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}Releases{% endblock %}
 {% block content %}
-<h1>Releases <span class="u-xs muted">code version {{ version }}</span></h1>
-<p class="muted">After the code is updated (deploy/release.sh), each church's database is updated one at a time. A church whose update fails is held read-only until a retry succeeds.</p>
-<div class="actions">
-  <form method="post">{% csrf_token %}<button class="btn btn-sm" name="action" value="check">Check every church</button></form>
-  <form method="post">{% csrf_token %}<button class="btn btn-sm btn-brass" name="action" value="migrate_all">Update every church now</button></form>
-</div>
-<div class="card u-mt" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Church</th><th scope="col">Updates waiting</th><th scope="col">Last update</th><th scope="col">Last good</th><th scope="col"></th></tr></thead><tbody>
+<header class="page-head"><div><h1>Releases</h1><p class="sub">The code is at version {{ version }}. After the code is updated (<code>deploy/release.sh</code>), each church's database is updated one at a time. A church whose update fails is held read-only until a retry succeeds.</p></div>
+<div class="head-actions">
+  <form method="post">{% csrf_token %}<button class="btn btn-ghost" name="action" value="check">Check every church</button></form>
+  <form method="post">{% csrf_token %}<button class="btn" name="action" value="migrate_all">Update every church now</button></form>
+</div></header>
+<div class="card flush scroll">{% if rows %}<table class="ledger blocks"><thead><tr><th scope="col">Church</th><th scope="col">Updates waiting</th><th scope="col">Last update</th><th scope="col">Last good version</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>
 {% for r in rows %}<tr>
-  <td><a href="/console/churches/{{ r.church.code }}/">{{ r.church.code }}</a>{% if r.church.update_held %} <span class="pill pill-red">held read-only</span>{% endif %}</td>
-  <td>{% if r.usage %}{{ r.usage.pending_migrations }}{% if not r.usage.reachable %} <span class="u-xs" style="color:#a00">unreachable</span>{% endif %}{% else %}—{% endif %}</td>
-  <td>{% if r.last %}<a href="/console/releases/runs/{{ r.last.pk }}/">{{ r.last.at|date:"j M H:i" }}</a> {{ r.last.version }} {% if r.last.ok %}ok{% else %}<b style="color:#a00">failed</b>{% endif %}{% else %}—{% endif %}</td>
-  <td>{{ r.last_ok.version|default:"—" }}</td>
-  <td><form method="post">{% csrf_token %}<input type="hidden" name="code" value="{{ r.church.code }}"><button class="btn btn-sm" name="action" value="migrate">{% if r.church.update_held %}Retry{% else %}Update{% endif %}</button></form></td>
-</tr>{% endfor %}</tbody></table></div>
+  <td class="lead"><a href="/console/churches/{{ r.church.code }}/"><b>{{ r.church.name }}</b></a> {% if r.church.update_held %}<span class="pill pill-red">Held read-only</span>{% endif %}<span class="sub-line">{{ r.church.code }}</span></td>
+  <td data-l="Updates waiting">{% if r.usage %}{% if not r.usage.reachable %}<span class="pill pill-red">Unreachable</span>{% elif r.usage.pending_migrations %}<span class="pill pill-amber">{{ r.usage.pending_migrations }} waiting</span>{% else %}<span class="pill pill-green">Up to date</span>{% endif %}{% else %}<span class="muted">Not checked</span>{% endif %}</td>
+  <td data-l="Last update">{% if r.last %}<a href="/console/releases/runs/{{ r.last.pk }}/">{{ r.last.at|date:"j M H:i" }}</a><span class="sub-line">{% if r.last.ok %}Version {{ r.last.version }}{% else %}<span class="bad">Failed</span> at {{ r.last.version }}{% endif %}</span>{% else %}—{% endif %}</td>
+  <td data-l="Last good version">{{ r.last_ok.version|default:"—" }}</td>
+  <td><form method="post">{% csrf_token %}<input type="hidden" name="code" value="{{ r.church.code }}"><button class="btn btn-sm{% if not r.church.update_held %} btn-ghost{% endif %}" name="action" value="migrate">{% if r.church.update_held %}Retry{% else %}Update{% endif %}</button></form></td>
+</tr>{% endfor %}</tbody></table>{% else %}<div class="empty">No churches yet.</div>{% endif %}</div>
 {% endblock %}

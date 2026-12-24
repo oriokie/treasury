@@ -12,18 +12,40 @@ from django.views.decorators.csrf import csrf_protect
 from console import auth
 from console.auth import audit, staff_required
 from console.models import (AuditEntry, ChurchUsage, MigrationRun, PlatformSettings,
-                            ProvisionJob, Signup, SupportSession)
+                            ProvisionJob, Signup, SupportCase, SupportSession)
 
-NAV = [("dashboard", "Overview", "/console/"),
-       ("churches", "Churches", "/console/churches/"),
-       ("signups", "Signups", "/console/signups/"),
-       ("billing", "Billing", "/console/billing/"),
-       ("plans", "Plans", "/console/plans/"),
-       ("releases", "Releases", "/console/releases/"),
-       ("health", "Health", "/console/health/"),
-       ("announcements", "Announcements", "/console/announcements/"),
-       ("audit", "Audit log", "/console/audit/"),
-       ("settings", "Settings", "/console/settings/")]
+#: (group, [(key, label, address, icon)]). Staff is added for owners.
+NAV = [("", [("dashboard", "Overview", "/console/", "home"),
+             ("churches", "Churches", "/console/churches/", "church"),
+             ("users", "Users", "/console/users/", "user"),
+             ("cases", "Support cases", "/console/cases/", "lifebuoy"),
+             ("signups", "Signups", "/console/signups/", "inbox")]),
+       ("Money", [("billing", "Billing", "/console/billing/", "receipt"),
+                  ("plans", "Plans", "/console/plans/", "tag")]),
+       ("Running it", [("releases", "Releases", "/console/releases/", "release"),
+                       ("health", "Health", "/console/health/", "pulse"),
+                       ("announcements", "Announcements", "/console/announcements/",
+                        "megaphone"),
+                       ("audit", "Audit log", "/console/audit/", "list")]),
+       ("Setup", [("settings", "Settings", "/console/settings/", "gear"),
+                  ("staff", "Staff", "/console/staff/", "users")])]
+
+
+def _nav(staff):
+    """The menu, with a count beside each page that has something waiting."""
+    from billing.services import payments
+    from console import cases
+    from tenants.models import Church
+    waiting = {
+        "cases": cases.counts()["open"],
+        "signups": Signup.objects.using("control").filter(status=Signup.PENDING).count(),
+        "billing": payments.unmatched().count(),
+        "releases": Church.objects.using("control").filter(update_held=True).count()}
+    return [(group, [{"key": key, "label": label, "url": url, "icon": icon,
+                      "count": waiting.get(key, 0)}
+                     for key, label, url, icon in items
+                     if key != "staff" or staff.is_owner])
+            for group, items in NAV]
 
 
 def page(request, template, ctx=None, section="", status=200):
@@ -36,7 +58,7 @@ def page(request, template, ctx=None, section="", status=200):
     ctx = dict(ctx or {})
     ctx["csrf_token"] = get_token(request)
     ctx.setdefault("staff", getattr(request, "staff", None))
-    ctx["nav"] = NAV
+    ctx["nav"] = _nav(ctx["staff"]) if ctx["staff"] else []
     ctx["section"] = section
     response = HttpResponse(status=status)
     ctx["flash"] = auth.take_flash(request, response)
@@ -165,35 +187,8 @@ def _qr_svg(text):
 
 @staff_required
 def dashboard(request):
-    from billing.models import Invoice
-    from billing.services import payments, reports
-    from tenants import licensing
-    from tenants.models import Church, Licence
-    today = timezone.localdate()
-    states = {}
-    for lic in Licence.objects.using("control").select_related("church", "plan") \
-            .filter(church__is_training=False).exclude(church__status=Church.ARCHIVED):
-        s = licensing.info_from_licence(lic).state(today)
-        states[s] = states.get(s, 0) + 1
-    income = reports.income_by_month(months=1, today=today)
-    outstanding = reports.outstanding(today)
-    return page(request, "console/dashboard.html", {
-        "churches": Church.objects.using("control").filter(is_training=False)
-        .exclude(status=Church.ARCHIVED).count(),
-        "states": [(licensing.STATE_LABELS.get(k, k), v) for k, v in sorted(states.items())],
-        "signups": Signup.objects.using("control").filter(status=Signup.PENDING).count(),
-        "jobs": ProvisionJob.objects.using("control").filter(
-            status__in=(ProvisionJob.PENDING, ProvisionJob.RUNNING, ProvisionJob.FAILED))[:10],
-        "income": income[-1]["received"] if income else 0,
-        "outstanding_count": len(outstanding),
-        "overdue": [r for r in outstanding if r["overdue"]],
-        "ending": reports.ending(today=today)[:10],
-        "held": Church.objects.using("control").filter(update_held=True),
-        "unmatched": payments.unmatched().count(),
-        "audit": AuditEntry.objects.using("control").select_related("church")[:12],
-        "last_jobs": PlatformSettings.get().last_jobs_run,
-        "draft_invoices": Invoice.objects.using("control").filter(status=Invoice.DRAFT).count(),
-    }, "dashboard")
+    from console import overview
+    return page(request, "console/dashboard.html", overview.context(), "dashboard")
 
 
 # ---------------------------------------------------------------- churches
@@ -212,14 +207,32 @@ def churches(request):
     if show != "all":
         qs = qs.exclude(status=Church.ARCHIVED)
     usage = {u.church_id: u for u in ChurchUsage.objects.using("control").all()}
+    today = timezone.localdate()
     rows = []
     for c in qs:
         info = licensing.for_church(c)
-        rows.append({"church": c, "info": info, "state": info.state(),
-                     "state_label": licensing.STATE_LABELS.get(info.state(), info.state()),
+        state = info.state(today)
+        rows.append({"church": c, "info": info, "state": state,
+                     "state_label": licensing.STATE_LABELS.get(state, state),
+                     "days": (info.end - today).days if info.end else None,
                      "usage": usage.get(c.pk), "host": next(iter(c.domains.all()), None)})
-    return page(request, "console/churches.html", {"rows": rows, "q": q, "show": show},
-                "churches")
+    # the chips: how many churches are in each state, training copies apart
+    counts = {}
+    for r in rows:
+        key = "training" if r["church"].is_training else r["state"]
+        counts[key] = counts.get(key, 0) + 1
+    labels = dict(licensing.STATE_LABELS, training="Training copies")
+    chips = [{"key": k, "label": labels[k], "n": counts[k]} for k in labels if counts.get(k)]
+    state = request.GET.get("state", "")
+    total = len(rows)
+    if state in labels:
+        rows = [r for r in rows if state == ("training" if r["church"].is_training
+                                             else r["state"])]
+    else:
+        state = ""
+    return page(request, "console/churches.html", {
+        "rows": rows, "q": q, "show": show, "state": state, "chips": chips, "total": total},
+        "churches")
 
 
 @staff_required
@@ -238,14 +251,29 @@ def church_detail(request, code):
             grant = church_grant(church)
         except Exception:  # noqa: BLE001 - the page still opens
             grant = None
+    people_rows, people_error = [], False
+    if church.status != Church.ARCHIVED:
+        try:
+            from console import people
+            people_rows = people.office_users(church)
+        except Exception:  # noqa: BLE001 - the page still opens
+            people_error = True
+    today = timezone.localdate()
+    state = info.state(today)
     return page(request, "console/church.html", {
-        "church": church, "lic": lic, "info": info,
-        "state_label": licensing.STATE_LABELS.get(info.state(), info.state()),
+        "church": church, "lic": lic, "info": info, "state": state,
+        "state_label": licensing.STATE_LABELS.get(state, state),
+        "days": (info.end - today).days if info.end else None,
         "domains": church.domains.using("control").all(),
         "billing": ChurchBilling.for_church(church) if not church.is_training else None,
         "usage": ChurchUsage.objects.using("control").filter(church=church).first(),
         "plans": Plan.objects.using("control").filter(active=True).order_by("sort_order"),
         "modules": OPTIONAL,
+        "module_labels": [m.label for m in OPTIONAL if lic and m.key in (lic.modules or ())],
+        "readonly_labels": [m.label for m in OPTIONAL
+                            if lic and m.key in (lic.readonly_modules or ())],
+        "leaving_labels": [m.label for m in OPTIONAL
+                           if lic and m.key in (lic.remove_at_renewal or ())],
         "history": lic.changes.using("control").all()[:20] if lic else [],
         "invoices": Invoice.objects.using("control").filter(church=church)[:20],
         "payments": Payment.objects.using("control").filter(church=church)[:10],
@@ -257,8 +285,21 @@ def church_detail(request, code):
         "jobs": ProvisionJob.objects.using("control").filter(church=church)[:3],
         "runs": MigrationRun.objects.using("control").filter(church=church)[:5],
         "audit": AuditEntry.objects.using("control").filter(church=church)[:20],
+        "people": people_rows, "people_error": people_error,
+        "cases": SupportCase.objects.using("control").select_related("assigned_to")
+        .filter(church=church)[:20],
         "terms": [("monthly", "Monthly"), ("annual", "Annual")],
     }, "churches")
+
+
+#: the tab (or section) of a church's page each change comes back to
+ACTION_TAB = {"plan": "licence", "modules": "licence", "limits": "licence",
+              "extend": "licence", "renew": "licence", "trial": "licence",
+              "unlimited": "licence", "contact": "billing", "invoice_renewal": "billing",
+              "pause": "billing", "resume": "billing", "support": "support",
+              "support_end": "support", "usage": "overview", "migrate": "overview",
+              "training_create": "training", "training_reset": "training",
+              "training_delete": "training"}
 
 
 @staff_required
@@ -273,43 +314,85 @@ def church_action(request, code, action):
     handler = church_actions.HANDLERS.get(action)
     if handler is None:
         raise Http404
+    back = f"/console/churches/{code}/#{ACTION_TAB.get(action, 'setup')}"
     if handler.owner_only and not request.staff.is_owner:
-        return done(f"/console/churches/{code}/", "Only an owner can do this.", "error")
+        return done(back, "Only an owner can do this.", "error")
     try:
         result = handler(request, church)
     except (church_actions.ActionError, ValueError) as exc:
         # licensing refuses with a ValueError in plain words (a module
         # without the module it needs, say)
-        return done(f"/console/churches/{code}/", str(exc), "error")
+        return done(back, str(exc), "error")
     if hasattr(result, "status_code"):
         return result
-    return done(f"/console/churches/{code}/#{action}", result or "Done.")
+    return done(back, result or "Done.")
 
 
 # ---------------------------------------------------------------- new churches
 
 @staff_required
 def church_new(request):
-    from console.forms import NewChurchForm
+    """The new-church wizard: one form, shown a step at a time."""
+    from console import onboarding, provision
+    from console.forms import RESERVED_CODES, NewChurchForm
+    from tenants.models import LicenceSettings
     ps = PlatformSettings.get()
-    form = NewChurchForm(request.POST or None, settings=ps)
+    form = NewChurchForm(request.POST or None, settings=ps,
+                         initial={"licence": "trial"})
+    if request.method == "POST" and form.is_valid():
+        form.check_database()
     if request.method == "POST" and form.is_valid():
         job = form.make_job(request.staff.username)
         audit(request, "church.provision_requested", None, f"{job.code}: {job.church_name}")
-        from console import provision
         provision.start_in_background(job)
         return redirect(f"/console/jobs/{job.pk}/")
-    return page(request, "console/church_new.html", {"form": form, "ps": ps}, "churches")
+    from core.modules import OPTIONAL
+    names = {m.key: m.label for m in OPTIONAL}
+    ready = onboarding.readiness(ps)
+    plans = list(form.fields["plan"].queryset)
+    for p in plans:
+        p.module_names = [names.get(k, k) for k in p.modules or []]
+    return page(request, "console/church_new.html", {
+        "form": form, "ps": ps, "plans": plans, "module_count": len(OPTIONAL),
+        "manual_db": ps.provision_backend == ps.BACKEND_MANUAL,
+        "same_server": onboarding.same_server_command(ps)
+        if ps.provision_backend == ps.BACKEND_MANUAL else "",
+        "all_auto": all(r["auto"] for r in ready),
+        "db_prefix": ps.db_prefix, "trial_days": LicenceSettings.get().trial_days,
+        "ready": ready, "reserved": ",".join(sorted(RESERVED_CODES)),
+        "open_step": form.first_step_with_errors() if form.is_bound else "church"},
+        "churches")
 
 
 @staff_required
-def job_detail(request, pk):
+def church_new_check(request):
+    """One step of the wizard, checked before moving on: {field: message}."""
+    bad = post_only(request)
+    if bad:
+        return bad
+    from console.forms import NewChurchForm
+    step = request.POST.get("step", "")
+    fields = NewChurchForm.STEPS.get(step)
+    if fields is None:
+        raise Http404
+    form = NewChurchForm(request.POST, settings=PlatformSettings.get())
+    form.is_valid()
+    if step == "database":
+        form.check_database()
+    return JsonResponse({"errors": {f: " ".join(form.errors[f]) for f in fields
+                                    if f in form.errors}})
+
+
+@staff_required
+def job_detail(request, pk, link=None):
+    from console import onboarding
+    from console.models import SetupStep
     job = get_object_or_404(ProvisionJob.objects.using("control"), pk=pk)
     if request.GET.get("format") == "json":
         return JsonResponse({"status": job.status, "log": job.log, "error": job.error,
                              "seconds": job.seconds,
                              "church": job.church.code if job.church_id else None})
-    if request.method == "POST" and job.status == ProvisionJob.FAILED:
+    if request.method == "POST" and link is None and job.status == ProvisionJob.FAILED:
         # a retry: the church record from the failed attempt is removed first
         from console import church_actions
         try:
@@ -319,9 +402,68 @@ def job_detail(request, pk):
         from console import provision
         provision.start_in_background(job)
         return redirect(f"/console/jobs/{job.pk}/")
+    ps = PlatformSettings.get()
+    # the helper's answer shows as soon as the page is looked at
+    onboarding.collect(job)
+    steps = list(job.steps.using("control").all())
     sub, _, root = job.host.partition(".")
-    return page(request, "console/job.html", {"job": job, "sub": sub, "root": root},
-                "churches")
+    left = [s for s in steps if s.state != SetupStep.DONE]
+    port = onboarding.app_port()
+    return page(request, "console/job.html", {
+        "job": job, "steps": steps, "sub": sub, "root": root, "ps": ps, "link": link,
+        "port": port, "cpanel_user": ps.cpanel_user or "<cpanel user>",
+        "is_open": bool(steps) and not [s for s in left if s.key != SetupStep.LOGIN],
+        "done_count": len(steps) - len(left),
+        "live": job.status in (ProvisionJob.PENDING, ProvisionJob.RUNNING)
+        or any(s.state in (SetupStep.WAITING, SetupStep.RUNNING) for s in left
+               if s.key != SetupStep.LOGIN),
+        # changes whenever something on the page does, so it is redrawn only then
+        "signature": "|".join([job.status, str(len(job.log))]
+                              + [f"{s.key}:{s.state}:{s.updated_at.timestamp()}" for s in steps]),
+    }, "churches")
+
+
+@staff_required
+def job_step(request, pk, key, action):
+    """The buttons on a church's set-up page."""
+    bad = post_only(request)
+    if bad:
+        return bad
+    from console import onboarding, provision
+    from console.models import SetupStep
+    job = get_object_or_404(ProvisionJob.objects.using("control"), pk=pk)
+    step = job.steps.using("control").filter(key=key).first()
+    if step is None or job.church is None:
+        raise Http404
+    url = f"/console/jobs/{job.pk}/"
+    if action == "retry":
+        onboarding.retry(step)
+        onboarding.advance(job, by=request.staff.username, check=False)
+        step.refresh_from_db(using="control")
+        if step.state == SetupStep.FAILED:
+            return done(url, step.note, "error")
+        return done(url, "Trying again.")
+    if action == "check" and key == SetupStep.LIVE:
+        onboarding.advance(job, by=request.staff.username)
+        step.refresh_from_db(using="control")
+        ok = step.state == SetupStep.DONE
+        return done(url, step.note, "ok" if ok else "error")
+    if action == "send" and key == SetupStep.EMAIL:
+        onboarding.send_now(step, job.church)
+        audit(request, "church.setup_resent", job.church, job.treasurer_email)
+        return done(url, step.note, "ok" if step.state == SetupStep.DONE else "error")
+    if action == "link" and key == SetupStep.EMAIL:
+        # whoever holds the link becomes the treasurer: owners only, and only
+        # until the treasurer has signed in (fresh_link refuses after that)
+        if not request.staff.is_owner:
+            return done(url, "Only an owner can see the link.", "error")
+        try:
+            _name, _email, username, link = provision.fresh_link(job.church)
+        except provision.ProvisionError as exc:
+            return done(url, str(exc), "error")
+        audit(request, "church.setup_link_shown", job.church, username)
+        return job_detail(request, pk, link={"username": username, "url": link})
+    raise Http404
 
 
 # ---------------------------------------------------------------- signups

@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}Help and support · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Help and support</h1><p class="sub">Ask the Treasury team for help and follow their answers here.{% if support_contact %} You can also contact them at {{ support_contact }}.{% endif %}</p></div>
+  <a class="btn" href="{% url 'support_case_new' %}">Ask for help</a></div>
+<div class="card" style="padding:0">
+{% if cases %}<table class="ledger">
+  <thead><tr><th scope="col">Case</th><th scope="col">Asked by</th><th scope="col">Status</th><th scope="col">Last change</th></tr></thead>
+  <tbody>{% for c in cases %}<tr>
+    <td><a href="{% url 'support_case' c.pk %}">{% if c.church_unread %}<b>{{ c.subject }}</b> <span class="pill pill-blue">New reply</span>{% else %}{{ c.subject }}{% endif %}</a><div class="u-xs muted">{{ c.number }}</div></td>
+    <td>{{ c.raised_by }}</td>
+    <td><span class="pill {% if c.status == 'solved' %}pill-green{% elif c.status == 'waiting' %}pill-amber{% else %}pill-blue{% endif %}">{{ c.church_label }}</span></td>
+    <td>{{ c.updated_at|date:"j M Y H:i" }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty"><p>No cases yet.</p><p class="muted">When something isn't working or you're not sure how to do it, ask here. You can attach a screenshot.</p></div>{% endif %}
+</div>
+<p class="u-small muted u-mt">{% if sees_all %}As a treasurer you see every case from your church.{% else %}You see the cases you raised. Your treasurer sees them too.{% endif %}</p>
+{% endblock %}

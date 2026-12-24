@@ -99,7 +99,10 @@ This app is production-ready with the following in place:
   (compressed + fingerprinted), so no separate static server is required. Run
   `python manage.py collectstatic --noinput` on deploy.
 - **WSGI server**: gunicorn, configured in `gunicorn.conf.py`. Start with
-  `gunicorn -c gunicorn.conf.py config.wsgi`, or use the `Procfile`.
+  `gunicorn -c gunicorn.conf.py config.wsgi`, or use the `Procfile`. The
+  address comes from `GUNICORN_BIND` (in the environment or in `.env`;
+  default `0.0.0.0:8000`). Before version 3.64.2, a by-hand start ignored
+  `.env` for it: pass `-b 127.0.0.1:<port>` on those versions.
 - **Security**: with `DJANGO_DEBUG=False` the app enforces HTTPS redirect,
   secure + HTTP-only cookies, HSTS, content-type nosniff, `X-Frame-Options:
   DENY`, and a same-origin referrer policy. `python manage.py check --deploy`
@@ -121,11 +124,12 @@ uncomment `psycopg[binary]` in `requirements.txt`. Then `migrate`.
 
 ### A note on workers
 
-The default is **one** gunicorn worker. This suits SQLite (single writer) and
-the in-app Telegram poller (which should run in exactly one process). If you
-move to PostgreSQL and raise the worker count, either run Telegram via the
-webhook instead of the in-app poller, or keep the poller on a single dedicated
-process.
+The default is **one** gunicorn worker. This suits SQLite (single writer).
+The in-app Telegram poller starts only in processes that serve pages (never
+in a management command such as `backup_db` or `pledge_auto_match` from cron),
+and from 3.64.3 a lock file lets only one process on the server poll, so more
+workers don't mean more pollers. If a worker holding it stops, another takes
+over within half a minute.
 
 ## Updating from inside the app (button)
 

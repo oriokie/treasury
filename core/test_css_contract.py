@@ -54,6 +54,9 @@ CLASS_IN_CSS = re.compile(r"\.([A-Za-z][\w-]*)")
 CLASS_ATTR = re.compile(r'class="([^"{}]*)"')
 STYLE_BLOCK = re.compile(r"<style[^>]*>(.*?)</style>", re.S)
 EXTENDS_OR_INCLUDE = re.compile(r"{%\s*(?:extends|include)\s+[\"']([^\"']+)[\"']")
+# A stylesheet a layout links besides app.css, such as the console's own.
+STYLESHEET_LINK = re.compile(
+    r"<link[^>]*{%\s*static\s+[\"']([^\"']+\.css)[\"']")
 CLASS_TOKEN = re.compile(r"[A-Za-z][\w-]*\Z")
 
 
@@ -76,12 +79,16 @@ def _styles_reachable_from(path):
     Inheritance has to be followed or the result is nonsense: the portal's
     `pt-*` classes live in `portal/_base.html` and are used by every page that
     extends it, and the sign-in styles live in a partial that the auth pages
-    include.
+    include. A stylesheet the layout links counts for the same reason, and only
+    for the pages under that layout: a console class used on a church's screen
+    is still undefined there.
     """
     src = _read(Path(path))
     found = set()
     for block in STYLE_BLOCK.findall(src):
         found |= set(CLASS_IN_CSS.findall(block))
+    for sheet in STYLESHEET_LINK.findall(src):
+        found |= set(CLASS_IN_CSS.findall(_read(BASE / "static" / sheet)))
     for name in EXTENDS_OR_INCLUDE.findall(src):
         child = TEMPLATE_ROOT / name
         if child.exists() and str(child) != str(path):
@@ -131,8 +138,9 @@ class SharedComponentClassesAreDefinedTests(SimpleTestCase):
                 "These classes are used across several templates but nothing "
                 "defines them, so every one of those screens renders unstyled "
                 "and nothing complains:\n" + "\n".join(lines)
-                + "\n\nDefine them in static/css/app.css, or use the existing "
-                  "class that already does the job.")
+                + "\n\nDefine them in static/css/app.css (or the stylesheet their "
+                  "layout links), or use the existing class that already does "
+                  "the job.")
 
     def test_the_known_list_has_not_grown(self):
         """The ratchet. A fixed class must be struck off, not left listed."""

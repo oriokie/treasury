@@ -11,12 +11,13 @@ from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core import mail
+from django.core.management import CommandError
 from django.db import connections
 from django.http import HttpResponse
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from console import auth, provision
+from console import auth, infographics, provision
 from console.models import (Announcement, AuditEntry, MigrationRun, PlatformSettings,
                             ProvisionJob, Signup, StaffUser, SupportSession)
 from tenants import context, licensing, lookup
@@ -132,6 +133,7 @@ class ConsoleAuthTests(TestCase):
     def test_every_console_page_opens(self):
         c = staff_client(self.staff)
         for url in ("/console/", "/console/churches/", "/console/churches/new/",
+                    "/console/users/", "/console/cases/", "/console/cases/new/",
                     "/console/signups/", "/console/billing/", "/console/billing/payments/",
                     "/console/billing/reminders/", "/console/billing/reports/",
                     "/console/billing/settings/", "/console/plans/", "/console/releases/",
@@ -139,6 +141,228 @@ class ConsoleAuthTests(TestCase):
                     "/console/settings/", "/console/audit/", "/console/account/",
                     "/terms/", "/privacy/", "/dpa/", "/signup/"):
             self.assertEqual(c.get(url).status_code, 200, url)
+
+    # ------------------------------------------------ the overview and the lists
+
+    def _church(self, code, days=None, term="annual", **kw):
+        """A registered church whose licence ends in ``days`` (None: never)."""
+        church = Church(code=code, name=f"{code.title()} SDA Church",
+                        db_name=f"unused-{code}", **kw)
+        church.save(using="control")
+        ChurchDomain(church=church, host=f"{code}.example.test",
+                     is_primary=True).save(using="control")
+        end = timezone.localdate() + dt.timedelta(days=days) if days is not None else None
+        Licence(church=church, term=term if end else "open", modules=["budget"],
+                starts_on=timezone.localdate(), ends_on=end,
+                staff_user_limit=4).save(using="control")
+        licensing.clear()
+        return church
+
+    def test_the_overview_is_calm_when_nothing_waits(self):
+        ps = PlatformSettings.get()
+        ps.last_jobs_run = timezone.now()
+        ps.save(using="control")
+        r = staff_client(self.staff).get("/console/")
+        self.assertContains(r, "Nothing needs you")
+        self.assertContains(r, "No payments in the last 12 months")
+
+    def test_the_overview_lists_what_needs_doing_worst_first(self):
+        from billing.models import Invoice, Payment
+        from console import overview
+        today = timezone.localdate()
+        self._church("alpha", 200)
+        held = self._church("beta", -40, update_held=True)
+        # an archived church's old licence is not something to act on
+        self._church("gone", -300, status=Church.ARCHIVED)
+        Invoice.objects.using("control").create(
+            church=held, number="INV-1", status=Invoice.SENT, total=Decimal("25000"),
+            issue_date=today - dt.timedelta(days=30), due_date=today - dt.timedelta(days=9))
+        Payment.objects.using("control").create(
+            method="bank", amount=Decimal("500"), received_at=timezone.now())
+        ProvisionJob.objects.using("control").create(
+            code="hope", church_name="Hope", host="hope.example.test", licence="open",
+            treasurer_name="M", treasurer_email="m@x.example",
+            status=ProvisionJob.FAILED, error="disk full")
+        Signup.objects.using("control").create(
+            church_name="Grace", code="grace", contact_name="M", email="m@y.example",
+            phone="0700000000", terms_version="1", accepted_at=timezone.now(),
+            status=Signup.PENDING)
+        ctx = overview.context()
+        self.assertEqual([t["title"] for t in ctx["todo"]], [
+            "An update failed for 1 church", "The scheduled jobs have never run here",
+            "Setting up Hope failed", "1 signup to approve", "1 payment to match",
+            "1 invoice overdue", "1 licence past the end date"])
+        self.assertIn("KES 25,000 from Beta SDA Church", ctx["todo"][5]["detail"])
+        self.assertEqual(ctx["churches"], 2)
+        self.assertEqual({s["key"]: s["n"] for s in ctx["states"]},
+                         {"active": 1, "readonly": 1})
+        r = staff_client(self.staff).get("/console/")
+        self.assertContains(r, "Needs your attention")
+        self.assertContains(r, 'title="1 waiting"', count=3)   # the menu's numbers
+
+    def test_the_overview_says_when_the_scheduled_jobs_stopped(self):
+        ps = PlatformSettings.get()
+        ps.last_jobs_run = timezone.now() - dt.timedelta(hours=2)
+        ps.save(using="control")
+        self.assertContains(staff_client(self.staff).get("/console/"),
+                            "The scheduled jobs have stopped")
+
+    def test_the_income_columns_share_one_scale_with_the_year_before(self):
+        rows = [{"month": "2026-11", "received": Decimal("0")},
+                {"month": "2026-12", "received": Decimal("135000")}]
+        chart = infographics.income_columns(rows)
+        self.assertEqual((chart["top"], chart["half"]), ("150K", "75K"))
+        self.assertEqual([b["height"] for b in chart["bars"]], ["0", "90"])
+        self.assertFalse(chart["ghosts"])
+        self.assertFalse(infographics.income_columns(rows[:1])["any"])
+        before = [{"month": "2025-11", "received": Decimal("300000")},
+                  {"month": "2025-12", "received": Decimal("30000")}]
+        chart = infographics.income_columns(rows, before)
+        self.assertEqual(chart["top"], "300K")
+        self.assertEqual([(b["height"], b["ghost"]) for b in chart["bars"]],
+                         [("0", "100"), ("45", "10")])
+
+    def test_the_ring_goes_all_the_way_round(self):
+        arcs = infographics.ring([{"key": "active", "n": 3}, {"key": "trial", "n": 1},
+                                  {"key": "grace", "n": 0}])
+        self.assertEqual([(a["key"], a["dash"], a["offset"]) for a in arcs],
+                         [("active", "73.8", "0"), ("trial", "23.8", "-75")])
+        self.assertEqual(infographics.ring([{"key": "active", "n": 2}])[0]["dash"], "100")
+
+    def test_the_runway_keeps_its_labels_apart(self):
+        today = dt.date(2026, 12, 24)
+
+        def end(name, days):
+            return {"name": name, "end": today + dt.timedelta(days=days)}
+
+        r = infographics.runway([
+            end("Long ago", -46), end("First", -45), end("Yesterday", -1), end("Today", 0),
+            end("Soon", 3), end("Last", 90), end("Too far", 91)], today)
+        self.assertEqual([m["name"] for m in r["marks"]],
+                         ["First", "Yesterday", "Today", "Soon", "Last"])
+        at = {m["name"]: (m["left"], m["lane"], m["flip"]) for m in r["marks"]}
+        self.assertEqual(at["First"], ("0", 0, False))
+        self.assertTrue(at["Yesterday"][2])      # written away from today's line
+        self.assertEqual(at["Today"][0], r["today"])
+        self.assertNotEqual(at["Today"][1], at["Soon"][1])
+        self.assertEqual(at["Last"][0], "100")
+        self.assertTrue(at["Last"][2])           # and never off the edge
+        self.assertEqual((r["earlier"], r["more"]), (1, 0))
+        self.assertEqual([t["day"].month for t in r["ticks"]], [12, 1, 2, 3])
+
+    def test_the_ways_to_pay_count_m_pesa_once(self):
+        ways = infographics.ways_to_pay(
+            [("mpesa_c2b", Decimal("100"), 1), ("bank", Decimal("250"), 2),
+             ("mpesa_stk", Decimal("150"), 3)], {"bank": "Bank transfer"})
+        self.assertEqual([(w["label"], w["percent"], w["n"]) for w in ways],
+                         [("M-Pesa", 50, 4), ("Bank transfer", 50, 2)])
+
+    def test_a_church_nobody_signs_in_to_is_quiet(self):
+        now = timezone.now()
+        work = infographics.at_work([
+            {"name": "A", "gifts": 5, "last": now},
+            {"name": "B", "gifts": 10, "last": now - dt.timedelta(days=14)},
+            {"name": "C", "gifts": 0, "last": None}], now)
+        self.assertEqual([(r["name"], r["width"]) for r in work["rows"]],
+                         [("B", "100"), ("A", "50"), ("C", "0")])
+        self.assertEqual([r["name"] for r in work["quiet"]], ["B", "C"])
+
+    def test_the_overview_draws_the_money(self):
+        """The figures and pictures agree with the invoices and payments."""
+        from billing.models import Invoice, Payment
+        from console import overview
+        from console.models import ChurchUsage
+        today = timezone.localdate()
+        a, b = self._church("alpha", 30), self._church("beta", 200)
+        self._church("shut", -400)
+        for church, price, term in ((a, "25000", "annual"), (b, "1000", "monthly")):
+            lic = Licence.objects.using("control").get(church=church)
+            lic.price, lic.term = Decimal(price), term
+            lic.save(using="control")
+        Licence.objects.using("control").filter(church__code="shut").update(price=9999)
+        paid = Invoice.objects.using("control").create(
+            church=a, number="INV-1", status=Invoice.PAID, total=Decimal("30000"),
+            amount_paid=Decimal("30000"), issue_date=today, due_date=today)
+        Invoice.objects.using("control").create(
+            church=b, number="INV-2", status=Invoice.SENT, total=Decimal("10000"),
+            issue_date=today - dt.timedelta(days=20), due_date=today - dt.timedelta(days=1))
+        Payment.objects.using("control").create(
+            church=a, invoice=paid, method="bank", amount=Decimal("30000"),
+            received_at=timezone.now())
+        ChurchUsage.objects.using("control").create(
+            church=a, members=120, office_users=2, transactions_month=7,
+            last_activity=timezone.now(), measured_at=timezone.now(), reachable=False)
+        ctx = overview.context()
+        self.assertEqual(ctx["value"]["total"], Decimal("37000"))   # the shut one is left out
+        self.assertEqual((ctx["renewals"], ctx["renewals_count"]), (Decimal("25000"), 1))
+        self.assertEqual(ctx["money"]["percent"], 75)
+        self.assertEqual({p["key"]: p["amount"] for p in ctx["money"]["parts"]},
+                         {"paid": 30000, "waiting": 0, "overdue": 10000})
+        self.assertEqual((ctx["members"], ctx["gifts"], ctx["seats_used"], ctx["seats"]),
+                         (120, 7, 2, 4))
+        self.assertIsNone(ctx["growth"])          # no year before to compare with
+        self.assertEqual([s["name"] for s in ctx["down"]],
+                         ["Scheduled jobs", "Daily billing", "Church databases"])
+        r = staff_client(self.staff).get("/console/")
+        self.assertContains(r, "Bank transfer")
+        self.assertContains(r, 'class="st-active"')
+        self.assertContains(r, "worth KES 25,000 if they renew")
+
+    def test_churches_are_filtered_by_licence_state(self):
+        a = self._church("alpha", 200)
+        self._church("beta", 10, term="trial")
+        self._church("gone", 200, status=Church.ARCHIVED)
+        copy = Church(code="training-alpha", name="Alpha copy", db_name="unused-t",
+                      is_training=True, parent=a)
+        copy.save(using="control")
+        c = staff_client(self.staff)
+        r = c.get("/console/churches/")
+        self.assertContains(r, "Alpha SDA Church")
+        self.assertContains(r, "Beta SDA Church")
+        self.assertNotContains(r, "Gone SDA Church")
+        self.assertContains(c.get("/console/churches/?show=all"), "Gone SDA Church")
+        r = c.get("/console/churches/?state=trial")
+        self.assertContains(r, "Beta SDA Church")
+        self.assertNotContains(r, "Alpha SDA Church")
+        r = c.get("/console/churches/?state=active")
+        self.assertContains(r, "Alpha SDA Church")
+        self.assertNotContains(r, "Alpha copy")
+        self.assertContains(c.get("/console/churches/?state=training"), "Alpha copy")
+        # a state nobody has, or a made-up one, never breaks the page
+        self.assertContains(c.get("/console/churches/?state=grace"), "No church matches")
+        self.assertContains(c.get("/console/churches/?state=nope"), "Alpha SDA Church")
+
+    def test_a_change_comes_back_to_its_tab(self):
+        self._church("alpha", 200)
+        c = staff_client(self.staff)
+        for action, data, tab in (("contact", {"email": "a@b.example"}, "billing"),
+                                  ("plan", {}, "licence"),
+                                  ("domain_add", {"host": "bad"}, "setup")):
+            r = c.post(f"/console/churches/alpha/do/{action}/", data)
+            self.assertRedirects(r, f"/console/churches/alpha/#{tab}",
+                                 fetch_redirect_response=False)
+
+    def test_every_action_has_a_tab_that_exists(self):
+        from console import church_actions
+        from console.views import ACTION_TAB
+        self._church("alpha", 200)
+        page = staff_client(self.staff).get("/console/churches/alpha/").content.decode()
+        self.assertLessEqual(set(ACTION_TAB), set(church_actions.HANDLERS))
+        for tab in set(ACTION_TAB.values()) | {"setup"}:
+            self.assertIn(f'<section class="tab-panel stack-y" id="{tab}">', page)
+
+    def test_only_owners_see_staff_in_the_menu(self):
+        helper = make_staff("helper", owner=False)
+        self.assertNotContains(staff_client(helper).get("/console/"), "/console/staff/")
+        self.assertContains(staff_client(self.staff).get("/console/"), "/console/staff/")
+
+    def test_badges_and_audit_words(self):
+        from console.templatetags import console_ui as ui
+        self.assertEqual(ui.initials("Hope Hill SDA Church"), "HH")
+        self.assertEqual(ui.initials("Bethel SDA Church"), "BE")
+        self.assertEqual(ui.initials(""), "?")
+        self.assertEqual(ui.action_label("staff.login"), "Signed in")
+        self.assertEqual(ui.action_label("new.thing_done"), "New: thing done")
 
     def test_plans_and_prices_are_edited_on_screen(self):
         c = staff_client(self.staff)
@@ -232,6 +456,21 @@ class PlatformCase(TransactionTestCase):
         sync = mock.patch.object(provision, "start_in_background", side_effect=self._run_now)
         sync.start()
         self.addCleanup(sync.stop)
+        # no test opens a real address or writes to the real backup folder
+        from console import onboarding
+        self.queue = os.path.join(self.tmp, f"queue-{self._testMethodName}")
+        queue = override_settings(TREASURY_SITE_QUEUE=self.queue)
+        queue.enable()
+        self.addCleanup(queue.disable)
+        self.probe = self._patch(onboarding, "probe", return_value=(True, "It opens."))
+        self.resolves = self._patch(onboarding, "resolves", return_value=False)
+        onboarding._wildcard.clear()
+        self.backup = self._patch(onboarding, "first_backup", return_value="Saved.")
+
+    def _patch(self, target, name, **kw):
+        patcher = mock.patch.object(target, name, **kw)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
 
     @staticmethod
     def _run_now(job):
@@ -624,6 +863,82 @@ class OperationsTests(PlatformCase):
         self.assertEqual(ProvisionJob.objects.using("control").get(code="later").status,
                          ProvisionJob.DONE)
 
+    def test_monthly_test_restore_loads_the_newest_backup_and_checks_it(self):
+        import io
+        from pathlib import Path
+        from django.core.management import call_command
+        from console import ops, restore_test
+        church, _ = self.new_church()
+        root = Path(self.tmp) / f"backups-{self._testMethodName}"
+        # nothing yet: the health page asks for the cron line
+        checks = {c["name"]: c for c in ops.health()}
+        self.assertFalse(checks["Monthly test restore"]["ok"])
+        result = restore_test.run(church, root=root)
+        self.assertFalse(result.ok)
+        self.assertIn("no backup found", result.summary())
+        with context.use(church):
+            call_command("backup_db", out=str(root), stdout=io.StringIO())
+        result = restore_test.run(church, root=root)
+        self.assertTrue(result.ok, result.summary())
+        self.assertIn("the books as at", result.summary())
+        self.assertEqual(result.warnings, [])
+        with mock.patch.object(ops, "BACKUP_ROOT", root):
+            out = io.StringIO()
+            call_command("platform", "restore-test", "--church", "grace", stdout=out)
+        self.assertIn("Restored and checked", out.getvalue())
+        checks = {c["name"]: c for c in ops.health()}
+        self.assertTrue(checks["Monthly test restore"]["ok"], checks["Monthly test restore"])
+        # a damaged newest backup fails the test, and the health page says so
+        (root / "grace" / "treasury-backup-grace-29991231-000000.sqlite3.enc").write_text(
+            "enc1:not a real backup")
+        with mock.patch.object(ops, "BACKUP_ROOT", root), \
+                self.assertRaises(CommandError):
+            call_command("platform", "restore-test", stdout=io.StringIO())
+        checks = {c["name"]: c for c in ops.health()}
+        self.assertFalse(checks["Monthly test restore"]["ok"])
+        self.assertIn("FAILED", checks["Monthly test restore"]["detail"])
+
+    def test_the_scratch_database_is_never_a_real_one(self):
+        from console import restore_test
+        church, _ = self.new_church()
+        # a database that has tables but was never used for test restores
+        other = os.path.join(self.tmp, f"other-{self._testMethodName}.sqlite3")
+        db = sqlite3.connect(other)
+        db.execute("CREATE TABLE precious (id INTEGER)")
+        db.commit()
+        db.close()
+        scratch = restore_test.scratch_church(church, sqlite_path=other)
+        with context.use(scratch), self.assertRaises(restore_test.RestoreTestError):
+            restore_test._empty_scratch(connections["default"], first=True)
+        db = sqlite3.connect(other)
+        self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),
+                         [("precious",)])
+        db.close()
+        # the whole test, refused there, doesn't empty it on the way out either
+        from pathlib import Path
+        root = Path(self.tmp) / f"backups-{self._testMethodName}"
+        (root / church.code).mkdir(parents=True)
+        (root / church.code / "treasury-backup-grace-1.sql").write_text("-- dump\n")
+        mysql = dict(church.database_settings(), ENGINE="django.db.backends.mysql")
+        with mock.patch.object(Church, "database_settings", return_value=mysql), \
+                mock.patch.object(restore_test, "scratch_church", return_value=scratch):
+            result = restore_test.run(church, root=root)
+        self.assertFalse(result.ok)
+        self.assertIn("left alone", result.summary())
+        db = sqlite3.connect(other)
+        self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),
+                         [("precious",)])
+        db.close()
+        # MySQL: a church's own database (or the control one) is refused by name
+        mysql = dict(church.database_settings(), ENGINE="django.db.backends.mysql")
+        with mock.patch.object(Church, "database_settings", return_value=mysql), \
+                override_settings(RESTORE_TEST_DB_NAME=church.db_name), \
+                self.assertRaises(restore_test.RestoreTestError):
+            restore_test.scratch_church(church)
+        with override_settings(RESTORE_TEST_DB_NAME=""), \
+                self.assertRaisesRegex(restore_test.RestoreTestError, "RESTORE_TEST_DB_NAME"):
+            restore_test.scratch_church(church)
+
     def test_archive_then_delete_the_data(self):
         church, _ = self.new_church()
         url = f"/console/churches/{church.code}/do/"
@@ -678,6 +993,48 @@ class OperationsTests(PlatformCase):
         r = self.console.get("/console/billing/reports/?format=xlsx")
         self.assertEqual(r["Content-Type"].split(";")[0],
                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    def test_cash_recorded_from_the_console(self):
+        church, _ = self.new_church()
+        lic = Licence.objects.using("control").get(church=church)
+        licensing.change_plan(lic, self.plan, by="test", reason="Paid plan", term="annual")
+        lic.refresh_from_db(using="control")
+        old_end = licensing.info_from_licence(lic).end
+        from billing.models import Payment
+        from billing.services import invoices
+        inv = invoices.raise_renewal(lic, today=old_end - dt.timedelta(days=10), send=False)
+        url = f"/console/billing/invoices/{inv.pk}/pay/"
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.total)}, follow=True)
+        self.assertContains(r, "whoever took the cash")
+        # part paid in cash, and the same form sent again: counted once
+        part = {"method": "cash", "amount": "1000", "received_by": "Edwin", "pay_token": "t1"}
+        self.console.post(url, part)
+        r = self.console.post(url, part, follow=True)
+        self.assertContains(r, "already recorded")
+        self.assertEqual(Payment.objects.using("control").filter(invoice=inv).count(), 1)
+        inv.refresh_from_db(using="control")
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.balance),
+                                    "received_by": "Edwin", "banked_on": "", "pay_token": "t2",
+                                    "date": timezone.localdate().isoformat()}, follow=True)
+        self.assertContains(r, "in cash, receipt")
+        inv.refresh_from_db(using="control")
+        self.assertEqual(inv.status, inv.PAID)
+        lic.refresh_from_db(using="control")
+        self.assertGreater(lic.ends_on, old_end)
+        pay = Payment.objects.using("control").filter(invoice=inv).latest("pk")
+        self.assertEqual((pay.method, pay.received_by, pay.recorded_by),
+                         ("cash", "Edwin", self.staff.username))
+        # a second click records nothing
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.total),
+                                    "received_by": "Edwin"}, follow=True)
+        self.assertContains(r, "already paid in full")
+        self.assertEqual(Payment.objects.using("control").filter(invoice=inv).count(), 2)
+        # the cash setting is saved from the billing settings page
+        self.console.post("/console/billing/settings/", {
+            "cash_enabled": "1", "cash_instructions": "At our office"})
+        from billing.models import BillingSettings
+        s = BillingSettings.get()
+        self.assertEqual((s.cash_enabled, s.cash_instructions), (True, "At our office"))
 
 
 class TemplateCaptureTests(TestCase):
@@ -779,3 +1136,19 @@ class TrainingFromConsoleTests(PlatformCase):
         self.assertTrue(updates.platform_managed())
         self.assertIsNone(updates.start_update())
         updates._managed_cache.clear()
+
+
+class YearlyValueTests(TestCase):
+    def test_a_church_closed_by_staff_adds_nothing(self):
+        from types import SimpleNamespace
+        from console import overview
+
+        def lic(status):
+            church = SimpleNamespace(status=status, ACTIVE=Church.ACTIVE)
+            return SimpleNamespace(term="annual", price=Decimal("25000"), church=church,
+                                   plan_id=None, plan=None)
+        running = SimpleNamespace(state=lambda today: licensing.ACTIVE)
+        with mock.patch.object(licensing, "info_from_licence", return_value=running):
+            value = overview.yearly_value([lic(Church.ACTIVE), lic(Church.SUSPENDED)],
+                                          timezone.localdate())
+        self.assertEqual((value["total"], value["churches"]), (Decimal("25000"), 1))

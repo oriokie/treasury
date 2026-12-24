@@ -1,16 +1,15 @@
-<form method="post" class="card u-mt">{% csrf_token %}
-  {% if p %}<input type="hidden" name="plan" value="{{ p.pk }}"><h2 style="margin:0">{{ p.name }} <span class="u-xs muted">{{ p.code }}</span></h2>
-  {% else %}<div class="field"><label>Code</label><input type="text" name="code" required></div>{% endif %}
-  <div class="grid2">
-    <div>
-      <div class="field"><label>Name</label><input type="text" name="name" value="{{ p.name|default:'' }}" required></div>
-      <div class="field"><label>Price per month / per year</label><input type="text" name="monthly_price" value="{{ p.monthly_price|default:'0' }}" style="width:8rem"> <input type="text" name="annual_price" value="{{ p.annual_price|default:'0' }}" style="width:8rem"></div>
-      <div class="field"><label>Office users / members (blank: no limit)</label><input type="number" name="staff_user_limit" value="{{ p.staff_user_limit|default_if_none:'' }}" style="width:7rem" min="0"> <input type="number" name="member_limit" value="{{ p.member_limit|default_if_none:'' }}" style="width:7rem" min="0"></div>
-      <div class="field"><label><input type="checkbox" name="includes_training" value="1" {% if p.includes_training %}checked{% endif %}> Training copy included</label>
-        <label><input type="checkbox" name="active" value="1" {% if not p or p.active %}checked{% endif %}> Offered</label></div>
-      <div class="field"><label>Order</label><input type="number" name="sort_order" value="{{ p.sort_order|default:0 }}" style="width:5rem"></div>
-    </div>
-    <div><div class="field"><label>Modules</label>{% for m in modules %}<label style="font-weight:400"><input type="checkbox" name="modules" value="{{ m.key }}" {% if p and m.key in p.modules %}checked{% endif %}> {{ m.label }}</label>{% endfor %}</div></div>
+<form method="post">{% csrf_token %}{% if p %}<input type="hidden" name="plan" value="{{ p.pk }}">{% endif %}
+  <div class="fields">
+    {% if not p %}<label class="cf"><span>Code</span><input type="text" name="code" required><span class="hint">Lower-case letters, digits and hyphens. It can't be changed later.</span></label>{% endif %}
+    <label class="cf"><span>Name</span><input type="text" name="name" value="{{ p.name|default:'' }}" required>{% if p %}<span class="hint">Code: {{ p.code }}</span>{% endif %}</label>
+    <label class="cf"><span>Order in the list</span><input type="number" name="sort_order" value="{{ p.sort_order|default:0 }}"></label>
+    <label class="cf"><span>Price a month</span><input type="text" name="monthly_price" value="{{ p.monthly_price|default:'0' }}" inputmode="decimal"></label>
+    <label class="cf"><span>Price a year</span><input type="text" name="annual_price" value="{{ p.annual_price|default:'0' }}" inputmode="decimal"></label>
+    <label class="cf"><span>Office users</span><input type="number" name="staff_user_limit" value="{{ p.staff_user_limit|default_if_none:'' }}" min="0"><span class="hint">Blank: no limit.</span></label>
+    <label class="cf"><span>Members</span><input type="number" name="member_limit" value="{{ p.member_limit|default_if_none:'' }}" min="0"><span class="hint">Blank: no limit.</span></label>
+    <fieldset class="cf span"><legend>Modules</legend><div class="ck-grid">{% for m in modules %}<label class="ck"><input type="checkbox" name="modules" value="{{ m.key }}" {% if p and m.key in p.modules %}checked{% endif %}><span>{{ m.label }}</span></label>{% endfor %}</div></fieldset>
+    <div class="cf span"><label class="ck"><input type="checkbox" name="includes_training" value="1" {% if p.includes_training %}checked{% endif %}><span>Training copy included</span></label>
+    <label class="ck"><input type="checkbox" name="active" value="1" {% if not p or p.active %}checked{% endif %}><span>Offered to churches</span></label></div>
   </div>
-  <button class="btn btn-sm">Save</button>
+  <div class="submit"><button class="btn">Save</button></div>
 </form>

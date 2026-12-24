@@ -1,0 +1,1 @@
+{% load console_ui %}<ul class="rows">{% for c in cases %}<li><a class="grow" href="/console/cases/{{ c.pk }}/">{{ c.subject }}<span class="sub-line">{{ c.number }} · {{ c.raised_by }} · {{ c.updated_at|date:"j M Y" }}</span></a><span class="pill pill-{{ c.status|tone }}">{{ c.get_status_display }}</span></li>{% empty %}<li class="muted">None yet.</li>{% endfor %}</ul>

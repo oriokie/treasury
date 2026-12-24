@@ -51,9 +51,20 @@ def platform(request):
         if user is not None and user.is_authenticated:
             out["ANNOUNCEMENTS"] = _announcements(church)
             out["SETUP_PENDING"] = _setup_pending(user)
+            out["HELP_CASES"] = _help(church, user)
     except Exception:  # noqa: BLE001 - a banner must never break a page
         pass
     return out
+
+
+def _help(church, user):
+    """The Help and support menu item: None hides it, else how many replies
+    from support haven't been opened."""
+    from console import cases
+    from core.roles import is_portal_only
+    if not cases.available(church) or is_portal_only(user):
+        return None
+    return {"unread": cases.for_church_user(church, user).filter(church_unread=True).count()}
 
 
 def _setup_pending(user):

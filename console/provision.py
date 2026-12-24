@@ -1,8 +1,10 @@
 """Setting up a new church in one go: its database, schema, starter data,
 licence, first treasurer and setup email.
 
-The database comes from one of three places (PlatformSettings.provision_backend):
+The database comes from one of four places (PlatformSettings.provision_backend):
 
+* server: Treasury creates it here, next to its own (deploy/setup_same_server.sh
+  gives it the right to, for names with its own prefix only)
 * manual: you created it in cPanel and typed its name, user and password
 * cpanel: the cPanel API creates the database and its own user
 * sqlite: a file in a folder (testing only)
@@ -12,6 +14,7 @@ Each step is written to the job's log, so a failure says how far it got.
 import datetime as dt
 import json
 import logging
+import re
 import secrets
 import string
 import time
@@ -65,6 +68,49 @@ class CpanelAPI:
         return data.get("data")
 
 
+def _server_sql(sql):
+    """Run a CREATE or DROP DATABASE with the app's own database user."""
+    from django.db import connection
+    from tenants import context
+    if connection.vendor != "mysql":
+        raise ProvisionError("Creating databases on this server needs MySQL or MariaDB.")
+    with context.home_database():
+        try:
+            with connection.cursor() as cur:
+                cur.execute(sql)
+        except Exception as exc:  # noqa: BLE001 - said in plain words
+            text = str(exc)
+            if "1044" in text or "1045" in text:
+                text = ("Treasury may not create databases here yet. Run "
+                        "deploy/setup_same_server.sh once on the server.")
+            elif "1007" in text:
+                text = "A database with that name exists already. It was left alone."
+            raise ProvisionError(text) from exc
+        finally:
+            connection.close()
+
+
+def _server_name(ps, name):
+    """``name`` if it is one Treasury may create and delete here: under its
+    own prefix, so never the live site's or another program's."""
+    prefix = ps.db_prefix or ""
+    if len(prefix) < 4 or not name.startswith(prefix) \
+            or not re.fullmatch(r"[A-Za-z0-9_]{1,64}", name) or name == prefix:
+        raise ProvisionError(f"{name} isn't under this server's prefix for churches. Run "
+                             f"deploy/setup_same_server.sh once on the server.")
+    return name
+
+
+def create_server_database(ps, code):
+    name = _server_name(ps, f"{ps.db_prefix}{code.replace('-', '_')}")
+    _server_sql(f"CREATE DATABASE `{name}` CHARACTER SET utf8mb4")
+    return name
+
+
+def drop_server_database(ps, name):
+    _server_sql(f"DROP DATABASE `{_server_name(ps, name)}`")
+
+
 def _cpanel_names(ps, code):
     prefix = ps.db_prefix or ""
     name = f"{prefix}{code.replace('-', '_')}"
@@ -75,9 +121,23 @@ def _cpanel_names(ps, code):
 def create_database(ps, job, log):
     """Settings for the new church's database: dict(name, user, password, host)."""
     backend = ps.provision_backend
+    if backend == ps.BACKEND_SERVER:
+        name = create_server_database(ps, job.code)
+        log(f"Created the database {name} on this server.")
+        return {"name": name, "user": "", "password": "", "host": ""}
     if backend == ps.BACKEND_MANUAL:
         if not job.db_name:
             raise ProvisionError("Give the name of the database you created in cPanel.")
+        # a training copy passes a plain spec with no such field, not a job
+        if not getattr(job, "db_checked", False):
+            # never build a church on top of someone's books: a retry of this
+            # job is the only time the database may have anything in it
+            from console.models import ProvisionJob
+            from console.onboarding import check_database
+            check_database(ps, job.db_name, job.db_user, job.db_password)
+            if isinstance(job, ProvisionJob):
+                job.db_checked = True
+                job.save(using="control", update_fields=["db_checked"])
         log(f"Using the database {job.db_name} created by hand.")
         return {"name": job.db_name, "user": job.db_user, "password": job.db_password,
                 "host": ps.db_host if job.db_user else ""}
@@ -122,6 +182,13 @@ def discard_database(ps, db, log=lambda m: None):
             os.remove(db["name"])
             log(f"Removed {db['name']} from the failed attempt.")
         return
+    if ps.provision_backend == ps.BACKEND_SERVER:
+        try:
+            drop_server_database(ps, db["name"])
+            log(f"Removed the database {db['name']} from the failed attempt.")
+        except ProvisionError as exc:
+            log(f"Could not remove the database {db['name']}: {exc}")
+        return
     if ps.provision_backend != ps.BACKEND_CPANEL:
         return                          # a database made by hand is yours to keep
     try:
@@ -146,6 +213,12 @@ def leftover_database(ps, job):
     what this job's log says it created: never a database that was there
     before."""
     text = job.log or ""
+    if ps.provision_backend == ps.BACKEND_SERVER:
+        name = f"{ps.db_prefix}{job.code.replace('-', '_')}"
+        if f"Created the database {name} on this server." in text \
+                and f"Removed the database {name}" not in text:
+            return {"name": name, "user": ""}
+        return None
     if ps.provision_backend == ps.BACKEND_CPANEL:
         name, user = _cpanel_names(ps, job.code)
         made = {"name": name if f"cPanel: created the database {name}." in text else "",
@@ -171,6 +244,13 @@ def drop_database(ps, church, log=lambda m: None):
             os.remove(church.db_name)
             log(f"Deleted {church.db_name}.")
         return
+    if backend == ps.BACKEND_SERVER:
+        if not church.db_name.startswith(ps.db_prefix or " "):
+            raise ProvisionError("Treasury didn't create this database. Delete it in cPanel "
+                                 "yourself, then remove the church.")
+        drop_server_database(ps, church.db_name)
+        log(f"Deleted the database {church.db_name}.")
+        return
     if backend == ps.BACKEND_CPANEL:
         api = CpanelAPI(ps)
         api.call("Mysql", "delete_database", name=church.db_name)
@@ -180,19 +260,6 @@ def drop_database(ps, church, log=lambda m: None):
             log(f"cPanel: deleted the user {church.db_user}.")
         return
     raise ProvisionError("Delete the database in cPanel yourself, then remove the church.")
-
-
-def create_subdomain(ps, host, log):
-    if ps.provision_backend != ps.BACKEND_CPANEL or not ps.create_subdomain:
-        return False
-    if not ps.product_domain or not host.endswith("." + ps.product_domain):
-        return False
-    sub = host[: -len(ps.product_domain) - 1]
-    root = (ps.subdomain_root or "public_html").strip("/")
-    CpanelAPI(ps).call("SubDomain", "addsubdomain", domain=sub,
-                       rootdomain=ps.product_domain, dir=f"{root}/{sub}")
-    log(f"cPanel: created the subdomain {host}. AutoSSL adds its certificate within the hour.")
-    return True
 
 
 # ---------------------------------------------------------------- the job
@@ -209,7 +276,7 @@ def run(job, by="system"):
     """Set the church up. The job must already be claimed (see claim)."""
     from console.auth import audit
     from console.models import PlatformSettings, ProvisionJob
-    from console.seed import first_treasurer, setup_link, starter_data
+    from console.seed import first_treasurer, starter_data
     from tenants import context, licensing, lookup
     from tenants.models import Church, ChurchDomain, Licence
 
@@ -255,7 +322,6 @@ def run(job, by="system"):
                 f"{counts['split_funds']} split offerings, the chart of accounts.")
             user = first_treasurer(job.treasurer_name, job.treasurer_email,
                                    job.treasurer_phone)
-            link = setup_link(user, job.host)
             log(f"Created the first treasurer, {user.username}.")
 
         if job.licence == "open":
@@ -274,16 +340,7 @@ def run(job, by="system"):
         church.save(using="control", update_fields=["status"])
         lookup.clear()
         licensing.clear()
-        try:
-            create_subdomain(ps, job.host, log)
-        except ProvisionError as exc:
-            log(f"The subdomain was not created ({exc}). Add it in cPanel.")
-        log("The church is open.")
-
-        sent = send_setup_email(church, job.treasurer_email, job.treasurer_name, user.username,
-                                link)
-        log("Setup email sent." if sent else "The setup email could not be sent: "
-            "resend it from the church's page.")
+        log("The church is built. The treasurer is emailed once its address opens.")
         job.status = ProvisionJob.DONE
         job.error = ""
         if job.signup_id:
@@ -309,6 +366,9 @@ def run(job, by="system"):
         audit(by, "church.provision_failed", church, str(exc)[:500])
     job.finished_at = timezone.now()
     job.save(using="control")
+    if job.status == ProvisionJob.DONE:
+        from console import onboarding
+        onboarding.after_setup(job, by=by)
     return job
 
 
@@ -342,8 +402,9 @@ def send_setup_email(church, email, name, username, link):
         return False
 
 
-def resend_setup(church):
-    """A fresh setup link for the church's treasurer who hasn't signed in yet."""
+def fresh_link(church):
+    """(name, email, username, link) for the church's treasurer who hasn't
+    signed in yet. The link lets them choose their password, once."""
     from django.contrib.auth.models import User
     from console.seed import setup_link
     from tenants import context
@@ -359,7 +420,12 @@ def resend_setup(church):
             raise ProvisionError("Every treasurer has signed in already. They can use "
                                  "Forgot password on the sign-in page.")
         link = setup_link(user, host.host)
-        name, email, username = user.get_full_name() or user.username, user.email, user.username
+        return user.get_full_name() or user.username, user.email, user.username, link
+
+
+def resend_setup(church):
+    """Email the first treasurer a fresh link."""
+    name, email, username, link = fresh_link(church)
     if not send_setup_email(church, email, name, username, link):
         raise ProvisionError("The email could not be sent. Check the email settings.")
     return email

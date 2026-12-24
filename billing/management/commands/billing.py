@@ -90,7 +90,7 @@ class Command(BaseCommand):
                      "--paybill", "--mpesa-consumer-key", "--mpesa-consumer-secret",
                      "--mpesa-passkey", "--public-base-url", "--sms-api-url",
                      "--sms-api-key", "--sms-partner-id", "--sms-shortcode",
-                     "--reminder-days"):
+                     "--reminder-days", "--cash-instructions"):
             p.add_argument(flag)
         p.add_argument("--vat", choices=ON_OFF)
         p.add_argument("--vat-rate")
@@ -104,6 +104,7 @@ class Command(BaseCommand):
         p.add_argument("--training", action="append", default=[],
                        help="term:amount for a training copy the plan doesn't include.")
         p.add_argument("--mpesa", choices=ON_OFF)
+        p.add_argument("--cash", choices=ON_OFF)
         p.add_argument("--mpesa-environment", choices=("sandbox", "production"))
         p.add_argument("--new-callback-token", action="store_true")
         p.add_argument("--email-reminders", choices=ON_OFF)
@@ -146,9 +147,11 @@ class Command(BaseCommand):
         p = sub.add_parser("pay", help="Record a payment against an invoice.")
         p.add_argument("number")
         p.add_argument("--amount", required=True)
-        p.add_argument("--reference", required=True)
+        p.add_argument("--reference", default="", help="Needed except for cash.")
         p.add_argument("--method", default="bank",
                        choices=[m for m, _ in Payment.METHOD_CHOICES])
+        p.add_argument("--received-by", default="", help="Cash: who took the money.")
+        p.add_argument("--banked-on", help="Cash: the day it was paid into the bank.")
         p.add_argument("--date")
         p.add_argument("--payer", default="")
         sub.add_parser("unmatched", help="Payments that matched no invoice.")
@@ -207,7 +210,8 @@ class Command(BaseCommand):
             "mpesa_consumer_secret": "mpesa_consumer_secret",
             "mpesa_passkey": "mpesa_passkey", "public_base_url": "public_base_url",
             "sms_api_url": "sms_api_url", "sms_api_key": "sms_api_key",
-            "sms_partner_id": "sms_partner_id", "sms_shortcode": "sms_shortcode"}
+            "sms_partner_id": "sms_partner_id", "sms_shortcode": "sms_shortcode",
+            "cash_instructions": "cash_instructions"}
         for flag, field in text_fields.items():
             if o.get(flag) is not None:
                 setattr(s, field, o[flag].replace("\\n", "\n"))
@@ -246,6 +250,8 @@ class Command(BaseCommand):
             setattr(s, f"training_{term}", amount)
         if o["mpesa"]:
             s.mpesa_enabled = o["mpesa"] == "on"
+        if o["cash"]:
+            s.cash_enabled = o["cash"] == "on"
         if o["mpesa_environment"]:
             s.mpesa_environment = o["mpesa_environment"]
         if o["new_callback_token"] or not s.callback_token:
@@ -281,6 +287,8 @@ class Command(BaseCommand):
         for key, terms in sorted((s.module_prices or {}).items()):
             w(f"Add-on {key}: {terms.get('monthly', '0')}/month, {terms.get('annual', '0')}/year")
         w(f"Bank: {s.bank_name or '-'} {s.bank_account_number or ''}")
+        w(f"Cash: {'on' if s.cash_enabled else 'off'}"
+          + (f" ({s.cash_instructions})" if s.cash_instructions else ""))
         w(f"M-Pesa: {'on' if s.mpesa_enabled else 'off'} ({s.mpesa_environment}), paybill "
           f"{s.mpesa_shortcode or '-'}, keys {'set' if s.mpesa_consumer_key else 'not set'}, "
           f"callbacks at {s.public_base_url or '(no public address)'}")
@@ -374,9 +382,20 @@ class Command(BaseCommand):
         if o["date"]:
             d = _date(o["date"])
             when = timezone.make_aware(dt.datetime(d.year, d.month, d.day, 12))
-        pay = payments.record(method=o["method"], amount=_money(o["amount"]),
-                              reference=o["reference"], invoice=inv, payer_name=o["payer"],
-                              received_at=when, by=self._by())
+        if o["method"] == Payment.CASH:
+            if not o["received_by"]:
+                raise CommandError("Give --received-by: who took the cash.")
+        elif not o["reference"]:
+            raise CommandError("Give --reference: the bank or M-Pesa reference.")
+        try:
+            pay = payments.record(method=o["method"], amount=_money(o["amount"]),
+                                  reference=o["reference"], invoice=inv,
+                                  payer_name=o["payer"], received_at=when, by=self._by(),
+                                  received_by=o["received_by"],
+                                  banked_on=_date(o["banked_on"]) if o["banked_on"] else None,
+                                  by_hand=True)
+        except ValueError as exc:
+            raise CommandError(str(exc)) from exc
         inv.refresh_from_db(using="control")
         self.stdout.write(f"Recorded {pay.amount} as receipt {pay.receipt_number}.")
         self.stdout.write(self._line(inv))

@@ -1,0 +1,3 @@
+<div class="cf{% if span %} span{% endif %}"><label for="{{ field.id_for_label }}">{{ label|default:field.label }}{% if not field.field.required and not must %} <span class="opt">(optional)</span>{% endif %}</label>{{ field }}
+{% if hint or field.help_text %}<span class="hint">{{ hint|default:field.help_text }}</span>{% endif %}
+{% for e in field.errors %}<span class="err" role="alert">{{ e }}</span>{% endfor %}</div>

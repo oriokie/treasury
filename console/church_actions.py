@@ -300,10 +300,20 @@ def resume(request, church):
 def support_start(request, church):
     from console import support
     try:
-        _session, url = support.start(request.staff, church, request.POST.get("mode", "view"),
+        session, url = support.start(request.staff, church, request.POST.get("mode", "view"),
                                       request.POST.get("reason", ""))
     except support.SupportError as exc:
         raise ActionError(str(exc)) from exc
+    # opened from a case: the visit shows in its conversation
+    case_id = request.POST.get("case", "")
+    if case_id.isdecimal():
+        from console import cases
+        from console.models import SupportCase
+        case = SupportCase.objects.using("control").filter(pk=int(case_id),
+                                                           church=church).first()
+        if case is not None:
+            cases.event(case, request.staff, "Opened your church, "
+                        + session.get_mode_display().lower() + ".")
     return redirect(url)
 
 
@@ -419,7 +429,8 @@ def archive(request, church):
 @handler("erase", owner_only=True)
 def erase(request, church):
     """Delete an archived church's database (a church that asked to leave).
-    Its invoices and history stay in the control database."""
+    Its support cases go too. Its invoices and history stay in the control
+    database."""
     from console import provision
     from console.models import PlatformSettings
     from tenants.models import Church
@@ -436,6 +447,9 @@ def erase(request, church):
     church.db_password = ""
     church.save(using="control", update_fields=["db_name", "db_password"])
     church.domains.using("control").all().delete()
+    # its cases quote its records and carry its screenshots, so they go too
+    from console.models import SupportCase
+    SupportCase.objects.using("control").filter(church=church).delete()
     audit(request, "church.erased", church, reason)
     _done(None)
     return "The church's database is deleted. Invoices and history are kept."
@@ -530,6 +544,7 @@ def reset_failed_job(job, staff):
                 pass
         church.delete(using="control")
         lookup.clear()
+        job.steps.using("control").all().delete()
     else:
         # nothing registered, but a database may be left from an attempt that
         # stopped after making it

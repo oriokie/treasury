@@ -3,7 +3,7 @@ console and the public signup pages (phase 6). See tenants.platform."""
 from django.urls import path
 
 from billing import platform_views
-from console import views, views_billing as vb, views_ops as vo
+from console import views, views_billing as vb, views_ops as vo, views_people as vp
 
 urlpatterns = [
     path("", vo.root),
@@ -23,9 +23,17 @@ urlpatterns = [
     path("console/", views.dashboard),
     path("console/churches/", views.churches),
     path("console/churches/new/", views.church_new),
+    path("console/churches/new/check/", views.church_new_check),
     path("console/churches/<str:code>/", views.church_detail),
     path("console/churches/<str:code>/do/<str:action>/", views.church_action),
+    path("console/churches/<str:code>/users/<int:pk>/", vp.user_detail),
+    path("console/users/", vp.users),
+    path("console/cases/", vp.case_list),
+    path("console/cases/new/", vp.case_new),
+    path("console/cases/<int:pk>/", vp.case_detail),
+    path("console/cases/files/<int:pk>/", vp.case_file),
     path("console/jobs/<int:pk>/", views.job_detail),
+    path("console/jobs/<int:pk>/<str:key>/<str:action>/", views.job_step),
     path("console/signups/", views.signups),
     path("console/signups/<int:pk>/<str:action>/", views.signup_action),
     path("console/billing/", vb.invoices),

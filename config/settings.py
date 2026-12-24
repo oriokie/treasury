@@ -11,29 +11,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-def _load_dotenv(path):
-    """Minimal, dependency-free .env reader.
-
-    Loads KEY=VALUE lines from a .env file into os.environ if not already set,
-    so the app works without exporting variables manually (and without the
-    fragile `export $(... | xargs)` trick, which breaks on spaces or #). Lines
-    starting with # are ignored; surrounding single/double quotes are stripped.
-    Existing environment variables always win, so a real export still overrides.
-    """
-    try:
-        with open(path, encoding="utf-8") as fh:
-            for raw in fh:
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, _, val = line.partition("=")
-                key = key.strip()
-                val = val.strip()
-                if (len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'"):
-                    val = val[1:-1]
-                os.environ.setdefault(key, val)
-    except OSError:
-        pass
+from config.dotenv import load_dotenv as _load_dotenv  # noqa: E402
 
 
 _load_dotenv(BASE_DIR / ".env")
@@ -321,6 +299,12 @@ elif "test" in _sys.argv:
                             "NAME": BASE_DIR / "control-unused.sqlite3",
                             "TEST": {"MIGRATE": False}}
 DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
+# The monthly test restore (manage.py platform restore-test) loads a church's
+# newest backup into this scratch database and empties it again afterwards.
+# MySQL only: create an empty database once; SQLite uses a temporary file.
+RESTORE_TEST_DB_NAME = os.environ.get("RESTORE_TEST_DB_NAME", "")
+RESTORE_TEST_DB_USER = os.environ.get("RESTORE_TEST_DB_USER", "")
+RESTORE_TEST_DB_PASSWORD = os.environ.get("RESTORE_TEST_DB_PASSWORD", "")
 
 # A church on its own server (phase 4): its licence is a file signed by the
 # platform, checked offline against the platform's public key (a PEM, or the
@@ -334,6 +318,8 @@ CSRF_TRUSTED_ORIGINS += [f"https://{h}" for h in TREASURY_PLATFORM_HOSTS
                          if f"https://{h}" not in CSRF_TRUSTED_ORIGINS]
 # where the ready-built empty church database is kept (blank: ../treasury_templates)
 TREASURY_TEMPLATE_DIR = os.environ.get("TREASURY_TEMPLATE_DIR", "")
+# where the console leaves new addresses for the root helper (blank: ./site_queue)
+TREASURY_SITE_QUEUE = os.environ.get("TREASURY_SITE_QUEUE", "")
 TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
 TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 

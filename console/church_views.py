@@ -39,12 +39,15 @@ class SupportAccessView(TreasurerRequiredMixin, View):
     template_name = "console/church_support_access.html"
 
     def get(self, request):
-        from accounts.models import SupportGrant, SupportVisit
+        from accounts.models import SupportGrant, SupportVisit, UserAdminLogEntry
+        from console.people import LOG_PREFIX
         return render(request, self.template_name, {
             "grant": SupportGrant.live(),
             "grants": SupportGrant.objects.select_related("granted_by", "revoked_by")[:20],
             "visits": SupportVisit.objects.all()[:50],
             "hours": GRANT_HOURS,
+            "resets": UserAdminLogEntry.objects.select_related("target_user").filter(
+                actor__isnull=True, detail__startswith=LOG_PREFIX)[:50],
         })
 
     def post(self, request):

@@ -148,9 +148,27 @@ def staff_list(request):
             audit(request, "staff.added", None, username)
             return done("/console/staff/", f"Added {username}.")
         s = get_object_or_404(StaffUser.objects.using("control"), pk=request.POST.get("id"))
-        if s.pk == request.staff.pk and action in ("off", "demote"):
+        if s.pk == request.staff.pk and action in ("off", "demote", "password"):
             return done("/console/staff/", "You can't do that to yourself.", "error")
-        if action == "off":
+        if action == "edited":
+            s.full_name = (request.POST.get("full_name") or "").strip()[:120] or s.full_name
+            s.email = (request.POST.get("email") or "").strip()
+        elif action == "promote":
+            s.is_owner = True
+        elif action == "demote":
+            # you can't demote yourself, so an owner is always left
+            s.is_owner = False
+        elif action == "password":
+            from django.contrib.auth.password_validation import validate_password
+            from django.core.exceptions import ValidationError
+            try:
+                validate_password(request.POST.get("password") or "")
+            except ValidationError as exc:
+                return done("/console/staff/", " ".join(exc.messages), "error")
+            s.set_password(request.POST["password"])
+            s.session_epoch += 1
+            s.locked_until, s.failed_logins = None, 0
+        elif action == "off":
             s.is_active = False
             s.session_epoch += 1
         elif action == "on":
@@ -167,42 +185,62 @@ def staff_list(request):
         audit(request, f"staff.{action}", None, s.username)
         return done("/console/staff/", "Done.")
     return page(request, "console/staff.html", {
-        "rows": StaffUser.objects.using("control").all()}, "settings")
+        "rows": StaffUser.objects.using("control").all()}, "staff")
 
 
 # ---------------------------------------------------------------- settings
 
 TEXT = ["product_domain", "console_url", "alert_email", "provision_backend", "sqlite_dir",
-        "cpanel_host", "cpanel_user", "db_prefix", "db_host", "subdomain_root",
+        "cpanel_host", "cpanel_user", "db_prefix", "db_host", "subdomain_root", "server_ip",
         "terms_version", "terms_text", "privacy_text", "dpa_text"]
 
 
 @staff_required
 def settings_view(request):
-    from tenants.models import Plan
     ps = PlatformSettings.get()
     if request.method == "POST":
         if not request.staff.is_owner:
             return done("/console/settings/", "Only an owner can change these.", "error")
+        if request.POST.get("action") == "test":
+            from console import onboarding
+            return _settings_page(request, ps, tests=onboarding.test_connections(ps))
         for f in TEXT:
             if f in request.POST:
                 setattr(ps, f, (request.POST.get(f) or "").strip())
         if ps.provision_backend not in dict(ps.BACKENDS):
             ps.provision_backend = ps.BACKEND_MANUAL
-        if request.POST.get("cpanel_token"):
-            ps.cpanel_token = request.POST["cpanel_token"].strip()
-        for f in ("signup_open", "auto_approve", "create_subdomain"):
+        for f in ("cpanel_token", "cloudflare_token"):
+            if request.POST.get(f):
+                setattr(ps, f, request.POST[f].strip())
+        from console.onboarding import clean_ip
+        try:
+            ps.server_ip = clean_ip(ps.server_ip)
+        except ValueError:
+            return done("/console/settings/", "The server's IP address should look like "
+                                              "203.0.113.10. Nothing was saved.", "error")
+        for f in ("signup_open", "auto_approve", "create_subdomain", "cloudflare_proxied"):
             setattr(ps, f, request.POST.get(f) == "1")
         ps.signup_plan_codes = request.POST.getlist("signup_plans")
         try:
             ps.support_hours = max(1, min(24, int(request.POST.get("support_hours") or 2)))
         except ValueError:
             pass
+        for f in ("case_hours_normal", "case_hours_urgent"):
+            if (request.POST.get(f) or "").strip().isdecimal():
+                setattr(ps, f, max(1, min(720, int(request.POST[f]))))
         ps.save(using="control")
         audit(request, "platform.settings")
         return done("/console/settings/", "Saved.")
+    return _settings_page(request, ps)
+
+
+def _settings_page(request, ps, tests=None):
+    from console import onboarding
+    from tenants.models import Plan
     return page(request, "console/settings.html", {
-        "ps": ps, "plans": Plan.objects.using("control").filter(active=True)}, "settings")
+        "ps": ps, "plans": Plan.objects.using("control").filter(active=True),
+        "tests": tests, "helper": onboarding.helper_alive(),
+        "same_server": onboarding.same_server_command(ps)}, "settings")
 
 
 # ---------------------------------------------------------------- public

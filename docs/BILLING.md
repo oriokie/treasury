@@ -68,7 +68,20 @@ A church's billing contact (who receives invoices with the treasurers):
 |---|---|
 | M-Pesa Pay Bill | The church pays with the invoice number as the account number (dashes and case don't matter). Safaricom confirms it to the platform and it is matched at once |
 | M-Pesa Pay now | The treasurer presses *Pay now with M-Pesa* on Plan and billing and gets a prompt on their phone |
-| Bank | `billing pay INV-… --amount 25000 --reference FT… --date 2027-01-05` |
+| Bank | Recorded by staff on the invoice in the console, or `billing pay INV-… --amount 25000 --reference FT… --date 2027-01-05` |
+| Cash | Recorded by staff on the invoice in the console (*How: Cash*, who took it, and the day it was banked), or `billing pay INV-… --method cash --amount 25000 --received-by "Edwin" [--banked-on 2027-01-06]`. No reference is needed, and a receipt is issued |
+
+### Cash instead of M-Pesa
+
+You can run billing without Daraja. Turn on *Take cash* in the console's
+billing settings (or `billing settings --cash on --cash-instructions "At our
+office in Nairobi, Monday to Friday"`), and the invoice PDF and each church's
+Plan and billing page show where to pay cash. With *Match M-Pesa payments
+automatically* off, there is no *Pay now* button and nothing is matched by
+itself; a paybill number, if you set one, still prints, and you record those
+payments on the invoice like bank transfers. A payment recorded by hand is
+refused once the invoice is paid in full, so the same money can't be recorded
+twice, and cash above the balance is refused.
 
 When an invoice is paid in full, the licence renews by one term from the old
 end date, a receipt is emailed, and the banners go within a minute. Part

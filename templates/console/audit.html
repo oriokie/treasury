@@ -1,9 +1,10 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}Audit log{% endblock %}
 {% block content %}
-<h1>Audit log</h1>
-<form method="get"><input type="search" name="q" value="{{ q }}" placeholder="Action, person, church or text"> <button class="btn btn-sm">Search</button></form>
-<div class="card u-mt" style="padding:0"><table class="ledger">
-<thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Church</th><th scope="col">Detail</th><th scope="col">From</th></tr></thead>
-<tbody>{% for a in rows %}<tr><td class="u-xs">{{ a.at|date:"j M Y H:i:s" }}</td><td>{{ a.who }}</td><td>{{ a.action }}</td><td>{% if a.church %}<a href="/console/churches/{{ a.church.code }}/">{{ a.church_code }}</a>{% else %}{{ a.church_code }}{% endif %}</td><td class="u-xs">{{ a.detail|truncatechars:200 }}</td><td class="u-xs">{{ a.ip|default:"" }}</td></tr>{% empty %}<tr><td colspan="6" class="muted">Nothing.</td></tr>{% endfor %}</tbody></table></div>
+<header class="page-head"><div><h1>Audit log</h1><p class="sub">What staff did in the console, newest first. The last 300 are shown.</p></div></header>
+<form method="get" class="inline u-mb"><input type="search" name="q" value="{{ q }}" placeholder="Action, person, church or text" aria-label="Search the log"><button class="btn btn-ghost">Search</button>{% if q %}<a href="/console/audit/">Clear</a>{% endif %}</form>
+<div class="card flush scroll">{% if rows %}<table class="ledger blocks">
+<thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Church</th><th scope="col">Detail</th><th scope="col">From</th></tr></thead>
+<tbody>{% for a in rows %}<tr><td data-l="When" class="u-nowrap">{{ a.at|date:"j M Y H:i:s" }}</td><td data-l="Who">{{ a.who }}</td><td class="lead">{{ a.action|action_label }}<span class="sub-line">{{ a.action }}</span></td><td data-l="Church">{% if a.church %}<a href="/console/churches/{{ a.church.code }}/">{{ a.church_code }}</a>{% else %}{{ a.church_code|default:"—" }}{% endif %}</td><td data-l="Detail">{{ a.detail|truncatechars:200|default:"—" }}</td><td data-l="From">{{ a.ip|default:"—" }}</td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">Nothing {% if q %}matches.{% else %}yet.{% endif %}</div>{% endif %}</div>
 {% endblock %}

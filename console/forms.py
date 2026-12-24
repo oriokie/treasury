@@ -8,7 +8,7 @@ from tenants.models import CODE_VALIDATOR, Church, ChurchDomain, Plan, normalise
 
 RESERVED_CODES = {"admin", "www", "mail", "billing", "console", "api", "platform",
                   "support", "help", "status", "static", "cpanel", "webmail", "ftp",
-                  "training", "test", "demo"}
+                  "training", "test", "demo", "new"}
 
 
 def check_code(code, host="", exclude_signup=None, email=""):
@@ -84,7 +84,32 @@ class NewChurchForm(forms.Form):
         if self.ps.provision_backend == self.ps.BACKEND_MANUAL and not data.get("db_name"):
             self.add_error("db_name", "Create the database in cPanel and give its name, "
                                       "or let cPanel create it (Settings).")
+        if self.ps.provision_backend != self.ps.BACKEND_MANUAL:
+            data["db_name"] = data["db_user"] = data["db_password"] = ""
         return data
+
+    #: the wizard's steps and the fields on each
+    STEPS = {"church": ("church_name", "code", "host", "field_name"),
+             "licence": ("licence", "plan"),
+             "treasurer": ("treasurer_name", "treasurer_email", "treasurer_phone"),
+             "database": ("db_name", "db_user", "db_password")}
+
+    def check_database(self):
+        """Open the database given by hand and make sure it is empty. Kept out
+        of clean(), so checking an earlier step doesn't connect to it."""
+        from console.onboarding import check_database
+        from console.provision import ProvisionError
+        d = self.cleaned_data
+        if self.ps.provision_backend != self.ps.BACKEND_MANUAL or not d.get("db_name"):
+            return
+        try:
+            check_database(self.ps, d["db_name"], d.get("db_user"), d.get("db_password"))
+        except ProvisionError as exc:
+            self.add_error("db_name", str(exc))
+
+    def first_step_with_errors(self):
+        return next((step for step, fields in self.STEPS.items()
+                     if any(f in self.errors for f in fields)), "church")
 
     def make_job(self, by):
         from console.models import ProvisionJob

@@ -1,39 +1,48 @@
 {% extends "console/base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<h1>Platform settings</h1>
-{% if not staff.is_owner %}<p class="muted">Only an owner can change these.</p>{% endif %}
+<header class="page-head"><div><h1>Platform settings</h1><p class="sub">{% if staff.is_owner %}Addresses, new church databases, signup and the terms.{% else %}Only an owner can change these.{% endif %}</p></div></header>
 <form method="post">{% csrf_token %}
-<div class="grid2">
-<div class="card"><h2>Addresses</h2>
-  <div class="field"><label>Product domain (churches get code.domain)</label><input type="text" name="product_domain" value="{{ ps.product_domain }}" placeholder="oriokie.com"></div>
-  <div class="field"><label>This console's address</label><input type="text" name="console_url" value="{{ ps.console_url }}" placeholder="https://admin.oriokie.com"></div>
-  <div class="field"><label>Alert email (signups, health)</label><input type="text" name="alert_email" value="{{ ps.alert_email }}"></div>
-  <div class="field"><label>Support session length, hours</label><input type="number" name="support_hours" value="{{ ps.support_hours }}" min="1" max="24"></div>
+<div class="flow">
+<section class="card"><div class="card-head"><h2>Addresses</h2></div><div class="fields one">
+  <label class="cf"><span>Product domain</span><input type="text" name="product_domain" value="{{ ps.product_domain }}" placeholder="oriokie.com"><span class="hint">Churches get code.domain.</span></label>
+  <label class="cf"><span>This console's address</span><input type="text" name="console_url" value="{{ ps.console_url }}" placeholder="https://admin.oriokie.com"></label>
+  <label class="cf"><span>Alert email (signups, health, support cases)</span><input type="text" name="alert_email" value="{{ ps.alert_email }}"></label>
+  <label class="cf"><span>Support session length, hours</span><input type="number" name="support_hours" value="{{ ps.support_hours }}" min="1" max="24"></label>
+  <label class="cf"><span>Support case is late after, hours</span><input type="number" name="case_hours_normal" value="{{ ps.case_hours_normal }}" min="1" max="720"></label>
+  <label class="cf"><span>Urgent case is late after, hours</span><input type="number" name="case_hours_urgent" value="{{ ps.case_hours_urgent }}" min="1" max="720"></label>
+</div></section>
+<section class="card"><div class="card-head"><h2>New church databases</h2></div><details class="more"><summary>Keep every church on this server</summary><p class="muted">Run this once in the Treasury folder on the server, as root. Treasury then creates each church's database, subdomain and web server settings by itself, with no cPanel or Cloudflare token.</p>{% include "console/_copy.html" with text=same_server %}</details><div class="fields one">
+  <label class="cf"><span>Created by</span><select name="provision_backend">{% for k, l in ps.BACKENDS %}<option value="{{ k }}" {% if ps.provision_backend == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="cf"><span>cPanel host</span><input type="text" name="cpanel_host" value="{{ ps.cpanel_host }}"></label>
+  <label class="cf"><span>cPanel user</span><input type="text" name="cpanel_user" value="{{ ps.cpanel_user }}"></label>
+  <label class="cf"><span>cPanel API token</span><input type="password" name="cpanel_token" autocomplete="new-password">{% if ps.cpanel_token %}<span class="hint">Set. Leave blank to keep it.</span>{% endif %}</label>
+  <label class="cf"><span>Database prefix</span><input type="text" name="db_prefix" value="{{ ps.db_prefix }}" placeholder="tutoress_"></label>
+  <label class="cf"><span>Database host</span><input type="text" name="db_host" value="{{ ps.db_host }}"></label>
+  <label class="ck"><input type="checkbox" name="create_subdomain" value="1" {% if ps.create_subdomain %}checked{% endif %}><span>Also create the subdomain in cPanel</span></label>
+  <label class="cf"><span>Subdomain folder</span><input type="text" name="subdomain_root" value="{{ ps.subdomain_root }}"></label>
+  <label class="cf"><span>SQLite folder (testing only)</span><input type="text" name="sqlite_dir" value="{{ ps.sqlite_dir }}"></label>
+</div></section>
+<section class="card"><div class="card-head"><h2>New church addresses</h2></div><p class="muted">With these, a new church's address opens without anyone touching Cloudflare or the server.</p><div class="fields one">
+  <label class="cf"><span>Server IP address</span><input type="text" name="server_ip" value="{{ ps.server_ip }}" placeholder="203.0.113.10"></label>
+  <label class="cf"><span>Cloudflare API token</span><input type="password" name="cloudflare_token" autocomplete="new-password"><span class="hint">{% if ps.cloudflare_token %}Set. Leave blank to keep it.{% else %}In Cloudflare: My Profile, API Tokens, "Edit zone DNS", for your domain only.{% endif %}</span></label>
+  <label class="ck"><input type="checkbox" name="cloudflare_proxied" value="1" {% if ps.cloudflare_proxied %}checked{% endif %}><span>Send visitors through Cloudflare (proxy on)</span></label>
+  <div class="cf"><span>Server helper</span><div><span class="pill pill-{{ helper|yesno:'green,grey' }}">{{ helper|yesno:"Running,Not running" }}</span></div><span class="hint">Sets up the web server for each new church. Install it once, as root: see docs/CONSOLE.md, "The server helper".</span></div>
+</div></section>
+<section class="card"><div class="card-head"><h2>Signup</h2></div><div class="fields one">
+  <label class="ck"><input type="checkbox" name="signup_open" value="1" {% if ps.signup_open %}checked{% endif %}><span>The signup page is open</span></label>
+  <label class="ck"><input type="checkbox" name="auto_approve" value="1" {% if ps.auto_approve %}checked{% endif %}><span>Set churches up as soon as their email is confirmed</span></label>
+  <fieldset class="cf"><legend>Plans offered</legend>{% for p in plans %}<label class="ck"><input type="checkbox" name="signup_plans" value="{{ p.code }}" {% if p.code in ps.signup_plan_codes %}checked{% endif %}><span>{{ p.name }}</span></label>{% endfor %}<span class="hint">None ticked: all of them.</span></fieldset>
+</div></section>
+<section class="card"><div class="card-head"><h2>Terms</h2></div><div class="fields one">
+  <label class="cf"><span>Version (recorded with each signup)</span><input type="text" name="terms_version" value="{{ ps.terms_version }}"></label>
+  <label class="cf"><span>Terms of service</span><textarea name="terms_text" rows="6">{{ ps.terms_text }}</textarea></label>
+  <label class="cf"><span>Privacy policy</span><textarea name="privacy_text" rows="6">{{ ps.privacy_text }}</textarea></label>
+  <label class="cf"><span>Data processing agreement</span><textarea name="dpa_text" rows="6">{{ ps.dpa_text }}</textarea></label>
+</div></section>
 </div>
-<div class="card"><h2>New church databases</h2>
-  <div class="field"><label>Created by</label><select name="provision_backend">{% for k, l in ps.BACKENDS %}<option value="{{ k }}" {% if ps.provision_backend == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="field"><label>cPanel host</label><input type="text" name="cpanel_host" value="{{ ps.cpanel_host }}"></div>
-  <div class="field"><label>cPanel user</label><input type="text" name="cpanel_user" value="{{ ps.cpanel_user }}"></div>
-  <div class="field"><label>cPanel API token {% if ps.cpanel_token %}(set; blank keeps it){% endif %}</label><input type="password" name="cpanel_token" autocomplete="off"></div>
-  <div class="field"><label>Database prefix</label><input type="text" name="db_prefix" value="{{ ps.db_prefix }}" placeholder="tutoress_"></div>
-  <div class="field"><label>Database host</label><input type="text" name="db_host" value="{{ ps.db_host }}"></div>
-  <div class="field"><label><input type="checkbox" name="create_subdomain" value="1" {% if ps.create_subdomain %}checked{% endif %}> Also create the subdomain in cPanel</label></div>
-  <div class="field"><label>Subdomain folder</label><input type="text" name="subdomain_root" value="{{ ps.subdomain_root }}"></div>
-  <div class="field"><label>SQLite folder (testing only)</label><input type="text" name="sqlite_dir" value="{{ ps.sqlite_dir }}"></div>
-</div>
-<div class="card"><h2>Signup</h2>
-  <div class="field"><label><input type="checkbox" name="signup_open" value="1" {% if ps.signup_open %}checked{% endif %}> The signup page is open</label></div>
-  <div class="field"><label><input type="checkbox" name="auto_approve" value="1" {% if ps.auto_approve %}checked{% endif %}> Set churches up as soon as their email is confirmed</label></div>
-  <div class="field"><label>Plans offered (none ticked: all)</label>{% for p in plans %}<label style="font-weight:400"><input type="checkbox" name="signup_plans" value="{{ p.code }}" {% if p.code in ps.signup_plan_codes %}checked{% endif %}> {{ p.name }}</label>{% endfor %}</div>
-</div>
-<div class="card"><h2>Terms</h2>
-  <div class="field"><label>Version (recorded with each signup)</label><input type="text" name="terms_version" value="{{ ps.terms_version }}"></div>
-  <div class="field"><label>Terms of service</label><textarea name="terms_text" rows="6">{{ ps.terms_text }}</textarea></div>
-  <div class="field"><label>Privacy policy</label><textarea name="privacy_text" rows="6">{{ ps.privacy_text }}</textarea></div>
-  <div class="field"><label>Data processing agreement</label><textarea name="dpa_text" rows="6">{{ ps.dpa_text }}</textarea></div>
-</div>
-</div>
-{% if staff.is_owner %}<p><button class="btn btn-brass">Save</button></p>{% endif %}
+{% if staff.is_owner %}<div class="save-bar"><button class="btn">Save</button><span>Saves everything on this page.</span></div>{% endif %}
 </form>
+{% if staff.is_owner %}<section class="card u-mt-sm" id="connections"><div class="card-head"><h2>Test the connections</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="test"><button class="btn btn-ghost btn-sm">Test now</button></form></div>
+{% if tests %}<ul class="rows">{% for title, ok, words in tests %}<li><span class="grow"><b>{{ title }}</b><span class="sub-line">{{ words }}</span></span><span class="pill pill-{{ ok|yesno:'green,amber' }}">{{ ok|yesno:"Works,Not ready" }}</span></li>{% endfor %}</ul>{% else %}<p class="muted u-mb-0">Tries cPanel and Cloudflare with what is saved. Nothing is changed.</p>{% endif %}</section>{% endif %}
 {% endblock %}

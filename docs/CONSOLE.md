@@ -38,34 +38,109 @@ only shows for churches on a limited licence.
 7. Fill in **Billing, Settings and prices**, and **Plans**. These were the
    `billing settings` and `licence plan` commands in phase 5. Both still work.
 
+## Every church on this server (the simple way)
+
+When the churches live on the same server as the console, under one domain,
+prepare it once and each new church needs only the wizard. No cPanel or
+Cloudflare token is needed.
+
+1. In the folder of this copy of Treasury, as root:
+
+       sudo bash deploy/setup_same_server.sh oriokie.com tutoress 8000
+
+   The port is `GUNICORN_BIND` in this copy's `.env`. The command:
+   - lets this copy's database user create databases named
+     `tutoress_ch8000_...`. Existing databases, and other copies of Treasury,
+     stay out of its reach
+   - sets the console to create each church's database here
+   - adds `.oriokie.com` to `DJANGO_ALLOWED_HOSTS`, keeping the old `.env`
+   - installs the server helper (below)
+
+   It stops without changing anything if this copy runs a single church, or
+   listens on another port.
+2. Restart this copy of the app if the command says so.
+3. In Cloudflare, add one record: type `A`, name `*`, the server's address,
+   proxy on. It covers every new church. Addresses that have a record of their
+   own, such as `kws`, keep it.
+
+The churches' databases share this copy's database user, as Alpha's and
+Beta's do. For a user of its own for each church, use cPanel's API below.
+
+If MySQL's users are ever restored or rebuilt from cPanel, run the command
+again. **Test now** in Settings shows whether the right is still there.
+
 ## Creating new church databases
 
-Settings, "New church databases", has three choices:
+Settings, "New church databases", has four choices:
 
 | Choice | What happens | What you need |
 |---|---|---|
+| On this server | Treasury creates the database next to its own | The command above, once |
 | I create each database myself | You create the database and its user in cPanel, then type them on the New church form | Nothing more |
 | cPanel creates the database | The console calls cPanel's API: a database and its own user for each church, with rights on that database only | A cPanel API token (cPanel, Security, Manage API Tokens), the cPanel user and the database prefix (for example `tutoress_`) |
 | SQLite file | For testing only | |
 
-With cPanel, tick "Also create the subdomain in cPanel" to have the console
-add `code.oriokie.com` as well. The Apache proxy include still needs root.
-After each new church, run:
+A database you made yourself is opened and checked first. One that has
+anything in it, or that belongs to another church, is refused.
 
-    sudo bash deploy/add_church_site.sh <code> oriokie.com
+## New church addresses
 
-The church's set-up page shows the exact line. AutoSSL adds the certificate
-within the hour.
+Each church also needs a DNS record, a subdomain, and its web server settings.
+Set these up once and every new church's address opens by itself:
+
+| Part | Set up once | Without it |
+|---|---|---|
+| The app accepts the address | `.oriokie.com` (with the dot) in `DJANGO_ALLOWED_HOSTS` in `.env`, then restart | Each new address must be added to `.env` |
+| DNS record | Settings, "New church addresses": the server's IP address and a Cloudflare API token ("Edit zone DNS", for your domain only) | The set-up page shows the record to add |
+| Subdomain, Apache, certificate | The server helper, below | The set-up page shows the one command to run as root |
+
+**Test the connections**, at the foot of Settings, tries cPanel and Cloudflare
+without changing anything. An existing DNS record is never changed.
+
+### The server helper
+
+Apache's settings need root, and the app must never have it. So the console
+leaves a request (just the address) in the `site_queue` folder, and a small
+script, owned by root, picks it up within a minute. Install it once for each
+copy of the app, giving that copy's port:
+
+    sudo bash deploy/install_site_helper.sh oriokie.com tutoress 8000
+
+It copies the scripts to `/usr/local/lib/treasury-site-helper/`, so the app's
+user can't change what root runs. After a release that changes
+`deploy/site_helper.sh` or `deploy/add_church_site.sh`, run it again.
+
+It only adds addresses directly under the domain it was installed for. It
+refuses an address that already goes to another port (such as the live site,
+asked for from a test copy) or that has a website of its own. Apache's
+settings are tested before a graceful reload, so other sites aren't
+interrupted.
+
+To remove it: `sudo rm /etc/cron.d/treasury-site-helper-<port>`.
 
 ## New churches
 
-**Churches, New church** (or approving a signup) does it all:
+**Churches, New church** is a wizard: the church and its address, the licence,
+the first treasurer, the database (only when you create it yourself), and a
+review that says which parts are automatic and which need you. Each step is
+checked before the next one opens.
+
+It (or approving a signup) then does it all:
 - creates the database
 - builds the tables
 - adds the starter data: roles, the standard SDA funds with Combined Offering and Thanksgiving split 50/50, the reference rules that sort M-Pesa and bank narrations, and the chart of accounts
 - creates the first treasurer with no password
 - starts the licence (a trial of the plan, or every module with no end date)
-- emails the treasurer a link to choose their password
+- adds the DNS record and the web server settings, or shows you what to do
+- checks that the address opens with its certificate and reaches this church
+- takes a first backup (the nightly backup includes the church from then on)
+- emails the treasurer a link to choose their password, once the address opens
+
+The church's set-up page follows each of these, and the Overview lists a
+church until its address opens. `run_jobs` carries on when nobody has the page
+open. If email isn't set up, an owner can show the treasurer's link and send
+it another way. That is written to the audit log, and stops working once the
+treasurer has signed in.
 
 **Speed:** building the tables from scratch takes about three minutes. The
 first church saves its freshly built, still empty database as a ready-built
@@ -122,9 +197,43 @@ Settings, "Terms". They are shown at `/terms/`, `/privacy/` and `/dpa/`.
 **They are empty until you add them.** Have a lawyer write them, together
 with your registration as a data processor with the ODPC.
 
+## Finding your way
+
+- **Overview** opens with the money received in 12 months, each month beside
+  the same month a year earlier, and with what needs you: failed updates,
+  stopped scheduled jobs, set-ups that failed, signups to approve, payments to
+  match, overdue invoices, licences past their end date and draft invoices.
+  Each line opens the page where you deal with it. Below them:
+  - four figures: what the paid licences bring in over a year, and the
+    members, gifts and office users across all churches
+  - **When licences end**: the churches on a line from 45 days ago to 90 days
+    ahead. On a phone it is a list
+  - the churches by licence state, how much of what was invoiced is paid, and
+    how churches pay
+  - the busiest churches this month, and any where nobody has signed in for 14
+    days
+  - the latest activity (sign-ins are only in the Audit log)
+
+  The lights at the top are the scheduled jobs, the daily billing run, the
+  church databases and the updates. They open **Health**. The members, gifts
+  and users are counted once a day; the Overview never reads a church's books.
+- The menu shows a number beside **Signups**, **Billing** and **Releases** when
+  something waits there.
+- **Find a church**, at the top of every page, searches names, codes and
+  addresses.
+- **Churches** can be filtered by licence state. **Show archived too** adds
+  the archived ones.
+
+The styles are in `static/css/console.css` (its colours, type and corners are
+the variables at the top) and the small script in `static/js/console.js`. The
+Overview's figures come from `console/overview.py`, and the shapes of its
+pictures from `console/infographics.py`. The styles are static files, so
+`collectstatic` must run after an update (`deploy/release.sh` does it).
+
 ## A church's page
 
-The page has:
+The page has a tab for each part. A link can open one, for example
+`/console/churches/kws/#billing`:
 - **Usage**: office users against the limit, members, gifts this month, storage, last sign-in, and updates waiting. These are measured daily, or with **Refresh**.
 - **Licence**: change the plan, add or remove modules (a removal can wait for the renewal; an addition can be invoiced for the rest of the term), limits and price, extend, renew without an invoice, start a trial, and (owners) every module with no end date. Every change needs a reason and goes into the licence history.
 - **Billing**:
@@ -132,7 +241,8 @@ The page has:
   - raise the renewal invoice now
   - pause or resume reminders
   - invoice pages for recording payments, credit notes and voids
-- **Support login** (below).
+- **Users**: the church's office users, and who is locked out (below).
+- **Support**: its cases and the support login (below).
 - **Training copy**: create (filled from the church and scrambled), reset, and (owners) delete.
 - **Set-up and closing**:
   - resend the setup email
@@ -145,6 +255,47 @@ The page has:
 **Delete the data** is for a church that asked to leave, after it has
 downloaded its data. It deletes the database. Invoices and history stay in
 the control database.
+
+## Users: helping someone sign in
+
+**Users** finds a person in any church by name, username, or full email or
+phone number, or lists everyone locked out now. Their page can:
+- email them a link to choose a new password (works once, for 3 days)
+- turn off two-factor sign-in (a lost phone)
+- clear the 15-minute wait after five wrong passwords
+- sign them out everywhere
+
+This doesn't need the treasurer's permission, because the person locked out is
+often the treasurer. Instead:
+- Staff never see or set a password, and can't change the address the link goes to. Addresses and phone numbers are shown masked.
+- Each reset needs a reason. It is in the audit log here, in the church's own user log and under its Support access page, and the church's treasurers are emailed.
+- A user the church suspended or deactivated can only be brought back by the church.
+
+Someone with no email address on their account can't be sent a link. Another
+treasurer can set a password under Users & roles. If they are the only
+treasurer, check who they are, then set one on the server:
+
+    manage.py church <code> changepassword <username>
+
+## Support cases
+
+Every church has **Help & support** in its menu (not member portal logins, and
+not training copies). An office user writes what they need, can mark it urgent
+and attach up to 3 files (2 MB each). It stays open when the church is
+read-only or its licence has ended. A treasurer sees all of the church's
+cases; others see their own.
+
+In the console, **Support cases** starts with those needing a reply: urgent
+first, then the longest waiting. A case is late after 24 hours, or 4 if urgent
+(both under Settings). On a case you can reply, add an internal note the
+church never sees, pass it to someone, reset the person's sign-in, or open the
+church view only. Resets and visits are recorded in the conversation. **Log a
+call** is for a church that phoned.
+
+Emails: a new case goes to the alert address (or the owners if there is none),
+a church's reply goes to whoever has the case, and your reply goes to whoever
+asked. Replying to the email itself doesn't reach the case. Deleting a
+church's data deletes its cases.
 
 ## Support login
 
@@ -209,6 +360,38 @@ refreshes the figures and health once a day. Keep the phase 5 line:
 
     0 7 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py billing daily
 
+And, from 3.64.3, the monthly test restore (03:30 on the 1st):
+
+    30 3 1 * *  cd /home/oriokie/apps/treasury && .venv/bin/python manage.py platform restore-test --alert
+
+## The monthly test restore
+
+`platform restore-test` picks one live church at random (or `--church kws`),
+loads its newest nightly backup into a scratch database, and checks the copy:
+the backup is at most 3 days old and opens with this server's key; it loads
+and has the app's tables; the restored trial balance balances; and the trial
+balance, fund balances and last reconciliation at the end of last month match
+the live church. A difference there, or a table that is empty in the copy but
+not live, is a warning rather than a failure, since an entry backdated after
+the backup explains it too. The scratch database is emptied afterwards. The
+result shows on the Health page, which goes red if the test failed, has never
+run or is more than 35 days old; `--alert` also emails the alert address on
+failure.
+
+With MySQL, create the scratch database once in cPanel (for example
+`tutoress_restoretest`), give the app's database user all privileges on it,
+and add it to `.env`:
+
+    RESTORE_TEST_DB_NAME=tutoress_restoretest
+    # only if it has a user of its own:
+    RESTORE_TEST_DB_USER=...
+    RESTORE_TEST_DB_PASSWORD=...
+
+It must be empty the first time. A database that has tables but was not used
+for test restores before is refused, and so is any church's database or the
+control database, so a real database is never emptied by mistake. With SQLite
+a temporary file is used.
+
 ## Commands
 
     manage.py platform staff-add <username> --name ... --email ... [--owner]
@@ -217,11 +400,10 @@ refreshes the figures and health once a day. Keep the phase 5 line:
     manage.py platform usage
     manage.py platform health [--alert]
     manage.py platform provision-pending
+    manage.py platform restore-test [--church kws] [--alert]
     manage.py platform build-template --db-name ... --db-user ... --db-password ...
 
 ## Not done yet
 
-- A monthly automatic test restore of one church into a scratch database.
-  `books_check` covers the trial balance by hand.
 - Card payments and KRA eTIMS (phase 5 notes).
 - The terms, privacy policy and data processing agreement texts: yours to write.

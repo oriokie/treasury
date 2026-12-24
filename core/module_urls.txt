@@ -596,6 +596,10 @@ statement_purge core
 statement_upload core
 stk_giver_update core
 support_access core
+support_case core
+support_case_file core
+support_case_new core
+support_cases core
 support_enter core
 support_exit core
 table_state core

@@ -201,6 +201,18 @@ def health():
         else:
             late = now - stamp > limit
             add(label, not late, f"Last ran {timezone.localtime(stamp):%-d %b %H:%M}.")
+    from console.restore_test import STALE_DAYS
+    if ps.last_restore_test is None:
+        add("Monthly test restore", False,
+            "Has never run. Add the monthly cron line for platform restore-test.")
+    else:
+        when = f"{timezone.localtime(ps.last_restore_test):%-d %b %Y}"
+        if not ps.last_restore_test_ok:
+            add("Monthly test restore", False, f"Failed on {when}: {ps.last_restore_test_detail}")
+        elif now - ps.last_restore_test > dt.timedelta(days=STALE_DAYS):
+            add("Monthly test restore", False, f"Last ran {when}. Check the cron line.")
+        else:
+            add("Monthly test restore", True, f"{when}: {ps.last_restore_test_detail}")
     for church in churches():
         problems = []
         try:
@@ -265,10 +277,11 @@ def platform_tick():
     """For run_jobs in multi-church mode, before visiting the churches: the
     heartbeat, churches waiting to be set up, and once a day the usage
     figures and health check."""
-    from console import provision
+    from console import onboarding, provision
     from console.models import PlatformSettings
     heartbeat("last_jobs_run")
     done = provision.run_pending()
+    onboarding.tick()
     ps = PlatformSettings.get()
     if ps.last_usage_run is None or timezone.now() - ps.last_usage_run > dt.timedelta(hours=24):
         measure_all()

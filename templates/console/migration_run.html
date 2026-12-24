@@ -1,7 +1,8 @@
 {% extends "console/base.html" %}
 {% block title %}Update of {{ run.church.code }}{% endblock %}
 {% block content %}
-<h1>Update of {{ run.church.code }}</h1>
-<p>{{ run.at|date:"j M Y H:i" }} · version {{ run.version }} · by {{ run.by }} · {{ run.seconds }} s · {% if run.ok %}ok, {{ run.applied }} applied{% else %}<b style="color:#a00">failed</b>{% endif %}</p>
+<p class="crumb"><a href="/console/releases/">Releases</a></p>
+<header class="page-head"><div><h1>Update of {{ run.church.name }}</h1><p class="sub">{% if run.ok %}<span class="pill pill-green">{{ run.applied }} applied</span>{% else %}<span class="pill pill-red">Failed</span>{% endif %} {{ run.at|date:"j M Y H:i" }} · version {{ run.version }} · by {{ run.by }} · {{ run.seconds }} seconds</p></div>
+<div class="head-actions"><a class="btn btn-ghost" href="/console/churches/{{ run.church.code }}/">Church page</a></div></header>
 <pre class="log">{{ run.output }}</pre>
 {% endblock %}

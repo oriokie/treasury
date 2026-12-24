@@ -41,6 +41,10 @@ class ChurchMiddleware:
             response = self.get_response(request)
         finally:
             context.deactivate()
+        if request.path == "/healthz/":
+            # lets the console tell this church from another site at its address
+            from console.onboarding import site_token
+            response["X-Treasury-Site"] = site_token(church.code)
         if getattr(response, "streaming", False):
             response.streaming_content = _in_church(church,
                                                     response.streaming_content)
@@ -102,12 +106,15 @@ class LicenceMiddleware:
         "data_export", "offsite_backups", "offsite_status", "offsite_google",
         "licence_billing", "billing_invoice_pdf", "billing_pay_now",
         "billing_credit_note_pdf", "billing_receipt_pdf", "support_enter", "support_exit",
-        "support_access", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
+        "support_access", "support_cases",
+        "support_case_new", "support_case", "support_case_file", "pwa_manifest", "pwa_sw", "pwa_offline", "set_language",
     }
     OPEN_PREFIXES = ("/static/", "/healthz/", "/accounts/forgot-password/",
                      "/accounts/2fa/")
-    #: posts that only read: report exports and downloads
+    #: posts that only read: report exports, downloads and previews (the
+    #: report designer posts the report it is building to show it)
     EXPORT_WORDS = ("export", "download", "csv", "xlsx", "pdf", "print")
+    READ_ONLY_POSTS = {"designer_preview"}
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -125,7 +132,7 @@ class LicenceMiddleware:
     def _export(self, request):
         match = getattr(request, "resolver_match", None)
         name = (match.url_name if match else "") or ""
-        return any(w in name for w in self.EXPORT_WORDS)
+        return name in self.READ_ONLY_POSTS or any(w in name for w in self.EXPORT_WORDS)
 
     HELD_MESSAGE = ("Treasury is finishing an update for this church, so it is "
                     "read-only for now: every page and report opens, but nothing "

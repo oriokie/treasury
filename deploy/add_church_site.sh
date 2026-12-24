@@ -10,6 +10,9 @@
 # Register the church afterwards: manage.py church_add (or training_add).
 set -euo pipefail
 
+# cPanel's own commands (uapi) aren't on the path of cron or sudo everywhere
+PATH="${PATH}:/usr/local/cpanel/bin"
+
 SUB="${1:?subdomain, e.g. training-kws}"
 ROOT="${2:?root domain, e.g. oriokie.com}"
 CPUSER="${3:-tutoress}"
@@ -18,6 +21,35 @@ FQDN="${SUB}.${ROOT}"
 
 [[ "$SUB" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo "Bad subdomain: $SUB" >&2; exit 2; }
 [[ "$(id -u)" == 0 ]] || { echo "Run as root (sudo)." >&2; exit 2; }
+
+[[ "$PORT" =~ ^[0-9]{2,5}$ ]] || { echo "Bad port: $PORT" >&2; exit 2; }
+USERDATA="${TREASURY_USERDATA:-/etc/apache2/conf.d/userdata}"
+
+# Never take over an address that is in use. One that already goes to another
+# port is another copy of Treasury (the live site, seen from a test copy), and
+# a subdomain with a page of its own is another website.
+CONFIGURED=0
+for kind in ssl std; do
+  d="${USERDATA}/${kind}/2_4/${CPUSER}/${FQDN}"
+  [[ -d "$d" ]] || continue
+  while read -r target; do
+    if [[ "$target" == "http://127.0.0.1:${PORT}/" ]]; then
+      CONFIGURED=1
+    else
+      echo "${FQDN} already goes to ${target}. Nothing was changed." >&2
+      exit 3
+    fi
+  done < <(cat "$d"/*.conf 2>/dev/null | awk 'tolower($1)=="proxypass" && $2=="/" {print $3}')
+done
+if [[ $CONFIGURED == 0 ]]; then
+  HOME_DIR="$(getent passwd "$CPUSER" | cut -d: -f6 || true)"
+  for f in "${HOME_DIR}/public_html/${SUB}"/index.* "${HOME_DIR}/${FQDN}"/index.*; do
+    if [[ -n "$HOME_DIR" && -e "$f" ]]; then
+      echo "${FQDN} is another website (${f}). Nothing was changed." >&2
+      exit 3
+    fi
+  done
+fi
 
 echo "== 1/5 cPanel subdomain ${FQDN} (account ${CPUSER})"
 if uapi --user="$CPUSER" DomainInfo list_domains --output=json | grep -q "\"${FQDN}\""; then
@@ -30,7 +62,7 @@ fi
 
 echo "== 2/5 Apache proxy includes"
 for kind in ssl std; do
-  d="/etc/apache2/conf.d/userdata/${kind}/2_4/${CPUSER}/${FQDN}"
+  d="${USERDATA}/${kind}/2_4/${CPUSER}/${FQDN}"
   mkdir -p "$d"
   {
     echo "ProxyPreserveHost On"
@@ -42,7 +74,17 @@ for kind in ssl std; do
 done
 /usr/local/cpanel/scripts/ensure_vhost_includes --user="$CPUSER" >/dev/null
 /usr/local/cpanel/scripts/rebuildhttpdconf >/dev/null
-systemctl restart httpd
+# A test first, then a graceful reload: the other sites on the server are not
+# interrupted, and a bad file is taken out again instead of stopping Apache.
+if ! CHECK="$(httpd -t 2>&1)"; then
+  if [[ $CONFIGURED == 0 ]]; then
+    rm -f "${USERDATA}"/{ssl,std}/2_4/"${CPUSER}/${FQDN}/treasury.conf"
+    /usr/local/cpanel/scripts/rebuildhttpdconf >/dev/null || true
+  fi
+  echo "Apache refused the new settings, so it was not reloaded: ${CHECK}" >&2
+  exit 4
+fi
+systemctl reload httpd
 
 echo "== 3/5 nginx"
 /usr/local/cpanel/scripts/ea-nginx config --all >/dev/null 2>&1 || true

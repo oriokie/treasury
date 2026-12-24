@@ -1,18 +1,21 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui treasury_extras %}
 {% block title %}Plans{% endblock %}
 {% block content %}
-<h1>Plans</h1>
-<p class="muted">A licence keeps its own copy of its plan's modules, limits and price, so editing a plan changes churches only when their plan is next changed.</p>
-{% for p in plans %}{% include "console/_plan_form.html" with p=p %}{% endfor %}
-<details class="box"><summary>New plan</summary>{% include "console/_plan_form.html" with p=None %}</details>
-<div class="card u-mt"><h2>Licence lengths</h2>
-<form method="post">{% csrf_token %}<input type="hidden" name="action" value="licence_settings">
-  <div class="field"><label>Trial days</label><input type="number" name="trial_days" value="{{ ls.trial_days }}" min="1"></div>
-  <div class="field"><label>Ending-soon notice, days before the end</label><input type="number" name="expiring_days" value="{{ ls.expiring_days }}" min="1"></div>
-  <div class="field"><label>Grace days after the end (full use)</label><input type="number" name="grace_days" value="{{ ls.grace_days }}" min="0"></div>
-  <div class="field"><label>Read-only until this many days after the end, then suspended</label><input type="number" name="readonly_until_day" value="{{ ls.readonly_until_day }}" min="0"></div>
-  <div class="field"><label>Archive after this many days</label><input type="number" name="archive_after_days" value="{{ ls.archive_after_days }}" min="0"></div>
-  <div class="field"><label>Currency</label><input type="text" name="currency" value="{{ ls.currency }}" maxlength="3"></div>
-  <div class="field"><label>Support contact (shown to churches)</label><input type="text" name="support_contact" value="{{ ls.support_contact }}"></div>
-  <button class="btn">Save</button></form></div>
+<header class="page-head"><div><h1>Plans</h1><p class="sub">A licence keeps its own copy of its plan's modules, limits and price, so editing a plan changes a church only when its plan is next changed.</p></div></header>
+<div class="stack-y">
+<div class="card flush">
+{% for p in plans %}<details class="act"><summary><span class="grow">{{ p.name }}{% if not p.active %} <span class="pill pill-grey">Not offered</span>{% endif %}<span class="sub-line">{{ p.modules|length }} of {{ modules|length }} modules · {% if p.staff_user_limit is None %}no user limit{% else %}{{ p.staff_user_limit }} office users{% endif %}</span></span><span class="price">{{ p.currency }} {{ p.annual_price|money_plain:0 }} a year<span class="sub-line">{{ p.monthly_price|money_plain:0 }} a month</span></span>{% icon "right" %}</summary><div class="in">{% include "console/_plan_form.html" with p=p %}</div></details>{% endfor %}
+<details class="act"><summary><span class="grow">New plan</span>{% icon "plus" %}</summary><div class="in">{% include "console/_plan_form.html" with p=None %}</div></details>
+</div>
+<section class="card"><div class="card-head"><h2>Licence lengths</h2></div>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="licence_settings"><div class="fields">
+  <label class="cf"><span>Trial, days</span><input type="number" name="trial_days" value="{{ ls.trial_days }}" min="1"></label>
+  <label class="cf"><span>Ending-soon notice</span><input type="number" name="expiring_days" value="{{ ls.expiring_days }}" min="1"><span class="hint">Days before the end.</span></label>
+  <label class="cf"><span>Grace, days after the end</span><input type="number" name="grace_days" value="{{ ls.grace_days }}" min="0"><span class="hint">Everything still works.</span></label>
+  <label class="cf"><span>Read-only until day</span><input type="number" name="readonly_until_day" value="{{ ls.readonly_until_day }}" min="0"><span class="hint">Days after the end. Then it is suspended.</span></label>
+  <label class="cf"><span>Archive after, days suspended</span><input type="number" name="archive_after_days" value="{{ ls.archive_after_days }}" min="0"></label>
+  <label class="cf"><span>Currency</span><input type="text" name="currency" value="{{ ls.currency }}" maxlength="3"></label>
+  <label class="cf span"><span>Support contact</span><input type="text" name="support_contact" value="{{ ls.support_contact }}"><span class="hint">Shown to churches.</span></label></div>
+  <div class="submit"><button class="btn">Save</button></div></form></section>
+</div>
 {% endblock %}

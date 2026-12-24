@@ -1,0 +1,10 @@
+{% load console_ui %}<table class="ledger blocks">
+<thead><tr><th scope="col">User</th>{% if with_church %}<th scope="col">Church</th>{% endif %}<th scope="col">Role</th><th scope="col">Sign-in</th><th scope="col">Two-factor</th><th scope="col">Last sign-in</th></tr></thead>
+<tbody>{% for u in people %}{% firstof u.church.code code as c %}<tr>
+  <td class="lead"><div class="who-cell"><span class="mono-badge" aria-hidden="true">{{ u.name|initials }}</span><div><a href="/console/churches/{{ c }}/users/{{ u.pk }}/"><b>{{ u.name }}</b></a><span class="sub-line">{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</span></div></div></td>
+  {% if with_church %}<td data-l="Church"><a href="/console/churches/{{ c }}/">{{ u.church.name }}</a></td>{% endif %}
+  <td data-l="Role">{{ u.roles|join:", "|default:"No role" }}</td>
+  <td data-l="Sign-in"><span class="pill pill-{{ u.tone }}">{{ u.state_label }}</span>{% if u.locked_until %}<span class="sub-line">until {{ u.locked_until|date:"H:i" }}</span>{% endif %}</td>
+  <td data-l="Two-factor">{{ u.two_factor|default:"Off" }}</td>
+  <td data-l="Last sign-in" class="u-nowrap">{{ u.last_login|date:"j M Y"|default:"Never" }}</td>
+</tr>{% endfor %}</tbody></table>

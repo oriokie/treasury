@@ -6,6 +6,7 @@
     manage.py platform usage                          # refresh every church's figures
     manage.py platform health [--alert]
     manage.py platform provision-pending              # churches waiting to be set up
+    manage.py platform restore-test [--church kws] [--alert]   # monthly, from cron
 """
 import getpass
 
@@ -34,6 +35,17 @@ class Command(BaseCommand):
         p = sub.add_parser("health")
         p.add_argument("--alert", action="store_true")
         sub.add_parser("provision-pending")
+        p = sub.add_parser("same-server", help="Used by deploy/setup_same_server.sh: every "
+                           "church on this server, under one domain.")
+        p.add_argument("--domain", required=True)
+        p.add_argument("--db-prefix", required=True)
+        p.add_argument("--cpanel-user", default="")
+        p.add_argument("--server-ip", default="")
+        p = sub.add_parser("restore-test", help="Load one church's newest backup into "
+                           "the scratch database and check it against the live books.")
+        p.add_argument("--church", default="", help="A church's code (default: one at random).")
+        p.add_argument("--alert", action="store_true",
+                       help="Email the alert address if the test fails.")
         p = sub.add_parser("build-template", help="Build the ready-built empty church "
                            "database from an empty database you created, so the first "
                            "new church is set up in seconds too.")
@@ -101,6 +113,22 @@ class Command(BaseCommand):
         for c in checks:
             self.stdout.write(f"{'ok ' if c['ok'] else 'BAD'} {c['name']}: {c['detail']}")
 
+    def do_restore_test(self, o):
+        from console import restore_test
+        try:
+            church = restore_test.pick_church(o["church"] or None)
+        except restore_test.RestoreTestError as exc:
+            raise CommandError(str(exc)) from exc
+        self.stdout.write(f"Test-restoring {church.code}'s newest backup...")
+        result = restore_test.run(church)
+        restore_test.record(result)
+        if o["alert"] and not result.ok:
+            from console import ops
+            ops.alert_if_unhealthy(force=True)
+        self.stdout.write(result.summary())
+        if not result.ok:
+            raise CommandError("The test restore failed.")
+
     def do_build_template(self, o):
         from django.core.management import call_command
         from console import schema_template
@@ -122,6 +150,28 @@ class Command(BaseCommand):
                 raise CommandError("Could not save it.")
         self.stdout.write(f"Saved in {schema_template.folder()}. You can delete the "
                           f"scratch database now.")
+
+    def do_same_server(self, o):
+        from console import onboarding, provision
+        from console.auth import audit
+        from console.models import PlatformSettings
+        ps = PlatformSettings.get()
+        domain = o["domain"].strip().lower()
+        if ps.product_domain and ps.product_domain.lower() != domain:
+            raise CommandError(f"The console's Settings say churches are under "
+                               f"{ps.product_domain}, not {domain}. Change it there first.")
+        ps.product_domain, ps.db_prefix = domain, o["db_prefix"]
+        ps.provision_backend = ps.BACKEND_SERVER
+        ps.cpanel_user = o["cpanel_user"] or ps.cpanel_user
+        try:
+            ps.server_ip = onboarding.clean_ip(o["server_ip"]) or ps.server_ip
+            name = provision.create_server_database(ps, "connection_test")
+            provision.drop_server_database(ps, name)
+        except (ValueError, provision.ProvisionError) as exc:
+            raise CommandError(str(exc)) from exc
+        ps.save(using="control")
+        audit("command line", "platform.settings", None, "Churches on this server.")
+        self.stdout.write(f"Treasury can create church databases ({ps.db_prefix}…).")
 
     def do_provision_pending(self, o):
         from console import provision

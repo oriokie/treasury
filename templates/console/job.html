@@ -1,22 +1,36 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}Setting up {{ job.church_name }}{% endblock %}
 {% block content %}
-<h1>Setting up {{ job.church_name }}</h1>
-<p>Address: <b>{{ job.host }}</b> · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p>
-<p>Status: <b id="jobStatus">{{ job.get_status_display }}</b>{% if job.seconds %} in {{ job.seconds }} seconds{% endif %}
-{% if job.church %} · <a href="/console/churches/{{ job.church.code }}/">Church page</a>{% endif %}</p>
-{% if job.error %}<div class="console-flash error">{{ job.error }}</div>
-<form method="post">{% csrf_token %}<button class="btn" type="submit">Try again</button></form>{% endif %}
-<pre class="log" id="jobLog">{{ job.log|default:"Waiting to start…" }}</pre>
-{% if job.status == "done" %}<div class="card u-mt"><h2>Still to do on the server</h2>
+<p class="crumb"><a href="/console/churches/">Churches</a></p>
+<div id="setup" data-signature="{{ signature }}"{% if live %} data-live{% endif %}>
+<header class="page-head"><div><h1>{% if is_open %}{{ job.church_name }} is open{% else %}Setting up {{ job.church_name }}{% endif %}</h1><p class="sub"><a href="https://{{ job.host }}/" target="_blank" rel="noopener">{{ job.host }}</a> · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p></div>
+{% if job.church %}<div class="head-actions"><a class="btn" href="/console/churches/{{ job.church.code }}/">Church page</a></div>{% endif %}</header>
+<div class="stack-y">
+{% if job.error %}<div class="flash error"><div>{{ job.error }}<form method="post" class="u-mt-sm">{% csrf_token %}<button class="btn btn-sm" type="submit">Try again</button></form></div></div>{% endif %}
+{% if link %}<div class="flash success"><div><b>Sign-in link for {{ link.username }}</b><br>Send it to {{ job.treasurer_name }} only: whoever opens it first chooses the password. It works once, for 3 days.{% include "console/_copy.html" with text=link.url %}</div></div>{% endif %}
+<section class="card flush"><div class="card-head"><h2>Progress</h2>{% if steps %}<span class="muted u-small">{{ done_count }} of {{ steps|length }} steps done</span>{% endif %}</div>
+<ol class="track">
+  <li class="st-{{ job.status }}"><span class="mk" aria-hidden="true">{% if job.status == "done" %}{% icon "check" %}{% elif job.status == "failed" %}{% icon "alert" %}{% else %}{% icon "clock" %}{% endif %}</span>
+    <div class="grow"><b>Database, tables and starter funds</b>{% if job.status == "pending" or job.status == "running" %}<p class="muted">The first church takes about five minutes, later ones a few seconds. You can leave this page: it carries on.</p>{% endif %}<details{% if job.status != "done" %} open{% endif %}><summary>Log</summary><pre class="log" id="jobLog" aria-live="polite">{{ job.log|default:"Waiting to start…" }}</pre></details></div>
+    <span class="pill pill-{{ job.status|tone }}" id="jobStatus">{{ job.get_status_display }}{% if job.seconds %} in {{ job.seconds }} seconds{% endif %}</span></li>
+  {% for s in steps %}<li class="st-{{ s.state }}"><span class="mk" aria-hidden="true">{% if s.state == "done" %}{% icon "check" %}{% elif s.state == "failed" or s.state == "todo" %}{% icon "alert" %}{% else %}{% icon "clock" %}{% endif %}</span>
+    <div class="grow"><b>{{ s.get_key_display }}</b>
+    {% if s.note %}<p class="{% if s.state == 'failed' %}bad{% else %}muted{% endif %}">{{ s.note }}</p>{% endif %}
+    {% if s.key == "dns" and s.state != "done" %}{% if s.state == "todo" %}<p>In Cloudflare, open the domain, then <b>DNS, Records</b>, and add:</p>
+      <dl class="record"><div><dt>Type</dt><dd>A</dd></div><div><dt>Name</dt><dd>{{ sub }}</dd></div><div><dt>IPv4 address</dt><dd>{{ ps.server_ip|default:"your server's address" }}</dd></div><div><dt>Proxy</dt><dd>{{ ps.cloudflare_proxied|yesno:"On,Off" }}</dd></div></dl><p class="muted">Or name it <b>*</b> instead of {{ sub }}, once: it then covers every new church too. Addresses with a record of their own keep it.</p>{% endif %}
+    {% elif s.key == "web" and s.state != "done" and s.state != "waiting" %}<p>On the server, in the Treasury folder, run this as root. It adds the subdomain and the certificate, and reloads the web server without stopping other sites:</p>
+      {% if port %}{% with "sudo bash deploy/add_church_site.sh "|add:sub|add:" "|add:root|add:" "|add:cpanel_user|add:" "|add:port as cmd %}{% include "console/_copy.html" with text=cmd %}{% endwith %}{% else %}{% with "sudo bash deploy/add_church_site.sh "|add:sub|add:" "|add:root|add:" "|add:cpanel_user|add:" <port>" as cmd %}{% include "console/_copy.html" with text=cmd %}{% endwith %}<p class="u-small muted">The port is GUNICORN_BIND in this copy's .env.</p>{% endif %}
+    {% elif s.key == "live" and s.state == "waiting" %}<p class="muted u-small">{% if s.note %}Checked {{ s.updated_at|date:"j M, H:i" }}. {% endif %}Treasury keeps checking by itself.</p>
+    {% elif s.key == "email" and s.state == "waiting" %}<p class="muted">Goes to {{ job.treasurer_email }} as soon as the address opens, so the link in it works.</p>
+    {% elif s.key == "login" and s.state == "waiting" %}<p class="muted">{{ job.treasurer_name }} hasn't signed in yet.</p>{% endif %}
+    {% if s.key == "live" and s.state == "waiting" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/live/check/">{% csrf_token %}<button class="btn btn-sm">Check now</button></form></div>
+    {% elif s.key == "email" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/email/send/">{% csrf_token %}<button class="btn btn-sm btn-ghost">{% if s.state == "done" %}Send again{% else %}Send now{% endif %}</button></form>{% if staff.is_owner %}<form method="post" action="/console/jobs/{{ job.pk }}/email/link/">{% csrf_token %}<button class="btn btn-sm btn-ghost">Show the link instead</button></form>{% endif %}</div>
+    {% elif s.state == "failed" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/{{ s.key }}/retry/">{% csrf_token %}<button class="btn btn-sm">Try again</button></form></div>{% endif %}</div>
+    <span class="pill pill-{{ s.state|tone }}">{{ s.get_state_display }}</span></li>{% endfor %}
+</ol></section>
+{% if job.status == "done" and not steps %}<section class="card"><div class="card-head"><h2>Still to do on the server</h2></div>
 <p>If the subdomain wasn't created automatically, add it and its Apache include:</p>
 <pre class="log">sudo bash deploy/add_church_site.sh {{ sub }} {{ root }}</pre>
-<p class="u-xs">AutoSSL adds the certificate within the hour.</p></div>{% endif %}
-{% if job.status == "pending" or job.status == "running" %}
-<script>
-(function poll(){setTimeout(function(){fetch("?format=json").then(function(r){return r.json()}).then(function(d){
-  document.getElementById("jobLog").textContent=d.log||"Waiting to start…";
-  if(d.status==="pending"||d.status==="running"){poll();}else{location.reload();}
-}).catch(poll);},2000);})();
-</script>{% endif %}
+<p class="u-small muted u-mb-0">AutoSSL adds the certificate within the hour.</p></section>{% endif %}
+</div></div>
 {% endblock %}

@@ -394,6 +394,21 @@ class LicenceEnforcementTests(TransactionTestCase):
         self.tc.post("/settings/modules/", {"state_budget": "on", "state_pledges": "on"})
         self.assertEqual(self._budget_state(), "off")
         self.assertEqual(self.tc.get("/settings/plan/").status_code, 200)
+        # the report designer's preview posts the report it is building: let through
+        from django.test import RequestFactory
+        from django.urls import resolve
+        from tenants.middleware import LicenceMiddleware
+        req = RequestFactory().post("/reports/designer/preview/")
+        req.resolver_match = resolve("/reports/designer/preview/")
+        req.church = self.church
+        with context.use(self.church):
+            self.assertIsNone(LicenceMiddleware(None).process_view(req, None, (), {}))
+            req = RequestFactory().post("/settings/modules/")
+            req.resolver_match = resolve("/settings/modules/")
+            req.church = self.church
+            req.user = mock.Mock(is_authenticated=False)
+            self.assertEqual(
+                LicenceMiddleware(None).process_view(req, None, (), {}).status_code, 403)
         # suspended: only renewal and the data download
         self._ends_in(-100)
         r = self.tc.get("/")
