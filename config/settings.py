@@ -299,6 +299,12 @@ elif "test" in _sys.argv:
                             "NAME": BASE_DIR / "control-unused.sqlite3",
                             "TEST": {"MIGRATE": False}}
 DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
+# The monthly test restore (manage.py platform restore-test) loads a church's
+# newest backup into this scratch database and empties it again afterwards.
+# MySQL only: create an empty database once; SQLite uses a temporary file.
+RESTORE_TEST_DB_NAME = os.environ.get("RESTORE_TEST_DB_NAME", "")
+RESTORE_TEST_DB_USER = os.environ.get("RESTORE_TEST_DB_USER", "")
+RESTORE_TEST_DB_PASSWORD = os.environ.get("RESTORE_TEST_DB_PASSWORD", "")
 
 # A church on its own server (phase 4): its licence is a file signed by the
 # platform, checked offline against the platform's public key (a PEM, or the

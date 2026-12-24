@@ -38,6 +38,11 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.64.3": "Billing can be settled in cash: staff record cash on the invoice and a "
+              "receipt is issued. A monthly test restore checks that each church's "
+              "backups really read back. Report previews work while a licence is "
+              "read-only, and the Telegram bot listens from one place only. Nothing "
+              "changes for your church.",
     "3.64.2": "Fixes for running several churches on one server: system checks pass for "
               "a church whose plan leaves a module out, a newly registered church gets "
               "its own name, and gunicorn reads its address from .env. Nothing changes "

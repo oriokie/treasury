@@ -57,7 +57,8 @@
       <tr class="pay-row"><td colspan="8">
         <span class="u-xs">Pay {{ inv.currency }} {{ inv.balance|floatformat:2 }}:
         {% if billing.mpesa_shortcode %}M-Pesa Pay Bill <b>{{ billing.mpesa_shortcode }}</b>, account <b>{{ inv.payment_reference }}</b>.{% endif %}
-        {% if billing.bank_account_number %} Bank: {{ billing.bank_name }} {{ billing.bank_account_number }}, reference <b>{{ inv.payment_reference }}</b>.{% endif %}</span>
+        {% if billing.bank_account_number %} Bank: {{ billing.bank_name }} {{ billing.bank_account_number }}, reference <b>{{ inv.payment_reference }}</b>.{% endif %}
+        {% if billing.cash_enabled %} Cash: {% if billing.cash_instructions %}{{ billing.cash_instructions }} {% endif %}quote <b>{{ inv.payment_reference }}</b> and keep your receipt.{% endif %}</span>
         {% if mpesa_on %}
         <form method="post" action="{% url 'billing_pay_now' inv.pk %}" class="u-mt-sm" style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">{% csrf_token %}
           <label class="u-xs">Phone <input name="phone" value="{{ pay_phone }}" placeholder="0712 345 678" required style="width:11rem"></label>

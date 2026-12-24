@@ -6,6 +6,7 @@
     manage.py platform usage                          # refresh every church's figures
     manage.py platform health [--alert]
     manage.py platform provision-pending              # churches waiting to be set up
+    manage.py platform restore-test [--church kws] [--alert]   # monthly, from cron
 """
 import getpass
 
@@ -40,6 +41,11 @@ class Command(BaseCommand):
         p.add_argument("--db-prefix", required=True)
         p.add_argument("--cpanel-user", default="")
         p.add_argument("--server-ip", default="")
+        p = sub.add_parser("restore-test", help="Load one church's newest backup into "
+                           "the scratch database and check it against the live books.")
+        p.add_argument("--church", default="", help="A church's code (default: one at random).")
+        p.add_argument("--alert", action="store_true",
+                       help="Email the alert address if the test fails.")
         p = sub.add_parser("build-template", help="Build the ready-built empty church "
                            "database from an empty database you created, so the first "
                            "new church is set up in seconds too.")
@@ -106,6 +112,22 @@ class Command(BaseCommand):
         checks = ops.alert_if_unhealthy(force=True) if o["alert"] else ops.health()
         for c in checks:
             self.stdout.write(f"{'ok ' if c['ok'] else 'BAD'} {c['name']}: {c['detail']}")
+
+    def do_restore_test(self, o):
+        from console import restore_test
+        try:
+            church = restore_test.pick_church(o["church"] or None)
+        except restore_test.RestoreTestError as exc:
+            raise CommandError(str(exc)) from exc
+        self.stdout.write(f"Test-restoring {church.code}'s newest backup...")
+        result = restore_test.run(church)
+        restore_test.record(result)
+        if o["alert"] and not result.ok:
+            from console import ops
+            ops.alert_if_unhealthy(force=True)
+        self.stdout.write(result.summary())
+        if not result.ok:
+            raise CommandError("The test restore failed.")
 
     def do_build_template(self, o):
         from django.core.management import call_command

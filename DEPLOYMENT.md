@@ -124,11 +124,12 @@ uncomment `psycopg[binary]` in `requirements.txt`. Then `migrate`.
 
 ### A note on workers
 
-The default is **one** gunicorn worker. This suits SQLite (single writer) and
-the in-app Telegram poller (which should run in exactly one process). If you
-move to PostgreSQL and raise the worker count, either run Telegram via the
-webhook instead of the in-app poller, or keep the poller on a single dedicated
-process.
+The default is **one** gunicorn worker. This suits SQLite (single writer).
+The in-app Telegram poller starts only in processes that serve pages (never
+in a management command such as `backup_db` or `pledge_auto_match` from cron),
+and from 3.64.3 a lock file lets only one process on the server poll, so more
+workers don't mean more pollers. If a worker holding it stops, another takes
+over within half a minute.
 
 ## Updating from inside the app (button)
 

@@ -273,6 +273,42 @@ class PaymentTests(BillingCase):
         self.lic.refresh_from_db(using="control")
         self.assertEqual(self.lic.ends_on, D(2028, 4, 30))
 
+    def test_cash_settled_by_hand_renews_and_cannot_be_recorded_twice(self):
+        from billing.services import pdf
+        with self.assertRaisesRegex(ValueError, "more than"):
+            payments.record(method=Payment.CASH, amount=30000, invoice=self.inv,
+                            received_by="Edwin", by="edwin", by_hand=True)
+        self.assertFalse(Payment.objects.using("control").exists())    # nothing kept
+        pay = payments.record(method=Payment.CASH, amount=25000, invoice=self.inv,
+                              received_by="Edwin", banked_on=D(2027, 4, 12), by="edwin",
+                              by_hand=True)
+        self.inv.refresh_from_db(using="control")
+        self.lic.refresh_from_db(using="control")
+        self.assertEqual(self.inv.status, Invoice.PAID)
+        self.assertEqual(self.lic.ends_on, D(2028, 4, 30))
+        self.assertTrue(pay.receipt_number)
+        self.assertEqual((pay.reference, pay.received_by), ("", "Edwin"))
+        self.assertTrue(pdf.receipt_pdf(pay).startswith(b"%PDF"))
+        # the same cash clicked in again: the invoice has nothing left to pay
+        with self.assertRaisesRegex(ValueError, "already paid"):
+            payments.record(method=Payment.CASH, amount=25000, invoice=self.inv,
+                            received_by="Edwin", by_hand=True)
+        self.assertEqual(Payment.objects.using("control").count(), 1)
+
+    def test_cash_and_the_paybill_on_the_invoice(self):
+        from billing.services import pdf
+
+        def lines():
+            return " ".join(p.text for p in pdf._how_to_pay(self.inv, BillingSettings.get(),
+                                                             pdf._styles()))
+        self.settings(mpesa_shortcode="123456", mpesa_enabled=False)
+        self.assertNotIn("Cash", lines())
+        self.assertNotIn("matched to this invoice at once", lines())   # no Daraja: by hand
+        self.settings(cash_enabled=True, cash_instructions="At our Nairobi office",
+                      mpesa_enabled=True)
+        self.assertIn("<b>Cash:</b> At our Nairobi office", lines())
+        self.assertIn("matched to this invoice at once", lines())
+
     def test_part_payment_leaves_the_balance_due(self):
         payments.record(method=Payment.BANK, amount=10000, reference="FT1", invoice=self.inv)
         self.inv.refresh_from_db(using="control")

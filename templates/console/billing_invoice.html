@@ -19,16 +19,18 @@
 {% if inv.amount_credited %}<tr><th scope="row">Credited</th><td class="num">{{ inv.amount_credited|money_plain }}</td></tr>{% endif %}
 <tr class="total-row"><td>Balance</td><td class="num">{{ inv.balance|money_plain }}</td></tr>
 </tbody></table></div>
-{% if payments %}<section class="card"><div class="card-head"><h2>Payments</h2></div><ul class="rows">{% for p in payments %}<li><span class="grow">{{ p.get_method_display }} {{ p.reference }}<span class="sub-line">{{ p.received_at|date:"j M Y" }}{% if p.receipt_number %} · <a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">Receipt {{ p.receipt_number }}</a>{% endif %}</span></span><span class="end">{{ p.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
+{% if payments %}<section class="card"><div class="card-head"><h2>Payments</h2></div><ul class="rows">{% for p in payments %}<li><span class="grow">{{ p.get_method_display }} {{ p.reference }}<span class="sub-line">{{ p.received_at|date:"j M Y" }}{% if p.received_by %} · taken by {{ p.received_by }}{% endif %}{% if p.banked_on %} · banked {{ p.banked_on|date:"j M Y" }}{% endif %}{% if p.receipt_number %} · <a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">Receipt {{ p.receipt_number }}</a>{% endif %}</span></span><span class="end">{{ p.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
 {% if notes %}<section class="card"><div class="card-head"><h2>Credit notes</h2></div><ul class="rows">{% for n in notes %}<li><span class="grow"><a href="/console/billing/credit-notes/{{ n.pk }}/pdf/" target="_blank">{{ n.number }}</a><span class="sub-line">{{ n.reason }}</span></span><span class="end">{{ n.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
 </div>
 <div class="stack-y">
 {% if inv.status == "draft" %}<div class="card"><div class="card-head"><h2>Issue it</h2></div><form method="post" action="issue/">{% csrf_token %}<p class="muted">Gives it a number. It can't be edited after that.</p><label class="ck"><input type="checkbox" name="send" value="1" checked><span>Email it</span></label><div class="submit"><button class="btn">Issue</button></div></form></div>{% endif %}
 {% if inv.status == "sent" or inv.status == "part_paid" %}
 <div class="card"><div class="card-head"><h2>Record a payment</h2></div><form method="post" action="pay/">{% csrf_token %}<div class="fields one">
-  <label class="cf"><span>How</span><select name="method"><option value="bank">Bank transfer</option><option value="mpesa_c2b">M-Pesa paybill</option><option value="other">Other</option></select></label>
+  <label class="cf"><span>How</span><select name="method"><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="mpesa_c2b">M-Pesa paybill</option><option value="other">Other</option></select></label>
   <label class="cf"><span>Amount</span><input type="text" name="amount" value="{{ inv.balance }}" inputmode="decimal" required></label>
-  <label class="cf"><span>Reference</span><input type="text" name="reference" required></label>
+  <label class="cf"><span>Reference</span><input type="text" name="reference"><span class="hint">Needed for a bank or M-Pesa payment.</span></label>
+  <label class="cf"><span>Cash taken by</span><input type="text" name="received_by"><span class="hint">For cash: who took the money. A receipt is issued.</span></label>
+  <label class="cf"><span>Cash banked on</span><input type="date" name="banked_on"></label>
   <label class="cf"><span>Date received</span><input type="date" name="date" value="{{ today|date:'Y-m-d' }}"></label>
   <label class="cf"><span>Note</span><input type="text" name="note"></label></div>
   <div class="submit"><button class="btn">Record</button></div></form></div>

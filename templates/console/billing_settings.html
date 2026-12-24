@@ -40,8 +40,12 @@
   <label class="cf"><span>Account number</span><input type="text" name="bank_account_number" value="{{ s.bank_account_number }}"></label>
   <label class="cf"><span>SWIFT</span><input type="text" name="bank_swift" value="{{ s.bank_swift }}"></label>
 </div></section>
+<section class="card"><div class="card-head"><h2>Cash</h2></div><div class="fields one">
+  <label class="ck"><input type="checkbox" name="cash_enabled" value="1" {% if s.cash_enabled %}checked{% endif %}><span>Take cash<span class="hint">Cash is offered on invoices and on each church's Plan and billing page. Record each cash payment on its invoice; a receipt is issued and the licence renews when the invoice is paid.</span></span></label>
+  <label class="cf"><span>Where and to whom cash is paid</span><textarea name="cash_instructions" rows="2">{{ s.cash_instructions }}</textarea></label>
+</div></section>
 <section class="card"><div class="card-head"><h2>M-Pesa (Daraja)</h2></div><div class="fields one">
-  <label class="ck"><input type="checkbox" name="mpesa_enabled" value="1" {% if s.mpesa_enabled %}checked{% endif %}><span>Take M-Pesa payments</span></label>
+  <label class="ck"><input type="checkbox" name="mpesa_enabled" value="1" {% if s.mpesa_enabled %}checked{% endif %}><span>Match M-Pesa payments automatically<span class="hint">Off: no Pay now button, and nothing is matched by itself. A paybill number below still prints on invoices, and you record those payments on the invoice.</span></span></label>
   <label class="cf"><span>Environment</span><select name="mpesa_environment"><option value="sandbox" {% if s.mpesa_environment == "sandbox" %}selected{% endif %}>Sandbox (testing)</option><option value="production" {% if s.mpesa_environment == "production" %}selected{% endif %}>Production</option></select></label>
   <label class="cf"><span>Paybill number</span><input type="text" name="mpesa_shortcode" value="{{ s.mpesa_shortcode }}"></label>
   <label class="cf"><span>Consumer key</span><input type="password" name="mpesa_consumer_key" autocomplete="new-password">{% if s.mpesa_consumer_key %}<span class="hint">Set. Leave blank to keep it.</span>{% endif %}</label>
