@@ -38,6 +38,12 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.67.0": "Churches on the platform: a church that hasn't set up its own email sends "
+              "its receipts and notices through Treasury's email, from the church's name, "
+              "with replies going to the church. Every night the newest backup of each "
+              "church also goes to a place away from the server, and the Health page "
+              "watches that and the backup of the list of churches. Nothing changes for "
+              "a church that already sends its own email.",
     "3.66.0": "Plan and billing has a new design: what is due and how to pay it come "
               "first, a line shows what happens on which date, and the modules in your "
               "plan are listed together. Setting up a church shows your progress, "

@@ -7,6 +7,7 @@
     manage.py platform health [--alert]
     manage.py platform provision-pending              # churches waiting to be set up
     manage.py platform restore-test [--church kws] [--alert]   # monthly, from cron
+    manage.py platform offsite-copy [--alert]          # nightly, after the backups
 """
 import getpass
 
@@ -46,6 +47,10 @@ class Command(BaseCommand):
         p.add_argument("--church", default="", help="A church's code (default: one at random).")
         p.add_argument("--alert", action="store_true",
                        help="Email the alert address if the test fails.")
+        p = sub.add_parser("offsite-copy", help="Send the newest backup of every church "
+                           "and of the list of churches to the off-server destination.")
+        p.add_argument("--alert", action="store_true",
+                       help="Email the alert address if the copy goes wrong.")
         p = sub.add_parser("build-template", help="Build the ready-built empty church "
                            "database from an empty database you created, so the first "
                            "new church is set up in seconds too.")
@@ -128,6 +133,16 @@ class Command(BaseCommand):
         self.stdout.write(result.summary())
         if not result.ok:
             raise CommandError("The test restore failed.")
+
+    def do_offsite_copy(self, o):
+        from console import offsite_copy
+        ok, detail = offsite_copy.run()
+        if o["alert"] and not ok:
+            from console import ops
+            ops.alert_if_unhealthy(force=True)
+        self.stdout.write(detail)
+        if not ok:
+            raise CommandError("The off-server copy went wrong.")
 
     def do_build_template(self, o):
         from django.core.management import call_command

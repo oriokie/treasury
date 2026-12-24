@@ -68,6 +68,11 @@ class Church(models.Model):
     # Blank means the deployment key, which is what KWS uses today.
     encryption_key = PlatformEncryptedCharField(max_length=500, blank=True)
 
+    #: until the church sets up its own email, send its receipts and notices
+    #: through Treasury's own email. Off for churches that existed before it
+    #: (KWS), on for churches set up from the console or signup.
+    platform_email = models.BooleanField(default=False)
+
     #: a release's schema update failed here: read-only until it is retried
     update_held = models.BooleanField(default=False)
     held_reason = models.TextField(blank=True)

@@ -174,6 +174,16 @@ def _newest_backup(church):
     return dt.datetime.fromtimestamp(newest, tz=dt.timezone.utc) if newest else None
 
 
+def _newest_control_backup():
+    """When the newest backup of the control database was written, or None."""
+    folder = BACKUP_ROOT / "control"
+    if not folder.is_dir():
+        return None
+    stamps = [p.stat().st_mtime for p in folder.iterdir()
+              if p.is_file() and p.name.startswith("treasury-control-")]
+    return dt.datetime.fromtimestamp(max(stamps), tz=dt.timezone.utc) if stamps else None
+
+
 def health():
     """A list of checks: dict(name, ok, detail), problems first."""
     from django.db import connections
@@ -201,6 +211,17 @@ def health():
         else:
             late = now - stamp > limit
             add(label, not late, f"Last ran {timezone.localtime(stamp):%-d %b %H:%M}.")
+    newest = _newest_control_backup()
+    if newest is None:
+        add("Backup of the list of churches", False,
+            "None found. Add the hourly cron line for manage.py backup_control.")
+    else:
+        add("Backup of the list of churches",
+            now - newest <= dt.timedelta(hours=BACKUP_STALE_HOURS),
+            f"Last written {timezone.localtime(newest):%-d %b %H:%M}.")
+    from console import offsite_copy
+    ok, detail = offsite_copy.health(ps, now)
+    add("Off-server copy of the backups", ok, detail)
     from console.restore_test import STALE_DAYS
     if ps.last_restore_test is None:
         add("Monthly test restore", False,

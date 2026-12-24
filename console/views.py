@@ -3,6 +3,7 @@ provisioning and support login. Billing pages are in views_billing, and
 releases, health, announcements, staff and settings in views_ops."""
 import datetime as dt
 
+from django.conf import settings
 from django.db.models import Q
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -262,6 +263,7 @@ def church_detail(request, code):
     state = info.state(today)
     return page(request, "console/church.html", {
         "church": church, "lic": lic, "info": info, "state": state,
+        "platform_email_ready": getattr(settings, "PLATFORM_EMAIL_READY", False),
         "state_label": licensing.STATE_LABELS.get(state, state),
         "days": (info.end - today).days if info.end else None,
         "domains": church.domains.using("control").all(),
@@ -299,7 +301,7 @@ ACTION_TAB = {"plan": "licence", "modules": "licence", "limits": "licence",
               "pause": "billing", "resume": "billing", "support": "support",
               "support_end": "support", "usage": "overview", "migrate": "overview",
               "training_create": "training", "training_reset": "training",
-              "training_delete": "training"}
+              "training_delete": "training", "platform_email": "setup"}
 
 
 @staff_required

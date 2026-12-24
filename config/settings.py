@@ -492,6 +492,11 @@ else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 DEFAULT_FROM_EMAIL = os.environ.get("DJANGO_FROM_EMAIL", "treasury@localhost")
 SERVER_EMAIL = os.environ.get("DJANGO_SERVER_EMAIL", DEFAULT_FROM_EMAIL)
+# Multi-church: a church without its own email (Settings, Email) sends its
+# receipts and notices through this one, if the console allows it for that
+# church. On whenever DJANGO_EMAIL_HOST is set; TREASURY_PLATFORM_EMAIL=false
+# turns it off for every church.
+PLATFORM_EMAIL_READY = env_bool("TREASURY_PLATFORM_EMAIL", True) and bool(_email_host)
 
 
 # --- Caching for heavy aggregates (off unless a TTL is set) -----------------

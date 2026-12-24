@@ -613,6 +613,61 @@ class ProvisioningTests(PlatformCase):
             self.assertEqual(rc.call_args.kwargs["staff"], 2)
 
 
+class PlatformEmailTests(PlatformCase):
+    """A church without its own email sends through Treasury's own."""
+
+    def test_a_new_church_sends_through_treasury_until_it_has_its_own(self):
+        from core.models import SiteConfig
+        from core.services import email as church_email
+        church, _ = self.new_church()
+        self.assertTrue(church.platform_email)
+        mail.outbox = []
+        with override_settings(PLATFORM_EMAIL_READY=True,
+                               DEFAULT_FROM_EMAIL="Treasury <no-reply@example.test>"), \
+                context.use(church):
+            self.assertTrue(church_email.is_configured())
+            self.assertTrue(church_email.platform_fallback())
+            ok, detail = church_email.send_email("Receipt", "Thank you", "john@example.test")
+            self.assertTrue(ok, detail)
+            msg = mail.outbox[-1]
+            self.assertEqual(msg.from_email, "Grace SDA Church <no-reply@example.test>")
+            self.assertEqual(msg.reply_to, ["mary@grace.example"])
+            # testing the church's own settings never passes on Treasury's
+            ok, detail = church_email.test_email("mary@grace.example")
+            self.assertFalse(ok)
+            self.assertIn("Treasury sends your church's emails", detail)
+            # once it has its own, its own is used
+            cfg = SiteConfig.get()
+            cfg.email_enabled, cfg.email_host = True, "smtp.grace.example"
+            cfg.email_from = "treasurer@grace.example"
+            cfg.save()
+            self.assertFalse(church_email.platform_fallback())
+        # without Treasury's email set up on the server, nothing goes
+        with override_settings(PLATFORM_EMAIL_READY=False), context.use(church):
+            cfg = SiteConfig.get()
+            cfg.email_enabled = False
+            cfg.save()
+            self.assertFalse(church_email.is_configured())
+
+    def test_a_church_with_the_switch_off_is_as_before(self):
+        from core.services import email as church_email
+        church, _ = self.new_church()
+        r = self.console.post(f"/console/churches/{church.code}/do/platform_email/",
+                              {"on": "0"})
+        self.assertEqual(r.status_code, 302)
+        church.refresh_from_db(using="control")
+        self.assertFalse(church.platform_email)
+        lookup.clear()
+        with override_settings(PLATFORM_EMAIL_READY=True), context.use(church):
+            self.assertFalse(church_email.is_configured())
+            ok, detail = church_email.send_email("Receipt", "Thank you", "john@example.test")
+            self.assertFalse(ok)
+        self.assertContains(self.console.get(f"/console/churches/{church.code}/"),
+                            "Use Treasury's email until then")
+        self.assertTrue(AuditEntry.objects.using("control").filter(
+            action="church.platform_email").exists())
+
+
 class SupportLoginTests(PlatformCase):
     def setUp(self):
         super().setUp()

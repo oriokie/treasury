@@ -347,6 +347,9 @@ of the code serves every church, so releases come from here.
 - that `run_jobs` ran in the last 15 minutes
 - that the daily billing run ran in the last 30 hours
 - for each church: its database answers, its update isn't held, a backup newer than 36 hours exists, and whether its licence ended long enough ago to archive
+- that the list of churches (the control database) has a backup newer than 36 hours (`backup_control`)
+- that the nightly off-server copy is set up and went well in the last 36 hours
+- that the monthly test restore passed in the last 35 days
 
 `run_jobs` does the checks once a day, along with the usage figures, and
 emails problems to the alert address at most every 6 hours. `manage.py
@@ -373,6 +376,55 @@ refreshes the figures and health once a day. Keep the phase 5 line:
 And, from 3.64.3, the monthly test restore (03:30 on the 1st):
 
     30 3 1 * *  cd /home/oriokie/apps/treasury && .venv/bin/python manage.py platform restore-test --alert
+
+From 3.67.0, the backup of the list of churches every hour, and the nightly
+off-server copy at 04:00, after the church backups at 02:30:
+
+    15 * * * *  cd /home/oriokie/apps/treasury && .venv/bin/python manage.py backup_control --keep 72
+    0 4 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py platform offsite-copy --alert
+
+## The off-server copy
+
+Each church can send its own copies (Settings, Backups), but most will not.
+So every night `platform offsite-copy` sends the newest backup of every
+church, and of the list of churches with its licences, invoices and
+payments, to one place you choose under **Settings, Off-server copy**:
+Amazon S3 (or Wasabi, Cloudflare R2), Backblaze B2, another server by SFTP,
+or Nextcloud/WebDAV. Google Drive is not offered here, since it needs a
+sign-in page. "Save and test" sends a small file, reads it back and deletes
+it.
+
+- A file is sent once; the next night only new backups go.
+- Each copy's size is checked after it arrives.
+- Copies older than the days you keep (30 by default) are deleted, but never
+  the newest copy of a church or of the list of churches.
+- The details are stored encrypted with the platform key.
+- The Health page goes red if it isn't set up, went wrong, or hasn't run for
+  36 hours; `--alert` also emails the alert address.
+
+The files are sent encrypted, as they are on the server. **Restoring one
+needs the key in the server's `.env`** (`TREASURY_ENCRYPTION_KEY`, or
+`DJANGO_SECRET_KEY` where that is unset; each church's own key is kept in
+the control database under it). Keep a copy of `.env` in a password manager,
+not only on the server, or the copies cannot be opened. Uploaded files
+(receipts and photos) are not in this copy; a church that needs them sends
+its own copies with files included.
+
+## Email for churches
+
+A church that has not set up its own email (Settings, Email) sends its
+receipts, statements and notices through Treasury's own email: the
+`DJANGO_EMAIL_HOST` settings in `.env`, which also send password resets and
+invoices. The email comes from "Church name <DJANGO_FROM_EMAIL>", and
+replies go to the church's own address (its email setting, or its billing
+contact). Once the church sets up its own email, its own is used.
+
+Churches set up from the console or by signup have this on. Churches that
+existed before 3.67.0, such as KWS, have it off, so nothing changes for
+them. Turn it on or off on the church's page, under Set-up and closing,
+Email. `TREASURY_PLATFORM_EMAIL=false` in `.env` turns it off for every
+church. Sending many churches' email from one address needs a mail service
+with a good sending reputation (SPF and DKIM set for the domain).
 
 ## The monthly test restore
 
@@ -411,6 +463,7 @@ a temporary file is used.
     manage.py platform health [--alert]
     manage.py platform provision-pending
     manage.py platform restore-test [--church kws] [--alert]
+    manage.py platform offsite-copy [--alert]
     manage.py platform build-template --db-name ... --db-user ... --db-password ...
 
 ## Not done yet

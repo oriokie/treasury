@@ -243,6 +243,57 @@ def _settings_page(request, ps, tests=None):
         "same_server": onboarding.same_server_command(ps)}, "settings")
 
 
+@staff_required
+def offsite_view(request):
+    """Where the platform's nightly off-server copy goes."""
+    from console import offsite_copy
+    from console.models import OffsiteCopy
+    ps = PlatformSettings.get()
+    back = "/console/settings/offsite/"
+    if request.method == "POST":
+        if not request.staff.is_owner:
+            return done(back, "Only an owner can change these.", "error")
+        action = request.POST.get("action", "save")
+        try:
+            if action == "save":
+                kind = request.POST.get("kind", "")
+                typed = {f.name: request.POST.get(f"{kind}-{f.name}", "")
+                         for f in offsite_copy.fields(kind)} \
+                    if kind in offsite_copy.KINDS else {}
+                offsite_copy.save(ps, kind, typed)
+                keep = (request.POST.get("keep_days") or "").strip()
+                if keep.isdecimal():
+                    ps.offsite_keep_days = max(3, min(365, int(keep)))
+                    ps.save(using="control", update_fields=["offsite_keep_days", "updated_at"])
+                audit(request, "platform.offsite_saved", None, kind)
+                said = offsite_copy.test(ps)
+                return done(back, f"Saved and connected. {said}")
+            if action == "test":
+                return done(back, f"Connected. {offsite_copy.test(ps)}")
+            if action == "run":
+                ok, detail = offsite_copy.run(ps)
+                audit(request, "platform.offsite_run", None, detail[:200])
+                return done(back, detail, "ok" if ok else "error")
+        except offsite_copy.CopyError as exc:
+            return done(back, str(exc), "error")
+        raise Http404
+    kind = ps.offsite_kind if ps.offsite_kind in offsite_copy.KINDS else ""
+    saved = offsite_copy.options(ps)
+    forms = []
+    for k, label in offsite_copy.choices():
+        values = offsite_copy.options(ps, k)
+        forms.append({"kind": k, "label": label, "fields": [
+            {"f": f, "name": f"{k}-{f.name}",
+             "value": "" if f.secret else values.get(f.name, ""),
+             "is_set": bool(f.secret and values.get(f.name))}
+            for f in offsite_copy.fields(k)]})
+    ok, detail = offsite_copy.health(ps)
+    return page(request, "console/offsite.html", {
+        "ps": ps, "kind": kind, "forms": forms, "saved": bool(saved), "ok": ok,
+        "detail": detail, "copies": OffsiteCopy.objects.using("control").all()[:30]},
+        "settings")
+
+
 # ---------------------------------------------------------------- public
 
 def _public(request, template, ctx=None, status=200):
