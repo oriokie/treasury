@@ -293,6 +293,15 @@ church never sees, pass it to someone, reset the person's sign-in, or open the
 church view only. Resets and visits are recorded in the conversation. **Log a
 call** is for a church that phoned.
 
+Someone who can't sign in can write too: **Ask Treasury support** is on the
+church's sign-in, forgotten-password and sign-in code pages. These cases are
+marked **Not signed in**, because anyone can open that page. An internal note
+says which login it seems to be about and whether the email they typed is the
+one on the account. The link to choose a new password only ever goes to the
+address on the account; before turning off two-factor sign-in, check who is
+asking. The form takes 10 a day for each church, counted apart from the cases
+of signed-in users.
+
 Emails: a new case goes to the alert address (or the owners if there is none),
 a church's reply goes to whoever has the case, and your reply goes to whoever
 asked. Replying to the email itself doesn't reach the case. Deleting a

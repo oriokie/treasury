@@ -170,7 +170,7 @@ def _case_change(request, case, here):
         text = "Reply sent" + (" and the case is solved." if action == "solve_reply" else ".")
         if not told:
             text += (" No email went out, so they will see it when they open Help and support."
-                     if case.church_user_id else
+                     if case.church_user_id and not case.from_signin else
                      " No email address is known, so let them know yourself.")
         return done(here, text)
     if action == "note":

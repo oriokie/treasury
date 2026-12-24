@@ -44,7 +44,7 @@
     </form>
     {% endif %}
     <p class="tfa-hint">Lost access? Enter one of the recovery codes you saved when
-      setting up two-factor — it works in the same box.</p>
+      setting up two-factor — it works in the same box.{% if HELP_SIGNIN %} No codes left? <a href="{% url 'support_signin' %}">Ask Treasury support</a>.{% endif %}</p>
   </div>
 </div>
 <div class="tfa-foot"><a href="{% url 'logout' %}">Sign in as a different user</a></div>

@@ -38,19 +38,16 @@ def version_string():
 
 
 WHATS_NEW = {
-    "3.67.0": "Invoices, receipts and credit notes have a new design, with the amount at "
-              "the top and a box on how to pay. Emails from Treasury about your plan, "
-              "sign-in and support cases match it, each with one button for the next "
-              "step.",
-    "3.66.0": "The page where a new church signs up has a new design: three short "
-              "steps, with the plans side by side and their prices. Nothing changes "
-              "for your church.",
-    "3.65.0": "Plan and billing has a new design: what is due and how to pay it come "
+    "3.66.0": "Plan and billing has a new design: what is due and how to pay it come "
               "first, a line shows what happens on which date, and the modules in your "
               "plan are listed together. Setting up a church shows your progress, "
               "Support access has one history, and only the most pressing notice shows "
               "at the top of a page. Links and buttons are easier to read in the dark "
-              "theme. Prices, payments and licence rules stay the same.",
+              "theme. Signup, invoices, receipts and emails from Treasury match. Prices, "
+              "payments and licence rules stay the same.",
+    "3.65.0": "Churches on the platform: someone who can't sign in can now ask Treasury "
+              "support for help from the sign-in page. Their treasurer sees the case "
+              "under Help and support.",
     "3.64.3": "Billing can be settled in cash: staff record cash on the invoice and a "
               "receipt is issued. A monthly test restore checks that each church's "
               "backups really read back. Report previews work while a licence is "

@@ -29,6 +29,9 @@ FILE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg",
               "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 #: a church can't flood the console: new cases in 24 hours
 MAX_CASES_A_DAY = 30
+#: and from its sign-in page, which anyone can reach. Counted apart, so filling
+#: this one up never stops a signed-in user from asking.
+MAX_SIGNIN_CASES_A_DAY = 10
 
 
 class CaseError(Exception):
@@ -77,8 +80,10 @@ def _text(body):
 
 
 def open_case(church, *, subject, body, category, priority, raised_by, church_user_id=None,
-              email="", page="", files=(), staff=None):
-    """A new case. ``staff`` is set when staff log it for the church."""
+              email="", page="", files=(), staff=None, from_signin=False, staff_note=""):
+    """A new case. ``staff`` is set when staff log it for the church, and
+    ``from_signin`` when it comes from someone who couldn't sign in.
+    ``staff_note`` is added as an internal note."""
     subject = (subject or "").strip()[:150]
     if not subject:
         raise CaseError("Give the case a short title.")
@@ -89,8 +94,12 @@ def open_case(church, *, subject, body, category, priority, raised_by, church_us
     if priority not in dict(SupportCase.PRIORITIES):
         priority = SupportCase.NORMAL
     now = timezone.now()
-    if staff is None and _qs().filter(church=church, logged_by="", created_at__gt=now
-                                      - dt.timedelta(days=1)).count() >= MAX_CASES_A_DAY:
+    today = _qs().filter(church=church, logged_by="", from_signin=from_signin,
+                         created_at__gt=now - dt.timedelta(days=1))
+    if from_signin and today.count() >= MAX_SIGNIN_CASES_A_DAY:
+        raise CaseError("Many people have asked from this page today, so it is closed until "
+                        "tomorrow. Please ask your church treasurer.")
+    if staff is None and not from_signin and today.count() >= MAX_CASES_A_DAY:
         raise CaseError("Your church has raised many cases today. Add to one of them, "
                         "or call support.")
     with transaction.atomic(using="control"):
@@ -98,12 +107,15 @@ def open_case(church, *, subject, body, category, priority, raised_by, church_us
                            priority=priority, raised_by=(raised_by or church.name)[:150],
                            church_user_id=church_user_id, raised_by_email=email or "",
                            page=(page or "")[:300], waiting_since=now, updated_at=now,
-                           logged_by=staff.username if staff else "", assigned_to=staff)
+                           logged_by=staff.username if staff else "", assigned_to=staff,
+                           from_signin=from_signin)
         case.save(using="control")
         # what a caller said is the church's message, whoever typed it in
         _add(case, CaseMessage.CHURCH, case.raised_by, body, files)
         if staff:
             _add(case, CaseMessage.EVENT, str(staff), "Logged this case for the church.")
+        if staff_note:
+            _add(case, CaseMessage.NOTE, "Treasury", staff_note)
     if staff is None:
         _tell_staff(case, "New case", body)
     return case
@@ -211,7 +223,15 @@ def _tell_church(case, staff, body):
     link = f"https://{host.host}/support/cases/{case.pk}/" if host else ""
     solved = case.status == SupportCase.SOLVED
     blocks = [f"{staff} from Treasury support replied:", Quote(body)]
-    if link and case.church_user_id:
+    if case.from_signin:
+        # they can't open the case, and the address is only what was typed:
+        # don't say whether the login they named exists
+        if host:
+            blocks += [f"If you still can't sign in, write again and give the number "
+                       f"{case.number}.",
+                       Button("Write again", f"https://{host.host}/support/cant-sign-in/",
+                              "please don't reply to this email")]
+    elif link and case.church_user_id:
         blocks.append(Button("See the case or reply", link, "please don't reply to this email"))
     letter = Letter(case.subject, f"Dear {case.raised_by}", blocks,
                     footer=f"Case {case.number}, {case.church.name}")

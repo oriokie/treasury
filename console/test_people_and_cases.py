@@ -392,3 +392,123 @@ class StaffChangesTests(PlatformCase):
         self.assertTrue(anne.check_password("Another-long-pass-7"))
         self.assertEqual(browser.get("/console/").status_code, 302)
         self.assertEqual(StaffUser.objects.using("control").count(), 2)
+
+
+class CantSignInTests(TwoChurches):
+    URL = "/support/cant-sign-in/"
+
+    def ask(self, client=None, wait=10, **kw):
+        c = client or self.church_client(self.grace)
+        c.get(self.URL)
+        with context.use(self.grace):
+            s = c.session
+            s["cant_sign_in_started"] -= wait
+            s.save()
+        data = {"name": "Jane Wanjiru", "username": "jane", "problem": "password",
+                "email": "jane.w@gmail.example"}
+        data.update(kw)
+        return c.post(self.URL, data, follow=True)
+
+    def cases(self):
+        return SupportCase.objects.using("control").order_by("-pk")
+
+    def note(self, case):
+        return case.messages.using("control").get(kind="note").body
+
+    def test_a_locked_out_user_asks_and_is_helped(self):
+        self.assertContains(self.church_client(self.grace).get("/accounts/login/"), self.URL)
+        self.assertContains(self.ask(), "Sent to Treasury support")
+        case = self.cases().get()
+        self.assertEqual((case.church, case.church_user_id, case.category, case.from_signin),
+                         (self.grace, self.jane.pk, "signin", True))
+        self.assertIn("is the one on the account", self.note(case))
+        url = f"/console/cases/{case.pk}/"
+        self.assertContains(self.console.get(url), "Not signed in")
+        self.assertContains(self.console.get(self.user_url(self.jane) + f"?case={case.pk}"),
+                            "check that it is really them")
+        mail.outbox = []
+        self.console.post(url, {"action": "reply", "body": "A link is on its way"})
+        self.assertEqual(mail.outbox[-1].to, ["jane.w@gmail.example"])
+        self.assertIn(self.URL, mail.outbox[-1].body)
+        self.assertNotIn("/support/cases/", mail.outbox[-1].body)
+        # the treasurer sees the case, but not the note about who it may be
+        r = self.church_client(self.grace, self.mary.username).get(f"/support/cases/{case.pk}/")
+        self.assertContains(r, "someone not signed in")
+        self.assertNotContains(r, "This looks like the login")
+
+    def test_a_stranger_learns_nothing(self):
+        known = self.ask(email="stranger@evil.example")
+        unknown = self.ask(username="nobody", email="stranger@evil.example")
+        self.assertEqual([m.message for m in known.context["messages"]],
+                         [m.message for m in unknown.context["messages"]])
+        self.assertEqual(known.redirect_chain, unknown.redirect_chain)
+        second, first = self.cases()
+        self.assertIn("NOT the one on the account", self.note(first))
+        self.assertIsNone(second.church_user_id)
+        self.assertContains(self.console.get(f"/console/cases/{second.pk}/"), "Find their login")
+        # nor from the emailed answers
+        bodies = []
+        for case in (first, second):
+            mail.outbox = []
+            self.console.post(f"/console/cases/{case.pk}/", {"action": "reply", "body": "Hello"})
+            bodies.append(mail.outbox[-1].body.replace(case.number, "C"))
+        self.assertEqual(*bodies)
+        # and a reset still goes to the address on the account
+        mail.outbox = []
+        self.console.post(self.user_url(self.jane), {
+            "step": ["link"], "reason": "Asked", "case": first.pk})
+        self.assertNotIn("stranger@evil.example", {a for m in mail.outbox for a in m.to})
+
+    def test_the_password_just_accepted_is_noted(self):
+        c = self.church_client(self.grace)
+        c.get(self.URL)
+        with context.use(self.grace):
+            s = c.session
+            s["2fa_pending_user_id"] = self.jane.pk
+            s.save()
+        self.ask(c, username="", email="", phone="0722 345 678", problem="code")
+        case = self.cases().get()
+        self.assertEqual(case.church_user_id, self.jane.pk)
+        self.assertIn("password correctly in this browser", self.note(case))
+        r = self.console.post(f"/console/cases/{case.pk}/", {"action": "reply", "body": "Hi"},
+                              follow=True)
+        self.assertContains(r, "let them know yourself")
+
+    def test_what_is_missing_is_asked_for(self):
+        for kw, text in (({"name": " "}, "Write your name"),
+                         ({"problem": "x"}, "Choose what happens"),
+                         ({"email": ""}, "Give an email address or a phone"),
+                         ({"email": "jane@"}, "look right"),
+                         ({"wait": 0}, "send it again")):
+            with self.subTest(text):
+                r = self.ask(**kw)
+                self.assertContains(r, text, status_code=400)
+                self.assertContains(r, 'value="jane"', status_code=400)
+        self.assertFalse(self.cases().exists())
+
+    def test_robots_and_floods(self):
+        self.assertContains(self.ask(website="http://spam"), "Sent to Treasury support")
+        self.assertFalse(self.cases().exists())
+        c = self.church_client(self.grace)
+        for _ in range(3):
+            self.ask(c)
+        self.assertContains(self.ask(c), "a few times today", status_code=400)
+        with mock.patch.object(cases, "MAX_SIGNIN_CASES_A_DAY", 3), \
+                mock.patch.object(cases, "MAX_CASES_A_DAY", 1):
+            self.assertContains(self.ask(), "closed until tomorrow", status_code=400)
+            # a full sign-in page doesn't stop the church's signed-in users
+            r = self.church_client(self.grace, "jane").post("/support/cases/new/", {
+                "subject": "Help", "body": "Please"})
+            self.assertEqual(r.status_code, 302)
+
+    def test_where_the_form_is(self):
+        r = self.church_client(self.grace, "jane").get(self.URL)
+        self.assertRedirects(r, "/support/cases/new/", fetch_redirect_response=False)
+        lic = Licence.objects.using("control").filter(church=self.grace)
+        lic.update(starts_on=timezone.localdate() - dt.timedelta(days=900),
+                   ends_on=timezone.localdate() - dt.timedelta(days=500))
+        licensing.clear()
+        self.assertEqual(self.church_client(self.grace).get(self.URL).status_code, 200)
+        with override_settings(TREASURY_MULTI_CHURCH=False):
+            self.assertEqual(self.client.get(self.URL).status_code, 404)
+            self.assertNotContains(self.client.get("/accounts/login/"), "cant-sign-in")

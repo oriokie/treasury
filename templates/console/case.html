@@ -16,11 +16,13 @@
 </div>
 <div class="stack-y">
 <section class="card"><div class="card-head"><h2>{{ church.name }}</h2><a href="/console/churches/{{ church.code }}/">Church page</a></div><dl class="facts">
-  <div><dt>Asked by</dt><dd>{{ case.raised_by }}{% if case.raised_by_email %}<small class="sub-line">{{ case.raised_by_email }}</small>{% endif %}</dd></div>
+  <div><dt>Asked by</dt><dd>{{ case.raised_by }}{% if case.from_signin %} <span class="pill pill-amber">Not signed in</span>{% endif %}{% if case.raised_by_email %}<small class="sub-line">{{ case.raised_by_email }}</small>{% endif %}</dd></div>
   <div><dt>Opened</dt><dd>{{ case.created_at|date:"j M Y H:i" }}</dd></div>
   {% if case.page %}<div><dt>On the page</dt><dd><code>{{ case.page }}</code></dd></div>{% endif %}
   {% if case.logged_by %}<div><dt>Logged by</dt><dd>{{ case.logged_by }}</dd></div>{% endif %}</dl>
   <hr>
+  {% if case.from_signin %}<p class="hint">Sent from the sign-in page, so check who it is. A new password link only goes to the address on the account.</p>{% endif %}
+  {% if case.from_signin and not case.church_user_id %}<p><a class="btn btn-sm btn-ghost" href="/console/users/?church={{ church.code|urlencode }}&amp;q={{ case.raised_by|urlencode }}">Find their login</a></p>{% endif %}
   {% if case.church_user_id %}<p><a class="btn btn-sm btn-ghost" href="/console/churches/{{ church.code }}/users/{{ case.church_user_id }}/?case={{ case.pk }}">Reset their sign-in</a></p>{% endif %}
   {% if church.status == "ACTIVE" %}<form method="post" action="/console/churches/{{ church.code }}/do/support/" target="_blank">{% csrf_token %}<input type="hidden" name="case" value="{{ case.pk }}"><input type="hidden" name="reason" value="Case {{ case.number }}: {{ case.subject }}">
     <button class="btn btn-sm btn-ghost" name="mode" value="view">Open the church, view only</button><span class="hint">In a new tab. The church sees that you are in, and this case records it.</span></form>{% endif %}</section>
