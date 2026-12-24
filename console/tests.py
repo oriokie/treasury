@@ -859,6 +859,29 @@ class SignupTests(PlatformCase):
         r = c.post("/signup/", self._form(code="alpha"))
         self.assertContains(r, 'data-open="church"')
 
+    def test_signing_up_again_gets_past_the_church_step(self):
+        """The email never came, so they start again; the church step comes
+        before the email, so it can't tell whose unconfirmed signup it is."""
+        c = Client(HTTP_HOST=PLATFORM)
+        form = self._form()
+        c.post("/signup/", form)
+        church = {"step": "church", "church_name": form["church_name"], "code": form["code"]}
+
+        def check(**kw):
+            return c.post("/signup/check/", {**church, **kw}).json()["errors"]
+        self.assertEqual(check(), {})
+        self.assertEqual(check(email=form["email"]), {})
+        self.assertContains(c.post("/signup/", form), "Check your email")
+        # somebody else is still refused, once their email is known
+        taken = "Someone has asked for that address already."
+        self.assertEqual(check(email="x@y.example"), {"code": taken})
+        r = c.post("/signup/", self._form(email="x@y.example"))
+        self.assertContains(r, taken)
+        self.assertContains(r, 'data-open="church"')
+        # and a confirmed signup holds the address whoever asks
+        Signup.objects.using("control").update(status=Signup.PENDING)
+        self.assertEqual(check(), {"code": taken})
+
     def test_a_confirmation_email_that_fails_does_not_hold_the_address(self):
         c = Client(HTTP_HOST=PLATFORM)
         with mock.patch("tenants.letter.Letter.send", side_effect=OSError("SMTP down")):

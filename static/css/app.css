@@ -627,7 +627,7 @@ details.dd > summary::-webkit-details-marker{display:none}
   .dd-user .who-meta{display:none}
   .topbar{gap:.6rem}
 }
-@media print{.searchbox,.dd-new,.palette,.nav-foot{display:none!important}}
+@media print{.searchbox,.dd-new,.palette,.nav-foot,.licence-banner,.notices{display:none!important}}
 
 /* ---------- Form pages v2 ---------- */
 .form-card{border-top:3px solid var(--forest);box-shadow:var(--shadow-md)}
@@ -1711,7 +1711,6 @@ table:is(.ledger,.table) tr.row-grand > td{
   .licence-banner{font-size:.82rem;padding:.42rem .8rem;justify-content:space-between;text-align:left}
   .notices:has(.notice-more:not([hidden]))>.licence-banner{padding-right:5.4rem}
 }
-@media print{.licence-banner,.notices{display:none!important}}
 
 /* Plan and billing (tenants/licence_billing.html) */
 .plan-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:1.1rem;margin-bottom:1.1rem}

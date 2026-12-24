@@ -686,6 +686,12 @@ class BillingWebTests(TransactionTestCase):
         self.assertContains(r, "Last payment")
         self.assertContains(r, "The next invoice comes by email on")
         self.assertNotContains(r, "Pay now with M-Pesa")
+        # a plan in another currency doesn't change what was paid
+        type(self.lic).objects.using("control").filter(pk=self.lic.pk).update(currency="USD")
+        licensing.clear()
+        r = self.client_.get("/settings/plan/")
+        self.assertEqual(r.context["licence"].currency, "USD")
+        self.assertContains(r, "<b>KES 15,000</b>")
 
     def test_the_billing_tab_lists_invoices_and_offers_pay_now(self):
         r = self.client_.get("/settings/plan/")

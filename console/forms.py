@@ -11,8 +11,10 @@ RESERVED_CODES = {"admin", "www", "mail", "billing", "console", "api", "platform
                   "training", "test", "demo", "new", "control"}
 
 
-def check_code(code, host="", exclude_signup=None, email=""):
-    """A church address that is free: not taken, not reserved."""
+def check_code(code, host="", exclude_signup=None, email="", count_unconfirmed=True):
+    """A church address that is free: not taken, not reserved. ``email`` is
+    who asks, so their own unconfirmed signup doesn't count; pass
+    ``count_unconfirmed=False`` while who asks isn't known yet."""
     code = (code or "").strip().lower()
     CODE_VALIDATOR(code)
     if code in RESERVED_CODES or code.startswith("training-"):
@@ -34,6 +36,8 @@ def check_code(code, host="", exclude_signup=None, email=""):
     if email:
         # the same person signing up again (the first email never came)
         others = others.exclude(status=Signup.EMAIL, email__iexact=email)
+    if not count_unconfirmed:
+        others = others.exclude(status=Signup.EMAIL)
     if others.exists():
         raise forms.ValidationError("Someone has asked for that address already.")
     if host and ChurchDomain.objects.using("control").filter(host=normalise_host(host)).exists():
@@ -182,9 +186,12 @@ class SignupForm(forms.Form):
 
     def clean_code(self):
         code = self.cleaned_data["code"]
-        # the raw email: the same person signing up again is not "someone else"
+        # the raw email: the same person signing up again is not "someone else".
+        # The church step comes before the email, so until there is one, an
+        # unconfirmed signup may be their own; sending the form checks it again.
+        email = (self.data.get("email") or "").strip()
         return check_code(code, self.ps.host_for(code.strip().lower()) if self.ps else "",
-                          email=(self.data.get("email") or "").strip())
+                          email=email, count_unconfirmed=bool(email))
 
     def clean_phone(self):
         phone = "".join(c for c in self.cleaned_data["phone"] if c.isdigit() or c == "+")
