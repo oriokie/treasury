@@ -471,6 +471,10 @@ class UserAdminLogEntry(models.Model):
         PROFILE_ASSIGNED = "PROFILE_ASSIGNED", "Rights profile assigned"
         PROFILE_REMOVED = "PROFILE_REMOVED", "Rights profile removed"
         CLONED = "CLONED", "Account cloned from another user"
+        SUPPORT_GRANTED = "SUPPORT_GRANTED", "Support allowed to make changes"
+        SUPPORT_REVOKED = "SUPPORT_REVOKED", "Support access withdrawn"
+        SUPPORT_ENTERED = "SUPPORT_ENTERED", "Treasury support signed in"
+        SUPPORT_LEFT = "SUPPORT_LEFT", "Treasury support signed out"
 
     target_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
         related_name="admin_log_entries")
@@ -591,3 +595,42 @@ class Profile(models.Model):
             return "Every report group"
         n = len(self.report_groups)
         return "No report groups" if not n else f"{n} report group{'s' if n != 1 else ''}"
+
+
+class SupportGrant(models.Model):
+    """The church's treasurer letting Treasury support make changes for a set
+    number of hours. Without a live grant, support can only look."""
+
+    granted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   related_name="+")
+    granted_at = models.DateTimeField(auto_now_add=True)
+    hours = models.PositiveSmallIntegerField()
+    expires_at = models.DateTimeField()
+    note = models.CharField(max_length=300, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                   on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        ordering = ["-granted_at"]
+
+    @classmethod
+    def live(cls, now=None):
+        from django.utils import timezone
+        now = now or timezone.now()
+        return (cls.objects.filter(revoked_at__isnull=True, expires_at__gt=now)
+                .order_by("-expires_at").first())
+
+
+class SupportVisit(models.Model):
+    """Each time Treasury support entered this church: the church's own record."""
+
+    staff_name = models.CharField(max_length=150)
+    mode = models.CharField(max_length=4)
+    reason = models.TextField(blank=True)
+    session_ref = models.CharField(max_length=40)
+    started_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-started_at"]

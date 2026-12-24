@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}Set up your church · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Set up your church</h1></div>
+<p class="muted">Work through these steps in any order. Each one opens the page where it is done.</p>
+
+<div class="card u-mt" id="setupDetails">
+  <h2>Your church's details</h2>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="action" value="details">
+    <p><label>Church name<br><input name="church_name" value="{{ cfg.church_name }}" required maxlength="120" style="width:100%"></label></p>
+    <p><label>Field or conference<br><input name="field_name" value="{{ cfg.field_name }}" maxlength="120" style="width:100%"></label></p>
+    <p><label>Address, for report letterheads<br><textarea name="church_address" rows="3" style="width:100%">{{ cfg.church_address }}</textarea></label></p>
+    <button class="btn" type="submit">Save</button>
+  </form>
+</div>
+
+<div class="card u-mt" style="padding:0">
+  <table class="ledger">
+    <tbody>
+    {% for s in steps %}{% if s.key != "details" %}
+      <tr id="setup-{{ s.key }}">
+        <td style="width:2rem">{% if s.done %}<span class="pill pill-green">Done</span>{% else %}<span class="pill">To do</span>{% endif %}</td>
+        <td><b>{{ s.title }}</b><div class="u-xs">{{ s.text }}</div></td>
+        <td>{% if s.url %}<a class="btn btn-sm" href="{{ s.url }}">Open</a>{% endif %}</td>
+      </tr>
+    {% endif %}{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if pending %}
+<form method="post" class="u-mt">{% csrf_token %}
+  <input type="hidden" name="action" value="finish">
+  <button class="btn btn-brass" type="submit">I've finished setting up</button>
+  <span class="u-xs muted">This hides the welcome banner.</span>
+</form>
+{% endif %}
+{% endblock %}

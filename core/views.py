@@ -1606,6 +1606,11 @@ class UpdateRunView(TreasurerRequiredMixin, View):
     def post(self, request):
         from core.services.updates import start_update
         result = start_update()
+        from core.services.updates import platform_managed
+        if result is None and platform_managed():
+            messages.info(request, "Treasury is updated for every church at once by the "
+                          "Treasury team, so there is nothing to do here.")
+            return redirect("settings")
         if result is None:
             messages.error(request, "This instance isn't a git checkout, so it "
                            "can't update itself. Update from the server with ./update.sh.")

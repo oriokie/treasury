@@ -1,0 +1,18 @@
+{% extends "console/base.html" %}
+{% block title %}Releases{% endblock %}
+{% block content %}
+<h1>Releases <span class="u-xs muted">code version {{ version }}</span></h1>
+<p class="muted">After the code is updated (deploy/release.sh), each church's database is updated one at a time. A church whose update fails is held read-only until a retry succeeds.</p>
+<div class="actions">
+  <form method="post">{% csrf_token %}<button class="btn btn-sm" name="action" value="check">Check every church</button></form>
+  <form method="post">{% csrf_token %}<button class="btn btn-sm btn-brass" name="action" value="migrate_all">Update every church now</button></form>
+</div>
+<div class="card u-mt" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Church</th><th scope="col">Updates waiting</th><th scope="col">Last update</th><th scope="col">Last good</th><th scope="col"></th></tr></thead><tbody>
+{% for r in rows %}<tr>
+  <td><a href="/console/churches/{{ r.church.code }}/">{{ r.church.code }}</a>{% if r.church.update_held %} <span class="pill pill-red">held read-only</span>{% endif %}</td>
+  <td>{% if r.usage %}{{ r.usage.pending_migrations }}{% if not r.usage.reachable %} <span class="u-xs" style="color:#a00">unreachable</span>{% endif %}{% else %}—{% endif %}</td>
+  <td>{% if r.last %}<a href="/console/releases/runs/{{ r.last.pk }}/">{{ r.last.at|date:"j M H:i" }}</a> {{ r.last.version }} {% if r.last.ok %}ok{% else %}<b style="color:#a00">failed</b>{% endif %}{% else %}—{% endif %}</td>
+  <td>{{ r.last_ok.version|default:"—" }}</td>
+  <td><form method="post">{% csrf_token %}<input type="hidden" name="code" value="{{ r.church.code }}"><button class="btn btn-sm" name="action" value="migrate">{% if r.church.update_held %}Retry{% else %}Update{% endif %}</button></form></td>
+</tr>{% endfor %}</tbody></table></div>
+{% endblock %}

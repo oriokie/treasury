@@ -68,6 +68,9 @@ class Church(models.Model):
     # Blank means the deployment key, which is what KWS uses today.
     encryption_key = PlatformEncryptedCharField(max_length=500, blank=True)
 
+    #: a release's schema update failed here: read-only until it is retried
+    update_held = models.BooleanField(default=False)
+    held_reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

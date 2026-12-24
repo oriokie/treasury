@@ -1,0 +1,227 @@
+# Platform console
+
+Phase 6 of the multi-church plan. The console is where you, and any staff
+you add, run Treasury for many churches. It is a separate site on the
+platform's own address (for example `admin.oriokie.com`), with its own logins.
+No church login opens it, and it never shows a church's books, except
+through an audited support login.
+
+It does nothing in single-church mode. KWS sees no difference: its licence has
+no end date, it gets no setup banner, and the new Support access menu item
+only shows for churches on a limited licence.
+
+## Setting it up (once)
+
+1. Create the subdomain and its proxy include, as for a church:
+
+       sudo bash deploy/add_church_site.sh admin oriokie.com
+
+2. In `.env`, add the address. Payment callbacks use it too:
+
+       TREASURY_PLATFORM_HOSTS=admin.oriokie.com
+       DJANGO_ALLOWED_HOSTS=...,admin.oriokie.com
+
+   The address is trusted for form posts automatically.
+3. Update the control database and create your owner login:
+
+       .venv/bin/python manage.py migrate --database control
+       .venv/bin/python manage.py platform staff-add edwin --name "Edwin Orioki" --email you@example.org --owner
+
+4. Sign in at `https://admin.oriokie.com/console/`.
+5. Under **Your account**, turn on the authenticator code (strongly advised:
+   the console can open any church).
+6. Fill in **Settings**:
+   - the product domain (`oriokie.com`, so churches get `code.oriokie.com`)
+   - the console's own address
+   - an alert email
+   - how databases are created (see below)
+7. Fill in **Billing, Settings and prices**, and **Plans**. These were the
+   `billing settings` and `licence plan` commands in phase 5. Both still work.
+
+## Creating new church databases
+
+Settings, "New church databases", has three choices:
+
+| Choice | What happens | What you need |
+|---|---|---|
+| I create each database myself | You create the database and its user in cPanel, then type them on the New church form | Nothing more |
+| cPanel creates the database | The console calls cPanel's API: a database and its own user for each church, with rights on that database only | A cPanel API token (cPanel, Security, Manage API Tokens), the cPanel user and the database prefix (for example `tutoress_`) |
+| SQLite file | For testing only | |
+
+With cPanel, tick "Also create the subdomain in cPanel" to have the console
+add `code.oriokie.com` as well. The Apache proxy include still needs root.
+After each new church, run:
+
+    sudo bash deploy/add_church_site.sh <code> oriokie.com
+
+The church's set-up page shows the exact line. AutoSSL adds the certificate
+within the hour.
+
+## New churches
+
+**Churches, New church** (or approving a signup) does it all:
+- creates the database
+- builds the tables
+- adds the starter data: roles, the standard SDA funds with Combined Offering and Thanksgiving split 50/50, the reference rules that sort M-Pesa and bank narrations, and the chart of accounts
+- creates the first treasurer with no password
+- starts the licence (a trial of the plan, or every module with no end date)
+- emails the treasurer a link to choose their password
+
+**Speed:** building the tables from scratch takes about three minutes. The
+first church saves its freshly built, still empty database as a ready-built
+copy, and every later church starts from that copy, so it is ready in a
+second or two. The copy never holds any church's data: it is taken before the
+starter data and the first user.
+
+To make even the first church fast, create one empty scratch database in
+cPanel and run:
+
+    .venv/bin/python manage.py platform build-template --db-name tutoress_scratch --db-user tutoress_scratch --db-password '...'
+
+You can delete the scratch database afterwards. After a release, the next new
+church runs only the new migrations and refreshes the copy.
+
+A failed set-up keeps its log. **Try again** removes what it registered and
+starts over. With the cPanel backend, a database or user made before the
+failure is removed straight away, so the retry starts clean; a database that
+was already there before the set-up is never touched.
+
+When the treasurer first signs in, a welcome banner links to **Set up your
+church**, with these steps:
+- the church's details for letterheads
+- bank accounts
+- funds
+- opening balances
+- colleagues
+- messages and receipts
+
+The banner goes when they press "I've finished setting up".
+
+## Self-service signup
+
+Turn it on under Settings, "Signup". The public page is
+`https://admin.oriokie.com/signup/`. A church gives:
+- its name and the address it wants
+- its field or conference
+- the treasurer's name, email and phone
+- a plan
+- its acceptance of the terms, privacy policy and data processing agreement
+
+The terms version is recorded with each signup.
+
+Next steps:
+1. They confirm their email by a link (valid 3 days).
+2. The signup waits under **Signups** for you to approve or reject it (the reason is emailed to them). With **auto-approve** on, it is set up as soon as the email is confirmed. Signups need cPanel to create the databases.
+3. Approving sets the church up as above.
+
+Robots are kept out by a hidden field, and one address can sign up at most 5
+times a day. Reserved addresses (admin, www, mail, billing, …) are refused.
+
+The terms, privacy policy and data processing agreement are edited under
+Settings, "Terms". They are shown at `/terms/`, `/privacy/` and `/dpa/`.
+**They are empty until you add them.** Have a lawyer write them, together
+with your registration as a data processor with the ODPC.
+
+## A church's page
+
+The page has:
+- **Usage**: office users against the limit, members, gifts this month, storage, last sign-in, and updates waiting. These are measured daily, or with **Refresh**.
+- **Licence**: change the plan, add or remove modules (a removal can wait for the renewal; an addition can be invoiced for the rest of the term), limits and price, extend, renew without an invoice, start a trial, and (owners) every module with no end date. Every change needs a reason and goes into the licence history.
+- **Billing**:
+  - the contact who receives invoices, and the church's invoices
+  - raise the renewal invoice now
+  - pause or resume reminders
+  - invoice pages for recording payments, credit notes and voids
+- **Support login** (below).
+- **Training copy**: create (filled from the church and scrambled), reset, and (owners) delete.
+- **Set-up and closing**:
+  - resend the setup email
+  - addresses
+  - close for now
+  - archive (takes a last backup first, and refuses if no backup file was
+    written)
+  - (owners) delete the data of an archived church
+
+**Delete the data** is for a church that asked to leave, after it has
+downloaded its data. It deletes the database. Invoices and history stay in
+the control database.
+
+## Support login
+
+From a church's page, give a reason (shown to the church) and press **Open,
+view only**. A new tab signs you in to the church as "Treasury support (your
+name)":
+- The church's own users see a banner while you are in.
+- View only: nothing can be changed, and the full data download and backup are closed.
+- **With edit rights** appears only when the church's treasurer has allowed it under **Settings, Support access** (1, 4, 8, 24 or 72 hours). The treasurer can withdraw it any time, which signs you out on your next page.
+- A session lasts 2 hours (a setting), or until the treasurer's permission ends, whichever comes first.
+- The entry link works once, within 5 minutes.
+- Every visit is in the console's audit log and in the church's own user log (Support access page, and the user admin log).
+
+Support users never count against the office-user limit, have no password,
+and are switched off when their session ends.
+
+## Releases
+
+`deploy/release.sh` runs on the server:
+1. Backs up every church and the control database.
+2. Pulls the code and installs packages.
+3. Updates the control database, then each church's database **one at a time**.
+4. Collects static files and restarts the app.
+
+A church whose update fails is **held read-only**: every page opens, but
+nothing can be changed, and its queued imports, texts and scheduled
+financial commands wait too (backups and checks still run). Fix the cause and
+press **Retry** on **Releases**.
+The Releases page also shows each church's updates waiting and last update,
+with its output.
+
+Once a second church joins, the in-app updater under Settings stops. One copy
+of the code serves every church, so releases come from here.
+
+## Health and monitoring
+
+**Health** checks:
+- the control database
+- that `run_jobs` ran in the last 15 minutes
+- that the daily billing run ran in the last 30 hours
+- for each church: its database answers, its update isn't held, a backup newer than 36 hours exists, and whether its licence ended long enough ago to archive
+
+`run_jobs` does the checks once a day, along with the usage figures, and
+emails problems to the alert address at most every 6 hours. `manage.py
+platform health --alert` does it on demand.
+
+Also set up:
+- an outside uptime check on `https://admin.oriokie.com/healthz/` (and each church's `/healthz/`)
+- `ADMINS` in `.env` for error emails
+- WHM's resource alerts
+
+## Announcements
+
+A message on every page of all churches, or chosen ones (by code), from a
+start time to an end time. Use it for planned maintenance, for example.
+Churches see it within a minute and can dismiss it.
+
+## Cron
+
+Nothing new: `run_jobs` (every minute) sets up churches waiting for it, and
+refreshes the figures and health once a day. Keep the phase 5 line:
+
+    0 7 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py billing daily
+
+## Commands
+
+    manage.py platform staff-add <username> --name ... --email ... [--owner]
+    manage.py platform staff-password <username>
+    manage.py platform migrate-all [--church kws]
+    manage.py platform usage
+    manage.py platform health [--alert]
+    manage.py platform provision-pending
+    manage.py platform build-template --db-name ... --db-user ... --db-password ...
+
+## Not done yet
+
+- A monthly automatic test restore of one church into a scratch database.
+  `books_check` covers the trial balance by hand.
+- Card payments and KRA eTIMS (phase 5 notes).
+- The terms, privacy policy and data processing agreement texts: yours to write.

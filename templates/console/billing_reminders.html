@@ -1,0 +1,10 @@
+{% extends "console/base.html" %}
+{% block title %}Reminders{% endblock %}
+{% block content %}
+<h1>Reminders</h1>
+{% include "console/_billing_tabs.html" %}
+{% if paused %}<div class="card"><h2>Paused</h2><table class="ledger"><tbody>{% for b in paused %}<tr><td><a href="/console/churches/{{ b.church.code }}/#billing">{{ b.church.name }}</a></td><td>until {{ b.reminders_paused_until|date:"j M Y" }}</td><td>{{ b.pause_reason }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<div class="card u-mt" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Sent</th><th scope="col">Church</th><th scope="col">Day</th><th scope="col">How</th><th scope="col">To</th><th scope="col">Status</th></tr></thead><tbody>
+{% for r in rows %}<tr><td class="u-xs">{{ r.sent_at|date:"j M Y H:i" }}</td><td>{{ r.church.name }}</td><td>{{ r.day }}</td><td>{{ r.channel }}</td><td class="u-xs">{{ r.recipient }}</td><td>{{ r.status }}</td></tr>{% empty %}<tr><td colspan="6" class="muted">None sent yet.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

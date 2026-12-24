@@ -687,6 +687,8 @@ class SiteConfig(models.Model):
                   "Leave blank to keep backups on the server only.")
 
     # --- Security ------------------------------------------------------------
+    #: a church set up by the platform shows its setup steps until they are done
+    setup_pending = models.BooleanField(default=False)
     require_2fa_for_treasurers = models.BooleanField(default=False,
         help_text="Require treasurers to set up two-factor authentication. They "
                   "will be prompted to enrol at next login and cannot skip it.")

@@ -8,7 +8,9 @@ with an error at the end if any church failed.
 
 A church whose licence has gone read-only or further is skipped, because the
 scheduled commands change its books (depreciation, benevolent automation,
-pledge matching). Backups, migrations and checks still run for it.
+pledge matching). Backups, migrations and checks still run for it. The
+same goes for a church held read-only after a failed update (its schema is
+part-way), until a retried migration succeeds.
 """
 import sys
 
@@ -44,6 +46,10 @@ class Command(BaseCommand):
             raise CommandError("Multi-church mode is off: run the command directly.")
         failed = []
         for church in lookup.active_churches():
+            if command_name not in ALWAYS and church.update_held:
+                self.stdout.write(f"== {church.code}: skipped, held read-only after a "
+                                  f"failed update")
+                continue
             if command_name not in ALWAYS \
                     and licensing.for_church(church).state() in licensing.LOCKED:
                 self.stdout.write(f"== {church.code}: skipped, its licence is "

@@ -15,6 +15,22 @@ def handle(request):
         return HttpResponse("Not found.", status=404, content_type="text/plain")
     request.resolver_match = match
     try:
-        return match.func(request, *match.args, **match.kwargs)
+        response = match.func(request, *match.args, **match.kwargs)
+        # the church middleware that sets these is skipped on this address
+        response.setdefault("X-Frame-Options", "DENY")
+        if request.path_info.startswith("/console/"):
+            response.setdefault("Cache-Control", "no-store")
+        return response
     except Http404:
         return HttpResponse("Not found.", status=404, content_type="text/plain")
+    except Exception:
+        # the app's own error page reads a church's settings: answer plainly
+        from django.conf import settings
+        if settings.DEBUG:
+            raise
+        from django.core.signals import got_request_exception
+        got_request_exception.send(sender=None, request=request)   # error emails, tests
+        import logging
+        logging.getLogger("django.request").exception("Platform error: %s", request.path)
+        return HttpResponse("Something went wrong. It has been logged.", status=500,
+                            content_type="text/plain")

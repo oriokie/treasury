@@ -1,0 +1,39 @@
+{% extends "console/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<h1>Platform settings</h1>
+{% if not staff.is_owner %}<p class="muted">Only an owner can change these.</p>{% endif %}
+<form method="post">{% csrf_token %}
+<div class="grid2">
+<div class="card"><h2>Addresses</h2>
+  <div class="field"><label>Product domain (churches get code.domain)</label><input type="text" name="product_domain" value="{{ ps.product_domain }}" placeholder="oriokie.com"></div>
+  <div class="field"><label>This console's address</label><input type="text" name="console_url" value="{{ ps.console_url }}" placeholder="https://admin.oriokie.com"></div>
+  <div class="field"><label>Alert email (signups, health)</label><input type="text" name="alert_email" value="{{ ps.alert_email }}"></div>
+  <div class="field"><label>Support session length, hours</label><input type="number" name="support_hours" value="{{ ps.support_hours }}" min="1" max="24"></div>
+</div>
+<div class="card"><h2>New church databases</h2>
+  <div class="field"><label>Created by</label><select name="provision_backend">{% for k, l in ps.BACKENDS %}<option value="{{ k }}" {% if ps.provision_backend == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="field"><label>cPanel host</label><input type="text" name="cpanel_host" value="{{ ps.cpanel_host }}"></div>
+  <div class="field"><label>cPanel user</label><input type="text" name="cpanel_user" value="{{ ps.cpanel_user }}"></div>
+  <div class="field"><label>cPanel API token {% if ps.cpanel_token %}(set; blank keeps it){% endif %}</label><input type="password" name="cpanel_token" autocomplete="off"></div>
+  <div class="field"><label>Database prefix</label><input type="text" name="db_prefix" value="{{ ps.db_prefix }}" placeholder="tutoress_"></div>
+  <div class="field"><label>Database host</label><input type="text" name="db_host" value="{{ ps.db_host }}"></div>
+  <div class="field"><label><input type="checkbox" name="create_subdomain" value="1" {% if ps.create_subdomain %}checked{% endif %}> Also create the subdomain in cPanel</label></div>
+  <div class="field"><label>Subdomain folder</label><input type="text" name="subdomain_root" value="{{ ps.subdomain_root }}"></div>
+  <div class="field"><label>SQLite folder (testing only)</label><input type="text" name="sqlite_dir" value="{{ ps.sqlite_dir }}"></div>
+</div>
+<div class="card"><h2>Signup</h2>
+  <div class="field"><label><input type="checkbox" name="signup_open" value="1" {% if ps.signup_open %}checked{% endif %}> The signup page is open</label></div>
+  <div class="field"><label><input type="checkbox" name="auto_approve" value="1" {% if ps.auto_approve %}checked{% endif %}> Set churches up as soon as their email is confirmed</label></div>
+  <div class="field"><label>Plans offered (none ticked: all)</label>{% for p in plans %}<label style="font-weight:400"><input type="checkbox" name="signup_plans" value="{{ p.code }}" {% if p.code in ps.signup_plan_codes %}checked{% endif %}> {{ p.name }}</label>{% endfor %}</div>
+</div>
+<div class="card"><h2>Terms</h2>
+  <div class="field"><label>Version (recorded with each signup)</label><input type="text" name="terms_version" value="{{ ps.terms_version }}"></div>
+  <div class="field"><label>Terms of service</label><textarea name="terms_text" rows="6">{{ ps.terms_text }}</textarea></div>
+  <div class="field"><label>Privacy policy</label><textarea name="privacy_text" rows="6">{{ ps.privacy_text }}</textarea></div>
+  <div class="field"><label>Data processing agreement</label><textarea name="dpa_text" rows="6">{{ ps.dpa_text }}</textarea></div>
+</div>
+</div>
+{% if staff.is_owner %}<p><button class="btn btn-brass">Save</button></p>{% endif %}
+</form>
+{% endblock %}

@@ -172,8 +172,9 @@ def site_context(request):
     if user and user.is_authenticated and not ctx["is_portal_member"]:
         if user.is_superuser or user.groups.filter(name="Treasurer").exists():
             try:
-                from core.services.updates import update_available
-                avail, tag, cur = update_available()
+                from core.services.updates import platform_managed, update_available
+                avail, tag, cur = (False, None, None) if platform_managed() \
+                    else update_available()
                 if avail:
                     ctx["update_available"] = tag
             except Exception:

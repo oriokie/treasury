@@ -4,7 +4,7 @@ every church database, and keeps church tables out of the control database."""
 CONTROL = "control"
 APP = "tenants"
 #: every app whose tables live only in the control database
-PLATFORM_APPS = {"tenants", "billing"}
+PLATFORM_APPS = {"tenants", "billing", "console"}
 
 
 class ControlRouter:

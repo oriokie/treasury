@@ -415,6 +415,8 @@ class Command(BaseCommand):
                               f"be sent, {summary['skipped']} church(es) paused.")
             return
         summary = reminders.run()
+        from console.ops import heartbeat
+        heartbeat("last_billing_daily")
         self.stdout.write(f"{summary['invoices']} invoice(s) raised, {summary['reminders']} "
                           f"reminder(s) sent, {summary['skipped']} church(es) paused.")
 

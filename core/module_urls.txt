@@ -164,6 +164,7 @@ chart_of_accounts core
 cheque_outstanding payables
 cheque_print payables
 cheque_register payables
+church_setup core
 claimant_create core
 claimant_detail core
 claimant_list core
@@ -594,6 +595,9 @@ statement_list core
 statement_purge core
 statement_upload core
 stk_giver_update core
+support_access core
+support_enter core
+support_exit core
 table_state core
 telegram_set_pin messaging
 telegram_webhook core

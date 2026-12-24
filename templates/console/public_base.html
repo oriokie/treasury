@@ -1,0 +1,7 @@
+{% load static %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Treasury{% endblock %}</title><link rel="stylesheet" href="{% static 'css/app.css' %}">
+<style>.public{max-width:40rem;margin:2rem auto;padding:0 1rem}.field{margin:.6rem 0}.field label{display:block;font-weight:600}.field input,.field select{width:100%}.hp{position:absolute;left:-9999px}</style></head>
+<body><main class="public" id="main"><h1 style="margin-bottom:.2rem">Treasury</h1><p class="muted" style="margin-top:0">Church treasury, for Seventh-day Adventist churches</p>
+{% block content %}{% endblock %}
+<p class="u-xs muted u-mt"><a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/dpa/">Data processing</a></p></main></body></html>

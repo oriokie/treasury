@@ -1,0 +1,9 @@
+{% extends "console/base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<h1>Audit log</h1>
+<form method="get"><input type="search" name="q" value="{{ q }}" placeholder="Action, person, church or text"> <button class="btn btn-sm">Search</button></form>
+<div class="card u-mt" style="padding:0"><table class="ledger">
+<thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Church</th><th scope="col">Detail</th><th scope="col">From</th></tr></thead>
+<tbody>{% for a in rows %}<tr><td class="u-xs">{{ a.at|date:"j M Y H:i:s" }}</td><td>{{ a.who }}</td><td>{{ a.action }}</td><td>{% if a.church %}<a href="/console/churches/{{ a.church.code }}/">{{ a.church_code }}</a>{% else %}{{ a.church_code }}{% endif %}</td><td class="u-xs">{{ a.detail|truncatechars:200 }}</td><td class="u-xs">{{ a.ip|default:"" }}</td></tr>{% empty %}<tr><td colspan="6" class="muted">Nothing.</td></tr>{% endfor %}</tbody></table></div>
+{% endblock %}

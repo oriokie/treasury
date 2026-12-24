@@ -1,0 +1,30 @@
+{% extends "console/base.html" %}
+{% block title %}Your account{% endblock %}
+{% block content %}
+<h1>Your account</h1>
+<div class="grid2">
+<div class="card"><h2>Password</h2>
+  <form method="post">{% csrf_token %}<input type="hidden" name="action" value="password">
+    <div class="field"><label>Current password</label><input type="password" name="current" required autocomplete="current-password"></div>
+    <div class="field"><label>New password</label><input type="password" name="new" required autocomplete="new-password"></div>
+    <button class="btn" type="submit">Change password</button></form></div>
+<div class="card"><h2>Authenticator code</h2>
+  {% if totp_secret %}
+    <p>Scan this with an authenticator app, then type the code it shows.</p>
+    <div style="max-width:12rem">{{ totp_qr|safe }}</div>
+    <p class="u-xs">Or type this key: <code>{{ totp_secret }}</code></p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="totp_confirm"><input type="hidden" name="secret" value="{{ totp_secret }}">
+      <div class="field"><label>Code</label><input type="text" name="code" required inputmode="numeric"></div>
+      <button class="btn" type="submit">Turn it on</button></form>
+  {% elif staff.totp_secret %}
+    <p><span class="pill pill-green">On</span> A code is needed to sign in.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="totp_off">
+      <div class="field"><label>Current password</label><input type="password" name="current" required></div>
+      <button class="btn" type="submit">Turn it off</button></form>
+  {% else %}
+    <p><span class="pill">Off</span> Strongly recommended: the console can open any church.</p>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="totp_start"><button class="btn" type="submit">Set it up</button></form>
+  {% endif %}
+</div>
+</div>
+{% endblock %}
