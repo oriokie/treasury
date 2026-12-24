@@ -110,6 +110,16 @@ class MovableDateDefaultInventoryTests(TestCase):
                                # which does not depend on the size of the gap.
                                # Any NEW test creating a BenevolentCase must pin
                                # reported_date for the same reason.
+        "console/models.py",   # SetupStep.updated_at defaults to timezone.now.
+                               #
+                               # REVIEWED (church set-up wizard). It is a
+                               # "last changed" time, not an accounting date.
+                               # Its one comparison (onboarding.tick, a step
+                               # stuck in "running") is only for steps that
+                               # were just claimed, and claiming sets it
+                               # explicitly. console.test_onboarding pins it
+                               # relative to timezone.now() for that case; no
+                               # test pairs it with an absolute date.
     }
 
     def test_no_new_movable_date_default_files_without_review(self):
