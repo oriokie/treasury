@@ -1,53 +1,97 @@
-{% extends "console/base.html" %}{% load console_ui treasury_extras %}
+{% extends "console/base.html" %}{% load console_ui treasury_extras humanize %}
 {% block title %}Overview{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Overview</h1><p class="sub">{{ today|date:"l j F Y" }}</p></div></header>
-<div class="stack-y">
+<header class="page-head"><div><h1>{{ greeting }}, {{ staff|first_name }}</h1><p class="sub">{{ today|date:"l j F Y" }}</p></div>
+  <a class="lights{% if down %} down{% endif %}" href="/console/health/"><span class="lamp-row" aria-hidden="true">{% for s in systems %}<i class="lamp{% if not s.ok %} off{% endif %}"></i>{% endfor %}</span><span>{% if down %}{{ down.0.name }}: {{ down.0.detail|lower }}{% if down|length > 1 %}, and {{ down|length|add:"-1" }} more{% endif %}{% else %}Everything is running{% endif %}</span></a>
+</header>
 
-<section class="card flush" aria-labelledby="todoHead">
-  <div class="card-head"><h2 id="todoHead">{% if todo %}Needs your attention{% else %}Nothing needs you{% endif %}</h2></div>
+<div class="board">
+
+<section class="hero span-8" aria-labelledby="incomeHead">
+  <div class="hero-top">
+    <div><h2 id="incomeHead">Received in 12 months</h2>
+      <p class="hero-sum"><small>{{ currency }}</small>{{ income_year|money_plain:0 }}</p>
+      {% if growth is not None %}<p class="hero-note">{% if growth >= 0 %}<b class="up">Up {{ growth }}%</b> on the year before{% else %}<b class="dn">Down {{ growth|size_of }}%</b> on the year before{% endif %}</p>{% endif %}</div>
+    {% if chart.any %}<ul class="hero-key"><li><i class="k-year"></i>Each month</li>{% if chart.ghosts %}<li><i class="k-ghost"></i>A year earlier</li>{% endif %}<li><i class="k-now"></i>{{ today|date:"F" }} so far</li></ul>{% endif %}
+  </div>
+  {% if chart.any %}<div class="bars">
+    <div class="axis" aria-hidden="true"><span>{{ chart.top }}</span><span>{{ chart.half }}</span><span>0</span></div>
+    <div class="plot">{% for b in chart.bars %}<div class="month{% if forloop.last %} now{% endif %}" tabindex="0" role="img" aria-label="{{ b.day|date:'F Y' }}: {{ currency }} {{ b.received|money_plain:0 }}{% if b.before is not None %}; a year earlier {{ b.before|money_plain:0 }}{% endif %}" style="--h:{{ b.height }}%;--g:{{ b.ghost }}%">{% if b.before is not None %}<em></em>{% endif %}<i></i><span class="tip" aria-hidden="true"><b>{{ b.received|money_plain:0 }}</b>{{ b.day|date:"F Y" }}{% if b.before is not None %}<br>{{ b.before|money_plain:0 }} a year earlier{% endif %}</span></div>{% endfor %}</div>
+    <div class="months" aria-hidden="true">{% for b in chart.bars %}<span>{{ b.day|date:"M" }}</span>{% endfor %}</div>
+  </div>{% else %}<p class="hero-empty">No payments in the last 12 months. The first one starts this chart.</p>{% endif %}
+  <dl class="hero-facts">
+    <div><dt>{{ today|date:"F" }} so far</dt><dd>{{ income|money_plain:0 }}</dd></div>
+    <div><dt>A usual month</dt><dd>{{ income_average|money_plain:0 }}</dd></div>
+    <div><dt>Up for renewal in 90 days</dt><dd>{{ renewals|money_plain:0 }}</dd></div>
+  </dl>
+</section>
+
+<section class="card flush span-4 needs" aria-labelledby="todoHead">
+  <div class="card-head"><h2 id="todoHead">{% if todo %}Needs your attention{% else %}Nothing needs you{% endif %}</h2>{% if todo %}<span class="tally">{{ todo|length }}</span>{% endif %}</div>
   <ul class="todo">
-    {% for t in todo %}<li><a href="{{ t.url }}"><span class="ic{% if t.red %} red{% endif %}">{% icon t.icon %}</span><span class="tx"><b>{{ t.title }}</b><span>{{ t.detail|truncatechars:160 }}</span></span><span class="go">{{ t.go }}</span></a></li>
+    {% for t in todo %}<li><a href="{{ t.url }}" title="{{ t.go }}"><span class="ic{% if t.red %} red{% endif %}">{% icon t.icon %}</span><span class="tx"><b>{{ t.title }}</b><span>{{ t.detail|truncatechars:110 }}</span></span>{% icon "right" %}</a></li>
     {% empty %}<li><div class="all-good"><span class="ic green">{% icon "check" %}</span><span class="muted">No failed updates, support cases, signups, unmatched payments or overdue invoices.</span></div></li>{% endfor %}
   </ul>
 </section>
 
-{% if running %}<section class="card"><div class="card-head"><h2>Being set up now</h2></div>
+{% if running %}<section class="card span-12"><div class="card-head"><h2>Being set up now</h2></div>
   <ul class="rows">{% for j in running %}<li><a class="grow" href="/console/jobs/{{ j.pk }}/"><b>{{ j.church_name }}</b><span class="sub-line">{{ j.host }}</span></a><span class="pill pill-{{ j.status|tone }}">{{ j.get_status_display }}</span><time>{{ j.created_at|date:"j M H:i" }}</time></li>{% endfor %}</ul>
 </section>{% endif %}
 
-<div class="kpis">
-  <a class="kpi" href="/console/churches/"><div class="k">Churches</div><div class="v">{{ churches }}</div><div class="n">See them all</div></a>
-  <a class="kpi" href="/console/billing/reports/"><div class="k">Received in {{ today|date:"F" }}</div><div class="v"><small>{{ currency }}</small> {{ income|money_plain:0 }}</div><div class="n">{{ currency }} {{ income_year|money_plain:0 }} in 12 months</div></a>
-  <a class="kpi" href="/console/billing/"><div class="k">Still to be paid</div><div class="v"><small>{{ currency }}</small> {{ owed|money_plain:0 }}</div><div class="n{% if overdue_count %} bad{% endif %}">{{ outstanding_count }} open invoice{{ outstanding_count|pluralize }}{% if overdue_count %}, {{ overdue_count }} overdue{% endif %}</div></a>
-  <a class="kpi" href="/console/billing/reports/#ending"><div class="k">Licences ending soon</div><div class="v">{{ ending_count }}</div><div class="n">In the next 90 days</div></a>
+<div class="kpis span-12">
+  <a class="kpi" href="/console/plans/"><div class="k">Yearly licence value</div><div class="v"><small>{{ currency }}</small> {{ value.total|money_plain:0 }}</div><div class="n">{% for name, n in value.plans|slice:":3" %}{{ n }} {{ name }}{% if not forloop.last %}, {% endif %}{% empty %}No paid licences yet{% endfor %}</div></a>
+  <a class="kpi" href="/console/churches/"><div class="k">Members looked after</div><div class="v">{{ members|intcomma }}</div><div class="n">In {{ churches }} church{{ churches|pluralize:"es" }}</div></a>
+  <a class="kpi" href="/console/churches/"><div class="k">Gifts recorded in {{ today|date:"F" }}</div><div class="v">{{ gifts|intcomma }}</div><div class="n">{% if measured %}Counted {{ measured|date:"j M, H:i" }}{% else %}Not counted yet{% endif %}</div></a>
+  <a class="kpi" href="/console/churches/"><div class="k">Office users</div><div class="v">{{ seats_used }}{% if seats %} <small>of {{ seats }}</small>{% endif %}</div>{% if seats %}<span class="meter" aria-hidden="true"><i style="width:{{ seats_used|percent_of:seats }}%"></i></span>{% endif %}<div class="n">{% if seats %}On plans with a limit{% else %}No plan limits them{% endif %}</div></a>
 </div>
 
-<div class="cols">
-  <section class="card" aria-labelledby="fleetHead">
-    <div class="card-head"><h2 id="fleetHead">Churches by licence</h2></div>
-    {% if states %}<div class="fleet" aria-hidden="true">{% for s in states %}<span class="bg-{{ s.key }}" style="flex-grow:{{ s.n }}" title="{{ s.label }}: {{ s.n }}"></span>{% endfor %}</div>
-    <ul class="fleet-key">{% for s in states %}<li><a href="/console/churches/?state={{ s.key }}"><span class="dot-key bg-{{ s.key }}"></span>{{ s.label }}<b>{{ s.n }}</b></a></li>{% endfor %}</ul>
-    {% else %}<p class="empty-line">No churches yet. <a href="/console/churches/new/">Set up the first one</a>.</p>{% endif %}
-    <hr>
-    <div class="card-head"><h3>Next to end</h3></div>
-    <ul class="rows">{% for r in ending %}<li><a class="grow" href="/console/churches/{{ r.code }}/#licence">{{ r.church }}<span class="sub-line">{{ r.plan }}</span></a><span class="end">{{ r.ends|date:"j M Y" }}<span class="sub-line">{% if r.days_left %}in {{ r.days_left }} day{{ r.days_left|pluralize }}{% else %}today{% endif %}</span></span></li>{% empty %}<li class="muted">None in the next 90 days.</li>{% endfor %}</ul>
-  </section>
-
-  <div class="stack-y">
-  <section class="card" aria-labelledby="incomeHead">
-    <div class="card-head"><h2 id="incomeHead">Received each month, {{ currency }}</h2><a href="/console/billing/reports/">All figures</a></div>
-    {% if chart.any %}<div class="bars">
-      <div class="axis" aria-hidden="true"><span>{{ chart.top }}</span><span>{{ chart.half }}</span><span>0</span></div>
-      <div class="plot">{% for b in chart.bars %}<div class="month" tabindex="0" role="img" aria-label="{{ b.day|date:'F Y' }}: {{ currency }} {{ b.received|money_plain:0 }}" style="--h:{{ b.height }}%"><i style="height:{{ b.height }}%"></i>{% if forloop.last %}<span class="cap" aria-hidden="true">{{ b.received|money_plain:0 }}</span>{% endif %}<span class="tip" aria-hidden="true"><b>{{ b.received|money_plain:0 }}</b>{{ b.day|date:"F Y" }}</span></div>{% endfor %}</div>
-      <div class="months" aria-hidden="true">{% for b in chart.bars %}<span>{{ b.day|date:"M" }}</span>{% endfor %}</div>
-    </div>{% else %}<p class="empty-line">No payments in the last 12 months.</p>{% endif %}
-  </section>
-  <section class="card" aria-labelledby="actHead">
-    <div class="card-head"><h2 id="actHead">Recent activity</h2><a href="/console/audit/">Audit log</a></div>
-    <ul class="rows">{% for a in audit %}<li><span class="grow">{{ a.action|action_label }}{% if a.church %}, <a href="/console/churches/{{ a.church.code }}/">{{ a.church.name }}</a>{% elif a.church_code %}, {{ a.church_code }}{% endif %}<span class="sub-line">{{ a.who }}</span></span><time>{{ a.at|date:"j M H:i" }}</time></li>{% empty %}<li class="muted">Nothing yet.</li>{% endfor %}</ul>
-  </section>
+<section class="card span-12" id="runway" aria-labelledby="runHead">
+  <div class="card-head"><h2 id="runHead">When licences end</h2><a href="/console/billing/reports/#ending">All end dates</a></div>
+  {% if runway.marks %}<div class="runway" style="--lanes:{{ runway.lanes }};--today:{{ runway.today }}%">
+    <div class="track"><span class="past" aria-hidden="true"></span>
+      {% for t in runway.ticks %}<span class="tick" style="left:{{ t.left }}%" aria-hidden="true">{{ t.day|date:"M" }}</span>{% endfor %}
+      <span class="now-line" aria-hidden="true"><b>Today</b></span>
+      <ul>{% for m in runway.marks %}<li{% if m.flip %} class="flip"{% endif %} style="left:{{ m.left }}%;--lane:{{ m.lane }}"><a href="/console/churches/{{ m.code }}/#licence" title="{{ m.name }}: {{ m.label|lower }}"><i class="bg-{{ m.state }}"></i><span><b>{{ m.name|short_name }}</b><small>{{ m.end|date:"j M" }}<span class="days">, {% if m.days > 0 %}in {{ m.days }} day{{ m.days|pluralize }}{% elif m.days == 0 %}today{% else %}{{ m.end|timesince_days }} ago{% endif %}</span></small></span></a></li>{% endfor %}</ul></div>
   </div>
-</div>
+  <p class="runway-note">{{ renewals_count }} licence{{ renewals_count|pluralize }} end{{ renewals_count|pluralize:"s," }} in the next 90 days{% if renewals %}, worth {{ currency }} {{ renewals|money_plain:0 }} if they renew{% endif %}.{% if runway.earlier %} {{ runway.earlier }} ended more than {{ runway.past }} days ago.{% endif %}{% if runway.more %} {{ runway.more }} more not drawn.{% endif %}</p>
+  {% else %}<p class="empty-line">No licence ends in the next 90 days.{% if runway.earlier %} {{ runway.earlier }} ended more than {{ runway.past }} days ago.{% endif %}</p>{% endif %}
+</section>
+
+<section class="card span-4" aria-labelledby="fleetHead">
+  <div class="card-head"><h2 id="fleetHead">Churches by licence</h2></div>
+  {% if states %}<div class="ring-box"><svg class="ring" viewBox="0 0 120 120" role="img" aria-label="{% for s in states %}{{ s.label }} {{ s.n }}{% if not forloop.last %}, {% endif %}{% endfor %}"><circle class="base" cx="60" cy="60" r="50"/>{% for s in states %}<circle class="st-{{ s.key }}" cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="{{ s.dash }} 100" stroke-dashoffset="{{ s.offset }}"/>{% endfor %}<text x="60" y="64" class="ring-n">{{ churches }}</text><text x="60" y="78" class="ring-l">church{{ churches|pluralize:"es" }}</text></svg>
+  <ul class="fleet-key">{% for s in states %}<li><a href="/console/churches/?state={{ s.key }}"><span class="dot-key bg-{{ s.key }}"></span>{{ s.label }}<b>{{ s.n }}</b></a></li>{% endfor %}</ul></div>
+  {% else %}<p class="empty-line">No churches yet. <a href="/console/churches/new/">Set up the first one</a>.</p>{% endif %}
+</section>
+
+<section class="card span-4" aria-labelledby="moneyHead">
+  <div class="card-head"><h2 id="moneyHead">Invoices, 12 months</h2><a href="/console/billing/">Open invoices</a></div>
+  {% if money.billed %}<p class="big">{{ money.percent }}%<small>of {{ currency }} {{ money.billed|money_plain:0 }} is paid</small></p>
+  <div class="stack" aria-hidden="true">{% for p in money.parts %}{% if p.amount %}<span class="m-{{ p.key }}" style="width:{{ p.width }}%"></span>{% endif %}{% endfor %}</div>
+  <ul class="sums">{% for p in money.parts %}<li><span class="dot-key m-{{ p.key }}"></span>{{ p.label }}<b>{{ p.amount|money_plain:0 }}</b></li>{% endfor %}</ul>
+  {% else %}<p class="empty-line">No invoices in the last 12 months.</p>{% endif %}
+</section>
+
+<section class="card span-4 ways" aria-labelledby="waysHead">
+  <div class="card-head"><h2 id="waysHead">How churches pay</h2><a href="/console/billing/payments/">Payments</a></div>
+  {% if ways %}<ul class="hbars">{% for w in ways %}<li><span class="hb-l">{{ w.label }}<b>{{ w.percent }}%</b></span><span class="hb" aria-hidden="true"><i style="width:{{ w.width }}%"></i></span><span class="sub-line">{{ currency }} {{ w.amount|money_plain:0 }} in {{ w.n }} payment{{ w.n|pluralize }}</span></li>{% endfor %}</ul>
+  {% else %}<p class="empty-line">No payments in the last 12 months.</p>{% endif %}
+</section>
+
+<section class="card span-7" aria-labelledby="workHead">
+  <div class="card-head"><h2 id="workHead">Busiest churches in {{ today|date:"F" }}</h2>{% if work.quiet %}<span class="pill pill-amber">{{ work.quiet|length }} quiet</span>{% endif %}</div>
+  {% if work.rows %}<ul class="work">{% for r in work.rows %}<li><span class="mono-badge" aria-hidden="true">{{ r.name|initials }}</span>
+    <div class="work-m"><a href="/console/churches/{{ r.code }}/">{{ r.name|short_name }}</a><span class="hb" aria-hidden="true"><i style="width:{{ r.width }}%"></i></span></div>
+    <span class="work-n"><b>{{ r.gifts|intcomma }}</b> gift{{ r.gifts|pluralize }}</span>
+    <span class="work-d{% if r.quiet %} bad{% endif %}">{% if r.days is None %}Never signed in{% elif r.days == 0 %}Signed in today{% else %}Signed in {{ r.days }} day{{ r.days|pluralize }} ago{% endif %}</span></li>{% endfor %}</ul>
+  {% if work.quiet %}<p class="runway-note">No one has signed in for 14 days or more at {% for q in work.quiet|slice:":4" %}<a href="/console/churches/{{ q.code }}/">{{ q.name|short_name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% if work.quiet|length > 4 %} and {{ work.quiet|length|add:"-4" }} more{% endif %}. A call may help.</p>{% endif %}
+  {% else %}<p class="empty-line">Not measured yet. It is counted once a day.</p>{% endif %}
+</section>
+
+<section class="card span-5" aria-labelledby="actHead">
+  <div class="card-head"><h2 id="actHead">Recent activity</h2><a href="/console/audit/">Audit log</a></div>
+  <ul class="feed">{% for a in audit %}<li><span>{{ a.action|action_label }}{% if a.church %}, <a href="/console/churches/{{ a.church.code }}/">{{ a.church.name|short_name }}</a>{% elif a.church_code %}, {{ a.church_code }}{% endif %}</span><time>{{ a.at|date:"j M H:i" }} · {{ a.who }}</time></li>{% empty %}<li class="muted">Nothing yet.</li>{% endfor %}</ul>
+</section>
+
 </div>
 {% endblock %}

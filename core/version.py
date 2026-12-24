@@ -43,9 +43,10 @@ WHATS_NEW = {
               "Treasury support can also help someone who is locked out by emailing "
               "them a link to choose a new password; it never sees or sets one, and "
               "treasurers see every reset under Settings, Support access.",
-    "3.62.0": "The platform console has a new design. Its Overview starts with what "
-              "needs doing, the list of churches can be filtered by licence state, "
-              "each church's page is split into tabs, and every page works on a "
+    "3.62.0": "The platform console has a new design. Its Overview shows the money, "
+              "the licence end dates and how busy each church is as pictures, next to "
+              "what needs doing. The list of churches can be filtered by licence "
+              "state, each church's page is split into tabs, and every page works on a "
               "phone. Nothing changes for your church.",
     "3.61.0": "The platform console for running Treasury for many churches: churches, "
               "licences, billing, releases and health in one place, new churches set "

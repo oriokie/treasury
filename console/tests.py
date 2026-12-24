@@ -16,7 +16,7 @@ from django.http import HttpResponse
 from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 
-from console import auth, provision
+from console import auth, infographics, provision
 from console.models import (Announcement, AuditEntry, MigrationRun, PlatformSettings,
                             ProvisionJob, Signup, StaffUser, SupportSession)
 from tenants import context, licensing, lookup
@@ -206,14 +206,106 @@ class ConsoleAuthTests(TestCase):
         self.assertContains(staff_client(self.staff).get("/console/"),
                             "The scheduled jobs have stopped")
 
-    def test_the_income_chart_scale(self):
-        from console import overview
+    def test_the_income_columns_share_one_scale_with_the_year_before(self):
         rows = [{"month": "2026-11", "received": Decimal("0")},
                 {"month": "2026-12", "received": Decimal("135000")}]
-        chart = overview.income_chart(rows)
-        self.assertEqual((chart["top"], chart["half"]), ("200K", "100K"))
-        self.assertEqual([b["height"] for b in chart["bars"]], ["0.0", "67.5"])
-        self.assertFalse(overview.income_chart(rows[:1])["any"])
+        chart = infographics.income_columns(rows)
+        self.assertEqual((chart["top"], chart["half"]), ("150K", "75K"))
+        self.assertEqual([b["height"] for b in chart["bars"]], ["0", "90"])
+        self.assertFalse(chart["ghosts"])
+        self.assertFalse(infographics.income_columns(rows[:1])["any"])
+        before = [{"month": "2025-11", "received": Decimal("300000")},
+                  {"month": "2025-12", "received": Decimal("30000")}]
+        chart = infographics.income_columns(rows, before)
+        self.assertEqual(chart["top"], "300K")
+        self.assertEqual([(b["height"], b["ghost"]) for b in chart["bars"]],
+                         [("0", "100"), ("45", "10")])
+
+    def test_the_ring_goes_all_the_way_round(self):
+        arcs = infographics.ring([{"key": "active", "n": 3}, {"key": "trial", "n": 1},
+                                  {"key": "grace", "n": 0}])
+        self.assertEqual([(a["key"], a["dash"], a["offset"]) for a in arcs],
+                         [("active", "73.8", "0"), ("trial", "23.8", "-75")])
+        self.assertEqual(infographics.ring([{"key": "active", "n": 2}])[0]["dash"], "100")
+
+    def test_the_runway_keeps_its_labels_apart(self):
+        today = dt.date(2026, 12, 24)
+
+        def end(name, days):
+            return {"name": name, "end": today + dt.timedelta(days=days)}
+
+        r = infographics.runway([
+            end("Long ago", -46), end("First", -45), end("Yesterday", -1), end("Today", 0),
+            end("Soon", 3), end("Last", 90), end("Too far", 91)], today)
+        self.assertEqual([m["name"] for m in r["marks"]],
+                         ["First", "Yesterday", "Today", "Soon", "Last"])
+        at = {m["name"]: (m["left"], m["lane"], m["flip"]) for m in r["marks"]}
+        self.assertEqual(at["First"], ("0", 0, False))
+        self.assertTrue(at["Yesterday"][2])      # written away from today's line
+        self.assertEqual(at["Today"][0], r["today"])
+        self.assertNotEqual(at["Today"][1], at["Soon"][1])
+        self.assertEqual(at["Last"][0], "100")
+        self.assertTrue(at["Last"][2])           # and never off the edge
+        self.assertEqual((r["earlier"], r["more"]), (1, 0))
+        self.assertEqual([t["day"].month for t in r["ticks"]], [12, 1, 2, 3])
+
+    def test_the_ways_to_pay_count_m_pesa_once(self):
+        ways = infographics.ways_to_pay(
+            [("mpesa_c2b", Decimal("100"), 1), ("bank", Decimal("250"), 2),
+             ("mpesa_stk", Decimal("150"), 3)], {"bank": "Bank transfer"})
+        self.assertEqual([(w["label"], w["percent"], w["n"]) for w in ways],
+                         [("M-Pesa", 50, 4), ("Bank transfer", 50, 2)])
+
+    def test_a_church_nobody_signs_in_to_is_quiet(self):
+        now = timezone.now()
+        work = infographics.at_work([
+            {"name": "A", "gifts": 5, "last": now},
+            {"name": "B", "gifts": 10, "last": now - dt.timedelta(days=14)},
+            {"name": "C", "gifts": 0, "last": None}], now)
+        self.assertEqual([(r["name"], r["width"]) for r in work["rows"]],
+                         [("B", "100"), ("A", "50"), ("C", "0")])
+        self.assertEqual([r["name"] for r in work["quiet"]], ["B", "C"])
+
+    def test_the_overview_draws_the_money(self):
+        """The figures and pictures agree with the invoices and payments."""
+        from billing.models import Invoice, Payment
+        from console import overview
+        from console.models import ChurchUsage
+        today = timezone.localdate()
+        a, b = self._church("alpha", 30), self._church("beta", 200)
+        self._church("shut", -400)
+        for church, price, term in ((a, "25000", "annual"), (b, "1000", "monthly")):
+            lic = Licence.objects.using("control").get(church=church)
+            lic.price, lic.term = Decimal(price), term
+            lic.save(using="control")
+        Licence.objects.using("control").filter(church__code="shut").update(price=9999)
+        paid = Invoice.objects.using("control").create(
+            church=a, number="INV-1", status=Invoice.PAID, total=Decimal("30000"),
+            amount_paid=Decimal("30000"), issue_date=today, due_date=today)
+        Invoice.objects.using("control").create(
+            church=b, number="INV-2", status=Invoice.SENT, total=Decimal("10000"),
+            issue_date=today - dt.timedelta(days=20), due_date=today - dt.timedelta(days=1))
+        Payment.objects.using("control").create(
+            church=a, invoice=paid, method="bank", amount=Decimal("30000"),
+            received_at=timezone.now())
+        ChurchUsage.objects.using("control").create(
+            church=a, members=120, office_users=2, transactions_month=7,
+            last_activity=timezone.now(), measured_at=timezone.now(), reachable=False)
+        ctx = overview.context()
+        self.assertEqual(ctx["value"]["total"], Decimal("37000"))   # the shut one is left out
+        self.assertEqual((ctx["renewals"], ctx["renewals_count"]), (Decimal("25000"), 1))
+        self.assertEqual(ctx["money"]["percent"], 75)
+        self.assertEqual({p["key"]: p["amount"] for p in ctx["money"]["parts"]},
+                         {"paid": 30000, "waiting": 0, "overdue": 10000})
+        self.assertEqual((ctx["members"], ctx["gifts"], ctx["seats_used"], ctx["seats"]),
+                         (120, 7, 2, 4))
+        self.assertIsNone(ctx["growth"])          # no year before to compare with
+        self.assertEqual([s["name"] for s in ctx["down"]],
+                         ["Scheduled jobs", "Daily billing", "Church databases"])
+        r = staff_client(self.staff).get("/console/")
+        self.assertContains(r, "Bank transfer")
+        self.assertContains(r, 'class="st-active"')
+        self.assertContains(r, "worth KES 25,000 if they renew")
 
     def test_churches_are_filtered_by_licence_state(self):
         a = self._church("alpha", 200)
