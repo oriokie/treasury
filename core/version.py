@@ -38,6 +38,12 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.65.0": "Plan and billing has a new design: what is due and how to pay it come "
+              "first, a line shows what happens on which date, and the modules in your "
+              "plan are listed together. Setting up a church shows your progress, "
+              "Support access has one history, and only the most pressing notice shows "
+              "at the top of a page. Links and buttons are easier to read in the dark "
+              "theme. Prices, payments and licence rules stay the same.",
     "3.64.3": "Billing can be settled in cash: staff record cash on the invoice and a "
               "receipt is issued. A monthly test restore checks that each church's "
               "backups really read back. Report previews work while a licence is "

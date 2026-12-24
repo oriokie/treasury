@@ -643,11 +643,29 @@ class BillingWebTests(TransactionTestCase):
             self.client_.force_login(t)
         self.inv = invoices.raise_renewal(self.lic)
 
+    def test_the_billing_tab_once_part_and_all_of_it_is_paid(self):
+        payments.record(method="bank", amount=Decimal("10000"),
+                        reference="FT1", invoice=self.inv)
+        r = self.client_.get("/settings/plan/")
+        self.assertContains(r, "Left to pay of 25,000")
+        self.assertEqual(r.context["due"]["left"], "15,000")
+        payments.record(method="bank", amount=Decimal("15000"),
+                        reference="FT2", invoice=self.inv)
+        licensing.clear()
+        r = self.client_.get("/settings/plan/")
+        self.assertContains(r, "Nothing to pay")
+        self.assertContains(r, "Last payment")
+        self.assertContains(r, "The next invoice comes by email on")
+        self.assertNotContains(r, "Pay now with M-Pesa")
+
     def test_the_billing_tab_lists_invoices_and_offers_pay_now(self):
         r = self.client_.get("/settings/plan/")
         self.assertContains(r, self.inv.number)
         self.assertContains(r, "Pay now with M-Pesa")
         self.assertContains(r, f"Invoice {self.inv.number} is ready")       # the banner
+        self.assertContains(r, 'class="card plan-due" id="planDue"')
+        self.assertEqual(r.context["due"]["left"], "25,000")
+        self.assertEqual(r.context["more_due"], 0)
         r = self.client_.get(f"/settings/plan/invoices/{self.inv.pk}/pdf/")
         self.assertEqual(r["Content-Type"], "application/pdf")
         # another church's invoice is not found

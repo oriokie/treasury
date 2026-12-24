@@ -1,39 +1,30 @@
 {% extends 'base.html' %}
 {% block title %}Set up your church · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Set up your church</h1></div>
-<p class="muted">Work through these steps in any order. Each one opens the page where it is done.</p>
+<div class="page-head"><div><h1>Set up your church</h1><p class="sub">Do these in any order. You can leave and come back, and nothing here stops you using Treasury.</p></div></div>
 
-<div class="card u-mt" id="setupDetails">
-  <h2>Your church's details</h2>
-  <form method="post">{% csrf_token %}
-    <input type="hidden" name="action" value="details">
-    <p><label>Church name<br><input name="church_name" value="{{ cfg.church_name }}" required maxlength="120" style="width:100%"></label></p>
-    <p><label>Field or conference<br><input name="field_name" value="{{ cfg.field_name }}" maxlength="120" style="width:100%"></label></p>
-    <p><label>Address, for report letterheads<br><textarea name="church_address" rows="3" style="width:100%">{{ cfg.church_address }}</textarea></label></p>
-    <button class="btn" type="submit">Save</button>
-  </form>
-</div>
+<div class="card setup-top"><div><b>{{ done }} of {{ needed }} done</b><span>{% if all_done %}Your church is ready to use.{% else %}The next step is marked below.{% endif %}</span></div>
+  <progress max="{{ needed }}" value="{{ done }}">{{ done }} of {{ needed }}</progress></div>
 
-<div class="card u-mt" style="padding:0">
-  <table class="ledger">
-    <tbody>
-    {% for s in steps %}{% if s.key != "details" %}
-      <tr id="setup-{{ s.key }}">
-        <td style="width:2rem">{% if s.done %}<span class="pill pill-green">Done</span>{% else %}<span class="pill">To do</span>{% endif %}</td>
-        <td><b>{{ s.title }}</b><div class="u-xs">{{ s.text }}</div></td>
-        <td>{% if s.url %}<a class="btn btn-sm" href="{{ s.url }}">Open</a>{% endif %}</td>
-      </tr>
-    {% endif %}{% endfor %}
-    </tbody>
-  </table>
-</div>
+<ol class="setup">
+{% for s in steps %}<li class="card setup-step{% if s.done %} is-done{% elif s.key == next_key %} is-next{% endif %}" id="setup-{{ s.key }}"{% if s.key == next_key %} aria-current="step"{% endif %}>
+  <span class="setup-n" aria-hidden="true">{% if s.done %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
+  <div class="setup-m"><h2>{{ s.title }}{% if s.done %} <span class="pill pill-green">Done</span>{% elif s.optional %} <span class="pill pill-grey">Optional</span>{% endif %}</h2><p>{{ s.text }}</p>
+  {% if s.key == "details" %}<details id="setupDetails"{% if not s.done %} open{% endif %}><summary>{% if s.done %}Change them{% else %}Fill them in here{% endif %}</summary>
+    <form method="post" class="setup-form">{% csrf_token %}
+      <input type="hidden" name="action" value="details">
+      <label class="case-field"><span>Church name</span><input class="field" name="church_name" value="{{ cfg.church_name }}" required maxlength="120"></label>
+      <label class="case-field"><span>Field or conference</span><input class="field" name="field_name" value="{{ cfg.field_name }}" maxlength="120"></label>
+      <label class="case-field"><span>Address, for report letterheads</span><textarea class="field" name="church_address" rows="3">{{ cfg.church_address }}</textarea></label>
+      <button class="btn" type="submit">Save</button>
+    </form></details>{% endif %}</div>
+  {% if s.url %}<a class="btn{% if s.key != next_key %} btn-ghost{% endif %}" href="{{ s.url }}" aria-label="Open {{ s.title }}">Open</a>{% endif %}
+</li>{% endfor %}
+</ol>
 
-{% if pending %}
-<form method="post" class="u-mt">{% csrf_token %}
+{% if pending %}<form method="post" class="setup-end">{% csrf_token %}
   <input type="hidden" name="action" value="finish">
-  <button class="btn btn-brass" type="submit">I've finished setting up</button>
-  <span class="u-xs muted">This hides the welcome banner.</span>
-</form>
-{% endif %}
+  <button class="btn {% if all_done %}btn-brass{% else %}btn-ghost{% endif %}" type="submit">I've finished setting up</button>
+  <span class="muted">This hides the welcome notice.{% if LICENCE_LIMITED %} The page stays in the menu, under Administration.{% endif %}</span>
+</form>{% endif %}
 {% endblock %}

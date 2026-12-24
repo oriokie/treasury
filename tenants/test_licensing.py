@@ -413,9 +413,9 @@ class LicenceEnforcementTests(TransactionTestCase):
         self._ends_in(-100)
         r = self.tc.get("/")
         self.assertEqual(r.status_code, 402)
-        self.assertContains(r, "Download all my data", status_code=402)
+        self.assertContains(r, "Download all our data", status_code=402)
         self.assertEqual(self.ac.get("/").status_code, 402)
-        self.assertNotContains(self.ac.get("/"), "Download all my data", status_code=402)
+        self.assertNotContains(self.ac.get("/"), "Download all our data", status_code=402)
         self.assertEqual(self.tc.get("/settings/plan/").status_code, 200)
         self.assertEqual(self.tc.get("/backup/data-export/").status_code, 200)
         # paid: active again at once

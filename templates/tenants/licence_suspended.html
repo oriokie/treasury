@@ -1,28 +1,29 @@
-<!DOCTYPE html>
+{% load static %}<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Licence ended · Treasury</title>
-<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222;line-height:1.5}a.btn{display:inline-block;padding:.5rem 1rem;background:#0b5394;color:#fff;border-radius:4px;text-decoration:none;margin:.3rem .5rem .3rem 0}</style>
+<title>Licence ended · {{ CHURCH_NAME|default:"Treasury" }}</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+<link rel="stylesheet" href="{% static 'css/app.css' %}">
 </head>
 <body id="licenceSuspended">
-  <h1>This church's Treasury licence has ended</h1>
-  {% if licence.problem %}
-  <p>The licence file could not be checked: {{ licence.problem }}</p>
-  {% elif licence.end %}
-  <p>It ended on {{ licence.end|date:"j M Y" }}. All the church's records are kept safely, and everything opens again as soon as the licence is renewed.</p>
-  {% endif %}
-  {% if is_treasurer_here %}
-  <p>
-    <a class="btn" href="{% url 'licence_billing' %}">Renew</a>
-    <a class="btn" href="{% url 'data_export' %}">Download all my data</a>
-  </p>
-  {% elif signed_in %}
-  <p>Please ask your church treasurer to renew it.</p>
-  {% else %}
-  <p><a href="{% url 'login' %}">Sign in</a></p>
-  {% endif %}
-  {% if signed_in and HELP_CASES %}<p><a href="{% url 'support_cases' %}">Ask Treasury support for help</a></p>{% endif %}
-  {% if licence.support_contact %}<p>Questions: {{ licence.support_contact }}</p>{% endif %}
-  {% if signed_in %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Sign out</button></form>{% endif %}
+<main class="ended">
+  <div class="ended-brand"><i aria-hidden="true">₳</i>{{ CHURCH_NAME|default:"Treasury" }}</div>
+  <div class="card ended-card">
+    {% if licence.problem %}<h1>Treasury is closed for now</h1>
+    <p>The licence file could not be checked: {{ licence.problem }}</p>
+    {% else %}<h1>Your Treasury licence has ended</h1>
+    <p>{% if licence.end %}It ended on {{ licence.end|date:"j F Y" }}. {% endif %}{% if is_treasurer_here %}Renew it and everything opens again straight away.{% elif signed_in %}Ask your church treasurer to renew it. Everything opens again straight away.{% else %}A treasurer can sign in to renew it.{% endif %}</p>{% endif %}
+    <div class="ended-safe"><b aria-hidden="true">✓</b><span>All your church's records are safe{% if is_treasurer_here %}, and you can download them at any time{% endif %}.</span></div>
+    <div class="ended-do">
+      {% if is_treasurer_here %}<a class="btn btn-brass" href="{% url 'licence_billing' %}">Renew the licence</a>
+      <a class="btn btn-ghost" href="{% url 'data_export' %}">Download all our data</a>
+      {% elif not signed_in %}<a class="btn btn-brass" href="{% url 'login' %}">Sign in</a>{% endif %}
+      {% if signed_in and HELP_CASES %}<a class="btn btn-ghost" href="{% url 'support_cases' %}">Ask Treasury support for help</a>{% endif %}
+    </div>
+  </div>
+  <div class="ended-foot"><span>{% if licence.support_contact %}Questions? {{ licence.support_contact }}{% endif %}</span>
+    {% if signed_in %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="btn-link" type="submit">Sign out</button></form>{% endif %}</div>
+</main>
 </body>
 </html>

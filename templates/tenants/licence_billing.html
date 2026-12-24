@@ -1,101 +1,80 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load humanize %}
 {% block title %}Plan and billing · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><h1>Plan and billing</h1></div>
 
-<div class="card" id="licenceSummary">
-  {% if licence.unlimited %}
-  <p><b>Every module, with no end date.</b> This church's licence has no limits and nothing to renew.</p>
-  {% else %}
-  <table class="ledger">
-    <tbody>
-      <tr><th scope="row">Plan</th><td>{{ licence.plan_name }}{% if licence.term == "monthly" %}, monthly{% elif licence.term == "annual" %}, annual{% elif licence.term == "trial" %} (trial){% endif %}</td></tr>
-      <tr><th scope="row">Status</th><td><span class="pill {% if locked %}pill-red{% elif state == 'grace' or state == 'expiring' %}pill-amber{% else %}pill-green{% endif %}" id="licenceState">{{ state_label }}</span>
-        {% if licence.problem %}<div class="u-xs u-mt-sm">{{ licence.problem }}</div>{% endif %}</td></tr>
-      {% if licence.starts_on %}<tr><th scope="row">Current term</th><td>{{ licence.starts_on|date:"j M Y" }} to {{ licence.ends_on|date:"j M Y" }}{% if licence.extended_until and licence.extended_until > licence.ends_on %}, extended to {{ licence.extended_until|date:"j M Y" }}{% endif %}</td></tr>
-      {% elif licence.end %}<tr><th scope="row">Ends</th><td>{{ licence.end|date:"j M Y" }}</td></tr>
-      {% else %}<tr><th scope="row">Ends</th><td>No end date</td></tr>{% endif %}
-      {% if milestones %}
-      <tr><th scope="row">After the end date</th><td>
-        Full use for {{ licence.grace_days }} days, until {{ milestones.grace_ends|date:"j M Y" }}.
-        Then read-only until {{ milestones.readonly_ends|date:"j M Y" }}: every page and report opens, backups and exports still work, nothing can be changed.
-        After that only renewal and a full data download are open.
-      </td></tr>
-      {% endif %}
-      {% if licence.price %}<tr><th scope="row">Price</th><td>{{ licence.currency }} {{ licence.price|floatformat:2 }} per {% if licence.term == "monthly" %}month{% else %}year{% endif %}</td></tr>{% endif %}
-      <tr><th scope="row">Office users</th><td id="licenceStaff">{{ staff }}{% if licence.staff_user_limit is not None %} of {{ licence.staff_user_limit }}{% else %} (no limit){% endif %}
-        <div class="u-xs">Treasurers, assistants, auditors, leaders and elders. Member portal logins don't count.</div></td></tr>
-      <tr><th scope="row">Members on the roll</th><td>{{ members }}{% if licence.member_limit is not None %} (the plan covers {{ licence.member_limit }}){% endif %}
-        {% if over_members %}<div class="u-xs">Above the plan's member count. Nothing is blocked; the platform may suggest a larger plan.</div>{% endif %}</td></tr>
-      <tr><th scope="row">Training copy</th><td>{% if licence.includes_training %}Included{% else %}Not included{% endif %}</td></tr>
-    </tbody>
-  </table>
-  {% endif %}
+{% if licence.unlimited %}
+<section class="card plan-card" id="licenceSummary">
+  <div class="plan-top"><h2 class="plan-name">Every module, with no end date</h2><span class="pill pill-green" id="licenceState">Active</span></div>
+  <p class="plan-sum">This church's licence has no limits and nothing to renew.</p>
+</section>
+{% else %}
+<div class="plan-row">
+<div class="plan-main">
+<section class="card plan-card" id="licenceSummary" aria-labelledby="planName">
+  <div class="plan-top"><h2 class="plan-name" id="planName">{{ licence.plan_name }}</h2><span class="pill pill-{{ badge_tone }}" id="licenceState">{{ badge }}</span></div>
+  <p class="plan-sum">{{ summary }}</p>
+  {% if timeline %}<ol class="plan-line" aria-label="What happens, and when">
+    {% for t in timeline %}<li class="pl-{{ t.key }} is-{{ t.status }}"{% if t.status == "now" %} aria-current="step"{% endif %}><i aria-hidden="true"><u style="width:{{ t.filled }}%"></u></i><b>{{ t.label }}</b><span class="pl-when">{{ t.when }}</span>{% if t.note %}<span>{{ t.note }}</span>{% endif %}</li>{% endfor %}
+  </ol>{% endif %}
+</section>
+<div class="plan-facts">
+  <div class="card"><span>Office users</span><strong id="licenceStaff">{{ staff }}{% if licence.staff_user_limit is not None %} of {{ licence.staff_user_limit }}{% endif %}</strong>{% if licence.staff_user_limit %}<progress max="{{ licence.staff_user_limit }}" value="{{ staff }}"{% if staff >= licence.staff_user_limit %} class="full"{% endif %}>{{ staff }} of {{ licence.staff_user_limit }}</progress>{% endif %}<small>{% if licence.staff_user_limit is None %}No limit on this plan. {% endif %}Member portal logins don't count.</small></div>
+  <div class="card"><span>Members on the roll</span><strong>{{ members|intcomma }}</strong><small>{% if licence.member_limit is None %}No limit on this plan.{% elif over_members %}The plan covers {{ licence.member_limit|intcomma }}. Nothing is blocked, but a larger plan may suit you.{% else %}The plan covers {{ licence.member_limit|intcomma }}.{% endif %}</small></div>
+  <div class="card"><span>Training copy</span><strong>{% if licence.includes_training %}Included{% else %}Not included{% endif %}</strong><small>A copy of your books with made-up names, to practise on.</small></div>
+</div>
 </div>
 
-{% if invoices %}
-<div class="card u-mt" id="billingInvoices" style="padding:0">
-  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Invoices</h2></div>
-  <table class="ledger">
-    <thead><tr><th scope="col">Invoice</th><th scope="col">Date</th><th scope="col">For</th><th scope="col">Due</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
-    <tbody>
-    {% for inv in invoices %}
-      <tr id="invoice-{{ inv.pk }}">
-        <td><a href="{% url 'billing_invoice_pdf' inv.pk %}">{{ inv.number }}</a></td>
-        <td>{{ inv.issue_date|date:"j M Y" }}</td>
-        <td>{% if inv.period_start %}{{ inv.period_start|date:"j M Y" }} to {{ inv.period_end|date:"j M Y" }}{% else %}{{ inv.get_kind_display }}{% endif %}</td>
-        <td>{{ inv.due_date|date:"j M Y" }}</td>
-        <td class="num">{{ inv.currency }} {{ inv.total|floatformat:2 }}</td>
-        <td class="num">{% if inv.balance > 0 %}{{ inv.balance|floatformat:2 }}{% else %}—{% endif %}</td>
-        <td><span class="pill {% if inv.status == 'paid' %}pill-green{% elif inv.status_label == 'Overdue' %}pill-red{% elif inv.status == 'void' %}{% else %}pill-amber{% endif %}">{{ inv.status_label }}</span></td>
-        <td>
-          {% for note in inv.credit_notes.all %}<a class="u-xs" href="{% url 'billing_credit_note_pdf' note.pk %}">{{ note.number }}</a> {% endfor %}
-          {% for pay in inv.payments.all %}{% if pay.receipt_number %}<a class="u-xs" href="{% url 'billing_receipt_pdf' pay.pk %}">{{ pay.receipt_number }}</a> {% endif %}{% endfor %}
-        </td>
-      </tr>
-      {% if inv.balance > 0 and inv.status != 'void' %}
-      <tr class="pay-row"><td colspan="8">
-        <span class="u-xs">Pay {{ inv.currency }} {{ inv.balance|floatformat:2 }}:
-        {% if billing.mpesa_shortcode %}M-Pesa Pay Bill <b>{{ billing.mpesa_shortcode }}</b>, account <b>{{ inv.payment_reference }}</b>.{% endif %}
-        {% if billing.bank_account_number %} Bank: {{ billing.bank_name }} {{ billing.bank_account_number }}, reference <b>{{ inv.payment_reference }}</b>.{% endif %}
-        {% if billing.cash_enabled %} Cash: {% if billing.cash_instructions %}{{ billing.cash_instructions }} {% endif %}quote <b>{{ inv.payment_reference }}</b> and keep your receipt.{% endif %}</span>
-        {% if mpesa_on %}
-        <form method="post" action="{% url 'billing_pay_now' inv.pk %}" class="u-mt-sm" style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">{% csrf_token %}
-          <label class="u-xs">Phone <input name="phone" value="{{ pay_phone }}" placeholder="0712 345 678" required style="width:11rem"></label>
-          <button class="btn btn-sm" type="submit">Pay now with M-Pesa</button>
-        </form>
-        {% endif %}
-      </td></tr>
-      {% endif %}
-    {% endfor %}
-    </tbody>
-  </table>
+{% if due %}
+<section class="card plan-due" id="planDue" aria-labelledby="dueHead">
+  <h2 id="dueHead">{{ due.title }}{% if due.when %}, {{ due.when }}{% endif %}</h2>
+  <p class="due-sum"><small>{{ due.inv.currency }}</small> {{ due.left }}</p>
+  <p class="due-sub">{% if due.of %}Left to pay of {{ due.of }} on invoice{% else %}Invoice{% endif %} <a href="{% url 'billing_invoice_pdf' due.inv.pk %}">{{ due.inv.number }}</a></p>
+  {% with b=due %}{% include "tenants/_how_to_pay.html" %}{% endwith %}
+  {% if more_due > 0 %}<p class="pay-hint"><a href="#billingInvoices">{{ more_due }} more invoice{{ more_due|pluralize }} to pay</a></p>{% endif %}
+</section>
+{% else %}
+<section class="card plan-card plan-next{% if not last %} is-short{% endif %}" id="planDue" aria-labelledby="dueHead">
+  {% if TRAINING_CHURCH %}<h2 id="dueHead">Billing is in the real books</h2>
+  <p>This is a training copy. {{ TRAINING_CHURCH.parent.name }} sees and pays its invoices in its own Treasury.</p>
+  {% elif state == "trial" %}<h2 id="dueHead">After your trial</h2>
+  <p>Tell the Treasury team which plan suits your church, and they send the first invoice.</p>
+  {% elif locked or state == "grace" or state == "expiring" %}<h2 id="dueHead">To renew</h2>
+  <p>There is no invoice to pay yet. Ask the Treasury team for one, and it shows here.</p>
+  {% else %}<h2 id="dueHead">Nothing to pay</h2>
+  <p>{{ renewal_notice|default:"You can change your plan or renew early at any time." }}</p>{% endif %}
+  {% if not TRAINING_CHURCH %}<p class="plan-ask">{% if HELP_CASES %}<a class="btn {% if locked or state == 'grace' or state == 'expiring' or state == 'trial' %}btn-brass{% else %}btn-ghost{% endif %}" href="{% url 'support_case_new' %}">{% if locked or state == "grace" or state == "expiring" %}Ask for an invoice{% elif state == "trial" %}Choose a plan{% else %}Ask to change your plan{% endif %}</a>{% endif %}{% if licence.support_contact %}<span>{% if HELP_CASES %}Or contact{% else %}Contact{% endif %} {{ licence.support_contact }}</span>{% elif not HELP_CASES %}<span>Contact the Treasury team.</span>{% endif %}</p>{% endif %}
+  {% if last %}<p class="plan-last"><span>Last payment</span><b>{{ licence.currency }} {{ last.amount }}</b> on {{ last.pay.received_at|date:"j M Y" }} · <a href="{% url 'billing_receipt_pdf' last.pay.pk %}">Receipt {{ last.pay.receipt_number }}</a></p>{% endif %}
+</section>
+{% endif %}
 </div>
+
 {% endif %}
 
-{% if not licence.unlimited %}
-<div class="card u-mt">
-  <h2>Renewing</h2>
-  <p>Renewal adds a new term from the current end date, so renewing early loses nothing.
-  The renewal invoice arrives by email {{ billing.invoice_days_before|default:"30" }} days before the end date and shows here.{% if licence.support_contact %} To renew or change your plan now, contact {{ licence.support_contact }}.{% else %} To renew or change your plan now, contact the Treasury team.{% endif %}</p>
-</div>
-{% endif %}
+<section class="card plan-card" id="planModules" aria-labelledby="modHead">
+  <div class="plan-top"><h2 id="modHead">What your plan includes</h2><a href="{% url 'module_settings' %}">Switch modules on or off</a></div>
+  <ul class="mods">
+    {% for r in included %}<li class="mod" id="licence-module-{{ r.module.key }}" title="{{ r.module.blurb }}"><i aria-hidden="true">{% if r.kept %}–{% else %}✓{% endif %}</i><div><b>{{ r.module.label }}</b><span>{% if r.kept %}No longer in the plan: read-only{% else %}{{ r.state }}{% endif %}{% if r.included and r.needs %}. Needs {{ r.needs|join:", " }}, which the plan does not include.{% endif %}</span></div></li>
+    {% empty %}<li class="muted">The core of Treasury: giving, expenses, funds, banking and reports.</li>{% endfor %}
+  </ul>
+  {% if extras %}<h3 class="mods-h">Not in the plan</h3>
+  <ul class="mods">
+    {% for r in extras %}<li class="mod mod-no" id="licence-module-{{ r.module.key }}" title="{{ r.module.blurb }}"><i aria-hidden="true">+</i><div><b>{{ r.module.label }}</b><span>{% if r.addon_price %}Add it for {{ licence.currency }} {{ r.addon_price }} a {{ addon_term }}{% if r.plans %}, or in {{ r.plans|join:", " }}{% endif %}{% elif r.plans %}In {{ r.plans|join:", " }}{% else %}Not offered on a plan{% endif %}</span></div></li>{% endfor %}
+  </ul>{% endif %}
+</section>
 
-<div class="card u-mt" style="padding:0">
-  <table class="ledger">
-    <thead><tr><th scope="col">Module</th><th scope="col">In the licence</th><th scope="col">Now</th>{% if not licence.unlimited %}<th scope="col">Plans with it</th><th scope="col">As an add-on</th>{% endif %}</tr></thead>
-    <tbody>
-      {% for r in rows %}
-      <tr id="licence-module-{{ r.module.key }}">
-        <td><b>{{ r.module.label }}</b>{% if r.included and r.needs %}<div class="u-xs">Needs {{ r.needs|join:", " }}, which the plan does not include.</div>{% endif %}</td>
-        <td>{{ r.licence }}</td>
-        <td>{{ r.state }}</td>
-        {% if not licence.unlimited %}<td class="muted">{{ r.plans|join:", "|default:"—" }}</td>
-        <td class="muted">{% if r.addon_price %}{{ licence.currency }} {{ r.addon_price|floatformat:2 }} {% if addon_term == "monthly" %}a month{% else %}a year{% endif %}{% else %}—{% endif %}</td>{% endif %}
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</div>
-<p class="u-xs u-mt">Switch included modules on, read-only or off under <a href="{% url 'module_settings' %}">Modules</a>.</p>
+{% if bills %}
+<section class="card plan-card" id="billingInvoices" aria-labelledby="invHead">
+  <h2 id="invHead">Invoices and receipts</h2>
+  <ul class="bills">
+    {% for b in bills %}<li id="invoice-{{ b.inv.pk }}">
+      <div class="bill"><div class="bill-m"><a href="{% url 'billing_invoice_pdf' b.inv.pk %}">{{ b.inv.number }}</a>
+        <span>{{ b.inv.issue_date|date:"j M Y" }}{% if b.inv.period_start %} · for {{ b.inv.period_start|date:"j M Y" }} to {{ b.inv.period_end|date:"j M Y" }}{% elif b.title != "Invoice" %} · {{ b.title }}{% endif %}{% for pay in b.inv.payments.all %}{% if pay.receipt_number %} · <a href="{% url 'billing_receipt_pdf' pay.pk %}">Receipt {{ pay.receipt_number }}</a>{% endif %}{% endfor %}{% for note in b.inv.credit_notes.all %} · <a href="{% url 'billing_credit_note_pdf' note.pk %}">Credit note {{ note.number }}</a>{% endfor %}</span></div>
+      <span class="pill pill-{{ b.tone }}">{{ b.label }}</span>
+      <span class="bill-n">{{ b.inv.currency }} {{ b.total }}{% if b.of %}<small>{{ b.left }} left</small>{% endif %}</span></div>
+      {% if b.pay %}<details class="bill-pay"><summary>How to pay</summary>{% include "tenants/_how_to_pay.html" %}</details>{% endif %}
+    </li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

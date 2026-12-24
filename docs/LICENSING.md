@@ -24,8 +24,13 @@ only see them, on **Administration → Plan and billing** (treasurers).
 | Ending soon | Last 30 days of the term | The treasurer sees a notice |
 | Grace | Days 1 to 14 after the end | Full use; every office user sees a notice |
 | Read-only | Days 15 to 90 | Every page and report opens; nothing can be added or changed. Signing in, passwords, two-factor, backups, exports and Plan and billing still work |
-| Suspended | After day 90 | Only renewal and *Download all my data* (treasurer); scheduled work waits, off-site backups continue |
+| Suspended | After day 90 | Only renewal and *Download all our data* (treasurer); scheduled work waits, off-site backups continue |
 | Archived | 12 months suspended | As suspended; due to be taken offline (a platform step, later) |
+
+Plan and billing shows these dates as one line, from full use to closed, with
+today marked, next to what is due and how to pay it. When there is more than
+one notice for the top of the page, only the most pressing shows, with a
+button for the rest.
 
 The lengths are settings (`licence settings`), and grace and read-only can be
 changed for one church (`licence update --grace-days`). Nothing is ever

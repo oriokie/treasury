@@ -8,7 +8,7 @@ What keeps a reset from being a way into a church:
   address from here.
 - Email addresses and phone numbers are shown masked.
 - Each reset needs a reason, is in both audit logs, is listed under the
-  church's Settings, Support access, and is emailed to the church's treasurers.
+  church's Administration, Support access, and is emailed to the church's treasurers.
 - A user the church itself suspended or deactivated stays that way: only the
   church can bring them back.
 

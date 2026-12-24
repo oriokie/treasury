@@ -304,10 +304,10 @@ view only**. A new tab signs you in to the church as "Treasury support (your
 name)":
 - The church's own users see a banner while you are in.
 - View only: nothing can be changed, and the full data download and backup are closed.
-- **With edit rights** appears only when the church's treasurer has allowed it under **Settings, Support access** (1, 4, 8, 24 or 72 hours). The treasurer can withdraw it any time, which signs you out on your next page.
+- **With edit rights** appears only when the church's treasurer has allowed it under **Administration, Support access** (1, 4, 8, 24 or 72 hours). The treasurer can withdraw it any time, which signs you out on your next page.
 - A session lasts 2 hours (a setting), or until the treasurer's permission ends, whichever comes first.
 - The entry link works once, within 5 minutes.
-- Every visit is in the console's audit log and in the church's own user log (Support access page, and the user admin log).
+- Every visit is in the console's audit log and in the church's own user log (Support access page, and the user admin log). The church's Support access page lists visits, sign-in help and permissions together, newest first.
 
 Support users never count against the office-user limit, have no password,
 and are switched off when their session ends.

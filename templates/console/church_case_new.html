@@ -9,7 +9,7 @@
   <label class="case-field"><span>Screenshots or files (optional)</span><input class="field" type="file" name="files" multiple accept="{{ accept }}"><small class="muted">Up to {{ max_files }} files, 2 MB each. Don't send passwords.</small></label>
   <label class="case-urgent"><input type="checkbox" name="priority" value="urgent"{% if data.priority == "urgent" %} checked{% endif %}> <span>It's urgent: it stops our work now</span></label>
   <input type="hidden" name="page" value="{{ data.page }}">
-  <p class="u-small muted">Treasury support can look at your church's pages to help, and you see a banner while they do. They can only change something if a treasurer allows it under Settings, Support access.</p>
+  <p class="u-small muted">Treasury support can look at your church's pages to help, and you see a banner while they do. They can only change something if a treasurer allows it under Administration, Support access.</p>
   <button class="btn" type="submit">Send</button> <a class="btn btn-ghost" href="{% url 'support_cases' %}">Cancel</a>
 </form>
 {% endblock %}

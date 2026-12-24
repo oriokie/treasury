@@ -67,9 +67,8 @@ class LicenceBillingView(TreasurerRequiredMixin, View):
     permission_message = "Only a treasurer can see the plan and billing."
 
     def get(self, request):
-        from django.shortcuts import render
         from core import modules
-        from tenants import licensing
+        from tenants import licensing, plan_page
         info = licensing.current()
         state = info.state()
         effective = modules.states()
@@ -79,47 +78,54 @@ class LicenceBillingView(TreasurerRequiredMixin, View):
             plans = list(Plan.objects.using("control").filter(active=True))
         rows = []
         for m in modules.OPTIONAL:
-            if info.includes(m.key):
-                licence_label = "Included"
-            elif m.key in info.readonly_modules:
-                licence_label = "No longer in the plan: read-only"
-            else:
-                licence_label = "Not in the plan"
-            rows.append({"module": m, "licence": licence_label,
-                         "included": info.includes(m.key),
+            included = info.includes(m.key)
+            rows.append({"module": m, "included": included,
+                         "kept": not included and m.key in info.readonly_modules,
                          "state": modules.STATE_LABELS[effective[m.key]],
                          "plans": [p.name for p in plans if m.key in (p.modules or ())],
                          "needs": [modules.get(d).label for d in m.depends
                                    if not info.includes(d)]})
         staff = licensing.staff_users().count()
         members = licensing.member_count()
-        billing = self._billing(request, info, rows)
-        return render(request, self.template_name, {
-            "licence": info, "state": state,
-            "state_label": licensing.STATE_LABELS[state],
-            "days_left": info.days_left(), "milestones": info.milestones(),
-            "rows": rows, "staff": staff, "members": members,
+        badge, tone = plan_page.badge(info, state)
+        context_ = {
+            "licence": info, "state": state, "badge": badge, "badge_tone": tone,
+            "summary": plan_page.summary(info, state), "timeline": plan_page.timeline(info),
+            "included": [r for r in rows if r["included"] or r["kept"]],
+            "extras": [r for r in rows if not (r["included"] or r["kept"])],
+            "staff": staff, "members": members,
             "over_members": info.member_limit is not None and members > info.member_limit,
             "locked": state in licensing.LOCKED,
-            **billing,
-        })
+        }
+        context_.update(self._billing(request, info, state, rows))
+        return render(request, self.template_name, context_)
 
-    def _billing(self, request, info, rows):
+    def _billing(self, request, info, state, rows):
         """Invoices, credit notes, receipts and Pay now (phase 5)."""
-        out = {"invoices": [], "mpesa_on": False, "pay_phone": "", "billing": None}
+        from tenants import plan_page
+        out = {"bills": [], "due": None, "mpesa_on": False, "pay_phone": "",
+               "billing": None}
         church = context.current()
         if info.source != "control" or church is None or church.is_training:
             return out
         from billing.models import BillingSettings
         from billing.views import church_invoices
         settings = BillingSettings.get()
+        invoices = list(church_invoices(church)[:50])
+        to_pay = plan_page.payable(invoices)
         out["billing"] = settings
-        out["invoices"] = list(church_invoices(church)[:50])
+        out["bills"] = [dict(plan_page.bill(i), pay=i in to_pay[1:]) for i in invoices]
+        out["due"] = plan_page.bill(to_pay[0]) if to_pay else None
+        out["more_due"] = len(to_pay) - 1
+        if not to_pay and (last := plan_page.last_payment(invoices)):
+            out["last"] = {"pay": last, "amount": plan_page.amount(last.amount)}
+        out["renewal_notice"] = plan_page.renewal_notice(info, state,
+                                                         settings.invoice_days_before)
         out["mpesa_on"] = settings.mpesa_enabled and bool(settings.mpesa_shortcode)
         out["pay_phone"] = getattr(getattr(request.user, "profile", None), "phone", "")
         lic_term = info.term if info.term in ("monthly", "annual") else settings.default_term
         for r in rows:
             price = settings.module_price(r["module"].key, lic_term)
-            r["addon_price"] = price if price > 0 else None
-        out["addon_term"] = lic_term
+            r["addon_price"] = plan_page.amount(price) if price > 0 else None
+        out["addon_term"] = "month" if lic_term == "monthly" else "year"
         return out

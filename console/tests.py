@@ -535,8 +535,14 @@ class ProvisioningTests(PlatformCase):
         self.assertContains(c.get("/settings/setup/"), "Set up your church")
         r = c.get("/settings/plan/")
         self.assertContains(r, "Finish setting up your church")
+        r = c.get("/settings/setup/")
+        self.assertEqual((r.context["done"], r.context["next_key"]), (1, "details"))
+        self.assertNotContains(r, 'id="setupBanner"')
+        self.assertContains(r, 'id="navSetup"')
         c.post("/settings/setup/", {"action": "details", "church_name": "Grace Church",
                                     "field_name": "Central Kenya", "church_address": "Box 1"})
+        r = c.get("/settings/setup/")
+        self.assertEqual((r.context["done"], r.context["next_key"]), (2, "bank"))
         c.post("/settings/setup/", {"action": "finish"})
         self.assertNotContains(c.get("/settings/plan/"), "Finish setting up")
         # the console page opens, with the church's figures
@@ -690,6 +696,11 @@ class SupportLoginTests(PlatformCase):
         with context.use(self.church):
             from accounts.models import SupportGrant
             self.assertEqual(SupportGrant.objects.count(), 1)
+        # one history, newest first: allowed, visited, stopped
+        r = m.get("/settings/support/")
+        self.assertEqual([h["kind"] for h in r.context["history"]], ["stop", "edit", "allow"])
+        self.assertContains(r, "allowed changes for 4 hours")
+        self.assertContains(r, "Support can look, but not change anything")
 
     def test_ended_or_expired_sessions_sign_support_out(self):
         c, _ = self._enter()

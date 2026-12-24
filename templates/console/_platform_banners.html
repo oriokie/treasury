@@ -1,6 +1,27 @@
-{% if SUPPORT_SELF %}<div class="licence-banner licence-danger" role="status" id="supportSelfBanner">You are in {{ request.church.name }} as Treasury support, {{ SUPPORT_SELF.get_mode_display|lower }}, until {{ SUPPORT_SELF.expires_at|time:"H:i" }}.
-  <form method="post" action="{% url 'support_exit' %}" style="display:inline">{% csrf_token %}<button type="submit" class="btn btn-sm">Leave</button></form></div>
-{% elif SUPPORT_INSIDE %}<div class="licence-banner licence-warn" role="status" id="supportBanner">Treasury support {% for s in SUPPORT_INSIDE %}({{ s.staff.full_name|default:s.staff.username }}{% if s.mode == "edit" %}, allowed to make changes{% else %}, view only{% endif %}){% if not forloop.last %}, {% endif %}{% endfor %} is signed in to your church now. <a href="{% url 'support_access' %}">Support access</a></div>{% endif %}
-{% for a in ANNOUNCEMENTS %}<div class="licence-banner {% if a.level == 'warn' %}licence-warn{% else %}licence-info{% endif %} platform-announcement" role="status" data-announcement="{{ a.id }}" hidden><b>{{ a.title }}</b>{% if a.body %} {{ a.body }}{% endif %} <button type="button" class="btn btn-sm" aria-label="Dismiss" onclick="try{localStorage.setItem('ann-{{ a.id }}','1')}catch(e){};this.parentNode.remove()">×</button></div>{% endfor %}
-{% if ANNOUNCEMENTS %}<script>document.querySelectorAll(".platform-announcement").forEach(function(el){var k="ann-"+el.dataset.announcement;try{if(localStorage.getItem(k))return}catch(e){}el.hidden=false;});</script>{% endif %}
-{% if SETUP_PENDING %}<div class="licence-banner licence-info" role="status" id="setupBanner">Welcome to Treasury. <a href="{% url 'church_setup' %}">Finish setting up your church</a></div>{% endif %}
+{# Every notice above a church's pages. Support being inside the church always shows. Of the rest, only the most pressing shows, with a button for the others; without scripts they all show. #}
+{% if SUPPORT_SELF %}<div class="licence-banner licence-danger" role="status" id="supportSelfBanner"><span>You are in {{ request.church.name }} as Treasury support, {{ SUPPORT_SELF.get_mode_display|lower }}, until {{ SUPPORT_SELF.expires_at|time:"H:i" }}.</span>
+  <form method="post" action="{% url 'support_exit' %}">{% csrf_token %}<button type="submit" class="notice-btn">Leave</button></form></div>
+{% elif SUPPORT_INSIDE %}<div class="licence-banner licence-warn" role="status" id="supportBanner"><span>Treasury support {% for s in SUPPORT_INSIDE %}({{ s.staff.full_name|default:s.staff.username }}{% if s.mode == "edit" %}, allowed to make changes{% else %}, view only{% endif %}){% if not forloop.last %}, {% endif %}{% endfor %} is signed in to your church now. <a href="{% url 'support_access' %}">Support access</a></span></div>{% endif %}
+{% if LICENCE_BANNER or ANNOUNCEMENTS or SETUP_PENDING %}<div class="notices" id="notices">
+{% if LICENCE_BANNER.tone != "info" %}{% include "tenants/_licence_banner.html" %}{% endif %}
+{% for a in ANNOUNCEMENTS %}<div class="licence-banner {% if a.level == 'warn' %}licence-warn{% else %}licence-info{% endif %} platform-announcement" role="status" data-announcement="{{ a.id }}"><span><b>{{ a.title }}</b>{% if a.body %} {{ a.body }}{% endif %}</span> <button type="button" class="notice-x" aria-label="Dismiss">×</button></div>{% endfor %}
+{% if SETUP_PENDING and request.resolver_match.url_name != "church_setup" %}<div class="licence-banner licence-info" role="status" id="setupBanner"><span>Welcome to Treasury. <a href="{% url 'church_setup' %}">Finish setting up your church</a></span></div>{% endif %}
+{% if LICENCE_BANNER.tone == "info" %}{% include "tenants/_licence_banner.html" %}{% endif %}
+<button type="button" class="notice-more" id="noticeMore" aria-expanded="false" hidden></button>
+</div>
+<script>(function(){
+  var box=document.getElementById("notices"),more=document.getElementById("noticeMore"),open=false;
+  function key(el){return "ann-"+el.dataset.announcement}
+  box.querySelectorAll(".platform-announcement").forEach(function(el){
+    try{if(localStorage.getItem(key(el))){el.remove();return}}catch(e){}
+    el.querySelector(".notice-x").onclick=function(){try{localStorage.setItem(key(el),"1")}catch(e){}el.remove();draw()};
+  });
+  function draw(){
+    var all=box.querySelectorAll(".licence-banner"),rest=all.length-1;
+    all.forEach(function(el,i){el.hidden=i>0&&!open});
+    more.hidden=rest<1;more.setAttribute("aria-expanded",open);
+    more.textContent=open?"Less":rest+" more";
+  }
+  more.onclick=function(){open=!open;draw()};
+  draw();
+})();</script>{% endif %}
