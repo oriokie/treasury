@@ -199,12 +199,24 @@ with your registration as a data processor with the ODPC.
 
 ## Finding your way
 
-- **Overview** starts with what needs you: failed updates, stopped scheduled
-  jobs, set-ups that failed, signups to approve, payments to match, overdue
-  invoices, licences past their end date and draft invoices. Each line opens
-  the page where you deal with it. Below are the churches by licence state,
-  the money received each month and the latest activity (sign-ins are only in
-  the Audit log).
+- **Overview** opens with the money received in 12 months, each month beside
+  the same month a year earlier, and with what needs you: failed updates,
+  stopped scheduled jobs, set-ups that failed, signups to approve, payments to
+  match, overdue invoices, licences past their end date and draft invoices.
+  Each line opens the page where you deal with it. Below them:
+  - four figures: what the paid licences bring in over a year, and the
+    members, gifts and office users across all churches
+  - **When licences end**: the churches on a line from 45 days ago to 90 days
+    ahead. On a phone it is a list
+  - the churches by licence state, how much of what was invoiced is paid, and
+    how churches pay
+  - the busiest churches this month, and any where nobody has signed in for 14
+    days
+  - the latest activity (sign-ins are only in the Audit log)
+
+  The lights at the top are the scheduled jobs, the daily billing run, the
+  church databases and the updates. They open **Health**. The members, gifts
+  and users are counted once a day; the Overview never reads a church's books.
 - The menu shows a number beside **Signups**, **Billing** and **Releases** when
   something waits there.
 - **Find a church**, at the top of every page, searches names, codes and
@@ -212,9 +224,11 @@ with your registration as a data processor with the ODPC.
 - **Churches** can be filtered by licence state. **Show archived too** adds
   the archived ones.
 
-The styles are in `static/css/console.css` and the small script in
-`static/js/console.js`, so `collectstatic` must run after an update
-(`deploy/release.sh` does it).
+The styles are in `static/css/console.css` (its colours, type and corners are
+the variables at the top) and the small script in `static/js/console.js`. The
+Overview's figures come from `console/overview.py`, and the shapes of its
+pictures from `console/infographics.py`. The styles are static files, so
+`collectstatic` must run after an update (`deploy/release.sh` does it).
 
 ## A church's page
 

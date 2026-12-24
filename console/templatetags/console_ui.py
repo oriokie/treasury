@@ -135,6 +135,28 @@ def initials(name):
 
 
 @register.filter
+def first_name(staff):
+    """What to call someone in a greeting."""
+    return (str(staff).split() or [""])[0]
+
+
+@register.filter
+def short_name(name):
+    """A church's name without the words they all share, for a picture's
+    labels: "Riverside SDA Church" is "Riverside"."""
+    words = str(name).split()
+    while len(words) > 1 and words[-1].upper() in _COMMON:
+        words.pop()
+    return " ".join(words)
+
+
+@register.filter
+def size_of(value):
+    """The other way a growth figure reads: -12 is 12 (with "down")."""
+    return abs(value)
+
+
+@register.filter
 def percent_of(value, limit):
     """How full a limit is, 0 to 100, for a meter's width."""
     try:

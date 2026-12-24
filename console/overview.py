@@ -3,9 +3,12 @@ churches by licence state, the money, and what happened lately."""
 import datetime as dt
 from decimal import Decimal
 
+from django.db.models import Count, Sum
 from django.utils import timezone
 
-from console.models import AuditEntry, PlatformSettings, ProvisionJob, Signup
+from console import infographics
+from console.models import (AuditEntry, ChurchUsage, PlatformSettings, ProvisionJob,
+                            Signup)
 
 
 def _count(n, one, many=None):
@@ -79,39 +82,55 @@ def todo(*, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, 
     return out
 
 
-def _axis_top(value):
-    """A round number at or above ``value`` for the chart's top line."""
-    if value <= 0:
-        return 0
-    step = Decimal(10) ** (len(str(int(value))) - 1)
-    for m in (1, 2, 4, 5, 6, 8, 10):
-        if step * m >= value:
-            return int(step * m)
-    return int(step * 10)
+def systems(ps, held, usage):
+    """What keeps the platform running, as lights: dict(name, ok, detail).
+    Quick to work out; the Health page checks each church in turn."""
+    from console import ops
+    now = timezone.now()
+
+    def beat(name, stamp, limit):
+        if stamp is None:
+            return {"name": name, "ok": False, "detail": "Never run"}
+        return {"name": name, "ok": now - stamp <= limit,
+                "detail": f"Ran {timezone.localtime(stamp):%-d %b, %H:%M}"}
+
+    lost = [u for u in usage if not u.reachable]
+    return [
+        beat("Scheduled jobs", ps.last_jobs_run, dt.timedelta(minutes=ops.JOBS_STALE_MINUTES)),
+        beat("Daily billing", ps.last_billing_daily, dt.timedelta(hours=ops.BILLING_STALE_HOURS)),
+        {"name": "Church databases", "ok": not lost,
+         "detail": f"{_count(len(lost), 'church', 'churches')} unreachable" if lost
+         else "All reachable"},
+        {"name": "Updates", "ok": not held,
+         "detail": f"Failed for {_count(len(held), 'church', 'churches')}" if held
+         else "All up to date"}]
 
 
-def _short(n):
-    """10000 is 10K, 1500000 is 1.5M: for the axis only."""
-    for size, unit in ((1_000_000, "M"), (1_000, "K")):
-        if n >= size:
-            return f"{n / size:.1f}".rstrip("0").rstrip(".") + unit
-    return f"{n:g}"
+def yearly_value(licences, today):
+    """What the running paid licences bring in over a year, and which plans
+    they are on. Trials, free licences and closed churches add nothing."""
+    from tenants import licensing
+    total, plans = Decimal("0"), {}
+    for lic in licences:
+        if lic.term not in ("monthly", "annual") or not lic.price:
+            continue
+        if licensing.info_from_licence(lic).state(today) in licensing.SHUT:
+            continue
+        total += lic.price * (12 if lic.term == "monthly" else 1)
+        name = lic.plan.name if lic.plan_id else "Custom"
+        plans[name] = plans.get(name, 0) + 1
+    return {"total": total, "churches": sum(plans.values()),
+            "plans": sorted(plans.items(), key=lambda p: (-p[1], p[0]))}
 
 
-def income_chart(rows):
-    top = _axis_top(max((r["received"] for r in rows), default=0))
-    bars = []
-    for r in rows:
-        day = dt.date.fromisoformat(r["month"] + "-01")
-        bars.append({"day": day, "received": r["received"],
-                     # as text: a CSS height, never written with a local decimal mark
-                     "height": f"{100 * float(r['received']) / top:.1f}" if top else "0"})
-    return {"bars": bars, "top": _short(top), "half": _short(top / 2), "any": bool(top)}
+def greeting(now=None):
+    hour = timezone.localtime(now).hour
+    return "Good morning" if hour < 12 else "Good afternoon" if hour < 17 else "Good evening"
 
 
 def context(today=None):
     from console import onboarding
-    from billing.models import Invoice
+    from billing.models import Invoice, Payment
     from billing.services import payments, reports
     from tenants import licensing
     from tenants.models import Church, Licence, LicenceSettings
@@ -128,7 +147,9 @@ def context(today=None):
         states[state] = states.get(state, 0) + 1
     order = (licensing.ACTIVE, licensing.TRIAL, licensing.EXPIRING, licensing.GRACE,
              licensing.READONLY, licensing.SUSPENDED, licensing.ARCHIVED)
-    income = reports.income_by_month(today=today)
+    # two years, so each month can stand beside the same month a year earlier
+    two_years = reports.income_by_month(months=24, today=today)
+    income, before = two_years[12:], two_years[:12]
     outstanding = reports.outstanding(today)
     overdue = [r for r in outstanding if r["overdue"]]
     ps = PlatformSettings.get()
@@ -138,24 +159,65 @@ def context(today=None):
     signups = list(Signup.objects.using("control").filter(status=Signup.PENDING))
     # an archived church's licence is history, not something to act on
     codes = {c.code for c in live}
-    ending = [r for r in reports.ending(today=today) if r["code"] in codes]
+    held = list(Church.objects.using("control").filter(update_held=True))
+    usage = list(ChurchUsage.objects.using("control").filter(church__in=live)
+                 .select_related("church"))
+    ends = []
+    for church in live:
+        lic = licences.get(church.pk)
+        info = licensing.info_from_licence(lic) if lic else None
+        if info and info.end:
+            state = info.state(today)
+            ends.append({"name": church.name, "code": church.code, "end": info.end,
+                         "state": state, "label": licensing.STATE_LABELS[state], "price": lic.price if lic.term in (
+                             "monthly", "annual") else Decimal("0")})
+    soon = [e for e in ends if 0 <= (e["end"] - today).days <= infographics.AHEAD]
+    start = income[0]["month"] + "-01"
+    billed = Invoice.objects.using("control").filter(issue_date__gte=start).exclude(
+        status__in=(Invoice.DRAFT, Invoice.VOID))
+    paid_by = (Payment.objects.using("control")
+               .filter(invoice__isnull=False, received_at__date__gte=start)
+               .values_list("method").annotate(Sum("amount"), Count("pk")).order_by())
+    seats = [(u.office_users, licences[u.church_id].staff_user_limit) for u in usage
+             if u.church_id in licences and licences[u.church_id].staff_user_limit]
+    lights = systems(ps, held, usage)
+    # whole months only: this one isn't over, so it would look like a fall
+    done, done_before = (sum(r["received"] for r in rows[:-1]) for rows in (income, before))
+    parts = [{"key": s, "label": licensing.STATE_LABELS[s], "n": states[s]}
+             for s in order if states.get(s)]
     return {
-        "today": today, "currency": currency, "churches": len(live),
-        "states": [{"key": s, "label": licensing.STATE_LABELS[s], "n": states[s]}
-                   for s in order if states.get(s)],
+        "today": today, "greeting": greeting(), "currency": currency, "churches": len(live),
+        "states": infographics.ring(parts),
         "todo": todo(
-            held=list(Church.objects.using("control").filter(update_held=True)),
-            jobs=jobs, last_jobs=ps.last_jobs_run, signups=signups,
+            held=held, jobs=jobs, last_jobs=ps.last_jobs_run, signups=signups,
             unmatched=payments.unmatched().count(), overdue=overdue,
             lapsed=[r for r in reports.lapsed(today) if r["code"] in codes],
             drafts=Invoice.objects.using("control").filter(status=Invoice.DRAFT).count(),
             currency=currency, opening=onboarding.unfinished()),
         "running": [j for j in jobs if j.status != ProvisionJob.FAILED],
+        "systems": lights, "down": [s for s in lights if not s["ok"]],
         "income": income[-1]["received"], "income_year": sum(r["received"] for r in income),
-        "chart": income_chart(income),
+        "income_average": done / (len(income) - 1),
+        # only fair when the year before was a full one
+        "growth": round(infographics.share(done - done_before, done_before))
+        if before[0]["received"] else None,
+        "chart": infographics.income_columns(income, before),
+        "value": yearly_value(licences.values(), today),
+        "renewals": sum((e["price"] for e in soon), Decimal("0")), "renewals_count": len(soon),
+        "money": infographics.collected(billed, today),
+        "ways": infographics.ways_to_pay(paid_by, dict(Payment.METHOD_CHOICES)),
         "owed": sum((r["balance"] for r in outstanding), Decimal("0")),
         "outstanding_count": len(outstanding), "overdue_count": len(overdue),
-        "ending": ending[:6], "ending_count": len(ending),
+        "runway": infographics.runway(ends, today),
+        "members": sum(u.members for u in usage),
+        "gifts": sum(u.transactions_month for u in usage),
+        "seats_used": sum(a for a, _ in seats) if seats else sum(u.office_users for u in usage),
+        "seats": sum(b for _, b in seats),
+        "work": infographics.at_work([
+            {"name": u.church.name, "code": u.church.code, "gifts": u.transactions_month,
+             "last": u.last_activity} for u in usage],
+            timezone.now()),
+        "measured": max((u.measured_at for u in usage), default=None),
         "audit": AuditEntry.objects.using("control").select_related("church")
-        .exclude(action__in=("staff.login", "staff.logout"))[:8],
+        .exclude(action__in=("staff.login", "staff.logout"))[:7],
     }
