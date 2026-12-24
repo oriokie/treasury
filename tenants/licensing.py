@@ -458,10 +458,13 @@ def update(lic, by, reason, **fields):
         if name not in allowed:
             raise ValueError(f"{name} cannot be changed here.")
     before = lic.snapshot()
+    old_price = Decimal(str(lic.price or 0))
     for name, value in fields.items():
         setattr(lic, name, value)
-    if "price" in fields:
-        lic.price_negotiated = True        # a price set by hand is an agreed one
+    if "price" in fields and Decimal(str(fields["price"] or 0)) != old_price:
+        # a price changed by hand is an agreed one; the same price sent
+        # again with other changes (the console form) leaves it as it was
+        lic.price_negotiated = True
     _save(lic, by, "update", reason, before)
     return lic
 

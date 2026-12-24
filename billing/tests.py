@@ -179,6 +179,12 @@ class InvoiceTests(BillingCase):
         invoices.void(first, "Wrong contact")
         third = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
         self.assertNotEqual(third.pk, first.pk)
+        # credited in full (void by credit note), likewise
+        invoices.credit(third, third.total, "Not wanted")
+        third.refresh_from_db(using="control")
+        self.assertEqual((third.status, third.renewal_key), (Invoice.VOID, None))
+        fourth = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+        self.assertNotEqual(fourth.pk, third.pk)
 
     def test_a_negotiated_price_runs_on_at_renewal(self):
         licensing.change_plan(self.lic, self.plan, "edwin", "Board deal", term="annual",
@@ -188,6 +194,14 @@ class InvoiceTests(BillingCase):
         self.assertEqual(self.lic.price, Decimal("20000"))
         inv = invoices.raise_renewal(self.lic, today=D(2028, 3, 31), send=False)
         self.assertEqual(inv.lines.first().unit_price, Decimal("20000.00"))
+        # other changes that send the same price again leave the deal as it is
+        licensing.change_plan(self.lic, self.plan, "edwin", "Back to list price", term="annual")
+        self.assertFalse(self.lic.price_negotiated)
+        licensing.update(self.lic, "edwin", "More users", staff_user_limit=8,
+                         price=self.lic.price)
+        self.assertFalse(self.lic.price_negotiated)
+        licensing.update(self.lic, "edwin", "New deal", price=21000)
+        self.assertTrue(self.lic.price_negotiated)
         # a change of term takes the plan's price
         licensing.renew(self.lic, "billing", "Paid", term="monthly", today=D(2028, 4, 20))
         self.assertEqual((self.lic.price, self.lic.price_negotiated), (Decimal("2500"), False))

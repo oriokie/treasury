@@ -246,6 +246,16 @@ class Invoice(models.Model):
     def __str__(self):
         return self.number or f"Draft invoice {self.pk}"
 
+    def save(self, *args, **kwargs):
+        # a void invoice (voided, or credited in full) never holds its term:
+        # a replacement may be raised
+        if self.status == self.VOID and self.renewal_key is not None:
+            self.renewal_key = None
+            fields = kwargs.get("update_fields")
+            if fields is not None and "renewal_key" not in fields:
+                kwargs["update_fields"] = list(fields) + ["renewal_key"]
+        super().save(*args, **kwargs)
+
     @property
     def balance(self):
         return self.total - self.amount_paid - self.amount_credited
