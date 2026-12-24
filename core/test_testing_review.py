@@ -120,6 +120,10 @@ class MovableDateDefaultInventoryTests(TestCase):
                                # explicitly. console.test_onboarding pins it
                                # relative to timezone.now() for that case; no
                                # test pairs it with an absolute date.
+                               # Also SupportCase.updated_at (support cases):
+                               # a "last changed" time, only sorted by and
+                               # shown, never compared with a date window;
+                               # console.cases sets it on every change.
     }
 
     def test_no_new_movable_date_default_files_without_review(self):
