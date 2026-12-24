@@ -1,0 +1,275 @@
+"""Console pages for running the platform: releases, health,
+announcements, staff, settings; and the public signup and terms pages."""
+import datetime as dt
+
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_protect
+
+from console.auth import audit, client_ip, staff_required
+from console.models import Announcement, PlatformSettings, StaffUser
+from console.views import church_or_404, done, page, post_only
+
+
+# ---------------------------------------------------------------- releases
+
+@staff_required
+def releases(request):
+    from console import ops
+    from core.version import get_version
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "check":
+            ops.measure_all()
+            return done("/console/releases/", "Checked every church.")
+        if action == "migrate_all":
+            good, bad = ops.migrate_all(by=request.staff.username)
+            kind = "error" if bad else "ok"
+            text = f"Updated {len(good)} church(es)."
+            if bad:
+                text += f" Failed and held read-only: {', '.join(bad)}."
+            return done("/console/releases/", text, kind)
+        if action == "migrate":
+            church = church_or_404(request.POST.get("code", ""))
+            run = ops.migrate_church(church, by=request.staff.username)
+            return done("/console/releases/",
+                        f"{church.code}: updated." if run.ok else
+                        f"{church.code}: failed again, still read-only.",
+                        "ok" if run.ok else "error")
+        raise Http404
+    return page(request, "console/releases.html", {
+        "rows": ops.release_status(), "version": get_version()}, "releases")
+
+
+@staff_required
+def migration_run(request, pk):
+    from console.models import MigrationRun
+    run = get_object_or_404(MigrationRun.objects.using("control").select_related("church"),
+                            pk=pk)
+    return page(request, "console/migration_run.html", {"run": run}, "releases")
+
+
+# ---------------------------------------------------------------- health
+
+@staff_required
+def health(request):
+    from console import ops
+    if request.method == "POST":
+        bad = ops.alert_if_unhealthy(force=True)
+        return done("/console/health/", f"{len(bad)} problem(s); alert sent if an address "
+                                        f"is set." if bad else "Everything is fine.")
+    return page(request, "console/health.html", {
+        "checks": ops.health(), "ps": PlatformSettings.get()}, "health")
+
+
+# ---------------------------------------------------------------- announcements
+
+@staff_required
+def announcements(request):
+    from tenants.models import Church
+    from console import context_processors
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "end":
+            a = get_object_or_404(Announcement.objects.using("control"),
+                                  pk=request.POST.get("id"))
+            a.ends_at = timezone.now()
+            a.save(using="control", update_fields=["ends_at"])
+            context_processors.clear()
+            audit(request, "announcement.ended", None, a.title)
+            return done("/console/announcements/", "Ended.")
+        title = (request.POST.get("title") or "").strip()
+        if not title:
+            return done("/console/announcements/", "Give a title.", "error")
+        starts = _when(request.POST.get("starts_at")) or timezone.now()
+        ends = _when(request.POST.get("ends_at"))
+        if ends and ends <= starts:
+            return done("/console/announcements/", "The end must be after the start.", "error")
+        codes = [c.strip() for c in (request.POST.get("churches") or "").split(",") if c.strip()]
+        a = Announcement.objects.using("control").create(
+            title=title[:120], body=(request.POST.get("body") or "").strip(),
+            level=request.POST.get("level") if request.POST.get("level") in ("info", "warn")
+            else "info", starts_at=starts, ends_at=ends, all_churches=not codes,
+            include_training=request.POST.get("include_training") == "1",
+            created_by=request.staff.username)
+        if codes:
+            found = list(Church.objects.using("control").filter(code__in=codes))
+            missing = set(codes) - {c.code for c in found}
+            if missing:
+                a.delete()
+                return done("/console/announcements/",
+                            f"No church with code {', '.join(sorted(missing))}.", "error")
+            a.churches.set(found)
+        context_processors.clear()
+        audit(request, "announcement.created", None, title)
+        return done("/console/announcements/", "Published. Churches see it within a minute.")
+    now = timezone.now()
+    return page(request, "console/announcements.html", {
+        "rows": Announcement.objects.using("control").prefetch_related("churches")[:100],
+        "now": now}, "announcements")
+
+
+def _when(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+    try:
+        value = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return timezone.make_aware(value) if timezone.is_naive(value) else value
+
+
+# ---------------------------------------------------------------- staff
+
+@staff_required(owner=True)
+def staff_list(request):
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "add":
+            username = (request.POST.get("username") or "").strip().lower()
+            password = request.POST.get("password") or ""
+            if not username or StaffUser.objects.using("control").filter(
+                    username=username).exists():
+                return done("/console/staff/", "Give a new username.", "error")
+            from django.contrib.auth.password_validation import validate_password
+            from django.core.exceptions import ValidationError
+            try:
+                validate_password(password)
+            except ValidationError as exc:
+                return done("/console/staff/", " ".join(exc.messages), "error")
+            s = StaffUser(username=username, full_name=(request.POST.get("full_name") or
+                                                        username).strip(),
+                          email=(request.POST.get("email") or "").strip(),
+                          is_owner=request.POST.get("is_owner") == "1")
+            s.set_password(password)
+            s.save(using="control")
+            audit(request, "staff.added", None, username)
+            return done("/console/staff/", f"Added {username}.")
+        s = get_object_or_404(StaffUser.objects.using("control"), pk=request.POST.get("id"))
+        if s.pk == request.staff.pk and action in ("off", "demote"):
+            return done("/console/staff/", "You can't do that to yourself.", "error")
+        if action == "off":
+            s.is_active = False
+            s.session_epoch += 1
+        elif action == "on":
+            s.is_active = True
+        elif action == "signout":
+            s.session_epoch += 1
+        elif action == "unlock":
+            s.locked_until, s.failed_logins = None, 0
+        elif action == "reset_totp":
+            s.totp_secret = ""
+        else:
+            raise Http404
+        s.save(using="control")
+        audit(request, f"staff.{action}", None, s.username)
+        return done("/console/staff/", "Done.")
+    return page(request, "console/staff.html", {
+        "rows": StaffUser.objects.using("control").all()}, "settings")
+
+
+# ---------------------------------------------------------------- settings
+
+TEXT = ["product_domain", "console_url", "alert_email", "provision_backend", "sqlite_dir",
+        "cpanel_host", "cpanel_user", "db_prefix", "db_host", "subdomain_root",
+        "terms_version", "terms_text", "privacy_text", "dpa_text"]
+
+
+@staff_required
+def settings_view(request):
+    from tenants.models import Plan
+    ps = PlatformSettings.get()
+    if request.method == "POST":
+        if not request.staff.is_owner:
+            return done("/console/settings/", "Only an owner can change these.", "error")
+        for f in TEXT:
+            if f in request.POST:
+                setattr(ps, f, (request.POST.get(f) or "").strip())
+        if ps.provision_backend not in dict(ps.BACKENDS):
+            ps.provision_backend = ps.BACKEND_MANUAL
+        if request.POST.get("cpanel_token"):
+            ps.cpanel_token = request.POST["cpanel_token"].strip()
+        for f in ("signup_open", "auto_approve", "create_subdomain"):
+            setattr(ps, f, request.POST.get(f) == "1")
+        ps.signup_plan_codes = request.POST.getlist("signup_plans")
+        try:
+            ps.support_hours = max(1, min(24, int(request.POST.get("support_hours") or 2)))
+        except ValueError:
+            pass
+        ps.save(using="control")
+        audit(request, "platform.settings")
+        return done("/console/settings/", "Saved.")
+    return page(request, "console/settings.html", {
+        "ps": ps, "plans": Plan.objects.using("control").filter(active=True)}, "settings")
+
+
+# ---------------------------------------------------------------- public
+
+def _public(request, template, ctx=None, status=200):
+    from django.middleware.csrf import get_token
+    from django.template.loader import render_to_string
+    ctx = dict(ctx or {})
+    ctx["ps"] = PlatformSettings.get()
+    ctx["csrf_token"] = get_token(request)
+    return HttpResponse(render_to_string(template, ctx), status=status)
+
+
+@csrf_protect
+def signup_view(request):
+    from console import signup
+    from console.forms import SignupForm
+    ps = PlatformSettings.get()
+    if not ps.signup_open:
+        return _public(request, "console/public_closed.html")
+    form = SignupForm(request.POST or None, settings=ps)
+    if request.method == "POST":
+        ip = client_ip(request)
+        if signup.too_many(ip):
+            return _public(request, "console/public_signup.html", {
+                "form": form, "error": "Too many signups from here today. Please email us."},
+                status=429)
+        if form.is_valid():
+            s = form.save(ip=ip)
+            base = ps.console_url or f"https://{request.get_host()}"
+            if not signup.send_confirmation(s, base):
+                # nothing was sent: don't keep a signup that holds the address
+                # with a link nobody has; the form can simply be sent again
+                s.delete(using="control")
+                return _public(request, "console/public_signup.html", {
+                    "form": form, "error": "We couldn't send the confirmation email just "
+                                           "now. Please try again in a few minutes."},
+                    status=503)
+            return _public(request, "console/public_signup_sent.html", {"signup": s})
+    return _public(request, "console/public_signup.html", {"form": form})
+
+
+def signup_confirm(request, token):
+    from console import signup
+    try:
+        s = signup.confirm(token)
+    except signup.SignupError as exc:
+        return _public(request, "console/public_message.html",
+                       {"title": "Link not valid", "text": str(exc)}, status=400)
+    return _public(request, "console/public_message.html", {
+        "title": "Email confirmed",
+        "text": (f"Thank you. {s.church_name} is being set up: you'll get an email with "
+                 f"your sign-in details shortly." if PlatformSettings.get().auto_approve else
+                 f"Thank you. We'll set {s.church_name} up and email you within one "
+                 f"working day.")})
+
+
+def legal(request, which):
+    ps = PlatformSettings.get()
+    titles = {"terms": "Terms of service", "privacy": "Privacy policy",
+              "dpa": "Data processing agreement"}
+    text = {"terms": ps.terms_text, "privacy": ps.privacy_text, "dpa": ps.dpa_text}[which]
+    return _public(request, "console/public_legal.html", {
+        "title": titles[which], "text": text, "version": ps.terms_version})
+
+
+def root(request):
+    if PlatformSettings.get().signup_open:
+        return redirect("/signup/")
+    return redirect("/console/")

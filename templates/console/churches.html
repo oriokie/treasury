@@ -1,0 +1,20 @@
+{% extends "console/base.html" %}
+{% block title %}Churches{% endblock %}
+{% block content %}
+<h1>Churches <a class="btn btn-sm" href="/console/churches/new/">New church</a></h1>
+<form method="get" class="u-mt-sm"><input type="search" name="q" value="{{ q }}" placeholder="Code, name or address"> <label><input type="checkbox" name="show" value="all" {% if show == "all" %}checked{% endif %}> Archived too</label> <button class="btn btn-sm">Search</button></form>
+<div class="card u-mt" style="padding:0"><table class="ledger">
+<thead><tr><th scope="col">Church</th><th scope="col">Address</th><th scope="col">Plan</th><th scope="col">Licence</th><th scope="col">Ends</th><th scope="col" class="num">Users</th><th scope="col" class="num">Members</th><th scope="col">Last activity</th></tr></thead>
+<tbody>
+{% for r in rows %}<tr>
+  <td><a href="/console/churches/{{ r.church.code }}/"><b>{{ r.church.name }}</b></a><div class="u-xs">{{ r.church.code }}{% if r.church.is_training %} · training copy{% endif %}{% if r.church.status != "ACTIVE" %} · {{ r.church.get_status_display }}{% endif %}{% if r.church.update_held %} · <span style="color:#a00">update held</span>{% endif %}</div></td>
+  <td class="u-xs">{{ r.host.host|default:"—" }}</td>
+  <td>{{ r.info.plan_name|default:"—" }}</td>
+  <td>{{ r.state_label }}</td>
+  <td>{{ r.info.end|date:"j M Y"|default:"—" }}</td>
+  <td class="num">{{ r.usage.office_users|default:"—" }}</td>
+  <td class="num">{{ r.usage.members|default:"—" }}</td>
+  <td class="u-xs">{{ r.usage.last_activity|date:"j M Y"|default:"—" }}</td>
+</tr>{% empty %}<tr><td colspan="8" class="muted">No churches.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

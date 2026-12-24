@@ -1,0 +1,50 @@
+{% load static %}<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{% block title %}Console{% endblock %} · Treasury console</title>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <style>
+    .console-shell{display:flex;min-height:100vh}
+    .console-nav{width:13rem;background:#16302a;color:#e8efe9;padding:1rem .6rem;flex-shrink:0}
+    .console-nav a{display:block;color:#e8efe9;text-decoration:none;padding:.4rem .6rem;border-radius:6px;font-size:.92rem}
+    .console-nav a.active,.console-nav a:hover{background:rgba(255,255,255,.12)}
+    .console-nav .brand{font-weight:700;padding:.2rem .6rem 1rem}
+    .console-main{flex:1;padding:1.2rem 1.6rem;max-width:80rem}
+    .console-main h1{margin:.2rem 0 1rem}
+    .console-flash{padding:.6rem .9rem;border-radius:6px;margin-bottom:1rem}
+    .console-flash.ok{background:#e6f4ea;color:#14532d}.console-flash.error{background:#fde4e1;color:#7a1408}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:.8rem}
+    .stat{background:#fff;border:1px solid #e3e6e3;border-radius:8px;padding:.8rem}
+    .stat b{display:block;font-size:1.5rem}
+    .actions form{display:inline-block;margin:.2rem .3rem .2rem 0}
+    .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(24rem,1fr));gap:1rem}
+    details.box{background:#fff;border:1px solid #e3e6e3;border-radius:8px;padding:.6rem .9rem;margin:.6rem 0}
+    details.box summary{cursor:pointer;font-weight:600}
+    .field{margin:.4rem 0}.field label{display:block;font-size:.85rem;font-weight:600}
+    .field input[type=text],.field input[type=email],.field input[type=password],.field input[type=number],.field input[type=date],.field input[type=datetime-local],.field select,.field textarea{width:100%;max-width:32rem}
+    pre.log{background:#111;color:#ddd;padding:.8rem;border-radius:6px;white-space:pre-wrap;max-height:30rem;overflow:auto;font-size:.8rem}
+    @media (max-width:800px){.console-shell{display:block}.console-nav{width:auto}}
+  </style>
+</head>
+<body>
+<div class="console-shell">
+  {% if staff %}
+  <nav class="console-nav" aria-label="Console">
+    <div class="brand">Treasury console</div>
+    {% for key, label, url in nav %}<a href="{{ url }}" class="{% if section == key %}active{% endif %}">{{ label }}</a>{% endfor %}
+    {% if staff.is_owner %}<a href="/console/staff/">Staff</a>{% endif %}
+    <hr style="border-color:rgba(255,255,255,.2)">
+    <a href="/console/account/">{{ staff.full_name|default:staff.username }}</a>
+    <form method="post" action="/console/logout/">{% csrf_token %}<button class="btn btn-sm" type="submit" style="margin:.4rem .6rem">Sign out</button></form>
+  </nav>
+  {% endif %}
+  <main class="console-main" id="main">
+    {% if flash %}<div class="console-flash {{ flash.k }}" role="status">{{ flash.t }}</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

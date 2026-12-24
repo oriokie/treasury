@@ -1684,3 +1684,8 @@ table:is(.ledger,.table) tr.row-grand > td{
 /* Multi-church: every page of a training copy says so (tenants.training) */
 .training-banner{position:sticky;top:0;z-index:1000;padding:.45rem .9rem;text-align:center;font-weight:700;font-size:.9rem;color:#1a1300;background:repeating-linear-gradient(45deg,#ffd23f,#ffd23f 14px,#ffc400 14px,#ffc400 28px)}
 .training-banner a{color:#1a1300;text-decoration:underline;margin-left:.5rem}
+.licence-banner{padding:.45rem .9rem;text-align:center;font-weight:600;font-size:.9rem;border-bottom:1px solid rgba(0,0,0,.12)}
+.licence-banner a{text-decoration:underline;margin-left:.5rem;color:inherit}
+.licence-info{background:#e8f1fb;color:#0b3a66}
+.licence-warn{background:#fff4d6;color:#5a3d00}
+.licence-danger{background:#fde4e1;color:#7a1408}

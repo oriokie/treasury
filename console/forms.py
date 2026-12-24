@@ -1,0 +1,156 @@
+"""Forms for the console and the public signup page."""
+import datetime as dt
+
+from django import forms
+from django.utils import timezone
+
+from tenants.models import CODE_VALIDATOR, Church, ChurchDomain, Plan, normalise_host
+
+RESERVED_CODES = {"admin", "www", "mail", "billing", "console", "api", "platform",
+                  "support", "help", "status", "static", "cpanel", "webmail", "ftp",
+                  "training", "test", "demo"}
+
+
+def check_code(code, host="", exclude_signup=None, email=""):
+    """A church address that is free: not taken, not reserved."""
+    code = (code or "").strip().lower()
+    CODE_VALIDATOR(code)
+    if code in RESERVED_CODES or code.startswith("training-"):
+        raise forms.ValidationError("That address is reserved. Choose another.")
+    if Church.objects.using("control").filter(code=code).exists():
+        raise forms.ValidationError("That address is taken. Choose another.")
+    from console.models import ProvisionJob, Signup
+    if ProvisionJob.objects.using("control").filter(
+            code=code, status__in=(ProvisionJob.PENDING, ProvisionJob.RUNNING)).exists():
+        raise forms.ValidationError("That address is being set up already.")
+    others = Signup.objects.using("control").filter(
+        code=code, status__in=(Signup.EMAIL, Signup.PENDING, Signup.APPROVED))
+    if exclude_signup is not None:
+        others = others.exclude(pk=exclude_signup.pk)
+    # a signup whose confirmation link has expired no longer holds the address
+    from console.signup import CONFIRM_DAYS
+    others = others.exclude(status=Signup.EMAIL,
+                            created_at__lt=timezone.now() - dt.timedelta(days=CONFIRM_DAYS))
+    if email:
+        # the same person signing up again (the first email never came)
+        others = others.exclude(status=Signup.EMAIL, email__iexact=email)
+    if others.exists():
+        raise forms.ValidationError("Someone has asked for that address already.")
+    if host and ChurchDomain.objects.using("control").filter(host=normalise_host(host)).exists():
+        raise forms.ValidationError("That address is in use.")
+    return code
+
+
+class NewChurchForm(forms.Form):
+    church_name = forms.CharField(max_length=200)
+    code = forms.CharField(max_length=30, help_text="Lower-case letters, digits and hyphens.")
+    host = forms.CharField(max_length=253, required=False,
+                           help_text="Blank: <code>.<product domain>.")
+    field_name = forms.CharField(max_length=120, required=False,
+                                 label="Field or conference")
+    licence = forms.ChoiceField(choices=[("trial", "A trial of the plan"),
+                                         ("open", "Every module, no end date")])
+    plan = forms.ModelChoiceField(queryset=Plan.objects.none(), required=False)
+    treasurer_name = forms.CharField(max_length=150)
+    treasurer_email = forms.EmailField()
+    treasurer_phone = forms.CharField(max_length=30, required=False)
+    db_name = forms.CharField(max_length=200, required=False,
+                              help_text="Only when you created the database yourself.")
+    db_user = forms.CharField(max_length=100, required=False)
+    db_password = forms.CharField(max_length=300, required=False,
+                                  widget=forms.PasswordInput(render_value=True))
+
+    def __init__(self, *args, settings=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ps = settings
+        self.fields["plan"].queryset = Plan.objects.using("control").filter(active=True) \
+            .order_by("sort_order")
+
+    def clean(self):
+        data = super().clean()
+        code = data.get("code")
+        if code:
+            host = (data.get("host") or "").strip() or self.ps.host_for(code.strip().lower())
+            if not host:
+                self.add_error("host", "Give the address, or set the product domain in Settings.")
+            else:
+                data["host"] = normalise_host(host)
+                try:
+                    data["code"] = check_code(code, data["host"])
+                except forms.ValidationError as exc:
+                    self.add_error("code", exc)
+        if data.get("licence") == "trial" and not data.get("plan"):
+            self.add_error("plan", "Choose the plan for the trial.")
+        if self.ps.provision_backend == self.ps.BACKEND_MANUAL and not data.get("db_name"):
+            self.add_error("db_name", "Create the database in cPanel and give its name, "
+                                      "or let cPanel create it (Settings).")
+        return data
+
+    def make_job(self, by):
+        from console.models import ProvisionJob
+        d = self.cleaned_data
+        return ProvisionJob.objects.using("control").create(
+            code=d["code"], church_name=d["church_name"].strip(), field_name=d["field_name"],
+            host=d["host"], plan=d.get("plan"), licence=d["licence"],
+            treasurer_name=d["treasurer_name"].strip(), treasurer_email=d["treasurer_email"],
+            treasurer_phone=d.get("treasurer_phone", ""), db_name=d.get("db_name", ""),
+            db_user=d.get("db_user", ""), db_password=d.get("db_password", ""),
+            requested_by=by)
+
+
+class SignupForm(forms.Form):
+    church_name = forms.CharField(max_length=200, label="Church name")
+    code = forms.CharField(max_length=30, label="Your Treasury address",
+                           help_text="Lower-case letters, digits and hyphens, for example "
+                                     "kilimani.")
+    field_name = forms.CharField(max_length=120, required=False,
+                                 label="Field or conference")
+    location = forms.CharField(max_length=200, required=False, label="Town or county")
+    contact_name = forms.CharField(max_length=150, label="Your name (the treasurer)")
+    email = forms.EmailField(label="Your email")
+    phone = forms.CharField(max_length=30, label="Your phone")
+    plan = forms.ModelChoiceField(queryset=Plan.objects.none(), empty_label=None)
+    accept = forms.BooleanField(label="I accept the terms of service, privacy policy and "
+                                      "data processing agreement")
+    #: left empty by people; robots fill it in
+    website = forms.CharField(required=False, label="Leave this empty")
+
+    def __init__(self, *args, settings=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ps = settings
+        qs = Plan.objects.using("control").filter(active=True).order_by("sort_order")
+        if settings and settings.signup_plan_codes:
+            qs = qs.filter(code__in=settings.signup_plan_codes)
+        self.fields["plan"].queryset = qs
+
+    def clean_code(self):
+        code = self.cleaned_data["code"]
+        # the raw email: the same person signing up again is not "someone else"
+        return check_code(code, self.ps.host_for(code.strip().lower()) if self.ps else "",
+                          email=(self.data.get("email") or "").strip())
+
+    def clean_phone(self):
+        phone = "".join(c for c in self.cleaned_data["phone"] if c.isdigit() or c == "+")
+        if len(phone.lstrip("+")) < 9:
+            raise forms.ValidationError("Give a phone number we can reach you on.")
+        return phone
+
+    def clean(self):
+        data = super().clean()
+        if data.get("website"):
+            raise forms.ValidationError("Please try again.")
+        return data
+
+    def save(self, ip=None):
+        from console.models import Signup
+        d = self.cleaned_data
+        # an earlier unconfirmed signup for the same address by the same person
+        # is replaced by this one
+        Signup.objects.using("control").filter(
+            code=d["code"], email__iexact=d["email"], status=Signup.EMAIL).delete()
+        return Signup.objects.using("control").create(
+            church_name=d["church_name"].strip(), code=d["code"],
+            field_name=d.get("field_name", ""), location=d.get("location", ""),
+            contact_name=d["contact_name"].strip(), email=d["email"], phone=d["phone"],
+            plan=d["plan"], terms_version=self.ps.terms_version, accepted_at=timezone.now(),
+            ip=ip)

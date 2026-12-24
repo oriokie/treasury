@@ -133,6 +133,10 @@ benevolent_task_list benevolent
 benevolent_task_resolve benevolent
 benevolent_wizard benevolent
 benevolent_wizard_start benevolent
+billing_credit_note_pdf core
+billing_invoice_pdf core
+billing_pay_now core
+billing_receipt_pdf core
 board_settings core
 budget budget
 budget_items_json core
@@ -160,6 +164,7 @@ chart_of_accounts core
 cheque_outstanding payables
 cheque_print payables
 cheque_register payables
+church_setup core
 claimant_create core
 claimant_detail core
 claimant_list core
@@ -331,6 +336,7 @@ lender_list loans
 lender_matching loans
 lender_new loans
 liability_register loans
+licence_billing core
 loan_attach loans
 loan_convert loans
 loan_dashboard loans
@@ -589,6 +595,9 @@ statement_list core
 statement_purge core
 statement_upload core
 stk_giver_update core
+support_access core
+support_enter core
+support_exit core
 table_state core
 telegram_set_pin messaging
 telegram_webhook core

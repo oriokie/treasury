@@ -133,8 +133,10 @@ class TwoFactorMiddleware:
                 logout(request)
                 request.session[PENDING_USER] = uid
                 return redirect("twofactor_verify")
-            # 2) treasurer required to enrol but hasn't
-            if (not tf or not tf.confirmed) and self._enrolment_required(user):
+            # 2) treasurer required to enrol but hasn't (Treasury support
+            # signs in through the platform console's own login instead)
+            if (not tf or not tf.confirmed) and self._enrolment_required(user) \
+                    and getattr(request, "support_session", None) is None:
                 if not path.startswith("/2fa/"):
                     return redirect("twofactor_setup")
         return self.get_response(request)

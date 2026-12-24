@@ -1,0 +1,178 @@
+"""Recording payments, matching them to invoices and extending the licence
+once an invoice is paid in full."""
+import logging
+from decimal import Decimal
+
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from billing.models import BillingSettings, Invoice, NumberSequence, Payment
+from billing.services import invoices as inv_service
+from billing.services import pricing
+from tenants import licensing
+
+logger = logging.getLogger(__name__)
+
+
+def find_invoice(account_text):
+    """The invoice a payer meant by what they typed as the account number."""
+    ref = inv_service.normalise_reference(account_text)
+    if not ref:
+        return None
+    return (Invoice.objects.using("control").select_related("church", "licence")
+            .filter(payment_reference=ref).exclude(status=Invoice.VOID).first())
+
+
+def record(*, method, amount, reference="", account_text="", invoice=None, church=None,
+           payer_name="", payer_phone="", received_at=None, raw=None, by="", note=""):
+    """Record one payment and allocate it. A payment whose reference was seen
+    before (Safaricom retries a callback) is not recorded again, but whatever
+    its first arrival left unfinished (the licence renewal, the receipt) is
+    finished now. A payment that matches no invoice is kept, unmatched, for
+    platform staff."""
+    amount = pricing.money(amount)
+    if amount <= 0:
+        raise ValueError("A payment needs an amount.")
+    # a paybill payment made from a prompt is confirmed twice, once by each
+    # callback, under the same M-Pesa code: the database keeps it once
+    key = Payment.key_for(method, reference)
+    if key:
+        seen = Payment.objects.using("control").filter(dedupe_key=key).first()
+        if seen is not None:
+            return finish(seen)
+    if invoice is None and account_text:
+        invoice = find_invoice(account_text)
+    if invoice is not None and invoice.status in (Invoice.DRAFT, Invoice.VOID):
+        # money for an invoice that cannot take it is kept for staff to sort out
+        note = (note + f" For {invoice}, which is {invoice.get_status_display().lower()}.").strip()
+        church = church or invoice.church
+        invoice = None
+    if invoice is not None and church is None:
+        church = invoice.church
+    pay = Payment(method=method, amount=amount, reference=reference or "",
+                  account_text=(account_text or "")[:60], invoice=invoice, church=church,
+                  payer_name=payer_name[:200], payer_phone=payer_phone[:30],
+                  received_at=received_at or timezone.now(), raw=raw or {},
+                  recorded_by=by, note=note[:300],
+                  currency=invoice.currency if invoice else "KES")
+    try:
+        with transaction.atomic(using="control"):
+            pay.save(using="control")
+            if invoice is not None:
+                _allocate(pay, invoice)
+    except IntegrityError:
+        # the same transaction arrived twice at once: keep the first
+        seen = Payment.objects.using("control").filter(dedupe_key=key).first() if key else None
+        if seen is None:
+            raise
+        return finish(seen)
+    if invoice is None:
+        logger.warning("Unmatched %s payment %s of %s (account '%s')",
+                       method, reference, amount, account_text)
+    else:
+        invoice.refresh_from_db(using="control")      # the caller sees what was paid
+    return finish(pay)
+
+
+def finish(payment):
+    """What follows a matched payment, each step done once however often this
+    runs: the paid invoice's renewal, then the receipt. A step that failed
+    (a database error mid-renewal) is picked up by the next callback retry or
+    the daily billing run."""
+    if payment.invoice_id is None:
+        return payment
+    invoice = Invoice.objects.using("control").select_related("church", "licence").get(
+        pk=payment.invoice_id)
+    apply_if_paid(invoice)
+    _receipt(payment)
+    return payment
+
+
+def finish_unapplied():
+    """Paid invoices whose renewal was never applied: apply them now. Run by
+    the daily billing run."""
+    done = 0
+    for inv in (Invoice.objects.using("control").select_related("church", "licence")
+                .filter(status=Invoice.PAID, applied_at__isnull=True)):
+        try:
+            if apply_if_paid(inv):
+                done += 1
+        except Exception:  # noqa: BLE001 - one invoice must not stop the rest
+            logger.exception("Could not apply paid invoice %s", inv.number)
+    for pay in Payment.objects.using("control").filter(invoice__isnull=False,
+                                                       receipt_number__isnull=True):
+        try:
+            _receipt(pay)
+        except Exception:  # noqa: BLE001
+            logger.exception("Receipt for payment %s not made", pay.pk)
+    return done
+
+
+def allocate(payment, invoice, by=""):
+    """Match an unmatched payment to an invoice (platform staff)."""
+    if payment.invoice_id:
+        raise ValueError("This payment is already matched.")
+    with transaction.atomic(using="control"):
+        payment.invoice = invoice
+        payment.church = invoice.church
+        payment.note = (payment.note + f" Matched by {by}.").strip()[:300]
+        payment.save(using="control")
+        _allocate(payment, invoice)
+    return finish(payment)
+
+
+def _allocate(payment, invoice):
+    inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
+    if inv.status in (Invoice.DRAFT, Invoice.VOID):
+        raise ValueError(f"{inv} cannot take payments ({inv.get_status_display()}).")
+    inv.amount_paid += payment.amount
+    inv_service._settle_status(inv)
+    inv.save(using="control")
+
+
+def apply_if_paid(invoice):
+    """Once an invoice is fully paid, do what it was for, once: a renewal
+    extends the licence by its term from the old end date."""
+    if invoice.status != Invoice.PAID or invoice.applied_at is not None:
+        return False
+    with transaction.atomic(using="control"):
+        inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
+        if inv.applied_at is not None:
+            return False
+        if inv.kind == Invoice.RENEWAL and inv.licence_id:
+            lic = inv.licence
+            licensing.renew(lic, by="billing", reason=f"Paid {inv.number}",
+                            term=inv.term or None)
+        inv.applied_at = timezone.now()
+        inv.save(using="control", update_fields=["applied_at"])
+    invoice.refresh_from_db(using="control")
+    licensing.clear()
+    logger.info("%s paid: licence of %s updated", invoice.number, invoice.church.code)
+    return True
+
+
+def _receipt(payment):
+    """Number the payment's receipt and email it."""
+    if payment.receipt_number:
+        return
+    settings = BillingSettings.get()
+    payment.receipt_number = NumberSequence.next(
+        "receipt", settings.receipt_prefix, timezone.localdate().year)
+    payment.save(using="control", update_fields=["receipt_number"])
+    try:
+        from billing.services import notify
+        notify.send_receipt(payment)
+    except Exception:  # noqa: BLE001 - a receipt email must not undo a payment
+        logger.exception("Receipt %s not sent", payment.receipt_number)
+
+
+def unmatched():
+    return Payment.objects.using("control").filter(invoice__isnull=True)
+
+
+def outstanding_total(church):
+    total = Decimal("0")
+    for inv in Invoice.objects.using("control").filter(
+            church=church, status__in=(Invoice.SENT, Invoice.PART_PAID)):
+        total += inv.balance
+    return total

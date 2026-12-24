@@ -1,0 +1,173 @@
+{% extends "console/base.html" %}
+{% block title %}{{ church.name }}{% endblock %}
+{% block content %}
+<h1>{{ church.name }} <span class="u-xs muted">{{ church.code }}</span></h1>
+<p>
+  {% if church.status == "ACTIVE" %}<span class="pill pill-green">Open</span>{% else %}<span class="pill pill-red">{{ church.get_status_display }}</span>{% endif %}
+  <span class="pill">{{ state_label }}</span>
+  {% if church.is_training %}<span class="pill">Training copy of <a href="/console/churches/{{ church.parent.code }}/">{{ church.parent.code }}</a></span>{% endif %}
+  {% if church.update_held %}<span class="pill pill-red">Update failed: read-only</span>{% endif %}
+  {% for d in domains %} · <a href="https://{{ d.host }}/" rel="noopener" target="_blank">{{ d.host }}</a>{% if d.is_primary %} (main){% endif %}{% endfor %}
+</p>
+
+<div class="grid2">
+<div class="card" id="usage"><h2>Usage</h2>
+  {% if usage %}<table class="ledger"><tbody>
+    <tr><th scope="row">Office users</th><td>{{ usage.office_users }}{% if info.staff_user_limit %} of {{ info.staff_user_limit }}{% endif %}</td></tr>
+    <tr><th scope="row">Members</th><td>{{ usage.members }}{% if info.member_limit %} of {{ info.member_limit }}{% endif %}</td></tr>
+    <tr><th scope="row">Gifts this month</th><td>{{ usage.transactions_month }}</td></tr>
+    <tr><th scope="row">Storage</th><td>{{ usage.storage_bytes|filesizeformat }}</td></tr>
+    <tr><th scope="row">Last sign-in</th><td>{{ usage.last_activity|date:"j M Y H:i"|default:"Never" }}</td></tr>
+    <tr><th scope="row">Updates waiting</th><td>{{ usage.pending_migrations }}</td></tr>
+  </tbody></table><p class="u-xs muted">Measured {{ usage.measured_at|date:"j M H:i" }}{% if not usage.reachable %} · <span style="color:#a00">{{ usage.error|truncatechars:200 }}</span>{% endif %}</p>
+  {% else %}<p class="muted">Not measured yet.</p>{% endif %}
+  <div class="actions">
+    <form method="post" action="do/usage/">{% csrf_token %}<button class="btn btn-sm">Refresh</button></form>
+    {% if church.update_held %}<form method="post" action="do/migrate/">{% csrf_token %}<button class="btn btn-sm btn-brass">Retry the update</button></form>{% endif %}
+  </div>
+  {% for r in runs %}<div class="u-xs"><a href="/console/releases/runs/{{ r.pk }}/">{{ r.at|date:"j M H:i" }}</a> · {{ r.version }} · {% if r.ok %}ok, {{ r.applied }} applied{% else %}<b style="color:#a00">failed</b>{% endif %}</div>{% endfor %}
+</div>
+
+<div class="card" id="support"><h2>Support login</h2>
+  <p class="u-xs">Opens the church in a new tab as you. The church sees a banner, and the visit is in both audit logs.</p>
+  {% if grant %}<p><span class="pill pill-amber">Edits allowed</span> by {{ grant.by }} until {{ grant.expires_at|date:"j M H:i" }}</p>
+  {% else %}<p><span class="pill">View only</span> The treasurer hasn't allowed changes.</p>{% endif %}
+  {% if church.status == "ACTIVE" %}
+  <form method="post" action="do/support/" target="_blank">{% csrf_token %}
+    <div class="field"><label>Why (shown to the church)</label><input type="text" name="reason" required></div>
+    <button class="btn btn-sm" name="mode" value="view">Open, view only</button>
+    {% if grant %}<button class="btn btn-sm btn-brass" name="mode" value="edit">Open, with edit rights</button>{% endif %}
+  </form>{% endif %}
+  {% for s in support %}<div class="u-xs u-mt-sm">{{ s.created_at|date:"j M H:i" }} · {{ s.staff }} · {{ s.get_mode_display }} · {{ s.reason|truncatechars:60 }}
+    {% if s.ended_at %}· ended {{ s.ended_at|date:"H:i" }}{% elif s.is_live %}· <b>live</b> <form method="post" action="do/support_end/" style="display:inline">{% csrf_token %}<input type="hidden" name="session" value="{{ s.pk }}"><button class="btn btn-sm">End</button></form>{% else %}· expired{% endif %}</div>{% endfor %}
+</div>
+</div>
+
+{% if lic %}
+<div class="card u-mt" id="licence"><h2>Licence</h2>
+  <table class="ledger"><tbody>
+    <tr><th scope="row">Plan</th><td>{{ info.plan_name|default:"Custom" }}, {{ lic.get_term_display|lower }}</td></tr>
+    <tr><th scope="row">Term</th><td>{{ lic.starts_on|date:"j M Y"|default:"—" }} to {{ info.end|date:"j M Y"|default:"no end date" }}{% if lic.extended_until %} (extended to {{ lic.extended_until|date:"j M Y" }}){% endif %}</td></tr>
+    <tr><th scope="row">Price</th><td>{{ lic.currency }} {{ lic.price }}</td></tr>
+    <tr><th scope="row">Modules</th><td>{{ lic.modules|join:", "|default:"None" }}{% if lic.readonly_modules %}<div class="u-xs">Read-only: {{ lic.readonly_modules|join:", " }}</div>{% endif %}{% if lic.remove_at_renewal %}<div class="u-xs">Leaving at renewal: {{ lic.remove_at_renewal|join:", " }}</div>{% endif %}</td></tr>
+    <tr><th scope="row">Limits</th><td>Office users: {{ lic.staff_user_limit|default:"no limit" }} · Members: {{ lic.member_limit|default:"no limit" }} · Training copy: {{ lic.includes_training|yesno:"included,not included" }}</td></tr>
+  </tbody></table>
+
+  <details class="box"><summary>Change plan</summary>
+    <form method="post" action="do/plan/">{% csrf_token %}
+      <div class="field"><label>Plan</label><select name="plan">{% for p in plans %}<option value="{{ p.pk }}" {% if p.pk == lic.plan_id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Term</label><select name="term"><option value="">Keep</option>{% for k, l in terms %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Price for this church (blank: the plan's)</label><input type="text" name="price"></div>
+      {% include "console/_reason.html" %}
+      <button class="btn">Change plan</button></form></details>
+
+  <details class="box"><summary>Add or remove modules</summary>
+    <form method="post" action="do/modules/">{% csrf_token %}
+      <table class="ledger"><thead><tr><th scope="col">Module</th><th scope="col">Add</th><th scope="col">Remove</th></tr></thead><tbody>
+      {% for m in modules %}<tr><td>{{ m.label }}</td><td>{% if m.key not in lic.modules %}<input type="checkbox" name="add" value="{{ m.key }}" aria-label="Add {{ m.label }}">{% endif %}</td><td>{% if m.key in lic.modules %}<input type="checkbox" name="remove" value="{{ m.key }}" aria-label="Remove {{ m.label }}">{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+      <div class="field"><label><input type="radio" name="when" value="renewal" checked> Removals at the next renewal</label><label><input type="radio" name="when" value="now"> Removals now (they go read-only)</label></div>
+      <div class="field"><label><input type="checkbox" name="invoice" value="1" checked> Invoice added modules for the rest of the term</label></div>
+      {% include "console/_reason.html" %}
+      <button class="btn">Change modules</button></form></details>
+
+  <details class="box"><summary>Limits, price and overrides</summary>
+    <form method="post" action="do/limits/">{% csrf_token %}
+      <div class="field"><label>Office users (blank: no limit)</label><input type="number" name="staff_user_limit" value="{{ lic.staff_user_limit|default_if_none:'' }}" min="0"></div>
+      <div class="field"><label>Members (blank: no limit)</label><input type="number" name="member_limit" value="{{ lic.member_limit|default_if_none:'' }}" min="0"></div>
+      <div class="field"><label>Price</label><input type="text" name="price" value="{{ lic.price }}"></div>
+      <div class="field"><label><input type="checkbox" name="includes_training" value="1" {% if lic.includes_training %}checked{% endif %}> Training copy included</label></div>
+      <div class="field"><label>Grace days (blank: the platform setting)</label><input type="number" name="grace_days" value="{{ lic.grace_days|default_if_none:'' }}" min="0"></div>
+      <div class="field"><label>Read-only until day (blank: the platform setting)</label><input type="number" name="readonly_until_day" value="{{ lic.readonly_until_day|default_if_none:'' }}" min="0"></div>
+      <div class="field"><label><input type="checkbox" name="invoice" value="1"> Invoice extra users or the training copy for the rest of the term</label></div>
+      {% include "console/_reason.html" %}
+      <button class="btn">Save</button></form></details>
+
+  <details class="box"><summary>Extend, renew or restart</summary>
+    <form method="post" action="do/extend/">{% csrf_token %}<h3>Extend by hand</h3><p class="u-xs">For a board still approving payment. Renewal still runs from the real end date.</p>
+      <div class="field"><label>Until</label><input type="date" name="until" required></div>{% include "console/_reason.html" %}<button class="btn">Extend</button></form>
+    <form method="post" action="do/renew/" class="u-mt">{% csrf_token %}<h3>Renew without an invoice</h3><p class="u-xs">Paid some other way. Normally a paid invoice renews by itself.</p>
+      <div class="field"><label>Term</label><select name="term"><option value="">The licence's term</option>{% for k, l in terms %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>{% include "console/_reason.html" %}<button class="btn">Renew</button></form>
+    <form method="post" action="do/trial/" class="u-mt">{% csrf_token %}<h3>Start a trial</h3>
+      <div class="field"><label>Plan</label><select name="plan">{% for p in plans %}<option value="{{ p.pk }}">{{ p.name }}</option>{% endfor %}</select></div>{% include "console/_reason.html" %}<button class="btn">Start trial</button></form>
+    {% if staff.is_owner %}<form method="post" action="do/unlimited/" class="u-mt">{% csrf_token %}<h3>Every module, no end date</h3><p class="u-xs">How KWS runs.</p>{% include "console/_reason.html" %}<button class="btn">Make unlimited</button></form>{% endif %}
+  </details>
+
+  <details class="box"><summary>Licence history</summary><table class="ledger"><tbody>
+    {% for h in history %}<tr><td class="u-xs">{{ h.at|date:"j M Y H:i" }}</td><td>{{ h.by }}</td><td>{{ h.action }}</td><td>{{ h.reason }}</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}
+  </tbody></table></details>
+</div>
+{% endif %}
+
+{% if billing %}
+<div class="card u-mt" id="billing"><h2>Billing</h2>
+  <form method="post" action="do/contact/">{% csrf_token %}
+    <div class="grid2">
+      <div class="field"><label>Church name</label><input type="text" name="name" value="{{ church.name }}"></div>
+      <div class="field"><label>Billing contact</label><input type="text" name="contact_name" value="{{ billing.contact_name }}"></div>
+      <div class="field"><label>Email</label><input type="email" name="email" value="{{ billing.email }}"></div>
+      <div class="field"><label>Phone</label><input type="text" name="phone" value="{{ billing.phone }}"></div>
+      <div class="field"><label>Address</label><textarea name="address" rows="2">{{ billing.address }}</textarea></div>
+      <div class="field"><label>KRA PIN</label><input type="text" name="kra_pin" value="{{ billing.kra_pin }}"></div>
+    </div><button class="btn btn-sm">Save contact</button></form>
+  <h3 class="u-mt">Invoices</h3>
+  <table class="ledger"><thead><tr><th scope="col">Invoice</th><th scope="col">Issued</th><th scope="col">For</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th><th scope="col">Status</th></tr></thead><tbody>
+  {% for inv in invoices %}<tr><td><a href="/console/billing/invoices/{{ inv.pk }}/">{{ inv.number|default:"Draft" }}</a></td><td>{{ inv.issue_date|date:"j M Y" }}</td><td class="u-xs">{{ inv.period_start|date:"j M Y" }} – {{ inv.period_end|date:"j M Y" }}</td><td class="num">{{ inv.total }}</td><td class="num">{{ inv.balance }}</td><td>{{ inv.status_label }}</td></tr>{% empty %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}
+  </tbody></table>
+  <div class="actions u-mt-sm">
+    <form method="post" action="do/invoice_renewal/">{% csrf_token %}<label><input type="checkbox" name="send" value="1" checked> Email it</label> <button class="btn btn-sm">Raise the renewal invoice now</button></form>
+  </div>
+  <h3 class="u-mt">Reminders</h3>
+  {% if billing.reminders_paused_until %}<p><span class="pill pill-amber">Paused</span> until {{ billing.reminders_paused_until|date:"j M Y" }}: {{ billing.pause_reason }}</p>
+    <form method="post" action="do/resume/">{% csrf_token %}<button class="btn btn-sm">Turn reminders back on</button></form>
+  {% else %}<details class="box"><summary>Pause reminders</summary><form method="post" action="do/pause/">{% csrf_token %}
+    <div class="field"><label>Until</label><input type="date" name="until" required></div>{% include "console/_reason.html" %}<button class="btn btn-sm">Pause</button></form></details>{% endif %}
+  <table class="ledger"><tbody>{% for r in reminders %}<tr><td class="u-xs">{{ r.sent_at|date:"j M Y H:i" }}</td><td>Day {{ r.day }}</td><td>{{ r.channel }}</td><td class="u-xs">{{ r.recipient }}</td></tr>{% empty %}<tr><td class="muted">No reminders sent.</td></tr>{% endfor %}</tbody></table>
+</div>
+{% endif %}
+
+<div class="grid2 u-mt">
+{% if not church.is_training %}
+<div class="card" id="training"><h2>Training copy</h2>
+  {% for t in trainings %}<p><a href="/console/churches/{{ t.code }}/">{{ t.code }}</a> ({{ t.get_status_display }})</p>
+  {% empty %}
+  <form method="post" action="do/training_create/">{% csrf_token %}
+    <div class="field"><label>Address (blank: training-{{ church.code }}.domain)</label><input type="text" name="host"></div>
+    <div class="field"><label>Database (only if you create databases by hand)</label><input type="text" name="db_name"></div>
+    <div class="field"><label>Database user</label><input type="text" name="db_user"></div>
+    <div class="field"><label>Database password</label><input type="password" name="db_password"></div>
+    <div class="field"><label><input type="checkbox" name="not_in_licence" value="1"> Create it even though the licence doesn't include it</label></div>
+    <button class="btn btn-sm">Create and fill it</button></form>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card" id="training"><h2>Training copy</h2>
+  <form method="post" action="do/training_reset/">{% csrf_token %}<p>Copy the real church's data in again and scramble it.</p><button class="btn btn-sm">Reset</button></form>
+  {% if staff.is_owner %}<form method="post" action="do/training_delete/" class="u-mt">{% csrf_token %}<p class="u-xs">Delete this copy and its database.</p>
+    <div class="field"><label>Type {{ church.code }} to confirm</label><input type="text" name="confirm" required></div><button class="btn btn-sm">Delete the copy</button></form>{% endif %}
+</div>
+{% endif %}
+
+<div class="card" id="lifecycle"><h2>Set-up and closing</h2>
+  {% for j in jobs %}<p class="u-xs">Set up {{ j.created_at|date:"j M Y" }} by {{ j.requested_by }} in {{ j.seconds|default:"?" }} s · <a href="/console/jobs/{{ j.pk }}/">log</a></p>{% endfor %}
+  <div class="actions">
+    {% if not church.is_training %}<form method="post" action="do/resend_setup/">{% csrf_token %}<button class="btn btn-sm">Resend the setup email</button></form>{% endif %}
+  </div>
+  <details class="box"><summary>Addresses</summary>
+    {% for d in domains %}<form method="post" action="do/domain_remove/" class="u-xs">{% csrf_token %}{{ d.host }} <input type="hidden" name="host" value="{{ d.host }}"><button class="btn btn-sm">Remove</button></form>{% endfor %}
+    <form method="post" action="do/domain_add/">{% csrf_token %}<div class="field"><label>New address</label><input type="text" name="host" required></div><label><input type="checkbox" name="primary" value="1"> Main address</label> <button class="btn btn-sm">Add</button></form>
+  </details>
+  <details class="box"><summary>Close, archive or delete</summary>
+    {% if church.status == "ACTIVE" %}<form method="post" action="do/suspend/">{% csrf_token %}<h3>Close for now</h3>{% include "console/_reason.html" %}<button class="btn btn-sm">Close</button></form>
+    {% else %}<form method="post" action="do/reactivate/">{% csrf_token %}<h3>Open again</h3>{% include "console/_reason.html" %}<button class="btn btn-sm">Open</button></form>{% endif %}
+    {% if church.status != "ARCHIVED" %}<form method="post" action="do/archive/" class="u-mt">{% csrf_token %}<h3>Archive</h3><p class="u-xs">Takes a last backup, then closes the church for good. Its data stays until deleted.</p>{% include "console/_reason.html" %}<button class="btn btn-sm">Archive</button></form>
+    {% elif staff.is_owner %}<form method="post" action="do/erase/" class="u-mt">{% csrf_token %}<h3>Delete the church's data</h3><p class="u-xs">Deletes its database for good (a church that asked to leave, after its export). Invoices and history stay.</p>
+      <div class="field"><label>Type {{ church.code }} to confirm</label><input type="text" name="confirm" required></div>{% include "console/_reason.html" %}<button class="btn btn-sm">Delete the data</button></form>{% endif %}
+  </details>
+</div>
+</div>
+
+<details class="box u-mt"><summary>Audit log for this church</summary><table class="ledger"><tbody>
+{% for a in audit %}<tr><td class="u-xs">{{ a.at|date:"j M Y H:i" }}</td><td>{{ a.who }}</td><td>{{ a.action }}</td><td class="u-xs">{{ a.detail|truncatechars:160 }}</td></tr>{% empty %}<tr><td class="muted">Nothing.</td></tr>{% endfor %}
+</tbody></table></details>
+{% endblock %}

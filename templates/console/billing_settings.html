@@ -1,0 +1,64 @@
+{% extends "console/base.html" %}
+{% block title %}Billing settings{% endblock %}
+{% block content %}
+<h1>Billing settings and prices</h1>
+{% include "console/_billing_tabs.html" %}
+<p class="muted">Plan prices are under <a href="/console/plans/">Plans</a>. Every price starts at 0, and no invoice goes out while a church's total is 0.</p>
+<form method="post">{% csrf_token %}
+<div class="grid2">
+<div class="card"><h2>Tax</h2>
+  <div class="field"><label><input type="checkbox" name="vat_enabled" value="1" {% if s.vat_enabled %}checked{% endif %}> Charge VAT</label></div>
+  <div class="field"><label>Rate (%)</label><input type="text" name="vat_rate" value="{{ s.vat_rate }}"></div>
+  <div class="field"><label>Label</label><input type="text" name="vat_label" value="{{ s.vat_label }}"></div>
+  <div class="field"><label><input type="checkbox" name="prices_include_vat" value="1" {% if s.prices_include_vat %}checked{% endif %}> My prices already include VAT</label><div class="u-xs muted">Off: VAT is added on top of the price.</div></div>
+</div>
+<div class="card"><h2>Add-on prices</h2>
+  <div class="field"><label>Each office user above the plan's limit, per month / per year</label><input type="text" name="extra_staff_monthly" value="{{ s.extra_staff_monthly }}" style="width:8rem"> <input type="text" name="extra_staff_annual" value="{{ s.extra_staff_annual }}" style="width:8rem"></div>
+  <div class="field"><label>Training copy, per month / per year</label><input type="text" name="training_monthly" value="{{ s.training_monthly }}" style="width:8rem"> <input type="text" name="training_annual" value="{{ s.training_annual }}" style="width:8rem"></div>
+  <table class="ledger"><thead><tr><th scope="col">Module as an add-on</th><th scope="col">Per month</th><th scope="col">Per year</th></tr></thead><tbody>
+  {% for r in modules %}<tr><td>{{ r.m.label }}</td><td><input type="text" name="module_{{ r.m.key }}_monthly" value="{{ r.monthly }}" style="width:7rem" aria-label="{{ r.m.label }} per month"></td><td><input type="text" name="module_{{ r.m.key }}_annual" value="{{ r.annual }}" style="width:7rem" aria-label="{{ r.m.label }} per year"></td></tr>{% endfor %}
+  </tbody></table>
+</div>
+<div class="card"><h2>Invoices and reminders</h2>
+  <div class="field"><label>Raise the renewal invoice this many days before the end</label><input type="number" name="invoice_days_before" value="{{ s.invoice_days_before }}" min="1"></div>
+  <div class="field"><label>Reminder days, from the end date (negative is before)</label><input type="text" name="reminder_days" value="{{ days }}"></div>
+  <div class="field"><label><input type="checkbox" name="remind_by_email" value="1" {% if s.remind_by_email %}checked{% endif %}> By email</label> <label><input type="checkbox" name="remind_by_sms" value="1" {% if s.remind_by_sms %}checked{% endif %}> By SMS</label></div>
+  <div class="field"><label>Term for trials and open licences</label><select name="default_term"><option value="annual" {% if s.default_term == "annual" %}selected{% endif %}>Annual</option><option value="monthly" {% if s.default_term == "monthly" %}selected{% endif %}>Monthly</option></select></div>
+  <div class="field"><label>Prefixes: invoice / credit note / receipt</label><input type="text" name="invoice_prefix" value="{{ s.invoice_prefix }}" style="width:5rem"> <input type="text" name="credit_note_prefix" value="{{ s.credit_note_prefix }}" style="width:5rem"> <input type="text" name="receipt_prefix" value="{{ s.receipt_prefix }}" style="width:5rem"></div>
+</div>
+<div class="card"><h2>Your details on invoices</h2>
+  <div class="field"><label>Business name</label><input type="text" name="business_name" value="{{ s.business_name }}"></div>
+  <div class="field"><label>Address</label><textarea name="business_address" rows="3">{{ s.business_address }}</textarea></div>
+  <div class="field"><label>KRA PIN</label><input type="text" name="business_pin" value="{{ s.business_pin }}"></div>
+  <div class="field"><label>Email</label><input type="text" name="business_email" value="{{ s.business_email }}"></div>
+  <div class="field"><label>Phone</label><input type="text" name="business_phone" value="{{ s.business_phone }}"></div>
+  <div class="field"><label>Footer</label><textarea name="invoice_footer" rows="2">{{ s.invoice_footer }}</textarea></div>
+</div>
+<div class="card"><h2>Bank</h2>
+  <div class="field"><label>Bank</label><input type="text" name="bank_name" value="{{ s.bank_name }}"></div>
+  <div class="field"><label>Branch</label><input type="text" name="bank_branch" value="{{ s.bank_branch }}"></div>
+  <div class="field"><label>Account name</label><input type="text" name="bank_account_name" value="{{ s.bank_account_name }}"></div>
+  <div class="field"><label>Account number</label><input type="text" name="bank_account_number" value="{{ s.bank_account_number }}"></div>
+  <div class="field"><label>SWIFT</label><input type="text" name="bank_swift" value="{{ s.bank_swift }}"></div>
+</div>
+<div class="card"><h2>M-Pesa (Daraja)</h2>
+  <div class="field"><label><input type="checkbox" name="mpesa_enabled" value="1" {% if s.mpesa_enabled %}checked{% endif %}> Take M-Pesa payments</label></div>
+  <div class="field"><label>Environment</label><select name="mpesa_environment"><option value="sandbox" {% if s.mpesa_environment == "sandbox" %}selected{% endif %}>Sandbox (testing)</option><option value="production" {% if s.mpesa_environment == "production" %}selected{% endif %}>Production</option></select></div>
+  <div class="field"><label>Paybill number</label><input type="text" name="mpesa_shortcode" value="{{ s.mpesa_shortcode }}"></div>
+  <div class="field"><label>Consumer key {% if s.mpesa_consumer_key %}(set; blank keeps it){% endif %}</label><input type="password" name="mpesa_consumer_key" autocomplete="off"></div>
+  <div class="field"><label>Consumer secret {% if s.mpesa_consumer_secret %}(set; blank keeps it){% endif %}</label><input type="password" name="mpesa_consumer_secret" autocomplete="off"></div>
+  <div class="field"><label>Passkey {% if s.mpesa_passkey %}(set; blank keeps it){% endif %}</label><input type="password" name="mpesa_passkey" autocomplete="off"></div>
+  <div class="field"><label>Platform's public address</label><input type="text" name="public_base_url" value="{{ s.public_base_url }}" placeholder="https://admin.example.org"></div>
+  <div class="field"><label><input type="checkbox" name="new_callback_token" value="1"> New secret callback token (register the addresses again after)</label></div>
+</div>
+<div class="card"><h2>The platform's SMS (reminders)</h2>
+  <div class="field"><label>SMS address</label><input type="text" name="sms_api_url" value="{{ s.sms_api_url }}"></div>
+  <div class="field"><label>API key {% if s.sms_api_key %}(set; blank keeps it){% endif %}</label><input type="password" name="sms_api_key" autocomplete="off"></div>
+  <div class="field"><label>Partner ID</label><input type="text" name="sms_partner_id" value="{{ s.sms_partner_id }}"></div>
+  <div class="field"><label>Sender ID</label><input type="text" name="sms_shortcode" value="{{ s.sms_shortcode }}"></div>
+</div>
+</div>
+<p><button class="btn btn-brass">Save</button></p>
+</form>
+<form method="post" action="register-urls/" class="card u-mt">{% csrf_token %}<h2>Register the payment addresses with Safaricom</h2><p class="u-xs">Do this once after the M-Pesa details are saved, and again after a new callback token.</p><button class="btn">Register</button></form>
+{% endblock %}

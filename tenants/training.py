@@ -313,7 +313,8 @@ def _replace_everywhere(renamed):
         return _PHONE.sub(lambda mm: mm.group(0)[:-6] + "XXXXXX", new)
 
     changed = 0
-    skip_apps = {"tenants", "contenttypes", "auth", "sessions", "admin", "axes"}
+    from tenants.router import PLATFORM_APPS
+    skip_apps = {"contenttypes", "auth", "sessions", "admin", "axes"} | PLATFORM_APPS
     for model in apps.get_models():
         meta = model._meta
         if meta.proxy or not meta.managed or meta.app_label in skip_apps \

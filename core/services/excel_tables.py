@@ -31,7 +31,9 @@ from django.utils import timezone
 # Whole apps that hold no church records.
 # tenants: the platform's list of churches, kept in the control database and
 # never part of one church's data
-EXCLUDED_APPS = {"admin", "contenttypes", "sessions", "axes", "tenants"}
+from tenants.router import PLATFORM_APPS
+
+EXCLUDED_APPS = {"admin", "contenttypes", "sessions", "axes"} | PLATFORM_APPS
 
 # Single models that are plumbing or hold nothing but secrets.
 EXCLUDED_MODELS = {

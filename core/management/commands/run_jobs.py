@@ -28,9 +28,23 @@ class Command(BaseCommand):
         budget = max(5, opts["seconds"])
         from tenants import context
         if context.multi_church() and context.current() is None:
+            try:
+                from console.ops import platform_tick
+                platform_tick()
+            except Exception:  # noqa: BLE001 - the churches' jobs still run
+                logger.exception("run_jobs: the platform step failed")
             n = run_for_every_church(budget)
         else:
-            n = jobs.run_pending(budget_seconds=budget)
+            from tenants import licensing
+            if licensing.current().state() in licensing.LOCKED:
+                # a read-only or suspended licence (a church on its own
+                # server): queued imports and texts wait for renewal, since
+                # nothing may be added or sent; off-site backups keep going
+                from core.services import offsite
+                offsite.tick()
+                n = 0
+            else:
+                n = jobs.run_pending(budget_seconds=budget)
         self.stdout.write(f"run_jobs: {n} job(s) worked on")
 
 
@@ -52,6 +66,16 @@ def run_for_every_church(budget, clock=time.monotonic, now=time.time):
         if left < 1:
             break
         try:
+            from tenants import licensing
+            if church.update_held or \
+                    licensing.for_church(church).state() in licensing.LOCKED:
+                # a read-only or suspended licence, or a church held after a
+                # failed update: queued imports and texts wait, but the
+                # church's off-site backups keep going
+                with context.use(church):
+                    from core.services import offsite
+                    offsite.tick()
+                continue
             with context.use(church):
                 touched += jobs.run_pending(budget_seconds=min(share, left))
         except Exception:  # noqa: BLE001 - one church must not stop the rest

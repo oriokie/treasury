@@ -1,0 +1,20 @@
+{% extends "console/public_base.html" %}
+{% block title %}Sign up · Treasury{% endblock %}
+{% block content %}
+<div class="card">
+<h2>Sign your church up</h2>
+<p>Start with a free trial. We set your church up and email you a link to sign in.</p>
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+{% if form.non_field_errors %}<div class="flash error" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+<form method="post" novalidate>{% csrf_token %}
+{% for field in form %}
+  {% if field.name == "website" %}<div class="hp" aria-hidden="true"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
+  {% elif field.name == "accept" %}<div class="field"><label style="font-weight:400">{{ field }} I accept the <a href="/terms/" target="_blank">terms of service</a>, <a href="/privacy/" target="_blank">privacy policy</a> and <a href="/dpa/" target="_blank">data processing agreement</a>.</label>{% for e in field.errors %}<div class="u-xs" style="color:#a00">{{ e }}</div>{% endfor %}</div>
+  {% else %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+    {% if field.help_text %}<div class="u-xs muted">{{ field.help_text }}{% if field.name == "code" and ps.product_domain %} Your address will be <b>yourcode.{{ ps.product_domain }}</b>.{% endif %}</div>{% endif %}
+    {% for e in field.errors %}<div class="u-xs" style="color:#a00">{{ e }}</div>{% endfor %}</div>{% endif %}
+{% endfor %}
+<button class="btn btn-brass" type="submit">Sign up</button>
+</form>
+</div>
+{% endblock %}

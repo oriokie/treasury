@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licence ended · Treasury</title>
+<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222;line-height:1.5}a.btn{display:inline-block;padding:.5rem 1rem;background:#0b5394;color:#fff;border-radius:4px;text-decoration:none;margin:.3rem .5rem .3rem 0}</style>
+</head>
+<body id="licenceSuspended">
+  <h1>This church's Treasury licence has ended</h1>
+  {% if licence.problem %}
+  <p>The licence file could not be checked: {{ licence.problem }}</p>
+  {% elif licence.end %}
+  <p>It ended on {{ licence.end|date:"j M Y" }}. All the church's records are kept safely, and everything opens again as soon as the licence is renewed.</p>
+  {% endif %}
+  {% if is_treasurer_here %}
+  <p>
+    <a class="btn" href="{% url 'licence_billing' %}">Renew</a>
+    <a class="btn" href="{% url 'data_export' %}">Download all my data</a>
+  </p>
+  {% elif signed_in %}
+  <p>Please ask your church treasurer to renew it.</p>
+  {% else %}
+  <p><a href="{% url 'login' %}">Sign in</a></p>
+  {% endif %}
+  {% if licence.support_contact %}<p>Questions: {{ licence.support_contact }}</p>{% endif %}
+  {% if signed_in %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Sign out</button></form>{% endif %}
+</body>
+</html>

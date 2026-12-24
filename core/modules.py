@@ -11,9 +11,10 @@ Modules page behaves exactly as it did before modules existed.
 
 Where the state is read
     ``SiteConfig.module_states`` — ``{"loans": "off", "assets": "readonly"}``.
-    A module missing from the dict is on. (Phase 4 adds the licence: a module
-    is then on only when the licence includes it *and* the church has not
-    switched it off. ``licensed_modules()`` is the seam for that.)
+    A module missing from the dict is on. The licence (tenants.licensing)
+    comes first: a module is on only when the licence includes it *and* the
+    church has not switched it off. A module that left the licence is
+    read-only; one it never had is off.
 
 How a URL is matched to a module (``module_for_request``), first hit wins
     1. an explicit URL name (``url_names``);
@@ -210,8 +211,16 @@ def connect_signals():
 
 
 def licensed_modules():
-    """Modules the church may use. Every module until licences exist (phase 4)."""
-    return {m.key for m in MODULES}
+    """Modules the church's licence lets it use (tenants.licensing). Every
+    module in single-church mode and for a church with no licence row."""
+    from tenants import licensing
+    return licensing.licensed_modules(m.key for m in MODULES) | {CORE}
+
+
+def licence_readonly_modules():
+    """Modules that left the licence: still visible, nothing can change."""
+    from tenants import licensing
+    return licensing.readonly_modules()
 
 
 def _stored_states():
@@ -236,6 +245,7 @@ def states(stored=None):
     elif not isinstance(stored, dict):
         stored = {}
     licensed = licensed_modules()
+    kept = licence_readonly_modules() if len(licensed) < len(MODULES) else set()
     out = {}
 
     def resolve(key, seen=()):
@@ -249,7 +259,9 @@ def states(stored=None):
         if state not in STATES:
             state = ON
         if key not in licensed:
-            state = OFF
+            # a module dropped from the licence stays visible, read-only, so
+            # its history can still be seen; one never licensed is off
+            state = OFF if key not in kept or state == OFF else READONLY
         for dep in mod.depends:
             if dep in seen:
                 continue
@@ -281,6 +293,21 @@ def is_writable(key):
 
 def off_modules():
     return {k for k, s in states().items() if s == OFF}
+
+
+def missing_dependencies(keys):
+    """Messages for each module in ``keys`` whose needed module is not in
+    ``keys`` too, so a plan or licence never lists a module that would
+    always be off (the Member portal without Benevolent, say)."""
+    keys = set(keys or ())
+    out = []
+    for m in MODULES:
+        if m.key not in keys or m.always_on:
+            continue
+        for dep in m.depends:
+            if dep not in keys and not BY_KEY[dep].always_on:
+                out.append(f"{m.label} needs {BY_KEY[dep].label}.")
+    return out
 
 
 def dependants(key):

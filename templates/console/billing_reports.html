@@ -1,0 +1,14 @@
+{% extends "console/base.html" %}
+{% block title %}Billing reports{% endblock %}
+{% block content %}
+<h1>Billing reports <a class="btn btn-sm" href="?format=xlsx">Download to Excel</a></h1>
+{% include "console/_billing_tabs.html" %}
+<div class="grid2">
+<div class="card"><h2>Income by month</h2><table class="ledger"><tbody>{% for r in income %}<tr><td>{{ r.month }}</td><td class="num">{{ r.received }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Outstanding and overdue</h2><table class="ledger"><tbody>{% for r in outstanding %}<tr><td>{{ r.invoice }}</td><td>{{ r.church }}</td><td>{{ r.due|date:"j M Y" }}</td><td class="num">{{ r.balance }}</td><td>{% if r.overdue %}<b style="color:#a00">{{ r.days_overdue }} days late</b>{% endif %}</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Licences ending in 30, 60 and 90 days</h2><table class="ledger"><tbody>{% for r in ending %}<tr><td>{{ r.church }}</td><td>{{ r.plan }}</td><td>{{ r.ends|date:"j M Y" }}</td><td>within {{ r.within }}</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>In grace, read-only or suspended</h2><table class="ledger"><tbody>{% for r in lapsed %}<tr><td>{{ r.church }}</td><td>{{ r.state }}</td><td>ended {{ r.ended|date:"j M Y" }}</td><td class="num">{{ r.days_since }} days</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Churches per plan</h2><table class="ledger"><tbody>{% for r in plans %}<tr><td>{{ r.plan }}</td><td class="num">{{ r.churches }}</td></tr>{% endfor %}</tbody></table></div>
+<div class="card"><h2>Churches per module</h2><table class="ledger"><tbody>{% for r in modules %}<tr><td>{{ r.module }}</td><td class="num">{{ r.churches }}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endblock %}

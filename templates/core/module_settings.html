@@ -46,13 +46,13 @@
         <td class="muted">{{ r.module.blurb }}
           {% if r.needs %}<div class="u-xs u-mt-sm">Needs: {{ r.needs|join:", " }}.{% if r.held_by %} Limited because {{ r.held_by|join:", " }} is not fully on.{% endif %}</div>{% endif %}
           {% if r.needed_by %}<div class="u-xs">Switching it off also switches off: {{ r.needed_by|join:", " }}.</div>{% endif %}
-          {% if not r.licensed %}<div class="u-xs">Not included in this church's licence.</div>{% endif %}
+          {% if not r.licensed %}<div class="u-xs">{% if r.kept_readonly %}No longer in this church's plan, so it stays read-only to keep its history visible.{% else %}Not included in this church's plan.{% endif %} See <a href="{% url 'licence_billing' %}">Plan and billing</a>.</div>{% endif %}
         </td>
         <td>
           {% for value, label in states %}
           <label style="margin-right:.8rem;white-space:nowrap">
             <input type="radio" name="state_{{ r.module.key }}" value="{{ value }}"
-                   {% if r.chosen == value %}checked{% endif %}> {{ label }}</label>
+                   {% if r.chosen == value %}checked{% endif %}{% if not r.licensed %} disabled{% endif %}> {{ label }}</label>
           {% endfor %}
         </td>
       </tr>

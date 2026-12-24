@@ -55,6 +55,11 @@ Build its tables (multi-church mode is still off, so KWS is untouched):
 `--media-dir .` keeps KWS's uploaded files where they are. Use the same
 database name and user that `.env` has today.
 
+KWS gets a licence with every module and no end date, so nothing about its
+modules, users or pages changes. Check with:
+
+    TREASURY_MULTI_CHURCH=1 python manage.py licence show kws
+
 ## 5. Switch on
 
 In `.env`:
@@ -89,6 +94,16 @@ Replace the old lines in cPanel → Cron Jobs:
 `run_jobs` already visits every church. `backup_db` writes a folder per
 church. `backup_control` backs up the list of churches every hour,
 encrypted with the deployment key.
+
+Once other churches are billed, add the daily billing run (renewal
+invoices and reminders; it does nothing for KWS, whose licence has no end
+date). See `docs/BILLING.md`:
+
+    0 7 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py billing daily
+
+From phase 6, releases go through `deploy/release.sh`, which updates each
+church's database one at a time, and the platform console runs on its own
+address. See `docs/CONSOLE.md`.
 
 ## 8. Create the KWS training copy
 

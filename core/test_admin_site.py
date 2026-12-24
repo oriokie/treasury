@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from accounts.models import TwoFactor, UserAdminLogEntry
 from core.models import SiteConfig
+from tenants.router import PLATFORM_APPS
 
 
 def _project_models():
@@ -16,7 +17,7 @@ def _project_models():
     return [m for m in apps.get_models()
             if m._meta.app_config.path.startswith(base)
             # the platform's church list is never in a church's own admin
-            and m._meta.app_label != "tenants"
+            and m._meta.app_label not in PLATFORM_APPS
             and not m.__name__.startswith("Historical") and not m._meta.proxy]
 
 

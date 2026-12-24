@@ -143,6 +143,8 @@ INSTALLED_APPS = [
     # Multi-church routing (SaaS plan, phase 2). Its tables live only in the
     # control database; it does nothing until TREASURY_MULTI_CHURCH is on.
     "tenants",
+    "billing",
+    "console",
     # End-to-end business workflow tests. Holds no models — it is an app so
     # that core.test_ci_coverage, which derives its shard list from
     # INSTALLED_APPS, cannot let this suite go unrun (recommendations #131).
@@ -174,6 +176,9 @@ MIDDLEWARE = [
     # sets request.user) and before the app's own lock/2FA gates, so an
     # unauthenticated request is turned away at the door.
     "django.contrib.auth.middleware.LoginRequiredMiddleware",
+    # Treasury support inside a church (phase 6): keeps a support browser
+    # within its session; does nothing for the church's own users.
+    "console.support.SupportMiddleware",
     "accounts.auth.AccountLockMiddleware",
     "accounts.auth.TwoFactorMiddleware",
     "accounts.auth.ForcePasswordChangeMiddleware",
@@ -182,6 +187,9 @@ MIDDLEWARE = [
     # before the view, so the confinement is one rule in one place rather than
     # a mixin every office view has to remember. See the class docstring.
     "core.middleware.PortalConfinementMiddleware",
+    # The church's licence (phase 4): read-only after the grace period, then
+    # only renewal and a data download. Does nothing with no licence.
+    "tenants.middleware.LicenceMiddleware",
     # Settings -> Modules: a switched-off module's pages answer 404 and a
     # read-only module refuses changes, in one place (core/modules.py).
     "core.middleware.ModuleGateMiddleware",
@@ -215,6 +223,8 @@ TEMPLATES = [
                 "core.context_processors.site_context",
                 "core.context_processors.breadcrumb",
                 "tenants.context_processors.church",
+                "tenants.context_processors.licence",
+                "console.context_processors.platform",
             ],
         },
     },
@@ -311,6 +321,21 @@ elif "test" in _sys.argv:
                             "NAME": BASE_DIR / "control-unused.sqlite3",
                             "TEST": {"MIGRATE": False}}
 DATABASE_ROUTERS = ["tenants.router.ControlRouter"]
+
+# A church on its own server (phase 4): its licence is a file signed by the
+# platform, checked offline against the platform's public key (a PEM, or the
+# path of one). Unset, a single-church install has every module, no end date.
+# The platform's own addresses (multi-church mode): payment callbacks and,
+# from phase 6, the platform console. Requests to them belong to no church.
+TREASURY_PLATFORM_HOSTS = [h.strip() for h in os.environ.get(
+    "TREASURY_PLATFORM_HOSTS", "").split(",") if h.strip()]
+# the console's forms post to its own address
+CSRF_TRUSTED_ORIGINS += [f"https://{h}" for h in TREASURY_PLATFORM_HOSTS
+                         if f"https://{h}" not in CSRF_TRUSTED_ORIGINS]
+# where the ready-built empty church database is kept (blank: ../treasury_templates)
+TREASURY_TEMPLATE_DIR = os.environ.get("TREASURY_TEMPLATE_DIR", "")
+TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
+TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 
 # Cache keys carry the church code in multi-church mode (unchanged otherwise).
 CACHES = {

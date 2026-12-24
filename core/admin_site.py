@@ -166,7 +166,8 @@ class TreasuryAdminSite(admin.AdminSite):
             cfg = model._meta.app_config
             if not cfg.path.startswith(base_dir):
                 continue
-            if cfg.label == "tenants":
+            from tenants.router import PLATFORM_APPS
+            if cfg.label in PLATFORM_APPS:
                 # the platform's church list lives in the control database:
                 # never in a church's own admin
                 continue

@@ -38,6 +38,22 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.61.0": "The platform console for running Treasury for many churches: churches, "
+              "licences, billing, releases and health in one place, new churches set "
+              "up in seconds, self-service signup with setup steps, and support "
+              "access that a treasurer controls under Settings, Support access. "
+              "Nothing changes for your church.",
+    "3.60.0": "Billing for churches on a licence: renewal invoices raised 30 days "
+              "before the end date, with VAT on or off, PDFs, credit notes, M-Pesa "
+              "Pay Bill and Pay now prompts, bank payments, receipts and reminders by "
+              "email and SMS. A treasurer sees and pays the invoices under Plan and "
+              "billing. Nothing changes for your church.",
+    "3.59.0": "Licences for running more than one church: each church can have a "
+              "plan, an end date and a limit on office users, with reminders before "
+              "it ends and a read-only period after it, never a lock-out from its "
+              "own records. Treasurers can see theirs under Administration, Plan "
+              "and billing. Nothing changes for your church: its licence includes "
+              "every module with no end date.",
     "3.58.0": "Groundwork for running more than one church, and a training copy: "
               "a separate copy of the books where every name, phone number and ID "
               "is made up, so new treasurers can practise safely. It shows a "

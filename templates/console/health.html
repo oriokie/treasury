@@ -1,0 +1,10 @@
+{% extends "console/base.html" %}
+{% block title %}Health{% endblock %}
+{% block content %}
+<h1>Health</h1>
+<p class="muted">Also checked once a day; problems are emailed to {{ ps.alert_email|default:"(no alert address set: Settings)" }}. An outside uptime check should watch <code>/healthz/</code> on this address.</p>
+<form method="post">{% csrf_token %}<button class="btn btn-sm">Check and email problems now</button></form>
+<div class="card u-mt" style="padding:0"><table class="ledger"><tbody>
+{% for c in checks %}<tr><td>{% if c.ok %}<span class="pill pill-green">OK</span>{% else %}<span class="pill pill-red">Problem</span>{% endif %}</td><td><b>{{ c.name }}</b></td><td>{{ c.detail }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
