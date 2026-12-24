@@ -24,12 +24,17 @@ def find_invoice(account_text):
 
 
 def record(*, method, amount, reference="", account_text="", invoice=None, church=None,
-           payer_name="", payer_phone="", received_at=None, raw=None, by="", note=""):
+           payer_name="", payer_phone="", received_at=None, raw=None, by="", note="",
+           received_by="", banked_on=None, by_hand=False):
     """Record one payment and allocate it. A payment whose reference was seen
     before (Safaricom retries a callback) is not recorded again, but whatever
     its first arrival left unfinished (the licence renewal, the receipt) is
     finished now. A payment that matches no invoice is kept, unmatched, for
-    platform staff."""
+    platform staff.
+
+    ``by_hand``: staff are recording money they took (cash) or saw arrive
+    (bank). It is refused for an invoice with nothing left to pay, so the same
+    money can't be recorded twice, and cash above the balance is refused."""
     amount = pricing.money(amount)
     if amount <= 0:
         raise ValueError("A payment needs an amount.")
@@ -53,13 +58,14 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
                   account_text=(account_text or "")[:60], invoice=invoice, church=church,
                   payer_name=payer_name[:200], payer_phone=payer_phone[:30],
                   received_at=received_at or timezone.now(), raw=raw or {},
-                  recorded_by=by, note=note[:300],
+                  recorded_by=by, note=note[:300], received_by=(received_by or "")[:150],
+                  banked_on=banked_on,
                   currency=invoice.currency if invoice else "KES")
     try:
         with transaction.atomic(using="control"):
             pay.save(using="control")
             if invoice is not None:
-                _allocate(pay, invoice)
+                _allocate(pay, invoice, by_hand=by_hand)
     except IntegrityError:
         # the same transaction arrived twice at once: keep the first
         seen = Payment.objects.using("control").filter(dedupe_key=key).first() if key else None
@@ -121,10 +127,17 @@ def allocate(payment, invoice, by=""):
     return finish(payment)
 
 
-def _allocate(payment, invoice):
+def _allocate(payment, invoice, by_hand=False):
     inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
     if inv.status in (Invoice.DRAFT, Invoice.VOID):
         raise ValueError(f"{inv} cannot take payments ({inv.get_status_display()}).")
+    if by_hand:
+        # checked under the invoice's lock, so two clicks can't both get in
+        if inv.balance <= 0:
+            raise ValueError(f"{inv} is already paid in full: nothing was recorded.")
+        if payment.method == Payment.CASH and payment.amount > inv.balance:
+            raise ValueError(f"That is more than the {inv.currency} {inv.balance} left on "
+                             f"{inv}: record the balance and give the rest back.")
     inv.amount_paid += payment.amount
     inv_service._settle_status(inv)
     inv.save(using="control")

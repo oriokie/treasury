@@ -38,6 +38,11 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.61.3": "Billing can be settled in cash: staff record cash on the invoice and a "
+              "receipt is issued. A monthly test restore checks that each church's "
+              "backups really read back. Report previews work while a licence is "
+              "read-only, and the Telegram bot listens from one place only. Nothing "
+              "changes for your church.",
     "3.61.0": "The platform console for running Treasury for many churches: churches, "
               "licences, billing, releases and health in one place, new churches set "
               "up in seconds, self-service signup with setup steps, and support "

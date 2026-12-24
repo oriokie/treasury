@@ -1,4 +1,3 @@
-import os
 from django.apps import AppConfig
 
 
@@ -44,20 +43,8 @@ class CoreConfig(AppConfig):
                           dispatch_uid="core.rights.profiles_generation_save")
         post_delete.connect(_bump_profiles_generation, sender=Profile,
                             dispatch_uid="core.rights.profiles_generation_del")
-        # Only start the in-app Telegram poller in a real server process, never
-        # during migrations/tests/shell. RUN_MAIN guards the autoreloader's
-        # double-start in development.
-        import sys
-        if any(c in sys.argv for c in ("migrate", "makemigrations", "test",
-                                       "collectstatic", "shell", "loaddata",
-                                       "dumpdata", "seed_demo", "import_legacy",
-                                       "check", "showmigrations", "sqlmigrate",
-                                       "createsuperuser")):
-            return
-        if os.environ.get("RUN_MAIN") == "false":
-            return
-        try:
-            from core.services.telegram_poller import start_in_app_poller
-            start_in_app_poller()
-        except Exception:
-            pass
+        # The in-app Telegram poller starts from config/wsgi.py, so only a
+        # process that serves pages (gunicorn, Passenger, runserver) runs it.
+        # A management command (backup_db, run_jobs, pledge_auto_match from
+        # cron) never does: a second getUpdates listener beside the live one
+        # takes updates away from it and can drop them when the command exits.

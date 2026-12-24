@@ -78,8 +78,9 @@ def _how_to_pay(invoice, settings, st):
     if settings.mpesa_shortcode:
         out.append(Paragraph(
             f"<b>M-Pesa:</b> Lipa na M-Pesa, Pay Bill. Business number "
-            f"<b>{_esc(settings.mpesa_shortcode)}</b>, account number <b>{_esc(ref)}</b>. "
-            f"The payment is matched to this invoice at once.", st["p"]))
+            f"<b>{_esc(settings.mpesa_shortcode)}</b>, account number <b>{_esc(ref)}</b>."
+            + (" The payment is matched to this invoice at once." if settings.mpesa_enabled
+               else ""), st["p"]))
     if settings.bank_account_number:
         bank = ", ".join(x for x in (settings.bank_name, settings.bank_branch) if x)
         out.append(Paragraph(
@@ -87,6 +88,11 @@ def _how_to_pay(invoice, settings, st):
             f"account number <b>{_esc(settings.bank_account_number)}</b>"
             + (f", SWIFT {_esc(settings.bank_swift)}" if settings.bank_swift else "")
             + f". Use <b>{_esc(ref)}</b> as the payment reference.", st["p"]))
+    if settings.cash_enabled:
+        where = (settings.cash_instructions or "").strip()
+        out.append(Paragraph(
+            "<b>Cash:</b> " + (_esc(where).replace("\n", "<br/>") + " " if where else "")
+            + f"Quote <b>{_esc(ref)}</b> and keep the receipt you are given.", st["p"]))
     if len(out) == 1:
         out.append(Paragraph(f"Quote <b>{_esc(ref)}</b> with your payment.", st["p"]))
     return out
@@ -189,7 +195,9 @@ def receipt_pdf(payment):
                  Paragraph(f"<b>Received:</b> {_fmt_money(payment.currency, payment.amount)} "
                            f"by {_esc(payment.get_method_display())}"
                            + (f", reference {_esc(payment.reference)}" if payment.reference
-                              else ""), st["p"])]
+                              else "")
+                           + (f", received by {_esc(payment.received_by)}"
+                              if payment.received_by else ""), st["p"])]
         if inv:
             flow.append(Paragraph(
                 f"<b>Balance on {inv.number}:</b> "

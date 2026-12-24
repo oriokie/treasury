@@ -41,8 +41,12 @@
   <div class="field"><label>Account number</label><input type="text" name="bank_account_number" value="{{ s.bank_account_number }}"></div>
   <div class="field"><label>SWIFT</label><input type="text" name="bank_swift" value="{{ s.bank_swift }}"></div>
 </div>
+<div class="card"><h2>Cash</h2>
+  <div class="field"><label><input type="checkbox" name="cash_enabled" value="1" {% if s.cash_enabled %}checked{% endif %}> Take cash</label><div class="help">Cash is offered on invoices and on each church's Plan and billing page. Record each cash payment on its invoice; a receipt is issued and the licence renews when the invoice is paid.</div></div>
+  <div class="field"><label>Where and to whom cash is paid</label><textarea name="cash_instructions" rows="2">{{ s.cash_instructions }}</textarea></div>
+</div>
 <div class="card"><h2>M-Pesa (Daraja)</h2>
-  <div class="field"><label><input type="checkbox" name="mpesa_enabled" value="1" {% if s.mpesa_enabled %}checked{% endif %}> Take M-Pesa payments</label></div>
+  <div class="field"><label><input type="checkbox" name="mpesa_enabled" value="1" {% if s.mpesa_enabled %}checked{% endif %}> Match M-Pesa payments automatically</label><div class="help">Off: no Pay now button, and nothing is matched by itself. A paybill number below still prints on invoices, and you record those payments on the invoice.</div></div>
   <div class="field"><label>Environment</label><select name="mpesa_environment"><option value="sandbox" {% if s.mpesa_environment == "sandbox" %}selected{% endif %}>Sandbox (testing)</option><option value="production" {% if s.mpesa_environment == "production" %}selected{% endif %}>Production</option></select></div>
   <div class="field"><label>Paybill number</label><input type="text" name="mpesa_shortcode" value="{{ s.mpesa_shortcode }}"></div>
   <div class="field"><label>Consumer key {% if s.mpesa_consumer_key %}(set; blank keeps it){% endif %}</label><input type="password" name="mpesa_consumer_key" autocomplete="off"></div>

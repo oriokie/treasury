@@ -209,6 +209,38 @@ refreshes the figures and health once a day. Keep the phase 5 line:
 
     0 7 * * *   cd /home/oriokie/apps/treasury && .venv/bin/python manage.py billing daily
 
+And, from 3.61.3, the monthly test restore (03:30 on the 1st):
+
+    30 3 1 * *  cd /home/oriokie/apps/treasury && .venv/bin/python manage.py platform restore-test --alert
+
+## The monthly test restore
+
+`platform restore-test` picks one live church at random (or `--church kws`),
+loads its newest nightly backup into a scratch database, and checks the copy:
+the backup is at most 3 days old and opens with this server's key; it loads
+and has the app's tables; the restored trial balance balances; and the trial
+balance, fund balances and last reconciliation at the end of last month match
+the live church. A difference there, or a table that is empty in the copy but
+not live, is a warning rather than a failure, since an entry backdated after
+the backup explains it too. The scratch database is emptied afterwards. The
+result shows on the Health page, which goes red if the test failed, has never
+run or is more than 35 days old; `--alert` also emails the alert address on
+failure.
+
+With MySQL, create the scratch database once in cPanel (for example
+`tutoress_restoretest`), give the app's database user all privileges on it,
+and add it to `.env`:
+
+    RESTORE_TEST_DB_NAME=tutoress_restoretest
+    # only if it has a user of its own:
+    RESTORE_TEST_DB_USER=...
+    RESTORE_TEST_DB_PASSWORD=...
+
+It must be empty the first time. A database that has tables but was not used
+for test restores before is refused, and so is any church's database or the
+control database, so a real database is never emptied by mistake. With SQLite
+a temporary file is used.
+
 ## Commands
 
     manage.py platform staff-add <username> --name ... --email ... [--owner]
@@ -217,11 +249,10 @@ refreshes the figures and health once a day. Keep the phase 5 line:
     manage.py platform usage
     manage.py platform health [--alert]
     manage.py platform provision-pending
+    manage.py platform restore-test [--church kws] [--alert]
     manage.py platform build-template --db-name ... --db-user ... --db-password ...
 
 ## Not done yet
 
-- A monthly automatic test restore of one church into a scratch database.
-  `books_check` covers the trial balance by hand.
 - Card payments and KRA eTIMS (phase 5 notes).
 - The terms, privacy policy and data processing agreement texts: yours to write.

@@ -106,8 +106,10 @@ class LicenceMiddleware:
     }
     OPEN_PREFIXES = ("/static/", "/healthz/", "/accounts/forgot-password/",
                      "/accounts/2fa/")
-    #: posts that only read: report exports and downloads
+    #: posts that only read: report exports, downloads and previews (the
+    #: report designer posts the report it is building to show it)
     EXPORT_WORDS = ("export", "download", "csv", "xlsx", "pdf", "print")
+    READ_ONLY_POSTS = {"designer_preview"}
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -125,7 +127,7 @@ class LicenceMiddleware:
     def _export(self, request):
         match = getattr(request, "resolver_match", None)
         name = (match.url_name if match else "") or ""
-        return any(w in name for w in self.EXPORT_WORDS)
+        return name in self.READ_ONLY_POSTS or any(w in name for w in self.EXPORT_WORDS)
 
     HELD_MESSAGE = ("Treasury is finishing an update for this church, so it is "
                     "read-only for now: every page and report opens, but nothing "

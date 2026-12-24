@@ -79,20 +79,28 @@ def invoice_action(request, pk, action):
             if amount is None:
                 raise ValueError("Give the amount received.")
             reference = (request.POST.get("reference") or "").strip()
-            if not reference:
+            method = request.POST.get("method") or Payment.BANK
+            if method not in dict(Payment.METHOD_CHOICES):
+                raise ValueError("Choose how it was paid.")
+            received_by = (request.POST.get("received_by") or "").strip()
+            if method == Payment.CASH:
+                if not received_by:
+                    raise ValueError("Give the name of whoever took the cash.")
+            elif not reference:
                 raise ValueError("Give the bank or M-Pesa reference.")
             day = request.POST.get("date") or ""
             received = None
             if day:
                 received = timezone.make_aware(dt.datetime.combine(
                     dt.date.fromisoformat(day), dt.time(12)))
-            method = request.POST.get("method") or Payment.BANK
-            if method not in dict(Payment.METHOD_CHOICES):
-                raise ValueError("Choose how it was paid.")
+            banked = request.POST.get("banked_on") or ""
+            banked = dt.date.fromisoformat(banked) if banked else None
             pay = payments.record(method=method, amount=amount, reference=reference,
                                   invoice=inv, by=by, received_at=received,
-                                  note=request.POST.get("note", ""))
-            msg = f"Recorded {pay.currency} {pay.amount}."
+                                  note=request.POST.get("note", ""),
+                                  received_by=received_by, banked_on=banked, by_hand=True)
+            msg = f"Recorded {pay.currency} {pay.amount}"
+            msg += f" in cash, receipt {pay.receipt_number}." if method == Payment.CASH else "."
         elif action == "credit":
             amount = _money(request.POST.get("amount"))
             if amount is None or not reason:
@@ -184,11 +192,11 @@ TEXT_FIELDS = ["business_name", "business_address", "business_pin", "business_em
                "credit_note_prefix", "receipt_prefix", "default_term", "bank_name",
                "bank_branch", "bank_account_name", "bank_account_number", "bank_swift",
                "mpesa_environment", "mpesa_shortcode", "public_base_url", "sms_api_url",
-               "sms_partner_id", "sms_shortcode"]
+               "sms_partner_id", "sms_shortcode", "cash_instructions"]
 SECRET_FIELDS = ["mpesa_consumer_key", "mpesa_consumer_secret", "mpesa_passkey",
                  "sms_api_key"]
 BOOL_FIELDS = ["vat_enabled", "prices_include_vat", "remind_by_email", "remind_by_sms",
-               "mpesa_enabled"]
+               "mpesa_enabled", "cash_enabled"]
 MONEY_FIELDS = ["vat_rate", "extra_staff_monthly", "extra_staff_annual", "training_monthly",
                 "training_annual"]
 

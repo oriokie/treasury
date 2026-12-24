@@ -67,6 +67,15 @@ class BillingSettings(models.Model):
     bank_account_number = models.CharField(max_length=60, blank=True, default="")
     bank_swift = models.CharField(max_length=20, blank=True, default="")
 
+    # --- Cash, settled by hand -----------------------------------------------
+    cash_enabled = models.BooleanField(
+        default=False, help_text="Offer cash on invoices and the church's Plan and billing "
+                                 "page. Staff record each cash payment on the invoice.")
+    cash_instructions = models.TextField(
+        blank=True, default="",
+        help_text="Where and to whom cash is paid, printed on invoices. For example: "
+                  "at our office in Nairobi, Monday to Friday; ask for a receipt.")
+
     # --- M-Pesa (Safaricom Daraja) ------------------------------------------
     mpesa_enabled = models.BooleanField(default=False)
     mpesa_environment = models.CharField(
@@ -305,10 +314,14 @@ class Payment(models.Model):
     MPESA_PAYBILL = "mpesa_c2b"
     MPESA_PROMPT = "mpesa_stk"
     BANK = "bank"
+    CASH = "cash"
     CARD = "card"
     OTHER = "other"
     METHOD_CHOICES = [(MPESA_PAYBILL, "M-Pesa paybill"), (MPESA_PROMPT, "M-Pesa prompt"),
-                      (BANK, "Bank transfer"), (CARD, "Card"), (OTHER, "Other")]
+                      (BANK, "Bank transfer"), (CASH, "Cash"), (CARD, "Card"),
+                      (OTHER, "Other")]
+    #: recorded by platform staff rather than arriving by itself
+    STAFF_METHODS = (BANK, CASH, OTHER)
 
     church = models.ForeignKey(Church, null=True, blank=True, on_delete=models.PROTECT,
                                related_name="payments")
@@ -329,6 +342,9 @@ class Payment(models.Model):
     note = models.CharField(max_length=300, blank=True, default="")
     raw = models.JSONField(default=dict, blank=True)
     recorded_by = models.CharField(max_length=150, blank=True, default="")
+    #: cash: who took the money, and the day it was paid into the bank
+    received_by = models.CharField(max_length=150, blank=True, default="")
+    banked_on = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     #: one row per real transaction, kept unique by the database itself: an
     #: M-Pesa code counts once whichever callback (paybill or prompt) brings

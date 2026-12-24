@@ -11,6 +11,7 @@ from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core import mail
+from django.core.management import CommandError
 from django.db import connections
 from django.http import HttpResponse
 from django.test import Client, TestCase, TransactionTestCase, override_settings
@@ -624,6 +625,67 @@ class OperationsTests(PlatformCase):
         self.assertEqual(ProvisionJob.objects.using("control").get(code="later").status,
                          ProvisionJob.DONE)
 
+    def test_monthly_test_restore_loads_the_newest_backup_and_checks_it(self):
+        import io
+        from pathlib import Path
+        from django.core.management import call_command
+        from console import ops, restore_test
+        church, _ = self.new_church()
+        root = Path(self.tmp) / f"backups-{self._testMethodName}"
+        # nothing yet: the health page asks for the cron line
+        checks = {c["name"]: c for c in ops.health()}
+        self.assertFalse(checks["Monthly test restore"]["ok"])
+        result = restore_test.run(church, root=root)
+        self.assertFalse(result.ok)
+        self.assertIn("no backup found", result.summary())
+        with context.use(church):
+            call_command("backup_db", out=str(root), stdout=io.StringIO())
+        result = restore_test.run(church, root=root)
+        self.assertTrue(result.ok, result.summary())
+        self.assertIn("the books as at", result.summary())
+        self.assertEqual(result.warnings, [])
+        with mock.patch.object(ops, "BACKUP_ROOT", root):
+            out = io.StringIO()
+            call_command("platform", "restore-test", "--church", "grace", stdout=out)
+        self.assertIn("Restored and checked", out.getvalue())
+        checks = {c["name"]: c for c in ops.health()}
+        self.assertTrue(checks["Monthly test restore"]["ok"], checks["Monthly test restore"])
+        # a damaged newest backup fails the test, and the health page says so
+        (root / "grace" / "treasury-backup-grace-29991231-000000.sqlite3.enc").write_text(
+            "enc1:not a real backup")
+        with mock.patch.object(ops, "BACKUP_ROOT", root), \
+                self.assertRaises(CommandError):
+            call_command("platform", "restore-test", stdout=io.StringIO())
+        checks = {c["name"]: c for c in ops.health()}
+        self.assertFalse(checks["Monthly test restore"]["ok"])
+        self.assertIn("FAILED", checks["Monthly test restore"]["detail"])
+
+    def test_the_scratch_database_is_never_a_real_one(self):
+        from console import restore_test
+        church, _ = self.new_church()
+        # a database that has tables but was never used for test restores
+        other = os.path.join(self.tmp, f"other-{self._testMethodName}.sqlite3")
+        db = sqlite3.connect(other)
+        db.execute("CREATE TABLE precious (id INTEGER)")
+        db.commit()
+        db.close()
+        scratch = restore_test.scratch_church(church, sqlite_path=other)
+        with context.use(scratch), self.assertRaises(restore_test.RestoreTestError):
+            restore_test._empty_scratch(connections["default"], first=True)
+        db = sqlite3.connect(other)
+        self.assertEqual(db.execute("SELECT name FROM sqlite_master").fetchall(),
+                         [("precious",)])
+        db.close()
+        # MySQL: a church's own database (or the control one) is refused by name
+        mysql = dict(church.database_settings(), ENGINE="django.db.backends.mysql")
+        with mock.patch.object(Church, "database_settings", return_value=mysql), \
+                override_settings(RESTORE_TEST_DB_NAME=church.db_name), \
+                self.assertRaises(restore_test.RestoreTestError):
+            restore_test.scratch_church(church)
+        with override_settings(RESTORE_TEST_DB_NAME=""), \
+                self.assertRaisesRegex(restore_test.RestoreTestError, "RESTORE_TEST_DB_NAME"):
+            restore_test.scratch_church(church)
+
     def test_archive_then_delete_the_data(self):
         church, _ = self.new_church()
         url = f"/console/churches/{church.code}/do/"
@@ -678,6 +740,41 @@ class OperationsTests(PlatformCase):
         r = self.console.get("/console/billing/reports/?format=xlsx")
         self.assertEqual(r["Content-Type"].split(";")[0],
                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+    def test_cash_recorded_from_the_console(self):
+        church, _ = self.new_church()
+        lic = Licence.objects.using("control").get(church=church)
+        licensing.change_plan(lic, self.plan, by="test", reason="Paid plan", term="annual")
+        lic.refresh_from_db(using="control")
+        old_end = licensing.info_from_licence(lic).end
+        from billing.models import Payment
+        from billing.services import invoices
+        inv = invoices.raise_renewal(lic, today=old_end - dt.timedelta(days=10), send=False)
+        url = f"/console/billing/invoices/{inv.pk}/pay/"
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.total)}, follow=True)
+        self.assertContains(r, "whoever took the cash")
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.total),
+                                    "received_by": "Edwin", "banked_on": "",
+                                    "date": timezone.localdate().isoformat()}, follow=True)
+        self.assertContains(r, "in cash, receipt")
+        inv.refresh_from_db(using="control")
+        self.assertEqual(inv.status, inv.PAID)
+        lic.refresh_from_db(using="control")
+        self.assertGreater(lic.ends_on, old_end)
+        pay = Payment.objects.using("control").get(invoice=inv)
+        self.assertEqual((pay.method, pay.received_by, pay.recorded_by),
+                         ("cash", "Edwin", self.staff.username))
+        # a second click records nothing
+        r = self.console.post(url, {"method": "cash", "amount": str(inv.total),
+                                    "received_by": "Edwin"}, follow=True)
+        self.assertContains(r, "already paid in full")
+        self.assertEqual(Payment.objects.using("control").filter(invoice=inv).count(), 1)
+        # the cash setting is saved from the billing settings page
+        self.console.post("/console/billing/settings/", {
+            "cash_enabled": "1", "cash_instructions": "At our office"})
+        from billing.models import BillingSettings
+        s = BillingSettings.get()
+        self.assertEqual((s.cash_enabled, s.cash_instructions), (True, "At our office"))
 
 
 class CpanelCleanupTests(TestCase):

@@ -118,6 +118,10 @@ class PlatformSettings(models.Model):
     last_billing_daily = models.DateTimeField(null=True, blank=True)
     last_usage_run = models.DateTimeField(null=True, blank=True)
     last_health_alert = models.DateTimeField(null=True, blank=True)
+    #: the monthly test restore (platform restore-test)
+    last_restore_test = models.DateTimeField(null=True, blank=True)
+    last_restore_test_ok = models.BooleanField(null=True, blank=True)
+    last_restore_test_detail = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
