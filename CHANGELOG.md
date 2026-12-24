@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.61.1
+
+Billing and console fixes: one renewal invoice per term, a payment is never matched twice, payment prompts work with long invoice numbers, and an agreed price carries on at renewal. Nothing changes for your church.
+
 ## 3.61.0
 
 The platform console for running Treasury for many churches: churches, licences, billing, releases and health in one place, new churches set up in seconds, self-service signup with setup steps, and support access that a treasurer controls under Settings, Support access. Nothing changes for your church.
