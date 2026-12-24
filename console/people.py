@@ -109,6 +109,16 @@ def office_users(church, limit=200):
         return [_label(_row(u, locked)) for u in qs[:limit]]
 
 
+def _phone_digits():
+    """The phone on file without its spacing: numbers are kept as typed."""
+    from django.db.models import F, Value
+    from django.db.models.functions import Replace
+    expr = F("profile__phone")
+    for mark in " -().\u00a0":
+        expr = Replace(expr, Value(mark), Value(""))
+    return expr
+
+
 def _search(text, locked_only, limit):
     from django.db.models import Q
     locked = _locked_out()
@@ -128,7 +138,8 @@ def _search(text, locked_only, limit):
         q |= words
         digits = "".join(c for c in text if c.isdigit())
         if len(digits) >= 9:
-            q |= Q(profile__phone__endswith=digits[-9:])
+            qs = qs.annotate(phone_digits=_phone_digits())
+            q |= Q(phone_digits__endswith=digits[-9:])
         qs = qs.filter(q)
     return [_label(_row(u, locked)) for u in qs[:limit]]
 
@@ -266,10 +277,11 @@ def _send_link(church, host, user, staff):
 
 def _tell_church(church, user, staff, done, reason):
     """The church's treasurers, and the user, learn what support did."""
-    from django.contrib.auth.models import User
     from django.core.mail import send_mail
+    from django.db.models import Q
     from core.roles import TREASURER
-    to = set(User.objects.filter(is_active=True, groups__name=TREASURER)
+    # A superuser counts as a treasurer, as in core.roles.is_treasurer().
+    to = set(_users().filter(Q(is_superuser=True) | Q(groups__name=TREASURER), is_active=True)
              .exclude(email="").values_list("email", flat=True))
     if user.email:
         to.add(user.email)
