@@ -78,13 +78,16 @@ def create_database(ps, job, log):
     if backend == ps.BACKEND_MANUAL:
         if not job.db_name:
             raise ProvisionError("Give the name of the database you created in cPanel.")
-        if not job.db_checked:
+        # a training copy passes a plain spec with no such field, not a job
+        if not getattr(job, "db_checked", False):
             # never build a church on top of someone's books: a retry of this
             # job is the only time the database may have anything in it
+            from console.models import ProvisionJob
             from console.onboarding import check_database
             check_database(ps, job.db_name, job.db_user, job.db_password)
-            job.db_checked = True
-            job.save(using="control", update_fields=["db_checked"])
+            if isinstance(job, ProvisionJob):
+                job.db_checked = True
+                job.save(using="control", update_fields=["db_checked"])
         log(f"Using the database {job.db_name} created by hand.")
         return {"name": job.db_name, "user": job.db_user, "password": job.db_password,
                 "host": ps.db_host if job.db_user else ""}

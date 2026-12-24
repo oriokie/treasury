@@ -137,6 +137,19 @@ class DatabaseByHandTests(WizardCase):
         self.assertEqual(job.status, job.DONE, job.log)
 
 
+    def test_a_training_copy_uses_an_empty_database_only(self):
+        self.save(provision_backend="sqlite")
+        church, _ = self.new_church()
+        self.save(provision_backend="manual")
+        url = f"/console/churches/{church.code}/do/training_create/"
+        r = self.console.post(url, {"not_in_licence": "1", "db_name": church.db_name},
+                              follow=True)
+        self.assertContains(r, "is the database of Grace SDA Church")
+        self.console.post(url, {"not_in_licence": "1", "db_name": self.path})
+        copy = Church.objects.using("control").get(code="training-grace")
+        self.assertEqual((copy.db_name, copy.status), (self.path, Church.ACTIVE))
+
+
 class OpeningTests(WizardCase):
     def test_the_email_waits_for_the_address(self):
         mail.outbox = []
@@ -329,7 +342,7 @@ class ServerScriptTests(SimpleTestCase):
         self.fake("id", "echo 0")
         self.fake("getent", f"echo acct:x:1:1::{self.home}:/bin/bash")
         self.fake("runuser", 'shift 3; exec "$@"')
-        for name in ("uapi", "systemctl", "curl"):
+        for name in ("systemctl", "curl"):
             self.fake(name)
         self.fake("httpd")
         # cPanel's own scripts are called by full path: point them at a stand-in
@@ -337,7 +350,7 @@ class ServerScriptTests(SimpleTestCase):
         self.script = self.dir / "add_church_site.sh"
         self.script.write_text(text)
         for name in ("scripts/ensure_vhost_includes", "scripts/rebuildhttpdconf",
-                     "scripts/ea-nginx", "bin/autossl_check"):
+                     "scripts/ea-nginx", "bin/autossl_check", "bin/uapi"):
             path = self.dir / "cpanel" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("#!/bin/bash\n")

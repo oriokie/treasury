@@ -10,6 +10,9 @@
 # Register the church afterwards: manage.py church_add (or training_add).
 set -euo pipefail
 
+# cPanel's own commands (uapi) aren't on the path of cron or sudo everywhere
+PATH="${PATH}:/usr/local/cpanel/bin"
+
 SUB="${1:?subdomain, e.g. training-kws}"
 ROOT="${2:?root domain, e.g. oriokie.com}"
 CPUSER="${3:-tutoress}"
