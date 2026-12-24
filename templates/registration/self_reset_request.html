@@ -30,6 +30,7 @@
       </form>
 
       <p class="sf-help"><a href="{% url 'login' %}">← Back to sign in</a></p>
+      {% if HELP_SIGNIN %}<p class="sf-help">Nothing arrived, or you don't know your username? <a href="{% url 'support_signin' %}">Ask Treasury support</a></p>{% endif %}
     </div>
     <div class="sf-legal">Secured access · authorised users only</div>
   </main>

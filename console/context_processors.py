@@ -52,6 +52,9 @@ def platform(request):
             out["ANNOUNCEMENTS"] = _announcements(church)
             out["SETUP_PENDING"] = _setup_pending(user)
             out["HELP_CASES"] = _help(church, user)
+        else:
+            from console import cases
+            out["HELP_SIGNIN"] = cases.available(church)
     except Exception:  # noqa: BLE001 - a banner must never break a page
         pass
     return out
