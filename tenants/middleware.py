@@ -140,7 +140,8 @@ class LicenceMiddleware:
     def process_view(self, request, view_func, view_args, view_kwargs):
         unsafe = request.method not in self.SAFE_METHODS
         support = getattr(request, "support_session", None)
-        if support is not None and support.mode == "view":
+        # only a session with edit rights may write: any other mode is view only
+        if support is not None and support.mode != "edit":
             match = getattr(request, "resolver_match", None)
             name = (match.url_name if match else "") or ""
             if name in self.SUPPORT_CLOSED or (unsafe and name not in self.SUPPORT_OPEN):

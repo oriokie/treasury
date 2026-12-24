@@ -1,4 +1,6 @@
 """Forms for the console and the public signup page."""
+import datetime as dt
+
 from django import forms
 from django.utils import timezone
 
@@ -9,7 +11,7 @@ RESERVED_CODES = {"admin", "www", "mail", "billing", "console", "api", "platform
                   "training", "test", "demo"}
 
 
-def check_code(code, host="", exclude_signup=None):
+def check_code(code, host="", exclude_signup=None, email=""):
     """A church address that is free: not taken, not reserved."""
     code = (code or "").strip().lower()
     CODE_VALIDATOR(code)
@@ -25,6 +27,13 @@ def check_code(code, host="", exclude_signup=None):
         code=code, status__in=(Signup.EMAIL, Signup.PENDING, Signup.APPROVED))
     if exclude_signup is not None:
         others = others.exclude(pk=exclude_signup.pk)
+    # a signup whose confirmation link has expired no longer holds the address
+    from console.signup import CONFIRM_DAYS
+    others = others.exclude(status=Signup.EMAIL,
+                            created_at__lt=timezone.now() - dt.timedelta(days=CONFIRM_DAYS))
+    if email:
+        # the same person signing up again (the first email never came)
+        others = others.exclude(status=Signup.EMAIL, email__iexact=email)
     if others.exists():
         raise forms.ValidationError("Someone has asked for that address already.")
     if host and ChurchDomain.objects.using("control").filter(host=normalise_host(host)).exists():
@@ -116,7 +125,9 @@ class SignupForm(forms.Form):
 
     def clean_code(self):
         code = self.cleaned_data["code"]
-        return check_code(code, self.ps.host_for(code.strip().lower()) if self.ps else "")
+        # the raw email: the same person signing up again is not "someone else"
+        return check_code(code, self.ps.host_for(code.strip().lower()) if self.ps else "",
+                          email=(self.data.get("email") or "").strip())
 
     def clean_phone(self):
         phone = "".join(c for c in self.cleaned_data["phone"] if c.isdigit() or c == "+")
@@ -133,6 +144,10 @@ class SignupForm(forms.Form):
     def save(self, ip=None):
         from console.models import Signup
         d = self.cleaned_data
+        # an earlier unconfirmed signup for the same address by the same person
+        # is replaced by this one
+        Signup.objects.using("control").filter(
+            code=d["code"], email__iexact=d["email"], status=Signup.EMAIL).delete()
         return Signup.objects.using("control").create(
             church_name=d["church_name"].strip(), code=d["code"],
             field_name=d.get("field_name", ""), location=d.get("location", ""),

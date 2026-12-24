@@ -233,7 +233,14 @@ def signup_view(request):
         if form.is_valid():
             s = form.save(ip=ip)
             base = ps.console_url or f"https://{request.get_host()}"
-            signup.send_confirmation(s, base)
+            if not signup.send_confirmation(s, base):
+                # nothing was sent: don't keep a signup that holds the address
+                # with a link nobody has; the form can simply be sent again
+                s.delete(using="control")
+                return _public(request, "console/public_signup.html", {
+                    "form": form, "error": "We couldn't send the confirmation email just "
+                                           "now. Please try again in a few minutes."},
+                    status=503)
             return _public(request, "console/public_signup_sent.html", {"signup": s})
     return _public(request, "console/public_signup.html", {"form": form})
 

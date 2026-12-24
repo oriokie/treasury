@@ -348,6 +348,25 @@ class ProvisioningTests(PlatformCase):
         r = staff_client(staff).post(url + "unlimited/", {"reason": "x"}, follow=True)
         self.assertContains(r, "Only an owner")
 
+    def test_adding_a_training_copy_can_be_invoiced_once(self):
+        church, _ = self.new_church()
+        url = f"/console/churches/{church.code}/do/limits/"
+        lic = Licence.objects.using("control").get(church=church)
+        self.assertFalse(lic.includes_training)
+        with mock.patch("billing.services.invoices.raise_change", return_value=None) as rc:
+            self.console.post(url, {"staff_user_limit": "5", "includes_training": "1",
+                                    "invoice": "1", "reason": "Wants training"})
+            rc.assert_called_once()
+            self.assertTrue(rc.call_args.kwargs["training"])
+            self.assertEqual(rc.call_args.kwargs["staff"], 0)
+            rc.reset_mock()
+            # more users later: training is not charged again
+            self.console.post(url, {"staff_user_limit": "7", "includes_training": "1",
+                                    "invoice": "1", "reason": "Two more"})
+            rc.assert_called_once()
+            self.assertFalse(rc.call_args.kwargs["training"])
+            self.assertEqual(rc.call_args.kwargs["staff"], 2)
+
 
 class SupportLoginTests(PlatformCase):
     def setUp(self):
@@ -366,6 +385,21 @@ class SupportLoginTests(PlatformCase):
         path = url.replace("https://grace.example.test", "")
         self.assertRedirects(c.get(path), "/", fetch_redirect_response=False)
         return c, path
+
+    def test_an_unknown_support_mode_is_refused(self):
+        from console.models import SupportSession
+        r = self.console.post(f"/console/churches/{self.church.code}/do/support/",
+                              {"mode": "foo", "reason": "Help"}, follow=True)
+        self.assertContains(r, "Choose view only or with edit rights")
+        self.assertFalse(SupportSession.objects.using("control").exists())
+        # a stored session with an odd mode is treated as view only (fail closed)
+        from console import support
+        session, url = support.start(self.staff, self.church, "view", "Help")
+        SupportSession.objects.using("control").filter(pk=session.pk).update(mode="xx")
+        c = self.church_client(self.church)
+        path = url.replace("https://grace.example.test", "")
+        r = c.get(path)
+        self.assertContains(r, "withdrawn support access", status_code=403)
 
     def test_view_only_support(self):
         c, path = self._enter()
@@ -480,6 +514,24 @@ class SignupTests(PlatformCase):
         self.assertContains(c.post("/signup/", self._form(code="hope", accept="")),
                             "required")
 
+    def test_a_confirmation_email_that_fails_does_not_hold_the_address(self):
+        c = Client(HTTP_HOST=PLATFORM)
+        with mock.patch("console.signup.send_mail", side_effect=OSError("SMTP down")):
+            r = c.post("/signup/", self._form())
+        self.assertEqual(r.status_code, 503)
+        self.assertContains(r, "couldn&#x27;t send the confirmation email", status_code=503)
+        self.assertFalse(Signup.objects.using("control").exists())
+        mail.outbox = []
+        self.assertContains(c.post("/signup/", self._form()), "Check your email")
+        # the same person again (the email never came): replaced, not refused
+        self.assertContains(c.post("/signup/", self._form()), "Check your email")
+        self.assertEqual(Signup.objects.using("control").count(), 1)
+        # an unconfirmed signup stops holding the address once its link expires
+        Signup.objects.using("control").update(
+            created_at=timezone.now() - dt.timedelta(days=4))
+        self.assertContains(c.post("/signup/", self._form(email="x@y.example")),
+                            "Check your email")
+
     def test_closed_signup(self):
         ps = PlatformSettings.get()
         ps.signup_open = False
@@ -503,6 +555,23 @@ class OperationsTests(PlatformCase):
         church.refresh_from_db(using="control")
         self.assertTrue(church.update_held)
         lookup.clear()
+        # background writers wait too; backups still run
+        import io
+        from core.management.commands.run_jobs import run_for_every_church
+        with mock.patch("core.services.jobs.run_pending") as pending, \
+                mock.patch("core.services.offsite.tick") as tick:
+            run_for_every_church(30)
+        pending.assert_not_called()
+        tick.assert_called_once()
+        from tenants.management.commands import each_church
+        out = io.StringIO()
+        with mock.patch.object(each_church, "call_command") as run_cmd:
+            cmd = each_church.Command(stdout=out)
+            cmd._run("run_depreciation", [])
+            run_cmd.assert_not_called()
+            cmd._run("backup_db", [])
+            run_cmd.assert_called_once()
+        self.assertIn("held read-only", out.getvalue())
         with context.use(church):
             mary = User.objects.get(email="mary@grace.example").username
         c = self.church_client(church, mary)
@@ -558,7 +627,21 @@ class OperationsTests(PlatformCase):
     def test_archive_then_delete_the_data(self):
         church, _ = self.new_church()
         url = f"/console/churches/{church.code}/do/"
-        with mock.patch("django.core.management.call_command") as backup:
+
+        def failed(name, *a, **kw):              # backup_db reports and returns
+            kw["stderr"].write("Backup failed: mysqldump not found")
+        with mock.patch("django.core.management.call_command", side_effect=failed):
+            r = self.console.post(url + "archive/", {"reason": "Left Treasury"}, follow=True)
+        self.assertContains(r, "mysqldump not found")
+        church.refresh_from_db(using="control")
+        self.assertEqual(church.status, Church.ACTIVE)          # nothing changed
+        snapshot = os.path.join(self.tmp, "last-backup.sqlite3.enc")
+
+        def wrote(name, *a, **kw):
+            with open(snapshot, "w") as fh:
+                fh.write("backup")
+            kw["stdout"].write(f"Wrote {snapshot} (1 KB) [encrypted]\n")
+        with mock.patch("django.core.management.call_command", side_effect=wrote) as backup:
             self.console.post(url + "archive/", {"reason": "Left Treasury"})
         backup.assert_called_once()
         church.refresh_from_db(using="control")
@@ -595,6 +678,45 @@ class OperationsTests(PlatformCase):
         r = self.console.get("/console/billing/reports/?format=xlsx")
         self.assertEqual(r["Content-Type"].split(";")[0],
                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+class CpanelCleanupTests(TestCase):
+    databases = {"default", "control"}
+
+    def _ps(self):
+        ps = PlatformSettings.get()
+        ps.provision_backend = ps.BACKEND_CPANEL
+        ps.cpanel_host, ps.cpanel_user, ps.cpanel_token = "host.example", "acct", "tok"
+        ps.db_prefix = "acct_"
+        return ps
+
+    def test_a_partial_cpanel_setup_is_removed(self):
+        ps = self._ps()
+        calls = []
+
+        def call(api, module, function, **params):
+            calls.append((function, params.get("name") or params.get("user")))
+            if function == "set_privileges_on_database":
+                raise provision.ProvisionError("cPanel Mysql::set_privileges: busy")
+            return {}
+        job = ProvisionJob(code="hope", church_name="Hope", host="hope.example.test")
+        lines = []
+        with mock.patch.object(provision.CpanelAPI, "call", call):
+            with self.assertRaises(provision.ProvisionError):
+                provision.create_database(ps, job, lines.append)
+        self.assertIn(("delete_user", "acct_hope"), calls)
+        self.assertIn(("delete_database", "acct_hope"), calls)
+
+    def test_a_retry_removes_only_what_the_job_made(self):
+        ps = self._ps()
+        job = ProvisionJob(code="hope", church_name="Hope", host="hope.example.test",
+                           log="10:00:00 cPanel: created the database acct_hope.\n"
+                               "10:00:01 Stopped: killed")
+        self.assertEqual(provision.leftover_database(ps, job),
+                         {"name": "acct_hope", "user": ""})
+        # a database that was there before (create failed) is never touched
+        job.log = "10:00:00 Stopped: cPanel Mysql::create_database: exists"
+        self.assertIsNone(provision.leftover_database(ps, job))
 
 
 class SingleChurchTests(TestCase):

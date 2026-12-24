@@ -94,15 +94,72 @@ def create_database(ps, job, log):
         api = CpanelAPI(ps)
         db, user = _cpanel_names(ps, job.code)
         password = _password()
-        api.call("Mysql", "create_database", name=db)
-        log(f"cPanel: created the database {db}.")
-        api.call("Mysql", "create_user", name=user, password=password)
-        log(f"cPanel: created the database user {user}.")
-        api.call("Mysql", "set_privileges_on_database", user=user, database=db,
-                 privileges="ALL PRIVILEGES")
-        log("cPanel: gave the user its database (and no other).")
+        made = {"name": "", "user": ""}
+        try:
+            api.call("Mysql", "create_database", name=db)
+            made["name"] = db
+            log(f"cPanel: created the database {db}.")
+            api.call("Mysql", "create_user", name=user, password=password)
+            made["user"] = user
+            log(f"cPanel: created the database user {user}.")
+            api.call("Mysql", "set_privileges_on_database", user=user, database=db,
+                     privileges="ALL PRIVILEGES")
+            log("cPanel: gave the user its database (and no other).")
+        except ProvisionError:
+            # leave nothing behind, so Try again starts from a clean slate
+            discard_database(ps, made, log)
+            raise
         return {"name": db, "user": user, "password": password, "host": ps.db_host}
     raise ProvisionError(f"Unknown provisioning backend {backend!r}.")
+
+
+def discard_database(ps, db, log=lambda m: None):
+    """Remove a database (and user) that a failed set-up made before the
+    church was registered. Best effort: what can't be removed is logged."""
+    if ps.provision_backend == ps.BACKEND_SQLITE:
+        import os
+        if db.get("name") and os.path.exists(db["name"]):
+            os.remove(db["name"])
+            log(f"Removed {db['name']} from the failed attempt.")
+        return
+    if ps.provision_backend != ps.BACKEND_CPANEL:
+        return                          # a database made by hand is yours to keep
+    try:
+        api = CpanelAPI(ps)
+    except ProvisionError as exc:
+        log(f"Could not clean up: {exc}")
+        return
+    for function, key, label in (("delete_user", "user", "user"),
+                                 ("delete_database", "name", "database")):
+        if not db.get(key):
+            continue
+        try:
+            api.call("Mysql", function, name=db[key])
+            log(f"cPanel: removed the {label} {db[key]} from the failed attempt.")
+        except ProvisionError as exc:
+            log(f"cPanel: could not remove the {label} {db[key]}: {exc}")
+
+
+def leftover_database(ps, job):
+    """What a failed set-up made, by its own log, and never registered (the
+    process stopped before it could clean up), for Try again to remove. Only
+    what this job's log says it created: never a database that was there
+    before."""
+    text = job.log or ""
+    if ps.provision_backend == ps.BACKEND_CPANEL:
+        name, user = _cpanel_names(ps, job.code)
+        made = {"name": name if f"cPanel: created the database {name}." in text else "",
+                "user": user if f"cPanel: created the database user {user}." in text else ""}
+        for key, label in (("name", "database"), ("user", "user")):
+            if made[key] and f"removed the {label} {made[key]}" in text:
+                made[key] = ""
+        return made if (made["name"] or made["user"]) else None
+    if ps.provision_backend == ps.BACKEND_SQLITE:
+        import os
+        path = os.path.join(ps.sqlite_dir or ".", f"{job.code}.sqlite3")
+        if f"SQLite file {path}." in text and f"Removed {path}" not in text:
+            return {"name": path, "user": ""}
+    return None
 
 
 def drop_database(ps, church, log=lambda m: None):
@@ -166,6 +223,7 @@ def run(job, by="system"):
 
     start = time.monotonic()
     church = None
+    db = None
     try:
         if Church.objects.using("control").filter(code=job.code).exists():
             raise ProvisionError(f"A church with the code {job.code} already exists.")
@@ -242,6 +300,9 @@ def run(job, by="system"):
         if church is not None and church.pk:
             church.status = Church.SUSPENDED
             church.save(using="control", update_fields=["status"])
+        elif db is not None:
+            # made but never registered: Try again could not find it to clear
+            discard_database(ps, db, log)
         if job.signup_id:
             job.signup.status = job.signup.FAILED
             job.signup.save(using="control", update_fields=["status"])

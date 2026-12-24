@@ -82,7 +82,9 @@ You can delete the scratch database afterwards. After a release, the next new
 church runs only the new migrations and refreshes the copy.
 
 A failed set-up keeps its log. **Try again** removes what it registered and
-starts over.
+starts over. With the cPanel backend, a database or user made before the
+failure is removed straight away, so the retry starts clean; a database that
+was already there before the set-up is never touched.
 
 When the treasurer first signs in, a welcome banner links to **Set up your
 church**, with these steps:
@@ -136,7 +138,8 @@ The page has:
   - resend the setup email
   - addresses
   - close for now
-  - archive (takes a last backup first)
+  - archive (takes a last backup first, and refuses if no backup file was
+    written)
   - (owners) delete the data of an archived church
 
 **Delete the data** is for a church that asked to leave, after it has
@@ -167,7 +170,9 @@ and are switched off when their session ends.
 4. Collects static files and restarts the app.
 
 A church whose update fails is **held read-only**: every page opens, but
-nothing can be changed. Fix the cause and press **Retry** on **Releases**.
+nothing can be changed, and its queued imports, texts and scheduled
+financial commands wait too (backups and checks still run). Fix the cause and
+press **Retry** on **Releases**.
 The Releases page also shows each church's updates waiting and last update,
 with its output.
 

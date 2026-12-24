@@ -198,16 +198,18 @@ def limits(request, church):
     if price is not None:
         fields["price"] = price
     lic = _licence(church)
+    # taken before the update changes them
     extra_before = (lic.staff_user_limit or 0)
+    had_training = bool(lic.includes_training)
     licensing.update(lic, by=_by(request), reason=_reason(request), **fields)
     _done(None)
     msg = "Licence updated."
     extra = (fields["staff_user_limit"] or 0) - extra_before
-    if request.POST.get("invoice") == "1" and (extra > 0 or fields["includes_training"]
-                                                and not lic.includes_training):
+    training_added = fields["includes_training"] and not had_training
+    if request.POST.get("invoice") == "1" and (extra > 0 or training_added):
         from billing.services import invoices
         inv = invoices.raise_change(lic, staff=max(extra, 0), by=_by(request),
-                                    training=fields["includes_training"],
+                                    training=training_added,
                                     reason=_reason(request))
         if inv:
             msg += f" Invoice {inv.number} raised for the rest of the term."
@@ -373,6 +375,31 @@ def reactivate(request, church):
     return "The church is open again."
 
 
+def _final_backup(church):
+    """Take the church's last backup and make sure it was written: backup_db
+    reports a failed dump on stderr and returns normally (so a church's
+    nightly cron is not broken by it), so its output is checked here."""
+    import io
+    import os
+    from django.core.management import call_command
+    from tenants import context
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with context.use(church):
+            call_command("backup_db", stdout=out, stderr=err)
+    except Exception as exc:  # noqa: BLE001
+        raise ActionError(f"The last backup failed, so nothing changed: {exc}") from exc
+    import re
+    written = ""
+    for line in re.sub(r"\x1b\[[0-9;]*m", "", out.getvalue()).splitlines():
+        if line.startswith("Wrote "):
+            written = line[len("Wrote "):].rsplit(" (", 1)[0]
+    if not written or not os.path.isfile(written) or os.path.getsize(written) == 0:
+        problem = err.getvalue().strip() or "no backup file was written"
+        raise ActionError(f"The last backup failed, so nothing changed: {problem}")
+    return written
+
+
 @handler("archive")
 def archive(request, church):
     """A church that left or lapsed: a last backup, then closed for good.
@@ -381,12 +408,7 @@ def archive(request, church):
     from tenants.models import Church
     reason = _reason(request)
     if church.status != Church.ARCHIVED and not church.is_training:
-        from django.core.management import call_command
-        try:
-            with context.use(church):
-                call_command("backup_db", verbosity=0)
-        except Exception as exc:  # noqa: BLE001
-            raise ActionError(f"The last backup failed, so nothing changed: {exc}") from exc
+        _final_backup(church)
     church.status = Church.ARCHIVED
     church.save(using="control", update_fields=["status"])
     audit(request, "church.archived", church, reason)
@@ -508,6 +530,16 @@ def reset_failed_job(job, staff):
                 pass
         church.delete(using="control")
         lookup.clear()
+    else:
+        # nothing registered, but a database may be left from an attempt that
+        # stopped after making it
+        from console import provision
+        from console.models import PlatformSettings
+        ps = PlatformSettings.get()
+        left = provision.leftover_database(ps, job)
+        if left and not Church.objects.using("control").filter(
+                db_name=left["name"]).exists():
+            provision.discard_database(ps, left)
     job.church = None
     job.status = ProvisionJob.PENDING
     job.error = ""

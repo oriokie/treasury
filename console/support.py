@@ -59,6 +59,8 @@ def start(staff, church, mode, reason):
     """A new support session and its entry address."""
     from console.auth import audit
     from console.models import PlatformSettings, SupportSession
+    if mode not in (SupportSession.VIEW, SupportSession.EDIT):
+        raise SupportError("Choose view only or with edit rights.")
     if not reason or not reason.strip():
         raise SupportError("Give a reason: it is shown to the church.")
     if church.status != church.ACTIVE:
@@ -68,7 +70,7 @@ def start(staff, church, mode, reason):
         raise SupportError("The church has no address.")
     hours = PlatformSettings.get().support_hours or 2
     expires = timezone.now() + dt.timedelta(hours=hours)
-    if mode == SupportSession.EDIT:
+    if mode != SupportSession.VIEW:
         grant = church_grant(church)
         if grant is None:
             raise SupportError("The church's treasurer hasn't allowed support to make "
@@ -139,7 +141,8 @@ def enter(request, token):
                            "Start a new session from the console.")
     if not session.staff.is_active:
         raise SupportError("This staff account is switched off.")
-    if session.mode == SupportSession.EDIT and SupportGrant.live(now) is None:
+    # anything but view only needs the treasurer's grant (fail closed)
+    if session.mode != SupportSession.VIEW and SupportGrant.live(now) is None:
         raise SupportError("The church's treasurer has withdrawn support access.")
     claimed = SupportSession.objects.using("control").filter(
         pk=session.pk, entered_at__isnull=True).update(entered_at=now)
@@ -243,7 +246,7 @@ class SupportMiddleware:
                 why = "the session expired"
             elif not session.staff.is_active:
                 why = "the staff account was switched off"
-            elif session.mode == SupportSession.EDIT:
+            elif session.mode != SupportSession.VIEW:
                 from accounts.models import SupportGrant
                 if SupportGrant.live() is None:
                     why = "the treasurer withdrew support access"
