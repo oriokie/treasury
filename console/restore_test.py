@@ -322,6 +322,9 @@ def run(church=None, root=None, as_of=None):
         result.problems.append(f"the newest backup is {age.days} days old")
     workdir = tempfile.mkdtemp(prefix="treasury-restore-test-")
     scratch = None
+    #: set once the scratch database has passed the checks and is ours to
+    #: empty; a database that was refused, or never checked, is not touched
+    ours = False
     try:
         sqlite = church.database_settings()["ENGINE"].endswith("sqlite3")
         scratch = scratch_church(
@@ -336,6 +339,7 @@ def run(church=None, root=None, as_of=None):
         else:
             with context.use(scratch):
                 _empty_scratch(connections["default"], first=True)
+            ours = True
             _load_sql(source, scratch.database_settings())
         check(church, scratch, result, as_of=as_of)
     except RestoreTestError as exc:
@@ -344,7 +348,7 @@ def run(church=None, root=None, as_of=None):
         logger.exception("Test restore of %s failed", church.code)
         result.problems.append(f"unexpected error: {exc}")
     finally:
-        if scratch is not None and not scratch.db_name.startswith(workdir):
+        if ours:
             try:
                 with context.use(scratch):
                     _empty_scratch(connections["default"])

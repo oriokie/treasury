@@ -122,6 +122,8 @@ def yearly_value(licences, today):
     for lic in licences:
         if lic.term not in ("monthly", "annual") or not lic.price:
             continue
+        if lic.church.status != lic.church.ACTIVE:      # closed by staff
+            continue
         if licensing.info_from_licence(lic).state(today) in licensing.SHUT:
             continue
         total += lic.price * (12 if lic.term == "monthly" else 1)
