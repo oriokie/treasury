@@ -19,6 +19,9 @@ ICONS = {
     "list": '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>',
     "gear": '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
     "users": '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.6-6 6-6s6 2.5 6 6"/><path d="M16 5.2a3.2 3.2 0 010 5.6M17.5 14.5c2.1.7 3.5 2.7 3.5 5.5"/>',
+    "user": '<circle cx="12" cy="8" r="3.6"/><path d="M5 20.5c0-4 3.1-6.5 7-6.5s7 2.5 7 6.5"/>',
+    "lifebuoy": '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M6 6l3.5 3.5M14.5 14.5L18 18M18 6l-3.5 3.5M9.5 14.5L6 18"/>',
+    "clip": '<path d="M19 11l-7.5 7.5a4.2 4.2 0 01-6-6L13 5a2.8 2.8 0 014 4l-7.5 7.5a1.4 1.4 0 01-2-2L14 8"/>',
     "search": '<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "alert": '<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17h.01"/>',
@@ -39,6 +42,7 @@ TONES = {
     "draft": "grey", "sent": "blue", "part_paid": "amber", "paid": "green", "void": "grey",
     "overdue": "red",
     "email": "grey", "pending": "amber", "approved": "blue", "done": "green",
+    "open": "amber", "waiting": "blue", "solved": "green",
     "rejected": "grey", "failed": "red", "running": "blue",
     "waiting": "grey", "todo": "amber",
 }
@@ -57,6 +61,9 @@ ACTIONS = {
     "billing.payment_matched": "Matched a payment",
     "billing.register_urls": "Registered the M-Pesa addresses",
     "billing.settings": "Changed the billing settings",
+    "case.logged": "Logged a support case",
+    "case.replied": "Answered a support case",
+    "case.solved": "Solved a support case",
     "church.archived": "Archived the church",
     "church.contact": "Updated the billing contact",
     "church.domain_add": "Added an address",
@@ -83,6 +90,10 @@ ACTIONS = {
     "staff.password_changed": "Changed their password",
     "staff.totp_on": "Turned the authenticator code on",
     "staff.totp_off": "Turned the authenticator code off",
+    "staff.edited": "Changed a staff member's details",
+    "staff.promote": "Made a staff member an owner",
+    "staff.demote": "Made an owner an ordinary staff member",
+    "staff.password": "Set a staff member's password",
     "staff.off": "Switched a staff member off",
     "staff.on": "Switched a staff member on",
     "staff.signout": "Signed a staff member out everywhere",
@@ -96,6 +107,7 @@ ACTIONS = {
     "training.create_failed": "Creating a training copy failed",
     "training.deleted": "Deleted a training copy",
     "training.reset": "Reset a training copy",
+    "user.reset": "Reset a church user's sign-in",
 }
 
 

@@ -30,7 +30,7 @@
   <div class="card-head"><h2 id="todoHead">{% if todo %}Needs your attention{% else %}Nothing needs you{% endif %}</h2>{% if todo %}<span class="tally">{{ todo|length }}</span>{% endif %}</div>
   <ul class="todo">
     {% for t in todo %}<li><a href="{{ t.url }}" title="{{ t.go }}"><span class="ic{% if t.red %} red{% endif %}">{% icon t.icon %}</span><span class="tx"><b>{{ t.title }}</b><span>{{ t.detail|truncatechars:110 }}</span></span>{% icon "right" %}</a></li>
-    {% empty %}<li><div class="all-good"><span class="ic green">{% icon "check" %}</span><span class="muted">No failed updates, signups, unmatched payments or overdue invoices.</span></div></li>{% endfor %}
+    {% empty %}<li><div class="all-good"><span class="ic green">{% icon "check" %}</span><span class="muted">No failed updates, support cases, signups, unmatched payments or overdue invoices.</span></div></li>{% endfor %}
   </ul>
 </section>
 

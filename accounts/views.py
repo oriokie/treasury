@@ -300,15 +300,8 @@ class UserAccountActionView(TreasurerRequiredMixin, View):
         return redirect("user_edit", pk=user.pk)
 
     def _do_terminate_sessions(self, request, user):
-        from django.contrib.sessions.models import Session
-        killed = 0
-        for s in Session.objects.all():
-            try:
-                if str(s.get_decoded().get("_auth_user_id")) == str(user.pk):
-                    s.delete()
-                    killed += 1
-            except Exception:
-                continue
+        from .sessions import end_all
+        killed = end_all(user)
         log_user_admin_action(request.user, user, "SESSIONS_TERMINATED",
             detail=f"{killed} session(s) ended", request=request)
         messages.success(request, f"Ended {killed} active session(s) for "

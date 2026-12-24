@@ -25,7 +25,7 @@ def _names(names, most=3):
     return names[0] if names else ""
 
 
-def todo(*, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, currency,
+def todo(*, cases, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, currency,
          opening=()):
     """Everything waiting for someone, the most serious first. Each is
     dict(red, icon, title, detail, url, go)."""
@@ -53,6 +53,14 @@ def todo(*, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, drafts, 
         if j.status == ProvisionJob.FAILED:
             add(f"Setting up {j.church_name} failed", j.error or "Open its log for the reason.",
                 f"/console/jobs/{j.pk}/", "Open the log", "church", red=True)
+    if cases["open"]:
+        late = cases["late"]
+        add(f"{_count(cases['open'], 'support case')} {'needs' if cases['open'] == 1 else 'need'} a reply",
+            ", ".join(filter(None, [f"{late} late" if late else "",
+                                    f"{cases['urgent']} urgent" if cases["urgent"] else ""]))
+            or "None is late.",
+            "/console/cases/?view=late" if late else "/console/cases/", "Answer", "lifebuoy",
+            red=bool(late))
     if opening:
         add(f"{_count(len(opening), 'new church', 'new churches')} not open yet",
             f"{_names(j.church_name for j in opening)}: see what is left to do.",
@@ -132,6 +140,7 @@ def context(today=None):
     from console import onboarding
     from billing.models import Invoice, Payment
     from billing.services import payments, reports
+    from console import cases
     from tenants import licensing
     from tenants.models import Church, Licence, LicenceSettings
     today = today or timezone.localdate()
@@ -189,6 +198,7 @@ def context(today=None):
         "today": today, "greeting": greeting(), "currency": currency, "churches": len(live),
         "states": infographics.ring(parts),
         "todo": todo(
+            cases=cases.counts(),
             held=held, jobs=jobs, last_jobs=ps.last_jobs_run, signups=signups,
             unmatched=payments.unmatched().count(), overdue=overdue,
             lapsed=[r for r in reports.lapsed(today) if r["code"] in codes],

@@ -38,6 +38,11 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.64.0": "Help and support for churches on the platform: any office user can "
+              "raise a case from the menu, attach screenshots and follow the reply. "
+              "Treasury support can also help someone who is locked out by emailing "
+              "them a link to choose a new password; it never sees or sets one, and "
+              "treasurers see every reset under Settings, Support access.",
     "3.63.0": "The platform console adds a new church step by step, then follows it until "
               "it is open: the DNS record, the web server, the certificate, a first "
               "backup and the treasurer's email, each done for you where the server "

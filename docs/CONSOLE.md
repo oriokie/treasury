@@ -241,7 +241,8 @@ The page has a tab for each part. A link can open one, for example
   - raise the renewal invoice now
   - pause or resume reminders
   - invoice pages for recording payments, credit notes and voids
-- **Support login** (below).
+- **Users**: the church's office users, and who is locked out (below).
+- **Support**: its cases and the support login (below).
 - **Training copy**: create (filled from the church and scrambled), reset, and (owners) delete.
 - **Set-up and closing**:
   - resend the setup email
@@ -254,6 +255,47 @@ The page has a tab for each part. A link can open one, for example
 **Delete the data** is for a church that asked to leave, after it has
 downloaded its data. It deletes the database. Invoices and history stay in
 the control database.
+
+## Users: helping someone sign in
+
+**Users** finds a person in any church by name, username, or full email or
+phone number, or lists everyone locked out now. Their page can:
+- email them a link to choose a new password (works once, for 3 days)
+- turn off two-factor sign-in (a lost phone)
+- clear the 15-minute wait after five wrong passwords
+- sign them out everywhere
+
+This doesn't need the treasurer's permission, because the person locked out is
+often the treasurer. Instead:
+- Staff never see or set a password, and can't change the address the link goes to. Addresses and phone numbers are shown masked.
+- Each reset needs a reason. It is in the audit log here, in the church's own user log and under its Support access page, and the church's treasurers are emailed.
+- A user the church suspended or deactivated can only be brought back by the church.
+
+Someone with no email address on their account can't be sent a link. Another
+treasurer can set a password under Users & roles. If they are the only
+treasurer, check who they are, then set one on the server:
+
+    manage.py church <code> changepassword <username>
+
+## Support cases
+
+Every church has **Help & support** in its menu (not member portal logins, and
+not training copies). An office user writes what they need, can mark it urgent
+and attach up to 3 files (2 MB each). It stays open when the church is
+read-only or its licence has ended. A treasurer sees all of the church's
+cases; others see their own.
+
+In the console, **Support cases** starts with those needing a reply: urgent
+first, then the longest waiting. A case is late after 24 hours, or 4 if urgent
+(both under Settings). On a case you can reply, add an internal note the
+church never sees, pass it to someone, reset the person's sign-in, or open the
+church view only. Resets and visits are recorded in the conversation. **Log a
+call** is for a church that phoned.
+
+Emails: a new case goes to the alert address (or the owners if there is none),
+a church's reply goes to whoever has the case, and your reply goes to whoever
+asked. Replying to the email itself doesn't reach the case. Deleting a
+church's data deletes its cases.
 
 ## Support login
 

@@ -21,6 +21,7 @@
   {% else %}
   <p><a href="{% url 'login' %}">Sign in</a></p>
   {% endif %}
+  {% if signed_in and HELP_CASES %}<p><a href="{% url 'support_cases' %}">Ask Treasury support for help</a></p>{% endif %}
   {% if licence.support_contact %}<p>Questions: {{ licence.support_contact }}</p>{% endif %}
   {% if signed_in %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Sign out</button></form>{% endif %}
 </body>

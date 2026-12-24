@@ -1,0 +1,21 @@
+{% extends "console/base.html" %}{% load console_ui %}
+{% block title %}Support cases{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Support cases</h1><p class="sub">What churches ask from Help and support in their own sites.{% if speed.first_reply is not None or speed.solved %} In the last 30 days: {{ speed.solved }} solved{% if speed.first_reply is not None %}, first reply usually within {% if speed.first_reply < 1 %}an hour{% else %}{{ speed.first_reply|floatformat:0 }} hour{{ speed.first_reply|floatformat:0|pluralize }}{% endif %}{% endif %}.{% endif %}</p></div>
+  <div class="head-actions"><a class="btn btn-ghost" href="/console/cases/new/">Log a call</a></div></header>
+<nav class="chips" aria-label="Filter the cases">{% for c in chips %}<a class="chip{% if view == c.key %} on{% endif %}" href="?view={{ c.key }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}"{% if view == c.key %} aria-current="true"{% endif %}>{{ c.label }} <b>{{ c.n }}</b></a>
+{% endfor %}</nav>
+<form method="get" class="inline u-mb"><input type="search" name="q" value="{{ q }}" placeholder="Number, title, person or church" aria-label="Search the cases"><button class="btn btn-ghost">Search</button>{% if q %}<a href="/console/cases/">Clear</a>{% endif %}</form>
+<div class="card flush scroll">{% if rows %}<table class="ledger blocks">
+<thead><tr><th scope="col">Case</th><th scope="col">Church</th><th scope="col">Status</th><th scope="col">Waiting</th><th scope="col">With</th><th scope="col">Last change</th></tr></thead>
+<tbody>{% for c in rows %}<tr>
+  <td class="lead"><a href="/console/cases/{{ c.pk }}/"><b>{{ c.subject }}</b></a>{% if c.priority == "urgent" %} <span class="pill pill-red">Urgent</span>{% endif %}<span class="sub-line">{{ c.number }} · {{ c.get_category_display }}</span></td>
+  <td data-l="Church"><a href="/console/churches/{{ c.church.code }}/">{{ c.church.name }}</a><span class="sub-line">{{ c.raised_by }}</span></td>
+  <td data-l="Status"><span class="pill pill-{{ c.status|tone }}">{{ c.get_status_display }}</span></td>
+  <td data-l="Waiting" class="u-nowrap">{% if c.waiting_since %}<span{% if c.pk in late %} class="bad"{% endif %}>{{ c.waiting_since|timesince }}{% if c.pk in late %}: late{% endif %}</span>{% else %}—{% endif %}</td>
+  <td data-l="With">{{ c.assigned_to|default:"Nobody yet" }}</td>
+  <td data-l="Last change" class="u-nowrap">{{ c.updated_at|date:"j M Y H:i" }}</td>
+</tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">{% if q %}No case matches.{% elif view == "open" %}No case needs a reply.{% else %}None here.{% endif %}</div>{% endif %}</div>
+{% if rows.paginator.num_pages > 1 %}<p class="inline u-mt">{% if rows.has_previous %}<a href="?view={{ view }}&amp;q={{ q|urlencode }}&amp;page={{ rows.previous_page_number }}">Newer</a>{% endif %}<span class="muted">Page {{ rows.number }} of {{ rows.paginator.num_pages }}</span>{% if rows.has_next %}<a href="?view={{ view }}&amp;q={{ q|urlencode }}&amp;page={{ rows.next_page_number }}">Next</a>{% endif %}</p>{% endif %}
+{% endblock %}

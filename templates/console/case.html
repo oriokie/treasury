@@ -1,0 +1,34 @@
+{% extends "console/base.html" %}{% load console_ui %}
+{% block title %}{{ case.number }}{% endblock %}
+{% block content %}
+<p class="crumb"><a href="/console/cases/">Support cases</a></p>
+<header class="page-head"><div><h1>{{ case.subject }}</h1><div class="inline"><span class="pill pill-{{ case.status|tone }}">{{ case.get_status_display }}</span>{% if case.priority == "urgent" %}<span class="pill pill-red">Urgent</span>{% endif %}{% if late %}<span class="bad">Late: waiting {{ case.waiting_since|timesince }}</span>{% endif %}<span class="muted">{{ case.number }} · {{ case.get_category_display }}</span></div></div>
+  <form method="post" class="head-actions">{% csrf_token %}{% if case.status == "solved" %}<button class="btn btn-ghost" name="action" value="reopen">Open again</button>{% else %}<button class="btn btn-ghost" name="action" value="solve">Mark as solved</button>{% endif %}</form></header>
+{% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
+<div class="cols wide-left">
+<div class="stack-y">
+<section class="card" aria-label="Conversation"><ol class="talk">{% for m in messages %}<li class="talk-{{ m.kind }}"><div class="by"><b>{{ m.author }}</b>{% if m.kind == "note" %} <span class="pill pill-amber">Only staff see this</span>{% endif %}<time>{{ m.at|date:"j M Y H:i" }}</time></div>
+  <div class="body">{{ m.body|urlize|linebreaksbr }}</div>{% for f in m.files.all %}<a class="file" href="/console/cases/files/{{ f.pk }}/" target="_blank" rel="noopener">{% icon "clip" %}{{ f.name }} <small>{{ f.size|filesizeformat }}</small></a>{% endfor %}</li>{% endfor %}</ol></section>
+<form method="post" class="card" enctype="multipart/form-data">{% csrf_token %}
+  <label class="cf"><span>Reply to {{ case.raised_by }}</span><textarea name="body" rows="6" required>{{ draft }}</textarea></label>
+  <label class="cf u-mt-sm"><span>Files <span class="opt">(up to 3, 2 MB each)</span></span><input type="file" name="files" multiple></label>
+  <div class="submit"><button class="btn" name="action" value="reply">Send reply</button><button class="btn btn-ghost" name="action" value="solve_reply">Send and mark as solved</button><button class="btn btn-ghost" name="action" value="note">Add as an internal note</button></div></form>
+</div>
+<div class="stack-y">
+<section class="card"><div class="card-head"><h2>{{ church.name }}</h2><a href="/console/churches/{{ church.code }}/">Church page</a></div><dl class="facts">
+  <div><dt>Asked by</dt><dd>{{ case.raised_by }}{% if case.raised_by_email %}<small class="sub-line">{{ case.raised_by_email }}</small>{% endif %}</dd></div>
+  <div><dt>Opened</dt><dd>{{ case.created_at|date:"j M Y H:i" }}</dd></div>
+  {% if case.page %}<div><dt>On the page</dt><dd><code>{{ case.page }}</code></dd></div>{% endif %}
+  {% if case.logged_by %}<div><dt>Logged by</dt><dd>{{ case.logged_by }}</dd></div>{% endif %}</dl>
+  <hr>
+  {% if case.church_user_id %}<p><a class="btn btn-sm btn-ghost" href="/console/churches/{{ church.code }}/users/{{ case.church_user_id }}/?case={{ case.pk }}">Reset their sign-in</a></p>{% endif %}
+  {% if church.status == "ACTIVE" %}<form method="post" action="/console/churches/{{ church.code }}/do/support/" target="_blank">{% csrf_token %}<input type="hidden" name="case" value="{{ case.pk }}"><input type="hidden" name="reason" value="Case {{ case.number }}: {{ case.subject }}">
+    <button class="btn btn-sm btn-ghost" name="mode" value="view">Open the church, view only</button><span class="hint">In a new tab. The church sees that you are in, and this case records it.</span></form>{% endif %}</section>
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="details"><div class="card-head"><h2>Handling</h2></div><div class="fields one">
+  <label class="cf"><span>With</span><select name="assigned_to"><option value="">Nobody yet</option>{% for s in team %}<option value="{{ s.pk }}"{% if s.pk == case.assigned_to_id %} selected{% endif %}>{{ s }}</option>{% endfor %}</select><span class="hint">They get the church's replies by email.</span></label>
+  <label class="cf"><span>Priority</span><select name="priority">{% for k, l in priorities %}<option value="{{ k }}"{% if k == case.priority %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="cf"><span>About</span><select name="category">{% for k, l in categories %}<option value="{{ k }}"{% if k == case.category %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label></div>
+  <div class="submit"><button class="btn btn-sm">Save</button></div></form>
+{% if others %}<section class="card"><div class="card-head"><h2>Other cases from this church</h2></div>{% include "console/_case_rows.html" with cases=others %}</section>{% endif %}
+</div></div>
+{% endblock %}

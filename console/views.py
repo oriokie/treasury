@@ -12,11 +12,13 @@ from django.views.decorators.csrf import csrf_protect
 from console import auth
 from console.auth import audit, staff_required
 from console.models import (AuditEntry, ChurchUsage, MigrationRun, PlatformSettings,
-                            ProvisionJob, Signup, SupportSession)
+                            ProvisionJob, Signup, SupportCase, SupportSession)
 
 #: (group, [(key, label, address, icon)]). Staff is added for owners.
 NAV = [("", [("dashboard", "Overview", "/console/", "home"),
              ("churches", "Churches", "/console/churches/", "church"),
+             ("users", "Users", "/console/users/", "user"),
+             ("cases", "Support cases", "/console/cases/", "lifebuoy"),
              ("signups", "Signups", "/console/signups/", "inbox")]),
        ("Money", [("billing", "Billing", "/console/billing/", "receipt"),
                   ("plans", "Plans", "/console/plans/", "tag")]),
@@ -32,8 +34,10 @@ NAV = [("", [("dashboard", "Overview", "/console/", "home"),
 def _nav(staff):
     """The menu, with a count beside each page that has something waiting."""
     from billing.services import payments
+    from console import cases
     from tenants.models import Church
     waiting = {
+        "cases": cases.counts()["open"],
         "signups": Signup.objects.using("control").filter(status=Signup.PENDING).count(),
         "billing": payments.unmatched().count(),
         "releases": Church.objects.using("control").filter(update_held=True).count()}
@@ -247,6 +251,13 @@ def church_detail(request, code):
             grant = church_grant(church)
         except Exception:  # noqa: BLE001 - the page still opens
             grant = None
+    people_rows, people_error = [], False
+    if church.status != Church.ARCHIVED:
+        try:
+            from console import people
+            people_rows = people.office_users(church)
+        except Exception:  # noqa: BLE001 - the page still opens
+            people_error = True
     today = timezone.localdate()
     state = info.state(today)
     return page(request, "console/church.html", {
@@ -274,6 +285,9 @@ def church_detail(request, code):
         "jobs": ProvisionJob.objects.using("control").filter(church=church)[:3],
         "runs": MigrationRun.objects.using("control").filter(church=church)[:5],
         "audit": AuditEntry.objects.using("control").filter(church=church)[:20],
+        "people": people_rows, "people_error": people_error,
+        "cases": SupportCase.objects.using("control").select_related("assigned_to")
+        .filter(church=church)[:20],
         "terms": [("monthly", "Monthly"), ("annual", "Annual")],
     }, "churches")
 

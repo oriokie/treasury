@@ -20,7 +20,7 @@
 
 <div data-tabs>
 <nav class="tabs" aria-label="{{ church.name }}">
-  <a href="#overview">Overview</a>{% if lic %}<a href="#licence">Licence</a>{% endif %}{% if billing %}<a href="#billing">Billing</a>{% endif %}<a href="#support">Support</a><a href="#training">Training copy</a><a href="#setup">Set-up and closing</a>
+  <a href="#overview">Overview</a>{% if lic %}<a href="#licence">Licence</a>{% endif %}{% if billing %}<a href="#billing">Billing</a>{% endif %}<a href="#users">Users</a><a href="#support">Support</a><a href="#training">Training copy</a><a href="#setup">Set-up and closing</a>
 </nav>
 
 <section class="tab-panel stack-y" id="overview"><h2 class="panel-title">Overview</h2>
@@ -138,7 +138,14 @@
 </div></div>
 </section>{% endif %}
 
+<section class="tab-panel stack-y" id="users"><h2 class="panel-title">Users</h2>
+<div class="card flush"><div class="card-head"><h2>Office users</h2><a href="/console/users/?church={{ church.code|urlencode }}">Search, with member logins</a></div>
+  {% if people %}<div class="scroll">{% include "console/_user_rows.html" with code=church.code %}</div>
+  {% else %}<div class="empty">{% if people_error %}The church's database could not be read.{% elif church.status == "ARCHIVED" %}The church is archived.{% else %}No office users yet.{% endif %}</div>{% endif %}</div>
+</section>
+
 <section class="tab-panel stack-y" id="support"><h2 class="panel-title">Support</h2>
+{% if not church.is_training %}<div class="card"><div class="card-head"><h2>Cases</h2><a href="/console/cases/new/?church={{ church.code|urlencode }}">Log a call</a></div>{% include "console/_case_rows.html" %}</div>{% endif %}
 <div class="cols">
 <div class="card"><div class="card-head"><h2>Log in as support</h2>{% if grant %}<span class="pill pill-amber">Edits allowed</span>{% else %}<span class="pill pill-grey">View only</span>{% endif %}</div>
   <p>Opens the church in a new tab as you. The church sees a banner while you are in, and the visit is in both audit logs.</p>
@@ -186,7 +193,7 @@
   {% if church.status == "ACTIVE" %}<details class="act danger"><summary><span class="grow"><b>Close for now</b><span class="sub-line">Its address stops working until you open it again. Nothing is lost</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/suspend/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Close</button></div></form></div></details>
   {% else %}<details class="act" open><summary><span class="grow">Open again<span class="sub-line">Everyone can sign in as before</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/reactivate/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn">Open</button></div></form></div></details>{% endif %}
   {% if church.status != "ARCHIVED" %}<details class="act danger"><summary><span class="grow"><b>Archive</b><span class="sub-line">Takes a last backup, then closes the church for good. Its data stays until deleted</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/archive/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Archive</button></div></form></div></details>
-  {% elif staff.is_owner %}<details class="act danger"><summary><span class="grow"><b>Delete the church's data</b><span class="sub-line">Deletes its database for good (a church that asked to leave, after its export). Invoices and history stay</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/erase/">{% csrf_token %}<div class="fields">
+  {% elif staff.is_owner %}<details class="act danger"><summary><span class="grow"><b>Delete the church's data</b><span class="sub-line">Deletes its database for good (a church that asked to leave, after its export). Its support cases go too. Invoices and history stay</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/erase/">{% csrf_token %}<div class="fields">
       <label class="cf span"><span>Type {{ church.code }} to confirm</span><input type="text" name="confirm" required autocomplete="off"></label>{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Delete the data</button></div></form></div></details>{% endif %}
 </div></section>
 </div>

@@ -1689,3 +1689,13 @@ table:is(.ledger,.table) tr.row-grand > td{
 .licence-info{background:#e8f1fb;color:#0b3a66}
 .licence-warn{background:#fff4d6;color:#5a3d00}
 .licence-danger{background:#fde4e1;color:#7a1408}
+/* Help and support: a church's cases with the Treasury team */
+.case-form{max-width:46rem}
+.case-field{display:block;margin-bottom:1rem}
+.case-field>span{display:block;font-weight:600;font-size:.88rem;margin-bottom:.3rem}
+.case-urgent{display:flex;gap:.55rem;align-items:center;margin-bottom:1rem}
+.case-talk{list-style:none;margin:0 0 1rem;padding:0;max-width:46rem}
+.case-talk>li{margin-bottom:.7rem;overflow-wrap:anywhere}
+.case-talk>.case-staff{background:var(--forest-tint);border-color:var(--forest-soft)}
+.case-form,.case-talk>li{padding:1rem 1.2rem}
+.case-talk>.case-event{background:none;box-shadow:none;border-style:dashed;padding:.6rem 1rem}

@@ -1,0 +1,18 @@
+{% extends "console/base.html" %}{% load console_ui %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Users</h1><p class="sub">Find someone in any church and help them sign in again.</p></div></header>
+<form method="get" class="inline u-mb">
+  <input type="search" name="q" value="{{ q }}" placeholder="Name, username, full email or phone" aria-label="Name, username, full email or phone"{% if not searched %} autofocus{% endif %}>
+  <select name="church" aria-label="Church"><option value="">Every church</option>{% for c in churches %}<option value="{{ c.code }}"{% if c.code == code %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  <button class="btn">Search</button>
+  <button class="btn btn-ghost" name="show" value="locked">Who is locked out now?</button>
+</form>
+{% if short %}<p class="muted">Type at least two letters.</p>{% endif %}
+{% if missed %}<div class="flash error" role="status">Could not search {{ missed|join:", " }}: the database did not answer.</div>{% endif %}
+{% if searched %}<div class="card flush scroll">{% if rows %}{% include "console/_user_rows.html" with people=rows with_church=True %}
+{% else %}<div class="empty">{% if locked %}Nobody is locked out.{% else %}Nobody matches “{{ q }}”. An email address or phone number has to be complete.{% endif %}</div>{% endif %}</div>
+{% if rows %}<p class="u-xs muted u-mt-sm">Up to {{ limit }} are shown for each church.</p>{% endif %}
+{% elif not short %}<div class="card"><p>Search for the person who can't sign in, open them, and choose what to reset. You never see or set their password: they get a link by email.</p>
+<p class="muted">To see everyone in one church, open its page and its Users tab.</p></div>{% endif %}
+{% endblock %}

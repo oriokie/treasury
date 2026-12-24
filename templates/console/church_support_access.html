@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head"><h1>Support access</h1></div>
 
-<div class="card" id="supportGrant">
+<div class="card" id="supportGrant" style="padding:1rem 1.2rem">
   <p>Treasury support can look at your church's pages to help you, and every visit is listed below.
   They can only make changes while you allow it here.</p>
   {% if grant %}
@@ -32,6 +32,18 @@
         <td>{% if v.mode == "edit" %}Could make changes{% else %}View only{% endif %}</td>
         <td>{{ v.reason }}</td><td>{{ v.ended_at|date:"H:i"|default:"—" }}</td></tr>
     {% empty %}<tr><td colspan="5" class="muted">No visits yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="card u-mt" style="padding:0" id="supportResets">
+  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Sign-ins support has reset</h2></div>
+  <table class="ledger">
+    <thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">What was done</th></tr></thead>
+    <tbody>
+    {% for r in resets %}
+      <tr><td>{{ r.created_at|date:"j M Y H:i" }}</td><td>{{ r.target_user.get_full_name|default:r.target_user.username }}</td><td>{{ r.detail }}</td></tr>
+    {% empty %}<tr><td colspan="3" class="muted">None. Support can email a user a link to choose a new password, turn off two-factor or clear a lock-out, but never sees or sets a password.</td></tr>{% endfor %}
     </tbody>
   </table>
 </div>
