@@ -44,7 +44,7 @@
   {% else %}<h2 id="dueHead">Nothing to pay</h2>
   <p>{{ renewal_notice|default:"You can change your plan or renew early at any time." }}</p>{% endif %}
   {% if not TRAINING_CHURCH %}<p class="plan-ask">{% if HELP_CASES %}<a class="btn {% if locked or state == 'grace' or state == 'expiring' or state == 'trial' %}btn-brass{% else %}btn-ghost{% endif %}" href="{% url 'support_case_new' %}">{% if locked or state == "grace" or state == "expiring" %}Ask for an invoice{% elif state == "trial" %}Choose a plan{% else %}Ask to change your plan{% endif %}</a>{% endif %}{% if licence.support_contact %}<span>{% if HELP_CASES %}Or contact{% else %}Contact{% endif %} {{ licence.support_contact }}</span>{% elif not HELP_CASES %}<span>Contact the Treasury team.</span>{% endif %}</p>{% endif %}
-  {% if last %}<p class="plan-last"><span>Last payment</span><b>{{ licence.currency }} {{ last.amount }}</b> on {{ last.pay.received_at|date:"j M Y" }} · <a href="{% url 'billing_receipt_pdf' last.pay.pk %}">Receipt {{ last.pay.receipt_number }}</a></p>{% endif %}
+  {% if last %}<p class="plan-last"><span>Last payment</span><b>{{ last.pay.currency }} {{ last.amount }}</b> on {{ last.pay.received_at|date:"j M Y" }} · <a href="{% url 'billing_receipt_pdf' last.pay.pk %}">Receipt {{ last.pay.receipt_number }}</a></p>{% endif %}
 </section>
 {% endif %}
 </div>
