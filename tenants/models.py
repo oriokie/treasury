@@ -258,6 +258,9 @@ class Licence(models.Model):
     staff_user_limit = models.PositiveIntegerField(null=True, blank=True)
     member_limit = models.PositiveIntegerField(null=True, blank=True)
     price = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    #: the price was agreed for this church (not the plan's list price), so a
+    #: renewal of the same term keeps it
+    price_negotiated = models.BooleanField(default=False)
     currency = models.CharField(max_length=3, default="KES")
     includes_training = models.BooleanField(default=False)
     #: per-church overrides of LicenceSettings; blank uses the platform's
@@ -281,6 +284,7 @@ class Licence(models.Model):
             "staff_user_limit": self.staff_user_limit,
             "member_limit": self.member_limit,
             "price": str(self.price),
+            "price_negotiated": self.price_negotiated,
             "currency": self.currency,
             "includes_training": self.includes_training,
             "grace_days": self.grace_days,

@@ -14,7 +14,7 @@ KWS is never invoiced: its licence has no end date.
 | What | Where |
 |---|---|
 | Plan price per month and per year | `manage.py licence plan standard --monthly-price 2500 --annual-price 25000` |
-| A negotiated price for one church | `manage.py licence set-plan <church> standard --term annual --price 20000 --reason ...` |
+| A negotiated price for one church (kept at each renewal of the same term; a change of term, or set-plan without `--price`, goes back to the plan's price) | `manage.py licence set-plan <church> standard --term annual --price 20000 --reason ...` |
 | Add-on modules (a module the plan doesn't include) | `billing settings --module-price loans:annual:6000 --module-price loans:monthly:600` |
 | Each office user above the plan's limit | `billing settings --extra-staff annual:3000 --extra-staff monthly:300` |
 | A training copy the plan doesn't include | `billing settings --training annual:10000` |

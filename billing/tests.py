@@ -167,6 +167,45 @@ class InvoiceTests(BillingCase):
         self.assertEqual(inv.credit_notes.count(), 2)          # the full rest credited
         self.assertEqual(inv.balance, Decimal("0.00"))
 
+    def test_one_renewal_invoice_per_term_even_when_raised_at_once(self):
+        first = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+        # the other caller checked before the first one committed
+        with mock.patch.object(invoices, "open_renewal", side_effect=[None, None, first]):
+            second = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+        self.assertEqual(second.pk, first.pk)
+        self.assertEqual(Invoice.objects.using("control").exclude(
+            status=Invoice.DRAFT).count(), 1)
+        # voided, a new one may be raised
+        invoices.void(first, "Wrong contact")
+        third = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+        self.assertNotEqual(third.pk, first.pk)
+        # credited in full (void by credit note), likewise
+        invoices.credit(third, third.total, "Not wanted")
+        third.refresh_from_db(using="control")
+        self.assertEqual((third.status, third.renewal_key), (Invoice.VOID, None))
+        fourth = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
+        self.assertNotEqual(fourth.pk, third.pk)
+
+    def test_a_negotiated_price_runs_on_at_renewal(self):
+        licensing.change_plan(self.lic, self.plan, "edwin", "Board deal", term="annual",
+                              price=20000)
+        self.assertTrue(self.lic.price_negotiated)
+        licensing.renew(self.lic, "billing", "Paid", today=D(2027, 4, 20))
+        self.assertEqual(self.lic.price, Decimal("20000"))
+        inv = invoices.raise_renewal(self.lic, today=D(2028, 3, 31), send=False)
+        self.assertEqual(inv.lines.first().unit_price, Decimal("20000.00"))
+        # other changes that send the same price again leave the deal as it is
+        licensing.change_plan(self.lic, self.plan, "edwin", "Back to list price", term="annual")
+        self.assertFalse(self.lic.price_negotiated)
+        licensing.update(self.lic, "edwin", "More users", staff_user_limit=8,
+                         price=self.lic.price)
+        self.assertFalse(self.lic.price_negotiated)
+        licensing.update(self.lic, "edwin", "New deal", price=21000)
+        self.assertTrue(self.lic.price_negotiated)
+        # a change of term takes the plan's price
+        licensing.renew(self.lic, "billing", "Paid", term="monthly", today=D(2028, 4, 20))
+        self.assertEqual((self.lic.price, self.lic.price_negotiated), (Decimal("2500"), False))
+
     def test_a_paid_invoice_cannot_be_voided(self):
         inv = invoices.raise_renewal(self.lic, today=D(2027, 3, 31), send=False)
         payments.record(method=Payment.BANK, amount=100, reference="FT1", invoice=inv)
@@ -341,6 +380,51 @@ class PaymentTests(BillingCase):
         with mock.patch.object(mpesa, "_post", return_value=(400, {"errorMessage": "Bad"})):
             with self.assertRaises(mpesa.MpesaError):
                 mpesa.prompt(self.inv, "0712345678", settings=s)
+
+
+    def test_a_long_reference_still_matches_when_the_paybill_notice_comes_first(self):
+        s = self.settings(mpesa_enabled=True, mpesa_passkey="pk", invoice_prefix="TREASURY")
+        lic2 = self.lic
+        invoices.void(self.inv, "test")                 # start again with the long prefix
+        lic2.ends_on = D(2028, 4, 30)
+        lic2.save(using="control")
+        inv = invoices.raise_renewal(lic2, today=D(2028, 3, 31), send=False)
+        self.assertEqual(inv.payment_reference, "TREASURY20280001")
+        with mock.patch.object(mpesa, "_post", return_value=(200, {
+                "ResponseCode": "0", "CheckoutRequestID": "ws_long"})) as post:
+            mpesa.prompt(inv, "0712 345 678", settings=s)
+        ref = post.call_args.args[2]["AccountReference"]
+        self.assertEqual(ref, "SURY20280001")
+        self.assertEqual(payments.find_invoice(ref), inv)
+        # the paybill confirmation arrives first, carrying the short reference
+        mpesa.confirm({"TransactionType": "Pay Bill", "TransID": "SLONG1",
+                       "TransTime": "20280410101500", "TransAmount": str(inv.total),
+                       "BusinessShortCode": "123456", "BillRefNumber": ref,
+                       "MSISDN": "254712345678"})
+        inv.refresh_from_db(using="control")
+        self.assertEqual(inv.status, Invoice.PAID)
+        self.assertEqual(Payment.objects.using("control").count(), 1)
+
+    def test_a_second_arrival_matches_a_payment_the_first_could_not(self):
+        pay = payments.record(method=Payment.MPESA_PAYBILL, amount=25000,
+                              reference="SNOMATCH", account_text="nothing-like-it")
+        self.assertIsNone(pay.invoice_id)
+        again = payments.record(method=Payment.MPESA_PROMPT, amount=25000,
+                                reference="SNOMATCH", invoice=self.inv)
+        self.assertEqual(again.pk, pay.pk)
+        self.assertEqual(again.invoice_id, self.inv.pk)
+        self.inv.refresh_from_db(using="control")
+        self.assertEqual(self.inv.status, Invoice.PAID)
+
+    def test_a_payment_is_never_matched_twice(self):
+        pay = payments.record(method=Payment.BANK, amount=10000, reference="FT-X",
+                              account_text="unknown")
+        stale = Payment.objects.using("control").get(pk=pay.pk)   # a second open page
+        payments.allocate(pay, self.inv, by="edwin")
+        with self.assertRaises(ValueError):
+            payments.allocate(stale, self.inv, by="mary")
+        self.inv.refresh_from_db(using="control")
+        self.assertEqual(self.inv.amount_paid, Decimal("10000.00"))
 
 
 class ReminderTests(BillingCase):

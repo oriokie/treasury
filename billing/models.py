@@ -233,6 +233,11 @@ class Invoice(models.Model):
     paid_at = models.DateTimeField(null=True, blank=True)
     voided_at = models.DateTimeField(null=True, blank=True)
     void_reason = models.CharField(max_length=200, blank=True, default="")
+    #: "<licence id>:<period start>" on a live renewal invoice, cleared when
+    #: it is voided: the database keeps one renewal invoice per licence term
+    #: even when the daily run and staff raise one at the same moment
+    renewal_key = models.CharField(max_length=40, unique=True, null=True, blank=True,
+                                   editable=False)
 
     class Meta:
         ordering = ["-issue_date", "-pk"]
@@ -240,6 +245,16 @@ class Invoice(models.Model):
 
     def __str__(self):
         return self.number or f"Draft invoice {self.pk}"
+
+    def save(self, *args, **kwargs):
+        # a void invoice (voided, or credited in full) never holds its term:
+        # a replacement may be raised
+        if self.status == self.VOID and self.renewal_key is not None:
+            self.renewal_key = None
+            fields = kwargs.get("update_fields")
+            if fields is not None and "renewal_key" not in fields:
+                kwargs["update_fields"] = list(fields) + ["renewal_key"]
+        super().save(*args, **kwargs)
 
     @property
     def balance(self):

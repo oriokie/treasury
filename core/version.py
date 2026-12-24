@@ -38,6 +38,9 @@ def version_string():
 
 
 WHATS_NEW = {
+    "3.64.1": "Billing and console fixes: one renewal invoice per term, a payment is "
+              "never matched twice, payment prompts work with long invoice numbers, and "
+              "an agreed price carries on at renewal. Nothing changes for your church.",
     "3.64.0": "Help and support for churches on the platform: any office user can "
               "raise a case from the menu, attach screenshots and follow the reply. "
               "Treasury support can also help someone who is locked out by emailing "

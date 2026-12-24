@@ -918,6 +918,21 @@ class OperationsTests(PlatformCase):
                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+class TemplateCaptureTests(TestCase):
+    def test_a_capture_that_loses_a_race_leaves_the_set_up_alone(self):
+        from console import schema_template
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with override_settings(TREASURY_TEMPLATE_DIR=tmp), \
+                mock.patch("core.services.backup.database_backup_bytes",
+                           return_value=("x.sqlite3", b"data")):
+            self.assertTrue(schema_template.capture_current())
+            with mock.patch("os.replace", side_effect=FileNotFoundError("gone")):
+                self.assertFalse(schema_template.capture_current())
+        # no temporary files left behind, and the earlier capture stands
+        self.assertEqual(sorted(os.listdir(tmp)), ["church-template.sqlite3"])
+
+
 class CpanelCleanupTests(TestCase):
     databases = {"default", "control"}
 
