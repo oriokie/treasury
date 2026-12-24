@@ -99,7 +99,10 @@ This app is production-ready with the following in place:
   (compressed + fingerprinted), so no separate static server is required. Run
   `python manage.py collectstatic --noinput` on deploy.
 - **WSGI server**: gunicorn, configured in `gunicorn.conf.py`. Start with
-  `gunicorn -c gunicorn.conf.py config.wsgi`, or use the `Procfile`.
+  `gunicorn -c gunicorn.conf.py config.wsgi`, or use the `Procfile`. The
+  address comes from `GUNICORN_BIND` (in the environment or in `.env`;
+  default `0.0.0.0:8000`). Before version 3.61.2, a by-hand start ignored
+  `.env` for it: pass `-b 127.0.0.1:<port>` on those versions.
 - **Security**: with `DJANGO_DEBUG=False` the app enforces HTTPS redirect,
   secure + HTTP-only cookies, HSTS, content-type nosniff, `X-Frame-Options:
   DENY`, and a same-origin referrer policy. `python manage.py check --deploy`

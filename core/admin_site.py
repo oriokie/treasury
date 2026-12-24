@@ -14,6 +14,8 @@
 Wired in through ``TreasuryAdminConfig`` (INSTALLED_APPS), which makes
 ``TreasuryAdminSite`` the default ``admin.site``.
 """
+import threading
+
 from django.contrib import admin
 from django.contrib.admin.apps import AdminConfig
 
@@ -92,6 +94,10 @@ def _has_history(model):
     return hasattr(model, "history") and model.__name__ != "HistoricalRecords"
 
 
+#: set while the admin's system checks run (per thread)
+_checking = threading.local()
+
+
 class TreasuryAdminSite(admin.AdminSite):
     site_title = "Treasury admin"
     site_header = "Treasury admin"
@@ -101,6 +107,20 @@ class TreasuryAdminSite(admin.AdminSite):
 
     _completed = False
     _registering = False
+
+    def _whole(self):
+        """True while every registered model counts, modules aside: while
+        the registry is being built, and while system checks run (they check
+        the code, which is the same for every church, so a church whose plan
+        leaves out a module must not fail them)."""
+        return self._registering or not self._completed or getattr(_checking, "on", False)
+
+    def check(self, app_configs):
+        _checking.on = True
+        try:
+            return super().check(app_configs)
+        finally:
+            _checking.on = False
 
     @staticmethod
     def _model_on(model):
@@ -117,7 +137,7 @@ class TreasuryAdminSite(admin.AdminSite):
         field, raw-id lookups and the links in a delete confirmation."""
         if not super().is_registered(model):
             return False
-        if self._registering or not self._completed:
+        if self._whole():
             return True
         return self._model_on(model)
 
@@ -126,7 +146,7 @@ class TreasuryAdminSite(admin.AdminSite):
         whether to offer "add another" and "change" beside a field."""
         from django.contrib.admin.exceptions import NotRegistered
         admin_obj = super().get_model_admin(model)
-        if not (self._registering or not self._completed or self._model_on(model)):
+        if not (self._whole() or self._model_on(model)):
             raise NotRegistered(f"{model.__name__}'s module is switched off.")
         return admin_obj
 

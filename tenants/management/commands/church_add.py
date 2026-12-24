@@ -68,3 +68,23 @@ class Command(BaseCommand):
         if o["migrate"]:
             with context.use(church):
                 call_command("migrate", interactive=False)
+        self._name_church(church, name)
+
+    def _name_church(self, church, name):
+        """Put the church's name on its pages and letterheads. A church
+        database that already has a name of its own (KWS, registered with
+        its existing books) keeps it: only the factory default is replaced."""
+        from django.db.utils import DatabaseError
+        from core.models import SiteConfig
+        default = SiteConfig._meta.get_field("church_name").default
+        try:
+            with context.use(church):
+                cfg = SiteConfig.get()
+                if (cfg.church_name or "").strip() in ("", default):
+                    cfg.church_name = name[:120]
+                    cfg.save(update_fields=["church_name"])
+                    self.stdout.write(f"Named it {cfg.church_name}.")
+        except DatabaseError:
+            # tables not built yet: run with --migrate, or set the name under
+            # Settings once the database is ready
+            self.stdout.write("Its database has no tables yet, so its name was not set.")

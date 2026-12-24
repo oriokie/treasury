@@ -78,6 +78,9 @@ Currently started manually. To run in the foreground for a quick check:
 gunicorn -c gunicorn.conf.py config.wsgi
 ```
 
+It takes its address from `GUNICORN_BIND` in `.env` (from version 3.61.2;
+before that, add `-b 127.0.0.1:8000`, or it tries `0.0.0.0:8000`).
+
 Local health check (use the right Host header — ALLOWED_HOSTS rejects others):
 
 ```bash
