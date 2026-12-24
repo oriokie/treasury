@@ -14,16 +14,34 @@ from console.auth import audit, staff_required
 from console.models import (AuditEntry, ChurchUsage, MigrationRun, PlatformSettings,
                             ProvisionJob, Signup, SupportSession)
 
-NAV = [("dashboard", "Overview", "/console/"),
-       ("churches", "Churches", "/console/churches/"),
-       ("signups", "Signups", "/console/signups/"),
-       ("billing", "Billing", "/console/billing/"),
-       ("plans", "Plans", "/console/plans/"),
-       ("releases", "Releases", "/console/releases/"),
-       ("health", "Health", "/console/health/"),
-       ("announcements", "Announcements", "/console/announcements/"),
-       ("audit", "Audit log", "/console/audit/"),
-       ("settings", "Settings", "/console/settings/")]
+#: (group, [(key, label, address, icon)]). Staff is added for owners.
+NAV = [("", [("dashboard", "Overview", "/console/", "home"),
+             ("churches", "Churches", "/console/churches/", "church"),
+             ("signups", "Signups", "/console/signups/", "inbox")]),
+       ("Money", [("billing", "Billing", "/console/billing/", "receipt"),
+                  ("plans", "Plans", "/console/plans/", "tag")]),
+       ("Running it", [("releases", "Releases", "/console/releases/", "release"),
+                       ("health", "Health", "/console/health/", "pulse"),
+                       ("announcements", "Announcements", "/console/announcements/",
+                        "megaphone"),
+                       ("audit", "Audit log", "/console/audit/", "list")]),
+       ("Setup", [("settings", "Settings", "/console/settings/", "gear"),
+                  ("staff", "Staff", "/console/staff/", "users")])]
+
+
+def _nav(staff):
+    """The menu, with a count beside each page that has something waiting."""
+    from billing.services import payments
+    from tenants.models import Church
+    waiting = {
+        "signups": Signup.objects.using("control").filter(status=Signup.PENDING).count(),
+        "billing": payments.unmatched().count(),
+        "releases": Church.objects.using("control").filter(update_held=True).count()}
+    return [(group, [{"key": key, "label": label, "url": url, "icon": icon,
+                      "count": waiting.get(key, 0)}
+                     for key, label, url, icon in items
+                     if key != "staff" or staff.is_owner])
+            for group, items in NAV]
 
 
 def page(request, template, ctx=None, section="", status=200):
@@ -36,7 +54,7 @@ def page(request, template, ctx=None, section="", status=200):
     ctx = dict(ctx or {})
     ctx["csrf_token"] = get_token(request)
     ctx.setdefault("staff", getattr(request, "staff", None))
-    ctx["nav"] = NAV
+    ctx["nav"] = _nav(ctx["staff"]) if ctx["staff"] else []
     ctx["section"] = section
     response = HttpResponse(status=status)
     ctx["flash"] = auth.take_flash(request, response)
@@ -165,35 +183,8 @@ def _qr_svg(text):
 
 @staff_required
 def dashboard(request):
-    from billing.models import Invoice
-    from billing.services import payments, reports
-    from tenants import licensing
-    from tenants.models import Church, Licence
-    today = timezone.localdate()
-    states = {}
-    for lic in Licence.objects.using("control").select_related("church", "plan") \
-            .filter(church__is_training=False).exclude(church__status=Church.ARCHIVED):
-        s = licensing.info_from_licence(lic).state(today)
-        states[s] = states.get(s, 0) + 1
-    income = reports.income_by_month(months=1, today=today)
-    outstanding = reports.outstanding(today)
-    return page(request, "console/dashboard.html", {
-        "churches": Church.objects.using("control").filter(is_training=False)
-        .exclude(status=Church.ARCHIVED).count(),
-        "states": [(licensing.STATE_LABELS.get(k, k), v) for k, v in sorted(states.items())],
-        "signups": Signup.objects.using("control").filter(status=Signup.PENDING).count(),
-        "jobs": ProvisionJob.objects.using("control").filter(
-            status__in=(ProvisionJob.PENDING, ProvisionJob.RUNNING, ProvisionJob.FAILED))[:10],
-        "income": income[-1]["received"] if income else 0,
-        "outstanding_count": len(outstanding),
-        "overdue": [r for r in outstanding if r["overdue"]],
-        "ending": reports.ending(today=today)[:10],
-        "held": Church.objects.using("control").filter(update_held=True),
-        "unmatched": payments.unmatched().count(),
-        "audit": AuditEntry.objects.using("control").select_related("church")[:12],
-        "last_jobs": PlatformSettings.get().last_jobs_run,
-        "draft_invoices": Invoice.objects.using("control").filter(status=Invoice.DRAFT).count(),
-    }, "dashboard")
+    from console import overview
+    return page(request, "console/dashboard.html", overview.context(), "dashboard")
 
 
 # ---------------------------------------------------------------- churches
@@ -212,14 +203,32 @@ def churches(request):
     if show != "all":
         qs = qs.exclude(status=Church.ARCHIVED)
     usage = {u.church_id: u for u in ChurchUsage.objects.using("control").all()}
+    today = timezone.localdate()
     rows = []
     for c in qs:
         info = licensing.for_church(c)
-        rows.append({"church": c, "info": info, "state": info.state(),
-                     "state_label": licensing.STATE_LABELS.get(info.state(), info.state()),
+        state = info.state(today)
+        rows.append({"church": c, "info": info, "state": state,
+                     "state_label": licensing.STATE_LABELS.get(state, state),
+                     "days": (info.end - today).days if info.end else None,
                      "usage": usage.get(c.pk), "host": next(iter(c.domains.all()), None)})
-    return page(request, "console/churches.html", {"rows": rows, "q": q, "show": show},
-                "churches")
+    # the chips: how many churches are in each state, training copies apart
+    counts = {}
+    for r in rows:
+        key = "training" if r["church"].is_training else r["state"]
+        counts[key] = counts.get(key, 0) + 1
+    labels = dict(licensing.STATE_LABELS, training="Training copies")
+    chips = [{"key": k, "label": labels[k], "n": counts[k]} for k in labels if counts.get(k)]
+    state = request.GET.get("state", "")
+    total = len(rows)
+    if state in labels:
+        rows = [r for r in rows if state == ("training" if r["church"].is_training
+                                             else r["state"])]
+    else:
+        state = ""
+    return page(request, "console/churches.html", {
+        "rows": rows, "q": q, "show": show, "state": state, "chips": chips, "total": total},
+        "churches")
 
 
 @staff_required
@@ -238,14 +247,22 @@ def church_detail(request, code):
             grant = church_grant(church)
         except Exception:  # noqa: BLE001 - the page still opens
             grant = None
+    today = timezone.localdate()
+    state = info.state(today)
     return page(request, "console/church.html", {
-        "church": church, "lic": lic, "info": info,
-        "state_label": licensing.STATE_LABELS.get(info.state(), info.state()),
+        "church": church, "lic": lic, "info": info, "state": state,
+        "state_label": licensing.STATE_LABELS.get(state, state),
+        "days": (info.end - today).days if info.end else None,
         "domains": church.domains.using("control").all(),
         "billing": ChurchBilling.for_church(church) if not church.is_training else None,
         "usage": ChurchUsage.objects.using("control").filter(church=church).first(),
         "plans": Plan.objects.using("control").filter(active=True).order_by("sort_order"),
         "modules": OPTIONAL,
+        "module_labels": [m.label for m in OPTIONAL if lic and m.key in (lic.modules or ())],
+        "readonly_labels": [m.label for m in OPTIONAL
+                            if lic and m.key in (lic.readonly_modules or ())],
+        "leaving_labels": [m.label for m in OPTIONAL
+                           if lic and m.key in (lic.remove_at_renewal or ())],
         "history": lic.changes.using("control").all()[:20] if lic else [],
         "invoices": Invoice.objects.using("control").filter(church=church)[:20],
         "payments": Payment.objects.using("control").filter(church=church)[:10],
@@ -261,6 +278,16 @@ def church_detail(request, code):
     }, "churches")
 
 
+#: the tab (or section) of a church's page each change comes back to
+ACTION_TAB = {"plan": "licence", "modules": "licence", "limits": "licence",
+              "extend": "licence", "renew": "licence", "trial": "licence",
+              "unlimited": "licence", "contact": "billing", "invoice_renewal": "billing",
+              "pause": "billing", "resume": "billing", "support": "support",
+              "support_end": "support", "usage": "overview", "migrate": "overview",
+              "training_create": "training", "training_reset": "training",
+              "training_delete": "training"}
+
+
 @staff_required
 def church_action(request, code, action):
     """Every change on a church's page. Each needs a reason, which goes into
@@ -273,17 +300,18 @@ def church_action(request, code, action):
     handler = church_actions.HANDLERS.get(action)
     if handler is None:
         raise Http404
+    back = f"/console/churches/{code}/#{ACTION_TAB.get(action, 'setup')}"
     if handler.owner_only and not request.staff.is_owner:
-        return done(f"/console/churches/{code}/", "Only an owner can do this.", "error")
+        return done(back, "Only an owner can do this.", "error")
     try:
         result = handler(request, church)
     except (church_actions.ActionError, ValueError) as exc:
         # licensing refuses with a ValueError in plain words (a module
         # without the module it needs, say)
-        return done(f"/console/churches/{code}/", str(exc), "error")
+        return done(back, str(exc), "error")
     if hasattr(result, "status_code"):
         return result
-    return done(f"/console/churches/{code}/#{action}", result or "Done.")
+    return done(back, result or "Done.")
 
 
 # ---------------------------------------------------------------- new churches
@@ -299,7 +327,9 @@ def church_new(request):
         from console import provision
         provision.start_in_background(job)
         return redirect(f"/console/jobs/{job.pk}/")
-    return page(request, "console/church_new.html", {"form": form, "ps": ps}, "churches")
+    return page(request, "console/church_new.html", {
+        "form": form, "ps": ps,
+        "manual_db": ps.provision_backend == ps.BACKEND_MANUAL}, "churches")
 
 
 @staff_required

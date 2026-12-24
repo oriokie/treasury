@@ -1,33 +1,40 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui treasury_extras %}
 {% block title %}{{ inv.number|default:"Draft invoice" }}{% endblock %}
 {% block content %}
-<h1>{{ inv.number|default:"Draft invoice" }} <span class="pill">{{ inv.status_label }}</span></h1>
-<p><a href="/console/churches/{{ inv.church.code }}/">{{ inv.church.name }}</a> · issued {{ inv.issue_date|date:"j M Y"|default:"—" }} · due {{ inv.due_date|date:"j M Y"|default:"—" }} · payment reference <b>{{ inv.payment_reference|default:"—" }}</b>
- · <a href="pdf/" target="_blank">PDF</a></p>
-<div class="card" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Line</th><th scope="col" class="num">Amount</th></tr></thead><tbody>
-{% for l in lines %}<tr><td>{{ l.description }}</td><td class="num">{{ l.amount }}</td></tr>{% endfor %}
-<tr><th scope="row">Subtotal</th><td class="num">{{ inv.subtotal }}</td></tr>
-{% if inv.vat_amount %}<tr><th scope="row">{{ inv.vat_label }} {{ inv.vat_rate }}%{% if inv.prices_include_vat %} (included){% endif %}</th><td class="num">{{ inv.vat_amount }}</td></tr>{% endif %}
-<tr><th scope="row">Total</th><td class="num"><b>{{ inv.currency }} {{ inv.total }}</b></td></tr>
-<tr><th scope="row">Paid</th><td class="num">{{ inv.amount_paid }}</td></tr>
-<tr><th scope="row">Balance</th><td class="num"><b>{{ inv.balance }}</b></td></tr>
+<p class="crumb"><a href="/console/billing/">Billing</a></p>
+<header class="page-head"><div><h1>{{ inv.number|default:"Draft invoice" }}</h1>
+  <p class="sub"><span class="pill pill-{% if inv.is_overdue %}red{% else %}{{ inv.status|tone }}{% endif %}">{{ inv.status_label }}</span> <a href="/console/churches/{{ inv.church.code }}/#billing">{{ inv.church.name }}</a></p></div>
+  <div class="head-actions">{% if inv.status == "sent" or inv.status == "part_paid" %}<form method="post" action="send/">{% csrf_token %}<button class="btn btn-ghost">Email it again</button></form>{% endif %}<a class="btn btn-ghost" href="pdf/" target="_blank">Open the PDF</a></div></header>
+<div class="cols wide-left">
+<div class="stack-y">
+<div class="card"><dl class="facts">
+  <div><dt>Issued</dt><dd>{{ inv.issue_date|date:"j M Y"|default:"—" }}</dd></div><div><dt>Due</dt><dd>{{ inv.due_date|date:"j M Y"|default:"—" }}</dd></div>
+  <div><dt>Payment reference</dt><dd>{{ inv.payment_reference|default:"—" }}</dd></div><div><dt>Balance</dt><dd>{{ inv.currency }} {{ inv.balance|money_plain }}</dd></div></dl></div>
+<div class="card flush scroll"><table class="ledger"><thead><tr><th scope="col">Line</th><th scope="col" class="num">{{ inv.currency }}</th></tr></thead><tbody>
+{% for l in lines %}<tr><td>{{ l.description }}</td><td class="num">{{ l.amount|money_plain }}</td></tr>{% endfor %}
+<tr><th scope="row">Subtotal</th><td class="num">{{ inv.subtotal|money_plain }}</td></tr>
+{% if inv.vat_amount %}<tr><th scope="row">{{ inv.vat_label }} {{ inv.vat_rate }}%{% if inv.prices_include_vat %} (included){% endif %}</th><td class="num">{{ inv.vat_amount|money_plain }}</td></tr>{% endif %}
+<tr class="total-row"><td>Total</td><td class="num">{{ inv.total|money_plain }}</td></tr>
+<tr><th scope="row">Paid</th><td class="num">{{ inv.amount_paid|money_plain }}</td></tr>
+{% if inv.amount_credited %}<tr><th scope="row">Credited</th><td class="num">{{ inv.amount_credited|money_plain }}</td></tr>{% endif %}
+<tr class="total-row"><td>Balance</td><td class="num">{{ inv.balance|money_plain }}</td></tr>
 </tbody></table></div>
-{% if payments %}<h2 class="u-mt">Payments</h2><table class="ledger"><tbody>{% for p in payments %}<tr><td>{{ p.received_at|date:"j M Y" }}</td><td>{{ p.get_method_display }}</td><td>{{ p.reference }}</td><td class="num">{{ p.amount }}</td><td>{% if p.receipt_number %}<a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">{{ p.receipt_number }}</a>{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
-{% if notes %}<h2 class="u-mt">Credit notes</h2><table class="ledger"><tbody>{% for n in notes %}<tr><td><a href="/console/billing/credit-notes/{{ n.pk }}/pdf/" target="_blank">{{ n.number }}</a></td><td>{{ n.reason }}</td><td class="num">{{ n.amount }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-<div class="grid2 u-mt">
-{% if inv.status == "draft" %}<div class="card"><h2>Issue</h2><form method="post" action="issue/">{% csrf_token %}<label><input type="checkbox" name="send" value="1" checked> Email it</label> <button class="btn">Issue</button></form></div>{% endif %}
-{% if inv.status == "sent" or inv.status == "part_paid" %}
-<div class="card"><h2>Record a payment</h2><form method="post" action="pay/">{% csrf_token %}
-  <div class="field"><label>How</label><select name="method"><option value="bank">Bank transfer</option><option value="mpesa_c2b">M-Pesa paybill</option><option value="other">Other</option></select></div>
-  <div class="field"><label>Amount</label><input type="text" name="amount" value="{{ inv.balance }}" required></div>
-  <div class="field"><label>Reference</label><input type="text" name="reference" required></div>
-  <div class="field"><label>Date received</label><input type="date" name="date" value="{{ today|date:'Y-m-d' }}"></div>
-  <div class="field"><label>Note</label><input type="text" name="note"></div>
-  <button class="btn btn-brass">Record</button></form></div>
-<div class="card"><h2>Correct it</h2>
-  <form method="post" action="credit/">{% csrf_token %}<h3>Credit note</h3><div class="field"><label>Amount</label><input type="text" name="amount" required></div><div class="field"><label>Reason</label><input type="text" name="reason" required></div><button class="btn btn-sm">Issue credit note</button></form>
-  {% if not inv.amount_paid %}<form method="post" action="void/" class="u-mt">{% csrf_token %}<h3>Void</h3><div class="field"><label>Reason</label><input type="text" name="reason" required></div><button class="btn btn-sm">Void</button></form>{% endif %}
-  <form method="post" action="send/" class="u-mt">{% csrf_token %}<button class="btn btn-sm">Email it again</button></form>
-</div>{% endif %}
+{% if payments %}<section class="card"><div class="card-head"><h2>Payments</h2></div><ul class="rows">{% for p in payments %}<li><span class="grow">{{ p.get_method_display }} {{ p.reference }}<span class="sub-line">{{ p.received_at|date:"j M Y" }}{% if p.receipt_number %} · <a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">Receipt {{ p.receipt_number }}</a>{% endif %}</span></span><span class="end">{{ p.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
+{% if notes %}<section class="card"><div class="card-head"><h2>Credit notes</h2></div><ul class="rows">{% for n in notes %}<li><span class="grow"><a href="/console/billing/credit-notes/{{ n.pk }}/pdf/" target="_blank">{{ n.number }}</a><span class="sub-line">{{ n.reason }}</span></span><span class="end">{{ n.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
 </div>
+<div class="stack-y">
+{% if inv.status == "draft" %}<div class="card"><div class="card-head"><h2>Issue it</h2></div><form method="post" action="issue/">{% csrf_token %}<p class="muted">Gives it a number. It can't be edited after that.</p><label class="ck"><input type="checkbox" name="send" value="1" checked><span>Email it</span></label><div class="submit"><button class="btn">Issue</button></div></form></div>{% endif %}
+{% if inv.status == "sent" or inv.status == "part_paid" %}
+<div class="card"><div class="card-head"><h2>Record a payment</h2></div><form method="post" action="pay/">{% csrf_token %}<div class="fields one">
+  <label class="cf"><span>How</span><select name="method"><option value="bank">Bank transfer</option><option value="mpesa_c2b">M-Pesa paybill</option><option value="other">Other</option></select></label>
+  <label class="cf"><span>Amount</span><input type="text" name="amount" value="{{ inv.balance }}" inputmode="decimal" required></label>
+  <label class="cf"><span>Reference</span><input type="text" name="reference" required></label>
+  <label class="cf"><span>Date received</span><input type="date" name="date" value="{{ today|date:'Y-m-d' }}"></label>
+  <label class="cf"><span>Note</span><input type="text" name="note"></label></div>
+  <div class="submit"><button class="btn">Record</button></div></form></div>
+<div class="card flush"><div class="card-head"><h2>Correct it</h2></div>
+  <details class="act"><summary><span class="grow">Credit note<span class="sub-line">Takes part or all of it off</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="credit/">{% csrf_token %}<div class="fields one"><label class="cf"><span>Amount</span><input type="text" name="amount" inputmode="decimal" required></label><label class="cf"><span>Reason</span><input type="text" name="reason" required></label></div><div class="submit"><button class="btn">Issue credit note</button></div></form></div></details>
+  {% if not inv.amount_paid %}<details class="act danger"><summary><span class="grow"><b>Void</b><span class="sub-line">Cancels the invoice. Nothing has been paid on it</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="void/">{% csrf_token %}<div class="fields one"><label class="cf"><span>Reason</span><input type="text" name="reason" required></label></div><div class="submit"><button class="btn btn-danger">Void</button></div></form></div></details>{% endif %}
+</div>{% endif %}
+</div></div>
 {% endblock %}

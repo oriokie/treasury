@@ -1,21 +1,23 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}Staff{% endblock %}
 {% block content %}
-<h1>Staff</h1>
-<div class="card" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Who</th><th scope="col">Role</th><th scope="col">Last sign-in</th><th scope="col">Code</th><th scope="col"></th></tr></thead><tbody>
-{% for s in rows %}<tr><td><b>{{ s.full_name }}</b> <span class="u-xs">{{ s.username }} {{ s.email }}</span>{% if not s.is_active %} <span class="pill">off</span>{% endif %}</td><td>{{ s.is_owner|yesno:"Owner,Staff" }}</td><td class="u-xs">{{ s.last_login_at|date:"j M Y H:i"|default:"never" }}</td><td>{{ s.totp_secret|yesno:"on,off" }}</td>
-<td class="actions">
-  <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ s.pk }}">
-  {% if s.is_active %}<button class="btn btn-sm" name="action" value="off">Switch off</button>{% else %}<button class="btn btn-sm" name="action" value="on">Switch on</button>{% endif %}
-  <button class="btn btn-sm" name="action" value="signout">Sign out everywhere</button>
+<header class="page-head"><div><h1>Staff</h1><p class="sub">People who can sign in to this console. They can open any church through a support login, so keep the list short.</p></div></header>
+<div class="cols wide-left">
+<section class="card"><div class="card-head"><h2>Who has a login</h2></div><ul class="rows">
+{% for s in rows %}<li class="wrap"><span class="mono-badge" aria-hidden="true">{{ s|initials }}</span><span class="grow"><b>{{ s }}</b> {% if s.is_owner %}<span class="pill pill-brass">Owner</span>{% endif %}{% if not s.is_active %} <span class="pill pill-grey">Off</span>{% endif %}{% if s.locked_until %} <span class="pill pill-red">Locked</span>{% endif %}
+  <span class="sub-line">{{ s.username }}{% if s.email %} · {{ s.email }}{% endif %}</span><span class="sub-line">Last sign-in {{ s.last_login_at|date:"j M Y H:i"|default:"never" }} · authenticator code {{ s.totp_secret|yesno:"on,off" }}</span></span>
+  <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="id" value="{{ s.pk }}">
   {% if s.locked_until %}<button class="btn btn-sm" name="action" value="unlock">Unlock</button>{% endif %}
-  {% if s.totp_secret %}<button class="btn btn-sm" name="action" value="reset_totp">Remove code</button>{% endif %}</form></td></tr>{% endfor %}
-</tbody></table></div>
-<form method="post" class="card u-mt">{% csrf_token %}<input type="hidden" name="action" value="add"><h2>Add staff</h2>
-  <div class="field"><label>Username</label><input type="text" name="username" required></div>
-  <div class="field"><label>Full name</label><input type="text" name="full_name" required></div>
-  <div class="field"><label>Email</label><input type="email" name="email"></div>
-  <div class="field"><label>First password (they change it)</label><input type="password" name="password" required autocomplete="new-password"></div>
-  <div class="field"><label><input type="checkbox" name="is_owner" value="1"> Owner (manages staff, deletes church data)</label></div>
-  <button class="btn">Add</button></form>
+  <button class="btn btn-sm btn-ghost" name="action" value="signout">Sign out everywhere</button>
+  {% if s.totp_secret %}<button class="btn btn-sm btn-ghost" name="action" value="reset_totp">Remove code</button>{% endif %}
+  {% if s.is_active %}<button class="btn btn-sm btn-danger" name="action" value="off">Switch off</button>{% else %}<button class="btn btn-sm" name="action" value="on">Switch on</button>{% endif %}</form></li>{% endfor %}
+</ul></section>
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="add"><div class="card-head"><h2>Add staff</h2></div><div class="fields one">
+  <label class="cf"><span>Username</span><input type="text" name="username" required autocomplete="off"></label>
+  <label class="cf"><span>Full name</span><input type="text" name="full_name" required></label>
+  <label class="cf"><span>Email</span><input type="email" name="email"></label>
+  <label class="cf"><span>First password</span><input type="password" name="password" required autocomplete="new-password"><span class="hint">They change it after signing in.</span></label>
+  <label class="ck"><input type="checkbox" name="is_owner" value="1"><span>Owner<span class="hint">Manages staff and deletes church data.</span></span></label></div>
+  <div class="submit"><button class="btn">Add</button></div></form>
+</div>
 {% endblock %}

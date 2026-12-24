@@ -1,0 +1,283 @@
+/* The platform console (config/platform_urls.py). Loaded after app.css: it
+   keeps that file's colours, buttons, pills and tables, and adds what only
+   the console has. Everything is under .console, so no church page changes. */
+
+.console{--sidebar-bg:linear-gradient(180deg,#14251f 0%,#101e1a 60%,#0d1916 100%);--sidebar-brand:#14251f;
+  --st-active:#0a7f5a;--st-trial:#3f6fc4;--st-expiring:#c08016;--st-grace:#8e3b8f;
+  --st-readonly:#b3372c;--st-suspended:#6f7672;--st-archived:#b5b8b0}
+.console .i{width:1.15em;height:1.15em;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em}
+.console .content{max-width:1280px;margin:0 auto}
+.console h2{font-size:1.12rem}
+.console h3{font-size:.98rem}
+.console code{font-size:.86em;background:var(--paper-2);border:1px solid var(--line);border-radius:5px;padding:.05rem .3rem}
+.console a:focus-visible,.console summary:focus-visible{outline:2px solid var(--forest);outline-offset:2px;border-radius:6px}
+
+/* ---------- Menu ---------- */
+.console .sidebar{display:flex;flex-direction:column}
+.console .nav{flex:1;padding-bottom:1rem}
+.console .nav a .i{opacity:.8;font-size:1rem}
+.console .nav a.active .i{opacity:1}
+.console .nav-me{padding:.8rem .85rem 1rem;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:.6rem}
+.console .nav-me a{color:#fff;font-size:.86rem;font-weight:600;line-height:1.25;flex:1;min-width:0;display:flex;gap:.6rem;align-items:center}
+.console .nav-me small{display:block;color:#93aca1;font-weight:400;font-size:.72rem}
+.console .nav-me button{background:none;border:0;color:#b9cdc4;padding:.5rem;border-radius:8px;cursor:pointer;font-size:1rem}
+.console .nav-me button:hover,.console .nav-me button:focus-visible{background:rgba(255,255,255,.1);color:#fff}
+.console .topbar{padding:.6rem 1.9rem}
+.console .find{display:flex;align-items:center;gap:.5rem;flex:0 1 24rem;min-width:0;background:var(--paper);
+  border:1px solid var(--line-strong);border-radius:var(--radius-pill);padding:0 .9rem;color:var(--muted)}
+.console .find:focus-within{border-color:var(--forest);box-shadow:var(--ring)}
+.console .find input{border:0;background:none;font:inherit;font-size:.88rem;padding:.48rem 0;flex:1;min-width:0;color:var(--ink)}
+.console .find input:focus{outline:none}
+.console .topbar .new{margin-left:auto}
+
+/* ---------- Page head ---------- */
+.console .crumb{font-size:.8rem;color:var(--muted);margin:0 0 .3rem}
+.console .page-head h1{font-size:1.85rem}
+.console .page-head .sub{margin:.15em 0 0;max-width:46rem}
+.console .flash{margin-bottom:1.1rem;justify-content:flex-start}
+.console .page-head>div:first-child{flex:1 1 20rem;min-width:0}
+
+/* ---------- Cards ---------- */
+.console .card{padding:1.15rem 1.3rem 1.25rem}
+.console .card.flush{padding:0}
+.console .card-head{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;margin-bottom:.8rem}
+.console .card-head h2,.console .card-head h3{margin:0}
+.console .card-head a:not(.btn){font-size:.84rem;font-weight:600}
+.console .card.flush>.card-head{padding:1rem 1.3rem 0;margin-bottom:.6rem}
+.console .card>p.muted:last-child{margin-bottom:0}
+.console .stack-y>*+*{margin-top:1.1rem}
+.console .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.1rem;align-items:start}
+.console .cols.wide-left{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+.console .cols.even{align-items:stretch}
+@media(max-width:1020px){.console .cols,.console .cols.wide-left{grid-template-columns:minmax(0,1fr)}}
+/* cards of very different heights: they fill two columns without gaps */
+.console .flow{columns:2;column-gap:1.1rem}
+.console .flow>.card{break-inside:avoid;margin-bottom:1.1rem}
+@media(max-width:1020px){.console .flow{columns:1}}
+.console .empty-line{color:var(--muted);font-size:.9rem;margin:0;padding:.3rem 0}
+.console .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.console table.ledger tbody th{background:none;border-bottom:1px solid var(--line);text-transform:none;letter-spacing:0;
+  font-size:.86rem;font-weight:500;color:var(--muted);position:static}
+.console table.ledger tbody tr:last-child th{border-bottom:none}
+.console .bad{color:var(--danger);font-weight:600}
+.console .sub-line{display:block;font-size:.78rem;color:var(--muted);font-weight:400}
+
+/* ---------- Badge with a church's or person's initials ---------- */
+.console .mono-badge{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;
+  background:var(--forest-soft);color:var(--forest-deep);font-weight:700;font-size:.82rem;letter-spacing:.02em}
+.console .mono-badge.big{width:60px;height:60px;border-radius:16px;font-size:1.25rem}
+.console .mono-badge.round{border-radius:50%;background:var(--brass);color:#231a09;width:34px;height:34px}
+.console .mono-badge.train{background:var(--brass-soft);color:var(--amber)}
+.console .who-cell{display:flex;align-items:center;gap:.75rem;min-width:0}
+.console .who-cell>div{min-width:0}
+.console .who-cell b{font-weight:600}
+
+/* ---------- Overview ---------- */
+.console .todo{list-style:none;margin:0;padding:0}
+.console .todo li{border-top:1px solid var(--line)}
+.console .todo li:first-child{border-top:0}
+.console .todo a{display:flex;align-items:center;gap:.9rem;padding:.65rem 1.3rem;color:inherit;transition:background var(--t)}
+.console .todo a:hover{background:var(--forest-tint)}
+.console .todo .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;
+  background:var(--amber-soft);color:var(--amber)}
+.console .todo .ic.red{background:var(--danger-soft);color:var(--danger)}
+.console .todo .ic.green{background:var(--forest-soft);color:var(--forest)}
+.console .todo .tx{flex:1;min-width:0}
+.console .todo b{display:block;font-weight:600}
+.console .todo .tx span{color:var(--muted);font-size:.85rem}
+.console .todo .go{font-size:.84rem;font-weight:600;color:var(--forest);white-space:nowrap}
+.console .todo .all-good{display:flex;align-items:center;gap:.9rem;padding:.9rem 1.3rem}
+.console .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.1rem}
+@media(max-width:1020px){.console .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.console .kpi{display:block;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+  padding:1rem 1.15rem;box-shadow:var(--shadow-sm);transition:border-color var(--t),box-shadow var(--t)}
+.console a.kpi:hover{border-color:#bcd6c8;box-shadow:var(--shadow)}
+.console .kpi .k{font-size:.84rem;color:var(--muted)}
+.console .kpi .v{font-size:1.75rem;font-weight:600;line-height:1.2;margin:.15rem 0;overflow-wrap:anywhere}
+.console .kpi .v small{font-size:.85rem;color:var(--muted);font-weight:500}
+.console .kpi .n{font-size:.8rem;color:var(--ink-soft)}
+.console .kpi .n.bad{color:var(--danger)}
+
+.console .fleet{display:flex;gap:2px;height:12px;margin:.2rem 0 1rem}
+.console .fleet span{min-width:6px;border-radius:2px}
+.console .fleet span:first-child{border-radius:6px 2px 2px 6px}
+.console .fleet span:last-child{border-radius:2px 6px 6px 2px}
+.console .fleet span:only-child{border-radius:6px}
+.console .fleet-key{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.15rem .6rem;list-style:none;margin:0;padding:0}
+.console .fleet-key a{display:flex;align-items:center;gap:.5rem;padding:.35rem .45rem;margin:0 -.45rem;border-radius:8px;color:var(--ink-soft);font-size:.88rem}
+.console .fleet-key a:hover{background:var(--forest-tint)}
+.console .fleet-key b{margin-left:auto;color:var(--ink);font-variant-numeric:tabular-nums}
+.console .dot-key{width:10px;height:10px;border-radius:3px;flex:none}
+.console .bg-active{background:var(--st-active)}.console .bg-trial{background:var(--st-trial)}
+.console .bg-expiring{background:var(--st-expiring)}.console .bg-grace{background:var(--st-grace)}
+.console .bg-readonly{background:var(--st-readonly)}.console .bg-suspended{background:var(--st-suspended)}
+.console .bg-archived{background:var(--st-archived)}
+
+.console .bars{position:relative;display:grid;grid-template-columns:auto 1fr;gap:0 .6rem;margin-top:.4rem}
+.console .bars .axis{display:flex;flex-direction:column;justify-content:space-between;height:150px;margin-top:22px;
+  font-size:.72rem;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;line-height:1;transform:translateY(-.35em);width:max-content}
+.console .bars .plot{position:relative;margin-top:22px;height:150px;border-bottom:1px solid var(--line-strong);
+  background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat;
+  display:flex}
+.console .bars .month{flex:1;height:100%;display:flex;align-items:flex-end;justify-content:center;position:relative;padding:0 2px;outline:none}
+.console .bars .month i{display:block;width:100%;max-width:24px;background:var(--st-active);border-radius:4px 4px 0 0;transition:filter var(--t)}
+.console .bars .month:hover i,.console .bars .month:focus-visible i{filter:brightness(1.25)}
+.console .bars .tip{position:absolute;bottom:calc(var(--h) + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;
+  background:var(--ink);color:#fff;border-radius:7px;padding:.3rem .55rem;font-size:.76rem;opacity:0;pointer-events:none;z-index:3;transition:opacity .1s}
+.console .bars .tip b{display:block;font-size:.86rem}
+.console .bars .month:nth-child(-n+2) .tip{left:0;transform:none}
+.console .bars .month:nth-last-child(-n+2) .tip{left:auto;right:0;transform:none}
+.console .bars .month:hover .tip,.console .bars .month:focus .tip{opacity:1}
+.console .bars .cap{position:absolute;bottom:calc(var(--h) + 4px);right:0;font-size:.76rem;font-weight:600;color:var(--ink);white-space:nowrap}
+.console .bars .month:hover .cap,.console .bars .month:focus .cap{opacity:0}
+.console .bars .months{grid-column:2;display:flex;font-size:.72rem;color:var(--muted);padding-top:.35rem}
+.console .bars .months span{flex:1;text-align:center}
+.console .rows{list-style:none;margin:0;padding:0}
+.console .rows li{display:flex;align-items:center;gap:.8rem;padding:.6rem 0;border-top:1px solid var(--line);font-size:.9rem}
+.console .rows li:first-child{border-top:0}
+.console .rows .grow{flex:1;min-width:0}
+.console .rows .end{text-align:right;white-space:nowrap;font-size:.84rem;color:var(--ink-soft)}
+.console .rows time{color:var(--muted);font-size:.78rem;white-space:nowrap}
+
+/* ---------- Chips that filter a list ---------- */
+.console .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1rem;align-items:center}
+.console .chip{display:inline-flex;align-items:center;gap:.45rem;padding:.34rem .8rem;border:1px solid var(--line-strong);
+  border-radius:var(--radius-pill);background:var(--paper);color:var(--ink-soft);font-size:.84rem;font-weight:500}
+.console .chip b{font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.console .chip:hover{border-color:var(--forest);color:var(--forest-deep)}
+.console .chip.on{background:var(--forest);border-color:var(--forest);color:#fff}
+.console .chip.on b{color:#d7e8e0}
+.console .chips .push{margin-left:auto;font-size:.84rem}
+
+/* ---------- Meter: how full a limit is ---------- */
+.console .meter{display:block;height:5px;border-radius:3px;background:#d9e8e1;margin-top:.3rem;min-width:4.5rem;overflow:hidden}
+.console .meter i{display:block;height:100%;border-radius:3px;background:var(--forest)}
+.console .meter.full{background:#f0dcb0}.console .meter.full i{background:var(--st-expiring)}
+
+/* ---------- A church's page ---------- */
+.console .church-top{display:flex;gap:1.1rem;align-items:center;min-width:0}
+.console .church-top h1{margin:0 0 .3rem}
+.console .church-top .meta{display:flex;flex-wrap:wrap;gap:.35rem .6rem;align-items:center;font-size:.88rem}
+.console .tabs{display:flex;gap:.2rem;border-bottom:1px solid var(--line-strong);margin:0 0 1.2rem;overflow-x:auto;scrollbar-width:none}
+.console .tabs::-webkit-scrollbar{display:none}
+.console .tabs a{padding:.6rem .95rem;color:var(--ink-soft);font-weight:500;font-size:.92rem;white-space:nowrap;
+  border-bottom:2.5px solid transparent;margin-bottom:-1px}
+.console .tabs a:hover{color:var(--forest-deep)}
+.console .tabs a.on{color:var(--forest-deep);font-weight:600;border-bottom-color:var(--forest)}
+.console .tabs a:focus-visible{outline-offset:-3px}
+.console .tab-panel{scroll-margin-top:24rem}
+.console .tab-panel+.tab-panel{margin-top:1.6rem}
+.console .js-tabs .tab-panel+.tab-panel{margin-top:0}
+.console .js-tabs .tab-panel:not(.on){display:none}
+.console .js-tabs .tab-panel>.panel-title{display:none}
+.console .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));gap:1rem 1.4rem;margin:0}
+@media(min-width:760px){.console .facts.three{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.console .facts dt{font-size:.8rem;color:var(--muted)}
+.console .facts dd{margin:.1rem 0 0;font-weight:600;font-size:1rem}
+.console .facts dd small{font-weight:400;color:var(--muted);font-size:.8rem}
+.console .tags{display:flex;flex-wrap:wrap;gap:.35rem}
+
+/* Rows that open to a form */
+.console details.act{border-top:1px solid var(--line)}
+.console details.act:last-child{border-bottom:0}
+.console details.act>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:.9rem;padding:.85rem 1.3rem}
+.console details.act>summary::-webkit-details-marker{display:none}
+.console details.act>summary:hover{background:var(--forest-tint)}
+.console details.act>summary .grow{flex:1;min-width:0;font-weight:600}
+.console details.act>summary .sub-line{font-size:.84rem}
+.console details.act>summary>.i{color:var(--muted);transition:transform var(--t)}
+.console details.act[open]>summary>.i{transform:rotate(90deg)}
+.console details.act>.in{padding:.3rem 1.3rem 1.3rem}
+.console details.act.danger>summary .grow b{color:var(--danger)}
+.console .card.flush>details.act:first-of-type{border-top:1px solid var(--line)}
+.console .card.danger-zone{border-color:#e3cbc7}
+
+/* ---------- Forms ---------- */
+.console .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.9rem 1.1rem;max-width:46rem}
+.console .fields.one{grid-template-columns:minmax(0,1fr);max-width:32rem}
+.console .fields .span{grid-column:1/-1}
+@media(max-width:640px){.console .fields{grid-template-columns:minmax(0,1fr)}}
+.console .cf{display:block;min-width:0}
+.console .cf>span:not(.hint,.err),.console .cf>label:not(.ck),.console .cf>legend{display:block;font-size:.84rem;font-weight:600;color:var(--ink-soft);margin-bottom:.28rem;padding:0}
+.console fieldset.cf{border:0;margin:0;padding:0}
+.console .hint{display:block;font-size:.79rem;color:var(--muted);margin-top:.28rem;font-weight:400;line-height:1.4}
+.console .err{display:block;font-size:.8rem;color:var(--danger);margin-top:.28rem}
+.console :is(.cf,.inline) :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){width:100%;font:inherit;font-size:.92rem;
+  padding:.55rem .75rem;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:#fff;color:var(--ink);
+  transition:border-color var(--t),box-shadow var(--t)}
+.console :is(.cf,.inline) :is(input,select,textarea):focus-visible{outline:none;border-color:var(--forest);box-shadow:var(--ring)}
+.console .cf .pair{display:flex;gap:.6rem}
+.console .cf .pair>*{flex:1;min-width:0}
+.console .ck{display:flex;align-items:flex-start;gap:.6rem;font-size:.9rem;padding:.22rem 0;cursor:pointer}
+.console .ck input{width:1.05rem;height:1.05rem;margin:.2rem 0 0;flex:none}
+.console .ck-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(12rem,1fr));gap:.1rem .9rem}
+.console .submit{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap;margin-top:1.1rem}
+.console .inline{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
+.console .inline>input:not([type=hidden],[type=checkbox]),.console .inline>select{width:auto;flex:1 1 11rem;max-width:22rem}
+.console .save-bar{position:sticky;bottom:0;z-index:5;margin:1.2rem -.2rem 0;padding:.8rem 1rem;display:flex;align-items:center;gap:1rem;
+  background:rgba(255,253,248,.94);backdrop-filter:blur(8px);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow)}
+.console .save-bar span{color:var(--muted);font-size:.86rem}
+.console hr{border:0;border-top:1px solid var(--line);margin:1.3rem 0}
+.console pre.log{background:#14211d;color:#dbe7e1;padding:1rem 1.1rem;border-radius:var(--radius-sm);white-space:pre-wrap;overflow-wrap:anywhere;
+  max-height:30rem;overflow:auto;font-size:.8rem;line-height:1.6;font-family:"IBM Plex Mono",ui-monospace,monospace;margin:.6rem 0}
+
+/* ---------- Phones ---------- */
+@media(max-width:900px){.console .topbar{padding:.55rem .9rem}.console .content{padding:1.1rem .9rem 3rem}}
+@media(max-width:760px){
+  .console .kpis{gap:.7rem}
+  .console .kpi{padding:.8rem .9rem}.console .kpi .v{font-size:1.35rem}
+  .console .page-head h1{font-size:1.45rem}
+  .console .page-head .head-actions{width:100%}
+  .console .topbar .new span{display:none}
+  .console .find{flex:1}
+  .console .btn{min-height:40px}
+  .console .church-top{align-items:flex-start}
+  .console .mono-badge.big{width:46px;height:46px;font-size:1rem;border-radius:13px}
+  .console .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-.9rem;padding-right:.9rem}
+  .console .chip{white-space:nowrap;padding:.5rem .9rem}
+  .console .chips .push{margin-left:0;white-space:nowrap}
+  .console .todo .go{display:none}
+  .console .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .console .facts dd{overflow-wrap:anywhere}
+  .console .tabs a{padding:.7rem .75rem}
+  .console .bars .months span:nth-child(odd){visibility:hidden}
+  /* a wide list becomes one block per row, each cell with its own label */
+  .console table.ledger.blocks,.console table.ledger.blocks tbody{display:block}
+  .console table.ledger.blocks thead{display:none}
+  .console table.ledger.blocks tr{display:grid;grid-template-columns:1fr 1fr;gap:.55rem 1rem;padding:.95rem 1rem;border-bottom:1px solid var(--line)}
+  .console table.ledger.blocks tr:last-child{border-bottom:0}
+  .console table.ledger.blocks td{display:block;border:0;padding:0;text-align:left!important;font-size:.88rem;min-width:0;overflow-wrap:anywhere}
+  .console table.ledger.blocks td[data-l]::before{content:attr(data-l);display:block;font-size:.74rem;color:var(--muted);font-family:var(--font-body)}
+  .console table.ledger.blocks td.lead,.console table.ledger.blocks td[colspan]{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){.console *{transition:none!important;animation:none!important}}
+
+/* ---------- Sign in ---------- */
+.console .auth-card h1{font-size:1.5rem}
+.console .auth-card .submit .btn{width:100%;padding:.65rem}
+.console .auth-card .cf{margin-top:.9rem}
+
+/* ---------- The public signup and terms pages ---------- */
+.console.public-page{min-height:100vh}
+.console .public{max-width:42rem;margin:0 auto;padding:2.2rem 1rem 3rem}
+.console .public-brand{display:flex;align-items:center;gap:.8rem;margin-bottom:1.4rem}
+.console .public-brand .mark{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-family:var(--font-display);
+  font-weight:700;font-size:1.3rem;color:#231a09;background:linear-gradient(145deg,var(--brass-2),var(--brass))}
+.console .public-brand b{font-family:var(--font-display);font-size:1.25rem;display:block;line-height:1.2}
+.console .public-brand span{color:var(--muted);font-size:.88rem}
+.console .public .fields.one{max-width:none}
+.console .hp{position:absolute;left:-9999px}
+
+/* ---------- Smaller pieces ---------- */
+.console .opt{font-weight:400;color:var(--muted)}
+.console .narrow{max-width:50rem}
+.console .pair3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem}
+.console table.prices td{padding:.35rem .5rem .35rem 0}
+.console table.prices td.cf{display:table-cell;width:7.5rem}
+.console .rows li.wrap{flex-wrap:wrap}
+.console .rows li.wrap .grow{flex:1 1 16rem}
+.console .inline.between{justify-content:space-between}
+.console .price{text-align:right;font-weight:600;white-space:nowrap}
+.console .qr{width:12rem;background:#fff;padding:.6rem;border-radius:var(--radius-sm)}
+.console .qr svg{display:block;width:100%;height:auto}

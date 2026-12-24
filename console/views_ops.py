@@ -167,7 +167,7 @@ def staff_list(request):
         audit(request, f"staff.{action}", None, s.username)
         return done("/console/staff/", "Done.")
     return page(request, "console/staff.html", {
-        "rows": StaffUser.objects.using("control").all()}, "settings")
+        "rows": StaffUser.objects.using("control").all()}, "staff")
 
 
 # ---------------------------------------------------------------- settings

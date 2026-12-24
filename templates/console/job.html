@@ -1,22 +1,22 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}Setting up {{ job.church_name }}{% endblock %}
 {% block content %}
-<h1>Setting up {{ job.church_name }}</h1>
-<p>Address: <b>{{ job.host }}</b> · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p>
-<p>Status: <b id="jobStatus">{{ job.get_status_display }}</b>{% if job.seconds %} in {{ job.seconds }} seconds{% endif %}
-{% if job.church %} · <a href="/console/churches/{{ job.church.code }}/">Church page</a>{% endif %}</p>
-{% if job.error %}<div class="console-flash error">{{ job.error }}</div>
-<form method="post">{% csrf_token %}<button class="btn" type="submit">Try again</button></form>{% endif %}
-<pre class="log" id="jobLog">{{ job.log|default:"Waiting to start…" }}</pre>
-{% if job.status == "done" %}<div class="card u-mt"><h2>Still to do on the server</h2>
+<p class="crumb"><a href="/console/churches/">Churches</a></p>
+<header class="page-head"><div><h1>Setting up {{ job.church_name }}</h1><p class="sub">{{ job.host }} · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p></div>
+{% if job.church %}<div class="head-actions"><a class="btn" href="/console/churches/{{ job.church.code }}/">Church page</a></div>{% endif %}</header>
+<div class="stack-y">
+{% if job.error %}<div class="flash error"><div>{{ job.error }}<form method="post" class="u-mt-sm">{% csrf_token %}<button class="btn btn-sm" type="submit">Try again</button></form></div></div>{% endif %}
+<section class="card"><div class="card-head"><h2>Progress</h2><span class="pill pill-{{ job.status|tone }}" id="jobStatus">{{ job.get_status_display }}{% if job.seconds %} in {{ job.seconds }} seconds{% endif %}</span></div>
+<pre class="log" id="jobLog" aria-live="polite">{{ job.log|default:"Waiting to start…" }}</pre></section>
+{% if job.status == "done" %}<section class="card"><div class="card-head"><h2>Still to do on the server</h2></div>
 <p>If the subdomain wasn't created automatically, add it and its Apache include:</p>
 <pre class="log">sudo bash deploy/add_church_site.sh {{ sub }} {{ root }}</pre>
-<p class="u-xs">AutoSSL adds the certificate within the hour.</p></div>{% endif %}
-{% if job.status == "pending" or job.status == "running" %}
-<script>
+<p class="u-small muted u-mb-0">AutoSSL adds the certificate within the hour.</p></section>{% endif %}
+</div>
+{% endblock %}
+{% block script %}{% if job.status == "pending" or job.status == "running" %}<script>
 (function poll(){setTimeout(function(){fetch("?format=json").then(function(r){return r.json()}).then(function(d){
   document.getElementById("jobLog").textContent=d.log||"Waiting to start…";
   if(d.status==="pending"||d.status==="running"){poll();}else{location.reload();}
 }).catch(poll);},2000);})();
-</script>{% endif %}
-{% endblock %}
+</script>{% endif %}{% endblock %}

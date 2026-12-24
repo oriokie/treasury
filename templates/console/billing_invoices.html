@@ -1,10 +1,13 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui treasury_extras %}
 {% block title %}Invoices{% endblock %}
 {% block content %}
-<h1>Billing</h1>
-{% include "console/_billing_tabs.html" %}
-<form method="get"><select name="status">{% for k, l in statuses %}<option value="{{ k }}" {% if k == status %}selected{% endif %}>{{ l }}</option>{% endfor %}</select> <input type="search" name="q" value="{{ q }}" placeholder="Invoice or church"> <button class="btn btn-sm">Show</button></form>
-<div class="card u-mt" style="padding:0"><table class="ledger">
+<header class="page-head"><div><h1>Billing</h1><p class="sub">What the churches owe and have paid you.</p></div></header>
+{% include "console/_billing_tabs.html" with tab="invoices" %}
+{% if unmatched %}<div class="flash info"><span>{{ unmatched }} payment{{ unmatched|pluralize }} matched no invoice. <a href="/console/billing/payments/">Match {{ unmatched|pluralize:"it,them" }}</a></span></div>{% endif %}
+<div class="chips" role="group" aria-label="Filter invoices">{% for k, l in statuses %}<a class="chip{% if k == status %} on{% endif %}" href="?status={{ k }}&q={{ q|urlencode }}"{% if k == status %} aria-current="true"{% endif %}>{{ l }}</a>{% endfor %}</div>
+<form method="get" class="inline u-mb"><input type="hidden" name="status" value="{{ status }}"><input type="search" name="q" value="{{ q }}" placeholder="Invoice or church" aria-label="Invoice or church"><button class="btn btn-ghost">Search</button></form>
+<div class="card flush scroll">{% if rows %}<table class="ledger blocks">
 <thead><tr><th scope="col">Invoice</th><th scope="col">Church</th><th scope="col">Issued</th><th scope="col">Due</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th><th scope="col">Status</th></tr></thead>
-<tbody>{% for inv in rows %}<tr><td><a href="/console/billing/invoices/{{ inv.pk }}/">{{ inv.number|default:"Draft" }}</a></td><td><a href="/console/churches/{{ inv.church.code }}/">{{ inv.church.name }}</a></td><td>{{ inv.issue_date|date:"j M Y" }}</td><td>{{ inv.due_date|date:"j M Y" }}</td><td class="num">{{ inv.currency }} {{ inv.total }}</td><td class="num">{{ inv.balance }}</td><td>{{ inv.status_label }}</td></tr>{% empty %}<tr><td colspan="7" class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
+<tbody>{% for inv in rows %}<tr><td data-l="Invoice"><a href="/console/billing/invoices/{{ inv.pk }}/"><b>{{ inv.number|default:"Draft" }}</b></a></td><td data-l="Church"><a href="/console/churches/{{ inv.church.code }}/#billing">{{ inv.church.name }}</a></td><td data-l="Issued" class="u-nowrap">{{ inv.issue_date|date:"j M Y"|default:"—" }}</td><td data-l="Due" class="u-nowrap">{{ inv.due_date|date:"j M Y"|default:"—" }}</td><td data-l="Total" class="num">{{ inv.currency }} {{ inv.total|money_plain }}</td><td data-l="Balance" class="num">{{ inv.balance|money_plain }}</td><td data-l="Status"><span class="pill pill-{% if inv.is_overdue %}red{% else %}{{ inv.status|tone }}{% endif %}">{{ inv.status_label }}</span></td></tr>{% endfor %}</tbody></table>
+{% else %}<div class="empty">No invoices here.{% if status != "all" %} <a href="?status=all">Show them all</a>{% endif %}</div>{% endif %}</div>
 {% endblock %}

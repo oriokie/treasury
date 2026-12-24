@@ -36,7 +36,8 @@ def outstanding(today=None):
     rows = []
     for inv in (Invoice.objects.using("control").select_related("church")
                 .filter(status__in=(Invoice.SENT, Invoice.PART_PAID)).order_by("due_date")):
-        rows.append({"invoice": inv.number, "church": inv.church.name,
+        rows.append({"id": inv.pk, "invoice": inv.number, "church": inv.church.name,
+                     "code": inv.church.code,
                      "issued": inv.issue_date, "due": inv.due_date, "total": inv.total,
                      "balance": inv.balance, "overdue": inv.is_overdue(today),
                      "days_overdue": max(0, (today - inv.due_date).days) if inv.due_date else 0})
@@ -58,7 +59,8 @@ def ending(within=(30, 60, 90), today=None):
         left = (info.end - today).days
         bucket = next((w for w in within if left <= w), None)
         if bucket is not None:
-            rows.append({"church": lic.church.name, "plan": info.plan_name,
+            rows.append({"church": lic.church.name, "code": lic.church.code,
+                         "plan": info.plan_name,
                          "ends": info.end, "days_left": left, "within": bucket})
     return sorted(rows, key=lambda r: r["ends"])
 
@@ -71,7 +73,8 @@ def lapsed(today=None):
         state = info.state(today)
         if state in (licensing.GRACE, licensing.READONLY, licensing.SUSPENDED,
                      licensing.ARCHIVED):
-            rows.append({"church": lic.church.name, "state": licensing.STATE_LABELS[state],
+            rows.append({"church": lic.church.name, "code": lic.church.code,
+                         "state_key": state, "state": licensing.STATE_LABELS[state],
                          "ended": info.end, "days_since": (today - info.end).days})
     return sorted(rows, key=lambda r: r["ended"])
 

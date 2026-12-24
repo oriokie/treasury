@@ -1,7 +1,11 @@
 {% load static %}<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Treasury{% endblock %}</title><link rel="stylesheet" href="{% static 'css/app.css' %}">
-<style>.public{max-width:40rem;margin:2rem auto;padding:0 1rem}.field{margin:.6rem 0}.field label{display:block;font-weight:600}.field input,.field select{width:100%}.hp{position:absolute;left:-9999px}</style></head>
-<body><main class="public" id="main"><h1 style="margin-bottom:.2rem">Treasury</h1><p class="muted" style="margin-top:0">Church treasury, for Seventh-day Adventist churches</p>
+<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Treasury{% endblock %}</title>
+<link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/app.css' %}"><link rel="stylesheet" href="{% static 'css/console.css' %}"></head>
+<body class="console public-page"><main class="public" id="main">
+<div class="public-brand"><div class="mark" aria-hidden="true">T</div><div><b>Treasury</b><span>Church treasury, for Seventh-day Adventist churches</span></div></div>
 {% block content %}{% endblock %}
-<p class="u-xs muted u-mt"><a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/dpa/">Data processing</a></p></main></body></html>
+<p class="u-small muted u-mt"><a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/dpa/">Data processing</a></p></main></body></html>

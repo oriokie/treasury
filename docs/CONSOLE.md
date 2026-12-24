@@ -122,9 +122,29 @@ Settings, "Terms". They are shown at `/terms/`, `/privacy/` and `/dpa/`.
 **They are empty until you add them.** Have a lawyer write them, together
 with your registration as a data processor with the ODPC.
 
+## Finding your way
+
+- **Overview** starts with what needs you: failed updates, stopped scheduled
+  jobs, set-ups that failed, signups to approve, payments to match, overdue
+  invoices, licences past their end date and draft invoices. Each line opens
+  the page where you deal with it. Below are the churches by licence state,
+  the money received each month and the latest activity (sign-ins are only in
+  the Audit log).
+- The menu shows a number beside **Signups**, **Billing** and **Releases** when
+  something waits there.
+- **Find a church**, at the top of every page, searches names, codes and
+  addresses.
+- **Churches** can be filtered by licence state. **Show archived too** adds
+  the archived ones.
+
+The styles are in `static/css/console.css` and the small script in
+`static/js/console.js`, so `collectstatic` must run after an update
+(`deploy/release.sh` does it).
+
 ## A church's page
 
-The page has:
+The page has a tab for each part. A link can open one, for example
+`/console/churches/kws/#billing`:
 - **Usage**: office users against the limit, members, gifts this month, storage, last sign-in, and updates waiting. These are measured daily, or with **Refresh**.
 - **Licence**: change the plan, add or remove modules (a removal can wait for the renewal; an addition can be invoiced for the rest of the term), limits and price, extend, renew without an invoice, start a trial, and (owners) every module with no end date. Every change needs a reason and goes into the licence history.
 - **Billing**:

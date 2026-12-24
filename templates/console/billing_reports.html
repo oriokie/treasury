@@ -1,14 +1,18 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui treasury_extras %}
 {% block title %}Billing reports{% endblock %}
 {% block content %}
-<h1>Billing reports <a class="btn btn-sm" href="?format=xlsx">Download to Excel</a></h1>
-{% include "console/_billing_tabs.html" %}
-<div class="grid2">
-<div class="card"><h2>Income by month</h2><table class="ledger"><tbody>{% for r in income %}<tr><td>{{ r.month }}</td><td class="num">{{ r.received }}</td></tr>{% endfor %}</tbody></table></div>
-<div class="card"><h2>Outstanding and overdue</h2><table class="ledger"><tbody>{% for r in outstanding %}<tr><td>{{ r.invoice }}</td><td>{{ r.church }}</td><td>{{ r.due|date:"j M Y" }}</td><td class="num">{{ r.balance }}</td><td>{% if r.overdue %}<b style="color:#a00">{{ r.days_overdue }} days late</b>{% endif %}</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
-<div class="card"><h2>Licences ending in 30, 60 and 90 days</h2><table class="ledger"><tbody>{% for r in ending %}<tr><td>{{ r.church }}</td><td>{{ r.plan }}</td><td>{{ r.ends|date:"j M Y" }}</td><td>within {{ r.within }}</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
-<div class="card"><h2>In grace, read-only or suspended</h2><table class="ledger"><tbody>{% for r in lapsed %}<tr><td>{{ r.church }}</td><td>{{ r.state }}</td><td>ended {{ r.ended|date:"j M Y" }}</td><td class="num">{{ r.days_since }} days</td></tr>{% empty %}<tr><td class="muted">None.</td></tr>{% endfor %}</tbody></table></div>
-<div class="card"><h2>Churches per plan</h2><table class="ledger"><tbody>{% for r in plans %}<tr><td>{{ r.plan }}</td><td class="num">{{ r.churches }}</td></tr>{% endfor %}</tbody></table></div>
-<div class="card"><h2>Churches per module</h2><table class="ledger"><tbody>{% for r in modules %}<tr><td>{{ r.module }}</td><td class="num">{{ r.churches }}</td></tr>{% endfor %}</tbody></table></div>
+<header class="page-head"><div><h1>Billing reports</h1><p class="sub">Every table here is also in the Excel file, one sheet each.</p></div><div class="head-actions"><a class="btn btn-ghost" href="?format=xlsx">Download to Excel</a></div></header>
+{% include "console/_billing_tabs.html" with tab="reports" %}
+<div class="cols">
+<div class="stack-y">
+<section class="card"><div class="card-head"><h2>Received each month</h2></div><table class="ledger plain"><tbody>{% for r in income %}<tr><td>{{ r.month }}</td><td class="num">{{ r.received|money_plain }}</td></tr>{% endfor %}</tbody></table></section>
+<section class="card"><div class="card-head"><h2>Churches per plan</h2></div><table class="ledger plain"><tbody>{% for r in plans %}<tr><td>{{ r.plan }}</td><td class="num">{{ r.churches }}</td></tr>{% endfor %}</tbody></table></section>
+<section class="card"><div class="card-head"><h2>Churches per module</h2></div><table class="ledger plain"><tbody>{% for r in modules %}<tr><td>{{ r.module }}</td><td class="num">{{ r.churches }}</td></tr>{% endfor %}</tbody></table></section>
+</div>
+<div class="stack-y">
+<section class="card"><div class="card-head"><h2>Outstanding and overdue</h2></div><ul class="rows">{% for r in outstanding %}<li><span class="grow"><a href="/console/billing/invoices/{{ r.id }}/">{{ r.invoice }}</a>, {{ r.church }}<span class="sub-line">Due {{ r.due|date:"j M Y"|default:"—" }}{% if r.overdue %}, <span class="bad">{{ r.days_overdue }} day{{ r.days_overdue|pluralize }} late</span>{% endif %}</span></span><span class="end">{{ r.balance|money_plain }}</span></li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+<section class="card" id="lapsed"><div class="card-head"><h2>Past the end date</h2></div><ul class="rows">{% for r in lapsed %}<li><a class="grow" href="/console/churches/{{ r.code }}/#licence">{{ r.church }}<span class="sub-line">Ended {{ r.ended|date:"j M Y" }}, {{ r.days_since }} day{{ r.days_since|pluralize }} ago</span></a><span class="pill pill-{{ r.state_key|tone }}">{{ r.state }}</span></li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+<section class="card" id="ending"><div class="card-head"><h2>Licences ending in 30, 60 and 90 days</h2></div><ul class="rows">{% for r in ending %}<li><a class="grow" href="/console/churches/{{ r.code }}/#licence">{{ r.church }}<span class="sub-line">{{ r.plan }}</span></a><span class="end">{{ r.ends|date:"j M Y" }}<span class="sub-line">within {{ r.within }} days</span></span></li>{% empty %}<li class="muted">None.</li>{% endfor %}</ul></section>
+</div>
 </div>
 {% endblock %}

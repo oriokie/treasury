@@ -1,20 +1,29 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui humanize %}
 {% block title %}Churches{% endblock %}
 {% block content %}
-<h1>Churches <a class="btn btn-sm" href="/console/churches/new/">New church</a></h1>
-<form method="get" class="u-mt-sm"><input type="search" name="q" value="{{ q }}" placeholder="Code, name or address"> <label><input type="checkbox" name="show" value="all" {% if show == "all" %}checked{% endif %}> Archived too</label> <button class="btn btn-sm">Search</button></form>
-<div class="card u-mt" style="padding:0"><table class="ledger">
-<thead><tr><th scope="col">Church</th><th scope="col">Address</th><th scope="col">Plan</th><th scope="col">Licence</th><th scope="col">Ends</th><th scope="col" class="num">Users</th><th scope="col" class="num">Members</th><th scope="col">Last activity</th></tr></thead>
+<header class="page-head"><div><h1>Churches</h1><p class="sub">Every church you run, with its licence and how much it is used. Usage is measured once a day.</p></div></header>
+<nav class="chips" aria-label="Filter by licence">
+  <a class="chip{% if not state %} on{% endif %}" href="?q={{ q|urlencode }}&show={{ show|urlencode }}"{% if not state %} aria-current="true"{% endif %}>All <b>{{ total }}</b></a>
+  {% for c in chips %}<a class="chip{% if state == c.key %} on{% endif %}" href="?state={{ c.key }}&q={{ q|urlencode }}&show={{ show|urlencode }}"{% if state == c.key %} aria-current="true"{% endif %}>{{ c.label }} <b>{{ c.n }}</b></a>
+  {% endfor %}
+  {% if show == "all" %}<a class="push" href="?q={{ q|urlencode }}">Hide archived</a>{% else %}<a class="push" href="?show=all&q={{ q|urlencode }}">Show archived too</a>{% endif %}
+</nav>
+{% if q %}<p>{{ rows|length }} found for “{{ q }}”. <a href="/console/churches/">Clear the search</a></p>{% endif %}
+<div class="card flush scroll">
+{% if rows %}<table class="ledger blocks">
+<thead><tr><th scope="col">Church</th><th scope="col">Licence</th><th scope="col">Ends</th><th scope="col">Office users</th><th scope="col" class="num">Members</th><th scope="col">Last sign-in</th></tr></thead>
 <tbody>
 {% for r in rows %}<tr>
-  <td><a href="/console/churches/{{ r.church.code }}/"><b>{{ r.church.name }}</b></a><div class="u-xs">{{ r.church.code }}{% if r.church.is_training %} · training copy{% endif %}{% if r.church.status != "ACTIVE" %} · {{ r.church.get_status_display }}{% endif %}{% if r.church.update_held %} · <span style="color:#a00">update held</span>{% endif %}</div></td>
-  <td class="u-xs">{{ r.host.host|default:"—" }}</td>
-  <td>{{ r.info.plan_name|default:"—" }}</td>
-  <td>{{ r.state_label }}</td>
-  <td>{{ r.info.end|date:"j M Y"|default:"—" }}</td>
-  <td class="num">{{ r.usage.office_users|default:"—" }}</td>
-  <td class="num">{{ r.usage.members|default:"—" }}</td>
-  <td class="u-xs">{{ r.usage.last_activity|date:"j M Y"|default:"—" }}</td>
-</tr>{% empty %}<tr><td colspan="8" class="muted">No churches.</td></tr>{% endfor %}
-</tbody></table></div>
+  <td class="lead"><div class="who-cell"><span class="mono-badge{% if r.church.is_training %} train{% endif %}" aria-hidden="true">{{ r.church.name|initials }}</span><div><a href="/console/churches/{{ r.church.code }}/"><b>{{ r.church.name }}</b></a>
+    <span class="sub-line">{{ r.host.host|default:r.church.code }}</span>
+    {% if r.church.is_training or r.church.status != "ACTIVE" or r.church.update_held %}<span class="tags u-mt-xs">{% if r.church.is_training %}<span class="pill pill-brass">Training copy</span>{% endif %}{% if r.church.status == "SUSPENDED" %}<span class="pill pill-red">Closed for now</span>{% elif r.church.status == "ARCHIVED" %}<span class="pill pill-grey">Archived</span>{% endif %}{% if r.church.update_held %}<span class="pill pill-red">Update failed</span>{% endif %}</span>{% endif %}</div></div></td>
+  <td data-l="Licence"><span class="pill pill-{{ r.state|tone }}">{{ r.state_label }}</span><span class="sub-line">{{ r.info.plan_name|default:"Custom" }}</span></td>
+  <td data-l="Ends" class="u-nowrap">{% if r.info.end %}{{ r.info.end|date:"j M Y" }}<span class="sub-line">{% if r.days > 0 %}in {{ r.days }} day{{ r.days|pluralize }}{% elif r.days == 0 %}today{% else %}{{ r.info.end|timesince_days }} ago{% endif %}</span>{% else %}<span class="muted">No end date</span>{% endif %}</td>
+  <td data-l="Office users">{% if r.usage %}{{ r.usage.office_users }}{% if r.info.staff_user_limit %} of {{ r.info.staff_user_limit }}{% with p=r.usage.office_users|percent_of:r.info.staff_user_limit %}<span class="meter{% if p >= 90 %} full{% endif %}" aria-hidden="true"><i style="width:{{ p }}%"></i></span>{% endwith %}{% endif %}{% else %}<span class="muted">Not measured</span>{% endif %}</td>
+  <td data-l="Members" class="num">{% if r.usage %}{{ r.usage.members|intcomma }}{% else %}—{% endif %}</td>
+  <td data-l="Last sign-in" class="u-nowrap">{{ r.usage.last_activity|date:"j M Y"|default:"—" }}</td>
+</tr>{% endfor %}
+</tbody></table>
+{% else %}<div class="empty">{% if q or state %}No church matches. <a href="/console/churches/">Show them all</a>{% else %}<p>No churches yet.</p><a class="btn" href="/console/churches/new/">Set up the first church</a>{% endif %}</div>{% endif %}
+</div>
 {% endblock %}

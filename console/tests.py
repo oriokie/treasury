@@ -140,6 +140,136 @@ class ConsoleAuthTests(TestCase):
                     "/terms/", "/privacy/", "/dpa/", "/signup/"):
             self.assertEqual(c.get(url).status_code, 200, url)
 
+    # ------------------------------------------------ the overview and the lists
+
+    def _church(self, code, days=None, term="annual", **kw):
+        """A registered church whose licence ends in ``days`` (None: never)."""
+        church = Church(code=code, name=f"{code.title()} SDA Church",
+                        db_name=f"unused-{code}", **kw)
+        church.save(using="control")
+        ChurchDomain(church=church, host=f"{code}.example.test",
+                     is_primary=True).save(using="control")
+        end = timezone.localdate() + dt.timedelta(days=days) if days is not None else None
+        Licence(church=church, term=term if end else "open", modules=["budget"],
+                starts_on=timezone.localdate(), ends_on=end,
+                staff_user_limit=4).save(using="control")
+        licensing.clear()
+        return church
+
+    def test_the_overview_is_calm_when_nothing_waits(self):
+        ps = PlatformSettings.get()
+        ps.last_jobs_run = timezone.now()
+        ps.save(using="control")
+        r = staff_client(self.staff).get("/console/")
+        self.assertContains(r, "Nothing needs you")
+        self.assertContains(r, "No payments in the last 12 months")
+
+    def test_the_overview_lists_what_needs_doing_worst_first(self):
+        from billing.models import Invoice, Payment
+        from console import overview
+        today = timezone.localdate()
+        self._church("alpha", 200)
+        held = self._church("beta", -40, update_held=True)
+        # an archived church's old licence is not something to act on
+        self._church("gone", -300, status=Church.ARCHIVED)
+        Invoice.objects.using("control").create(
+            church=held, number="INV-1", status=Invoice.SENT, total=Decimal("25000"),
+            issue_date=today - dt.timedelta(days=30), due_date=today - dt.timedelta(days=9))
+        Payment.objects.using("control").create(
+            method="bank", amount=Decimal("500"), received_at=timezone.now())
+        ProvisionJob.objects.using("control").create(
+            code="hope", church_name="Hope", host="hope.example.test", licence="open",
+            treasurer_name="M", treasurer_email="m@x.example",
+            status=ProvisionJob.FAILED, error="disk full")
+        Signup.objects.using("control").create(
+            church_name="Grace", code="grace", contact_name="M", email="m@y.example",
+            phone="0700000000", terms_version="1", accepted_at=timezone.now(),
+            status=Signup.PENDING)
+        ctx = overview.context()
+        self.assertEqual([t["title"] for t in ctx["todo"]], [
+            "An update failed for 1 church", "The scheduled jobs have never run here",
+            "Setting up Hope failed", "1 signup to approve", "1 payment to match",
+            "1 invoice overdue", "1 licence past the end date"])
+        self.assertIn("KES 25,000 from Beta SDA Church", ctx["todo"][5]["detail"])
+        self.assertEqual(ctx["churches"], 2)
+        self.assertEqual({s["key"]: s["n"] for s in ctx["states"]},
+                         {"active": 1, "readonly": 1})
+        r = staff_client(self.staff).get("/console/")
+        self.assertContains(r, "Needs your attention")
+        self.assertContains(r, 'title="1 waiting"', count=3)   # the menu's numbers
+
+    def test_the_overview_says_when_the_scheduled_jobs_stopped(self):
+        ps = PlatformSettings.get()
+        ps.last_jobs_run = timezone.now() - dt.timedelta(hours=2)
+        ps.save(using="control")
+        self.assertContains(staff_client(self.staff).get("/console/"),
+                            "The scheduled jobs have stopped")
+
+    def test_the_income_chart_scale(self):
+        from console import overview
+        rows = [{"month": "2026-11", "received": Decimal("0")},
+                {"month": "2026-12", "received": Decimal("135000")}]
+        chart = overview.income_chart(rows)
+        self.assertEqual((chart["top"], chart["half"]), ("200K", "100K"))
+        self.assertEqual([b["height"] for b in chart["bars"]], ["0.0", "67.5"])
+        self.assertFalse(overview.income_chart(rows[:1])["any"])
+
+    def test_churches_are_filtered_by_licence_state(self):
+        a = self._church("alpha", 200)
+        self._church("beta", 10, term="trial")
+        self._church("gone", 200, status=Church.ARCHIVED)
+        copy = Church(code="training-alpha", name="Alpha copy", db_name="unused-t",
+                      is_training=True, parent=a)
+        copy.save(using="control")
+        c = staff_client(self.staff)
+        r = c.get("/console/churches/")
+        self.assertContains(r, "Alpha SDA Church")
+        self.assertContains(r, "Beta SDA Church")
+        self.assertNotContains(r, "Gone SDA Church")
+        self.assertContains(c.get("/console/churches/?show=all"), "Gone SDA Church")
+        r = c.get("/console/churches/?state=trial")
+        self.assertContains(r, "Beta SDA Church")
+        self.assertNotContains(r, "Alpha SDA Church")
+        r = c.get("/console/churches/?state=active")
+        self.assertContains(r, "Alpha SDA Church")
+        self.assertNotContains(r, "Alpha copy")
+        self.assertContains(c.get("/console/churches/?state=training"), "Alpha copy")
+        # a state nobody has, or a made-up one, never breaks the page
+        self.assertContains(c.get("/console/churches/?state=grace"), "No church matches")
+        self.assertContains(c.get("/console/churches/?state=nope"), "Alpha SDA Church")
+
+    def test_a_change_comes_back_to_its_tab(self):
+        self._church("alpha", 200)
+        c = staff_client(self.staff)
+        for action, data, tab in (("contact", {"email": "a@b.example"}, "billing"),
+                                  ("plan", {}, "licence"),
+                                  ("domain_add", {"host": "bad"}, "setup")):
+            r = c.post(f"/console/churches/alpha/do/{action}/", data)
+            self.assertRedirects(r, f"/console/churches/alpha/#{tab}",
+                                 fetch_redirect_response=False)
+
+    def test_every_action_has_a_tab_that_exists(self):
+        from console import church_actions
+        from console.views import ACTION_TAB
+        self._church("alpha", 200)
+        page = staff_client(self.staff).get("/console/churches/alpha/").content.decode()
+        self.assertLessEqual(set(ACTION_TAB), set(church_actions.HANDLERS))
+        for tab in set(ACTION_TAB.values()) | {"setup"}:
+            self.assertIn(f'<section class="tab-panel stack-y" id="{tab}">', page)
+
+    def test_only_owners_see_staff_in_the_menu(self):
+        helper = make_staff("helper", owner=False)
+        self.assertNotContains(staff_client(helper).get("/console/"), "/console/staff/")
+        self.assertContains(staff_client(self.staff).get("/console/"), "/console/staff/")
+
+    def test_badges_and_audit_words(self):
+        from console.templatetags import console_ui as ui
+        self.assertEqual(ui.initials("Hope Hill SDA Church"), "HH")
+        self.assertEqual(ui.initials("Bethel SDA Church"), "BE")
+        self.assertEqual(ui.initials(""), "?")
+        self.assertEqual(ui.action_label("staff.login"), "Signed in")
+        self.assertEqual(ui.action_label("new.thing_done"), "New: thing done")
+
     def test_plans_and_prices_are_edited_on_screen(self):
         c = staff_client(self.staff)
         # the Member portal needs Benevolent: a plan with only the portal is refused

@@ -1,10 +1,12 @@
-{% extends "console/base.html" %}
+{% extends "console/base.html" %}{% load console_ui %}
 {% block title %}Reminders{% endblock %}
 {% block content %}
-<h1>Reminders</h1>
-{% include "console/_billing_tabs.html" %}
-{% if paused %}<div class="card"><h2>Paused</h2><table class="ledger"><tbody>{% for b in paused %}<tr><td><a href="/console/churches/{{ b.church.code }}/#billing">{{ b.church.name }}</a></td><td>until {{ b.reminders_paused_until|date:"j M Y" }}</td><td>{{ b.pause_reason }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
-<div class="card u-mt" style="padding:0"><table class="ledger"><thead><tr><th scope="col">Sent</th><th scope="col">Church</th><th scope="col">Day</th><th scope="col">How</th><th scope="col">To</th><th scope="col">Status</th></tr></thead><tbody>
-{% for r in rows %}<tr><td class="u-xs">{{ r.sent_at|date:"j M Y H:i" }}</td><td>{{ r.church.name }}</td><td>{{ r.day }}</td><td>{{ r.channel }}</td><td class="u-xs">{{ r.recipient }}</td><td>{{ r.status }}</td></tr>{% empty %}<tr><td colspan="6" class="muted">None sent yet.</td></tr>{% endfor %}
-</tbody></table></div>
+<header class="page-head"><div><h1>Reminders</h1><p class="sub">Renewal reminders sent to churches. Choose the days under <a href="/console/billing/settings/">Settings and prices</a>.</p></div></header>
+{% include "console/_billing_tabs.html" with tab="reminders" %}
+<div class="stack-y">
+{% if paused %}<section class="card"><div class="card-head"><h2>Paused</h2></div><ul class="rows">{% for b in paused %}<li><a class="grow" href="/console/churches/{{ b.church.code }}/#billing">{{ b.church.name }}<span class="sub-line">{{ b.pause_reason }}</span></a><span class="end">until {{ b.reminders_paused_until|date:"j M Y" }}</span></li>{% endfor %}</ul></section>{% endif %}
+<div class="card flush scroll">{% if rows %}<table class="ledger blocks"><thead><tr><th scope="col">Church</th><th scope="col">Sent</th><th scope="col">Day</th><th scope="col">How</th><th scope="col">To</th><th scope="col">Status</th></tr></thead><tbody>
+{% for r in rows %}<tr><td class="lead"><a href="/console/churches/{{ r.church.code }}/#billing">{{ r.church.name }}</a></td><td data-l="Sent" class="u-nowrap">{{ r.sent_at|date:"j M Y H:i" }}</td><td data-l="Day">{{ r.day }}</td><td data-l="How">{{ r.channel }}</td><td data-l="To">{{ r.recipient }}</td><td data-l="Status">{{ r.status }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<div class="empty">None sent yet.</div>{% endif %}</div>
+</div>
 {% endblock %}
