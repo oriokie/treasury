@@ -246,7 +246,13 @@ def _read_xls(path):
     sheet = book.sheet_by_index(0)
     rows = []
     for i in range(sheet.nrows):
-        rows.append(sheet.row_values(i))
+        # row_values() loses the date type and returns a serial number.
+        # Decode only date cells, using the workbook's 1900 or 1904 epoch.
+        rows.append([
+            xlrd.xldate_as_datetime(cell.value, book.datemode)
+            if cell.ctype == xlrd.XL_CELL_DATE else cell.value
+            for cell in sheet.row(i)
+        ])
     return rows
 
 
@@ -292,7 +298,7 @@ def read_rows(path_or_bytes, filename):
             i = mapping.get(field)
             return row[i] if i is not None and i < len(row) else None
 
-        narration = cell("narration") or ""
+        narration = str(cell("narration") or "")
         credit = _to_decimal(cell("credit"))
         debit = _to_decimal(cell("debit"))
         amount = _to_decimal(cell("amount"))

@@ -4,6 +4,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 from pathlib import Path
 from unittest import mock
@@ -417,13 +418,19 @@ class ServerScriptTests(SimpleTestCase):
         self.fake("id", "echo 0")
         self.fake("getent", f"echo acct:x:1:1::{self.home}:/bin/bash")
         self.fake("runuser", 'shift 3; exec "$@"')
+        if sys.platform == "darwin":
+            # macOS lacks these Linux utilities. The test runs one helper
+            # at a time with its own subprocess timeout and private queue.
+            self.fake("flock")
+            self.fake("timeout", 'shift; exec "$@"')
         for name in ("systemctl", "curl"):
             self.fake(name)
         self.fake("httpd")
         # cPanel's own scripts are called by full path: point them at a stand-in
         text = self.SCRIPT.read_text().replace("/usr/local/cpanel/", f"{self.dir}/cpanel/")
         self.script = self.dir / "add_church_site.sh"
-        self.script.write_text(text)
+        # Let the fake background AutoSSL logger finish before temp cleanup.
+        self.script.write_text(text + "\nwait\n")
         for name in ("scripts/ensure_vhost_includes", "scripts/rebuildhttpdconf",
                      "scripts/restartsrv_httpd", "scripts/ea-nginx",
                      "bin/autossl_check", "bin/uapi"):
@@ -548,6 +555,12 @@ class AppServiceTests(SimpleTestCase):
                 ("other", "", "/usr/bin/other")])
         (self.dir / "units").write_text(units)
         self.bin.mkdir()
+        if sys.platform == "darwin":
+            # macOS realpath lacks the GNU -m and -e options. All fixtures
+            # here are existing directories, including one symlink.
+            realpath = self.bin / "realpath"
+            realpath.write_text('#!/bin/bash\ncd -P -- "$2" && pwd -P\n')
+            realpath.chmod(0o755)
         for name, body in {
                 "systemctl": f'if [[ $1 == show ]]; then cat {self.dir}/units; '
                              f'else echo "systemctl $*" >> {self.log}; fi',

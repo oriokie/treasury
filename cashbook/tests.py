@@ -570,13 +570,11 @@ class ManualJournalTests(TestCase):
         from django.urls import reverse
         from ledger.models import Account, JournalEntry
         from ledger.services import posting
-        posting.seed_accounts() if hasattr(posting, "seed_accounts") else None
+        posting.ensure_chart()
         u = User.objects.create_user("mj", password="x")
         u.groups.add(Group.objects.get_or_create(name=TREASURER)[0])
         self.client.login(username="mj", password="x")
-        accts = list(Account.objects.all()[:2])
-        if len(accts) < 2:
-            self.skipTest("chart not seeded")
+        accts = [Account.objects.get(system_key=key) for key in ("CASH", "ACCUM_FUNDS")]
         self.client.post(reverse("manual_journal"), {
             "date": "2026-05-10", "memo": "Adjustment",
             "account": [str(accts[0].id), str(accts[1].id)], "dept": ["", ""],

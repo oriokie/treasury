@@ -1,6 +1,6 @@
 name: CI
 
-# The suite is ~4,000 tests and takes over ten minutes end to end, so it is
+# The suite has over 6,000 tests and takes over ten minutes end to end, so it is
 # split across parallel shards. The `apps:` lines below are what
 # core.test_ci_coverage reads back: it fails the build if an app with tests is
 # in no shard, is named twice, or does not exist — so this list cannot rot
@@ -147,10 +147,50 @@ jobs:
           giving.test_split_concurrency.ConcurrentSplitTests
           --verbosity 2 --noinput
 
+  postgres:
+    # The test runner applies all migrations to an empty database. This
+    # catches backend-specific DDL failures such as duplicate pattern indexes.
+    name: PostgreSQL schema and ledger smoke test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-db-password
+          POSTGRES_DB: treasury_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d treasury_ci"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      POSTGRES_DB: treasury_ci
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ci-db-password
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt "psycopg[binary]==3.3.11"
+      - run: python manage.py check --database default
+      - name: Ledger posting and financial reconciliation
+        run: >-
+          python manage.py test ledger.tests.DoubleEntryTests
+          ledger.tests.LedgerReconciliationTests ledger.test_workflows.ManualJournalTests
+          giving.test_split_workflow_audit.ManualSplitIntegrityTests
+          giving.test_split_concurrency.ConcurrentSplitTests
+          --verbosity 2 --noinput
+
   passed:
     name: CI Passed
     if: ${{ always() }}
-    needs: [check, js, test, mariadb]
+    needs: [check, js, test, mariadb, postgres]
     runs-on: ubuntu-latest
     steps:
       - name: Require each job to succeed

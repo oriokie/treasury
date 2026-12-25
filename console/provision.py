@@ -297,14 +297,17 @@ def run(job, by="system"):
         if ChurchDomain.objects.using("control").filter(host=job.host).exists():
             raise ProvisionError(f"The address {job.host} is already in use.")
         db = create_database(ps, job, log)
-        church = Church(code=job.code, name=job.church_name, db_name=db["name"],
-                        db_user=db["user"], db_password=db["password"],
-                        db_host=db["host"] or "", status=Church.SUSPENDED,
-                        platform_email=True)
-        church.full_clean()
+        pending = Church(code=job.code, name=job.church_name, db_name=db["name"],
+                         db_user=db["user"], db_password=db["password"],
+                         db_host=db["host"] or "", status=Church.SUSPENDED,
+                         platform_email=True)
+        pending.full_clean()
         with transaction.atomic(using="control"):
-            church.save(using="control")
-            ChurchDomain(church=church, host=job.host, is_primary=True).save(using="control")
+            pending.save(using="control")
+            ChurchDomain(church=pending, host=job.host, is_primary=True).save(using="control")
+        # A rolled-back insert can leave a primary key on the Python object.
+        # Only a registered church can be suspended or linked to an audit entry.
+        church = pending
         job.church = church
         job.save(using="control", update_fields=["church"])
         log(f"Registered {church.code} at {job.host} (closed until it is ready).")
@@ -364,7 +367,8 @@ def run(job, by="system"):
         if job.signup_id:
             job.signup.status = job.signup.FAILED
             job.signup.save(using="control", update_fields=["status"])
-        audit(by, "church.provision_failed", church, str(exc)[:500])
+        detail = str(exc) if church else f"Provisioning {job.code} failed. {exc}"
+        audit(by, "church.provision_failed", church, detail[:500])
     job.finished_at = timezone.now()
     job.save(using="control")
     if job.status == ProvisionJob.DONE:

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 
@@ -86,31 +88,37 @@ class ImporterTests(TestCase):
 
 
 class RealStatementParserTests(TestCase):
-    """Parse the actual bank .xls layout (header on row 6, Channel REF, commas)."""
-    PATH = "/mnt/user-data/uploads/null01Jun2026_120102.xls"
+    """Synthetic BIFF8 file with a row-six header, 300 gifts and a debit.
 
-    def setUp(self):
-        import os
-        if not os.path.exists(self.PATH):
-            self.skipTest("sample statement not present")
+    Dates alternate between text and native Excel cells in the 1904 calendar.
+    The last row has a numeric narration. No private bank export is needed.
+    """
+    PATH = Path(__file__).with_name("testdata") / "synthetic.xls"
 
     def test_parses_headers_amounts_and_mpesa_ref(self):
+        import datetime as dt
+        from decimal import Decimal
         from statements.services.parser import read_rows
-        rows = read_rows(self.PATH, "null01Jun2026_120102.xls")
-        self.assertGreater(len(rows), 300)
+
+        rows = read_rows(str(self.PATH), self.PATH.name)
+        self.assertEqual(len(rows), 301)
         credits = [r for r in rows if r["credit"]]
-        self.assertTrue(all(r["mpesa_ref"] for r in credits))
+        self.assertEqual(len(credits), 300)
+        self.assertEqual(len({r["mpesa_ref"] for r in credits}), 300)
+        self.assertEqual(sum(r["credit"] for r in credits), Decimal("370368.00"))
         first = credits[0]
-        self.assertEqual(first["core_ref"], "CB0019388260530")
-        self.assertEqual(first["mpesa_ref"], "UEUF56BB14")
-        self.assertEqual(first["phone"], "254796472241")
+        self.assertEqual(first["date"], dt.date(2026, 6, 1))
+        self.assertEqual(first["occurred_at"], dt.datetime(2026, 6, 1, 12, 30))
+        self.assertEqual(first["core_ref"], "TESTCORE00000")
+        self.assertEqual(first["mpesa_ref"], "XX00000000")
+        self.assertEqual(first["phone"], "254700000000")
+        self.assertEqual(rows[-1]["debit"], Decimal("100.50"))
 
     def test_reads_from_bytes(self):
         from statements.services.parser import read_rows
-        with open(self.PATH, "rb") as fh:
-            data = fh.read()
-        rows = read_rows(data, "x.xls")
-        self.assertGreater(len(rows), 300)
+        rows = read_rows(self.PATH.read_bytes(), self.PATH.name)
+        self.assertEqual(len(rows), 301)
+        self.assertEqual(rows, read_rows(str(self.PATH), self.PATH.name))
 
 
 class ReconciliationModelTests(TestCase):

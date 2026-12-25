@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from django.db.models import Sum, Count, Avg, Max
 from django.db.models.functions import ExtractMonth, TruncMonth
+from django.utils import timezone
 
 from giving.models import Transaction
 from cashbook.models import Expense
@@ -267,9 +268,12 @@ def insights(start=None, end=None):
         mid = len(amounts) // 2
         median = (amounts[mid] if len(amounts) % 2
                   else (amounts[mid - 1] + amounts[mid]) / 2)
+    # A later registration linked to a backdated gift was not a new member
+    # during the selected month. Use local time for both boundaries.
+    joined_from = timezone.make_aware(dt.datetime.combine(m_start, dt.time.min))
+    joined_through = timezone.make_aware(dt.datetime.combine(today, dt.time.max))
     new_givers = (_cr(date__gte=m_start, date__lte=today)
-                  .exclude(member__isnull=True)
-                  .exclude(member__created_at__lt=m_start)
+                  .filter(member__created_at__range=(joined_from, joined_through))
                   .values("member").distinct().count())
 
     tiles = [

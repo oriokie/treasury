@@ -1,4 +1,4 @@
-"""Row-lock integration check for the MariaDB CI job."""
+"""Row-lock integration check for MariaDB and PostgreSQL."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal

@@ -36,11 +36,13 @@ class Migration(migrations.Migration):
                           "identity so gifts can be directed to another member's pledge.",
                 max_length=16, null=True),
         ),
+        # The final unique field creates its own PostgreSQL pattern index.
+        # Indexing this temporary field too queues the same index twice.
         migrations.AddField(
             model_name="pledge",
             name="match_code",
             field=models.CharField(
-                blank=True, db_index=True,
+                blank=True,
                 help_text="Code for bank/M-Pesa references. Matched before payer "
                           "identity so gifts can be directed to another member's pledge.",
                 max_length=16, null=True),

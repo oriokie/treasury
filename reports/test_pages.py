@@ -7,6 +7,7 @@ from decimal import Decimal
 from django.contrib.auth.models import User, Group
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from core.roles import TREASURER, ASSISTANT, AUDITOR
 from departments.models import Department
@@ -222,7 +223,7 @@ class RemittanceCalendarAutoTests(TestCase):
         c.post("/reports/trust/remittance/calendar/generate/", {"year": "2031"})
         RemittanceBatch.objects.create(status="REMITTED",
             period_start=dt.date(2031, 2, 1), period_end=dt.date(2031, 2, 28),
-            remitted_at=dt.datetime(2031, 3, 1), created_by=self.u)
+            remitted_at=timezone.make_aware(dt.datetime(2031, 3, 1)), created_by=self.u)
         c.get("/reports/trust/remittance/calendar/?year=2031")
         self.assertTrue(RemittanceDeadline.objects.get(year=2031, period_month=2).remitted)
         self.assertFalse(RemittanceDeadline.objects.get(year=2031, period_month=1).remitted)
