@@ -3,6 +3,8 @@
 dashboard and the executive overview by default; "reports" access is a
 separately assignable right (view_reports) a treasurer can grant to a
 specific elder via a profile — not switched on for every elder automatically."""
+import re
+
 from django.test import TestCase, Client
 from django.contrib.auth.models import User, Group
 from accounts.models import Profile
@@ -188,7 +190,12 @@ class ElderNavLabelTests(TestCase):
         elder.groups.add(Group.objects.get_or_create(name=roles.ELDER)[0])
         c = Client(); c.force_login(elder)
         b = c.get("/elder/").content.decode()
-        self.assertIn('ic">▦</span> Home</a>', b)
+        # The breadcrumb also links home. Check the primary navigation itself,
+        # ignoring only icons explicitly hidden from assistive technology.
+        nav = b.split('id="mainnav"', 1)[1].split("</nav>", 1)[0]
+        nav = re.sub(r'<svg\b[^>]*aria-hidden="true"[^>]*>.*?</svg>', "", nav, flags=re.S)
+        self.assertRegex(nav, r'<a href="/elder/" class="active">\s*Home\s*</a>')
+        self.assertNotIn("Elder dashboard", nav)
         self.assertNotIn("Elder dashboard</a>", b)
 
     def test_elder_home_link_points_to_the_elder_dashboard_url(self):
