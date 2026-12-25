@@ -94,6 +94,16 @@ class LoanForm(StyledFormMixin, forms.ModelForm):
             raise forms.ValidationError(
                 "This loan is completed / converted / written off and can no "
                 "longer be edited.")
+        if self.instance.pk and self.instance.transactions.exists():
+            # The loan's fund is repeated on every source transaction and
+            # expense. Merely editing the loan header would redirect debt on
+            # the reports without moving the corresponding ledger entries.
+            if "fund" in self.changed_data:
+                self.add_error("fund", "The fund cannot be changed once loan transactions "
+                               "exist. Correct the recorded documents first.")
+            if (cleaned.get("status") == Loan.Status.DRAFT
+                    and self.instance.status != Loan.Status.DRAFT):
+                self.add_error("status", "A loan with transactions cannot be returned to draft.")
         ld, md = cleaned.get("loan_date"), cleaned.get("maturity_date")
         if ld and md and md < ld:
             raise forms.ValidationError("Maturity date cannot be before the loan date.")

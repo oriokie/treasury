@@ -17,6 +17,7 @@ documents are saved — no loan-specific posting path exists):
                      zero cash movement
 """
 import datetime as _dt
+from contextlib import nullcontext
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -157,6 +158,7 @@ def record_receipt(loan, *, date, amount, user=None, note="",
     cash-location control total differs.
     """
     from giving.models import Transaction
+    loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
     _require_editable(loan)
     if enforce_period_lock:
         _require_open_period(date)
@@ -165,11 +167,20 @@ def record_receipt(loan, *, date, amount, user=None, note="",
         raise ValidationError("A loan receipt must be a positive amount.")
 
     if existing_transaction is not None:
-        txn = existing_transaction
-        if hasattr(txn, "loan_receipt"):
+        txn = Transaction.objects.select_for_update().get(pk=existing_transaction.pk)
+        if LoanTransaction.objects.select_for_update().filter(receipt_transaction=txn).exists():
             raise ValidationError("That bank credit is already recorded as a loan receipt.")
-        if txn.direction != Transaction.Direction.CREDIT:
+        if txn.direction != Transaction.Direction.CREDIT or txn.channel != Transaction.Channel.BANK:
             raise ValidationError("Only a bank CREDIT can be a loan receipt.")
+        if (not txn.confirmed or txn.is_reversed or txn.is_reversal or txn.is_banking
+                or txn.processed_via_envelope or txn.manual_receipt
+                or txn.allocation_status != Transaction.Status.REVIEW):
+            raise ValidationError("Only a confirmed, unreceipted bank credit awaiting review "
+                                  "can be recorded as a loan receipt.")
+        if txn.date != date or txn.amount != amount:
+            raise ValidationError("The bank credit changed. Reload it before recording the loan.")
+        if txn.split_of_id or txn.split_children.exists():
+            raise ValidationError("Resolve the split bank credit before recording it as a loan receipt.")
         txn.department = loan.fund
         txn.excluded_from_income = True
         txn.allocation_status = Transaction.Status.MANUAL
@@ -223,7 +234,6 @@ def _repost(txn):
         posting.post_transaction(txn)
 
 
-@db_tx.atomic
 def record_repayment(loan, *, date, amount, user, method=None, voucher_no="",
                      note="", auto_approve=True, bank_transaction=None,
                      paid_from_petty_cash=False):
@@ -231,60 +241,70 @@ def record_repayment(loan, *, date, amount, user, method=None, voucher_no="",
     financed fund — reduces the fund's available cash and posts DR Loans
     payable / CR Cash; excluded from the I&E statement, exactly like a trust
     remittance (a liability settlement is not expenditure)."""
-    from cashbook.models import Expense
-    _require_editable(loan)
-    _require_open_period(date)
-    amount = Decimal(amount)
-    if amount <= 0:
-        raise ValidationError("A repayment must be a positive amount.")
-    if amount > loan.outstanding_principal:
-        raise ValidationError(
-            f"Repayment of {amount} exceeds the outstanding principal "
-            f"({loan.outstanding_principal}) on {loan.number}.")
-    exp = Expense.objects.create(
-        date=date, department=loan.fund,
-        description=f"Loan repayment {loan.number} — {loan.lender.name}"[:200],
-        amount=amount, category=Expense.Category.LOAN_REPAYMENT,
-        funding_source=Expense.FundingSource.LOAN,
-        claimant=loan.lender.name[:120],
-        method=method or Expense.Method.BANK, voucher_no=voucher_no,
-        paid_from_petty_cash=paid_from_petty_cash,
-        status=(Expense.Status.PAID if auto_approve else Expense.Status.PENDING),
-        recorded_by=user, approved_by=(user if auto_approve else None),
-        paid_date=(date if auto_approve else None),
-        bank_transaction=bank_transaction)
-    lt = LoanTransaction.objects.create(
-        loan=loan, kind=LoanTransaction.Kind.PRINCIPAL, date=date, amount=amount,
-        expense=exp, note=note, created_by=user)
-    loan.refresh_status()
-    return lt
+    return _record_outgoing(loan, LoanTransaction.Kind.PRINCIPAL, date=date, amount=amount,
+                            user=user, method=method, voucher_no=voucher_no, note=note,
+                            auto_approve=auto_approve, bank_transaction=bank_transaction,
+                            paid_from_petty_cash=paid_from_petty_cash)
+
+
+def record_interest(loan, *, date, amount, user, method=None, voucher_no="",
+                    note="", auto_approve=True, bank_transaction=None,
+                    paid_from_petty_cash=False):
+    """Interest out — a genuine expense (in I&E), charged to the financed fund."""
+    return _record_outgoing(loan, LoanTransaction.Kind.INTEREST, date=date, amount=amount,
+                            user=user, method=method, voucher_no=voucher_no, note=note,
+                            auto_approve=auto_approve, bank_transaction=bank_transaction,
+                            paid_from_petty_cash=paid_from_petty_cash)
 
 
 @db_tx.atomic
-def record_interest(loan, *, date, amount, user, method=None, voucher_no="",
-                    note="", auto_approve=True, bank_transaction=None):
-    """Interest out — a genuine expense (in I&E), charged to the financed fund."""
+def _record_outgoing(loan, kind, *, date, amount, user, method, voucher_no,
+                     note, auto_approve, bank_transaction, paid_from_petty_cash):
     from cashbook.models import Expense
-    _require_editable(loan)
-    _require_open_period(date)
-    amount = Decimal(amount)
-    if amount <= 0:
-        raise ValidationError("An interest payment must be a positive amount.")
-    exp = Expense.objects.create(
-        date=date, department=loan.fund,
-        description=f"Loan interest {loan.number} — {loan.lender.name}"[:200],
-        amount=amount, category=Expense.Category.LOAN_INTEREST,
-        funding_source=Expense.FundingSource.LOAN,
-        claimant=loan.lender.name[:120],
-        method=method or Expense.Method.BANK, voucher_no=voucher_no,
-        status=(Expense.Status.PAID if auto_approve else Expense.Status.PENDING),
-        recorded_by=user, approved_by=(user if auto_approve else None),
-        paid_date=(date if auto_approve else None),
-        bank_transaction=bank_transaction)
-    lt = LoanTransaction.objects.create(
-        loan=loan, kind=LoanTransaction.Kind.INTEREST, date=date, amount=amount,
-        expense=exp, note=note, created_by=user)
-    return lt
+    from cashbook.services import petty_guard
+    from cashbook.services.locks import petty_float_lock
+
+    # Like the ordinary expense workflow, take the float lock before reading
+    # any balance (including the loan) and keep it through the disbursement.
+    with petty_float_lock() if paid_from_petty_cash else nullcontext():
+        loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
+        _require_editable(loan)
+        _require_open_period(date)
+        amount = Decimal(amount)
+        principal = kind == LoanTransaction.Kind.PRINCIPAL
+        if amount <= 0:
+            raise ValidationError("A repayment must be a positive amount." if principal
+                                  else "An interest payment must be a positive amount.")
+        if principal and amount > loan.outstanding_principal:
+            raise ValidationError(
+                f"Repayment of {amount} exceeds the outstanding principal "
+                f"({loan.outstanding_principal}) on {loan.number}.")
+        if paid_from_petty_cash:
+            if bank_transaction is not None:
+                raise ValidationError("A petty-cash payment cannot be linked to a bank debit.")
+            if auto_approve:
+                refusal = petty_guard.shortfall([(date, amount)])
+                if refusal:
+                    raise ValidationError(refusal)
+        label = "Loan repayment" if principal else "Loan interest"
+        exp = Expense.objects.create(
+            date=date, department=loan.fund,
+            description=f"{label} {loan.number} — {loan.lender.name}"[:200],
+            amount=amount, category=(Expense.Category.LOAN_REPAYMENT if principal
+                                     else Expense.Category.LOAN_INTEREST),
+            funding_source=Expense.FundingSource.LOAN,
+            claimant=loan.lender.name[:120],
+            method=(Expense.Method.CASH if paid_from_petty_cash else method or Expense.Method.BANK),
+            voucher_no=voucher_no, paid_from_petty_cash=paid_from_petty_cash,
+            status=(Expense.Status.PAID if auto_approve else Expense.Status.PENDING),
+            recorded_by=user, approved_by=(user if auto_approve else None),
+            paid_date=(date if auto_approve else None), bank_transaction=bank_transaction)
+        lt = LoanTransaction.objects.create(
+            loan=loan, kind=kind, date=date, amount=amount,
+            expense=exp, note=note, created_by=user)
+        if principal:
+            loan.refresh_status()
+        return lt
 
 
 def _require_different_approver(loan, user, doing):
@@ -325,6 +345,7 @@ def _require_different_approver(loan, user, doing):
             f"different treasurer (Settings → require a different approver).")
 
 
+@db_tx.atomic
 def _retire(loan, kind, *, date, amount, user, note, as_contribution):
     """Shared shape for conversion and write-off: the lender lets the church
     keep the money, so the liability is retired against income with no cash
@@ -338,13 +359,14 @@ def _retire(loan, kind, *, date, amount, user, note, as_contribution):
     from giving.models import Transaction
     from core.models import service_sabbath_for
     from core.utils import sabbath_week_of
+    loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
     _require_editable(loan)
     _require_open_period(date)
     _require_different_approver(
         loan, user,
         "converting it to a donation" if kind == LoanTransaction.Kind.CONVERSION
         else "writing it off")
-    amount = Decimal(amount)
+    amount = Decimal(amount if amount is not None else loan.outstanding_principal)
     if amount <= 0:
         raise ValidationError("Amount must be positive.")
     if amount > loan.outstanding_principal:
@@ -384,7 +406,6 @@ def convert_to_donation(loan, *, date, amount=None, user, note=""):
     """The lender gifts (part of) the loan: liability -> contribution income,
     attributed to the lender's linked member (if any), dated today — so it
     appears in contribution reports and the member's statement."""
-    amount = amount if amount is not None else loan.outstanding_principal
     return _retire(loan, LoanTransaction.Kind.CONVERSION, date=date, amount=amount,
                    user=user, note=note, as_contribution=True)
 
@@ -392,7 +413,6 @@ def convert_to_donation(loan, *, date, amount=None, user, note=""):
 def write_off(loan, *, date, amount=None, user, note=""):
     """The debt is forgiven/irrecoverable: liability -> income, without
     contribution attribution."""
-    amount = amount if amount is not None else loan.outstanding_principal
     return _retire(loan, LoanTransaction.Kind.WRITE_OFF, date=date, amount=amount,
                    user=user, note=note, as_contribution=False)
 
@@ -441,6 +461,7 @@ def fund_loan_summary(dept):
 
 # ---- Bank intake (shared by the file importer and the live webhook) ---------
 
+@db_tx.atomic
 def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
                         raw_narration, core_ref=None, bank_receipt=None,
                         mpesa_ref="", bank_account=None, statement_import=None):

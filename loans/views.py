@@ -6,6 +6,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -298,7 +299,8 @@ class LoanInterestView(_MoneyActionView):
         svc.record_interest(
             loan, date=cd["date"], amount=cd["amount"], user=request.user,
             method=cd.get("method"), voucher_no=cd.get("voucher_no") or "",
-            note=cd.get("note") or "", bank_transaction=bank_txn)
+            note=cd.get("note") or "", bank_transaction=bank_txn,
+            paid_from_petty_cash=cd.get("paid_from") == "PETTY")
 
 
 def _bank_debit(txn_id):
@@ -366,20 +368,23 @@ class LoanReceiptFromTransactionView(LoanManageMixin, View):
         txn = self._txn(txn_id)
         loan_id = request.POST.get("loan_id")
         try:
-            if loan_id:                              # attach to an existing loan
-                loan = get_object_or_404(Loan, pk=loan_id)
-            else:                                    # create lender + loan inline
-                fund = get_object_or_404(Department, pk=request.POST.get("fund"))
-                if fund.fund_type == Department.FundType.TRUST:
-                    raise ValidationError("Loans cannot finance a trust fund.")
-                lender, _ = svc.match_or_create_lender(
-                    request.POST.get("lender_name") or txn.payer_name,
-                    request.POST.get("lender_phone") or txn.payer_phone)
-                loan, _ = svc.loan_for_receipt(
-                    lender, fund, txn.date, user=request.user,
-                    purpose=(txn.reference or "")[:200])
-            svc.record_receipt(loan, date=txn.date, amount=txn.amount,
-                               user=request.user, existing_transaction=txn)
+            # A failed adoption must not leave an empty loan or lender in
+            # the register. Keep the inline creation and receipt together.
+            with transaction.atomic():
+                if loan_id:                              # attach to an existing loan
+                    loan = get_object_or_404(Loan, pk=loan_id)
+                else:                                    # create lender + loan inline
+                    fund = get_object_or_404(Department, pk=request.POST.get("fund"), active=True)
+                    if fund.fund_type == Department.FundType.TRUST:
+                        raise ValidationError("Loans cannot finance a trust fund.")
+                    lender, _ = svc.match_or_create_lender(
+                        request.POST.get("lender_name") or txn.payer_name,
+                        request.POST.get("lender_phone") or txn.payer_phone)
+                    loan, _ = svc.loan_for_receipt(
+                        lender, fund, txn.date, user=request.user,
+                        purpose=(txn.reference or "")[:200])
+                svc.record_receipt(loan, date=txn.date, amount=txn.amount,
+                                   user=request.user, existing_transaction=txn)
             messages.success(request,
                              f"Recorded as a loan receipt on {loan.number}.")
             return redirect("loan_detail", loan.pk)

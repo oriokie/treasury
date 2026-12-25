@@ -1,5 +1,5 @@
 from django.db import models
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, InvalidOperation
 from django.core.validators import MinValueValidator
 from simple_history.models import HistoricalRecords
 
@@ -32,40 +32,42 @@ class SplitFund(models.Model):
         return sum((c.percent for c in self.components.all()), Decimal(0))
 
     def split(self, amount):
-        """Return [(department, amount), …] summing exactly to `amount`.
-        The last component absorbs any rounding remainder."""
-        amount = Decimal(amount)
+        """Return positive [(department, amount), …] summing exactly to amount.
+
+        Allocate whole cents first, then distribute the remaining cents to
+        the largest fractional remainders (ties use component order). Rounding
+        each leg independently and dumping the difference on the last fund
+        can make that fund negative: 0.02 split four ways at 25% used to be
+        0.01 + 0.01 + 0.01 - 0.01.
+        """
+        from django.core.exceptions import ValidationError
+        try:
+            amount = Decimal(amount)
+            if not amount.is_finite() or amount <= 0 or amount.quantize(Decimal("0.01")) != amount:
+                raise ValueError
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValidationError("A split needs a positive amount in whole cents.")
         comps = list(self.components.select_related("department").all())
         if not comps:
-            return []
-        # The last component absorbing the remainder is right for rounding — a
-        # cent that cannot be divided has to land somewhere. It is wrong for a
-        # configuration error: a fund set up as 40/40 would put 40% in the first
-        # department and 60% in the second, and the split would still sum to the
-        # whole, so nothing downstream could tell that 20% had gone to the wrong
-        # fund. Money silently moved to a fund the church did not choose is the
-        # worst kind of error this system can make, because every total still
-        # reconciles.
+            raise ValidationError(f"The split '{self.name}' has no component funds.")
+        if any(not c.percent.is_finite() or c.percent < 0 or c.percent > 100 for c in comps):
+            raise ValidationError(f"The split '{self.name}' has a component outside 0–100%.")
         total = sum((c.percent for c in comps), Decimal(0))
         if total != Decimal(100):
-            from django.core.exceptions import ValidationError
             raise ValidationError(
                 f"The split '{self.name}' is set up to divide "
                 f"{total}% of what it receives, not 100%. "
-                f"{'Only ' if total < 100 else ''}"
-                f"{', '.join(f'{c.department.name} {c.percent}%' for c in comps)}"
-                f" — correct the split before allocating money through it, or "
-                f"the remainder lands on whichever fund happens to be last.")
-        out, running = [], Decimal(0)
-        for i, c in enumerate(comps):
-            if i == len(comps) - 1:
-                share = amount - running
-            else:
-                share = (amount * c.percent / Decimal(100)).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP)
-                running += share
-            out.append((c.department, share))
-        return out
+                f"Correct the split before allocating money through it.")
+        cents = int(amount * 100)
+        precise = [Decimal(cents) * c.percent / Decimal(100) for c in comps]
+        shares = [int(n.to_integral_value(rounding=ROUND_DOWN)) for n in precise]
+        remaining = cents - sum(shares)
+        for i in sorted(range(len(comps)), key=lambda i: precise[i] - shares[i],
+                        reverse=True)[:remaining]:
+            shares[i] += 1
+        # Zero-value legs are not receipts. Keeping them creates invalid money
+        # rows in the bank importer, whereas dropping them loses no value.
+        return [(c.department, Decimal(n) / 100) for c, n in zip(comps, shares) if n]
 
 
 class SplitComponent(models.Model):
@@ -792,7 +794,7 @@ class Transaction(models.Model):
                 name="giving_txn_member_cover_idx"),
         ]
 
-    def split_into(self, parts, user=None):
+    def split_into(self, parts, user=None, *, allow_single=False):
         """Split this single entry across several funds/groups. `parts` is a list
         of (department, amount, dev_group) tuples whose amounts must sum to this
         entry's amount. The original entry becomes the first part; the remaining
@@ -801,7 +803,7 @@ class Transaction(models.Model):
         from decimal import Decimal
         clean = [(d, Decimal(str(a)), g) for (d, a, g) in parts
                  if a not in (None, "") and Decimal(str(a)) > 0]
-        if len(clean) < 2:
+        if not clean or (len(clean) < 2 and not allow_single):
             raise ValueError("Provide at least two parts to split into.")
         total = sum((a for _, a, _ in clean), Decimal(0))
         if total != self.amount:

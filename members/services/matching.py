@@ -153,6 +153,15 @@ def merge_conflicts(keep: Member, absorb: Member):
     reasons = []
     for rel in _member_relations():
         model, fname = rel.related_model, rel.field.name
+        if rel.one_to_one:
+            if (model._default_manager.filter(**{fname: keep}).exists()
+                    and model._default_manager.filter(**{fname: absorb}).exists()):
+                # Two portal accounts, for example, may both own requests,
+                # messages and audit records. "Keep wins" cannot silently
+                # delete one account and its related records.
+                reasons.append(f"Both records have a {model._meta.verbose_name}. "
+                               "Resolve the two records before merging.")
+            continue
         groups = _unique_groups(rel)
         if not groups:
             continue
@@ -194,6 +203,15 @@ def merge_members(keep: Member, absorb: Member, user=None):
     if keep.pk == absorb.pk:
         return keep
 
+    # Two merges involving either person must serialize, otherwise the
+    # second can repoint rows to a member that the first has just deleted.
+    keep_id, absorb_id = keep.pk, absorb.pk
+    locked = {m.pk: m for m in Member.objects.select_for_update()
+              .filter(pk__in=[keep_id, absorb_id]).order_by("pk")}
+    if keep_id not in locked or absorb_id not in locked:
+        raise MemberMergeConflict(keep, absorb, ["One member no longer exists. Reload the duplicate list."])
+    keep, absorb = locked[keep_id], locked[absorb_id]
+
     reasons = merge_conflicts(keep, absorb)
     if reasons:
         raise MemberMergeConflict(keep, absorb, reasons)
@@ -216,10 +234,14 @@ def merge_members(keep: Member, absorb: Member, user=None):
     for rel in _member_relations():
         model, fname = rel.related_model, rel.field.name
         qs = model._default_manager.filter(**{fname: absorb})
-        if rel.one_to_one and model._default_manager.filter(**{fname: keep}).exists():
-            qs.delete()          # keep's row wins; absorb's would violate the O2O
-        else:
-            qs.update(**{fname: keep})
+        qs.update(**{fname: keep})
+
+    # Member-owned tags are many-to-many, not reverse FK/O2O relations.
+    # Preserve every role attached to either of the two records.
+    keep.tags.add(*absorb.tags.values_list("pk", flat=True))
+    for field in ("email", "household_id", "group", "member_type", "dev_group_id"):
+        if not getattr(keep, field) and getattr(absorb, field):
+            setattr(keep, field, getattr(absorb, field))
 
     # 2) names: the absorbed spelling, and every alias it had already collected
     known = set(keep.aliases.values_list("name_key", flat=True)) | {keep.name_key}

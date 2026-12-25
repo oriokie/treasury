@@ -225,7 +225,7 @@ class FormWidgetWiringTests(BugfixFixture):
 # 3. Bulk membership import — "bring an existing roster in, already paid up"
 # ===========================================================================
 
-class BulkImportTests(BugfixFixture):
+class BulkRosterMigrationTests(BugfixFixture):
 
     def _upload(self, csv_text):
         from django.core.files.uploadedfile import SimpleUploadedFile

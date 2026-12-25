@@ -286,6 +286,11 @@ class ExpenseRefund(models.Model):
         if self.amount is None or self.amount <= 0:
             raise ValidationError("Refund amount must be greater than zero.")
         if self.expense_id:
+            from loans.services.corrections import expense_event
+            event = expense_event(self.expense)
+            if event is not None:
+                raise ValidationError(f"This voucher belongs to loan {event.loan.number}. "
+                                      "Record a loan correction rather than a generic expense refund.")
             if not self.expense.affects_balance:
                 raise ValidationError("Only approved or paid expenses can be refunded.")
             already = self.expense.refunds.exclude(pk=self.pk).aggregate(
