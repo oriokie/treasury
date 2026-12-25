@@ -1,10 +1,18 @@
 # Treasury engineering audit — 25 December 2026
 
+## Integrated follow-up
+
+The seven original pull requests passed their separate CI runs. The integrated branch brings their changes together and adds the corrections described in [the release notes](AUDIT_RELEASE_NOTES.md). Use the integrated pull request's own current checks for the merge decision. Its release workflow requires successful CI on a main push and checks the tested commit against the current main branch. The initial phase register below records the earlier review.
+
+The follow-up covers stale and fractional manual splits, whole-envelope review, rollback of failed batch posting, cash-neutral bank deposits and memos, debit reversals, depreciation journal links, date navigation and journal input feedback. It also covers portable recovery codes, account-wide authenticator limits, web restore permissions, health alerts, complete backup traversal, distinct safety snapshots and pre-release backups. The shadowed-test scan is now in CI. The MariaDB job includes a two-connection split test.
+
+The read-only `audit_financial_history` command identifies records requiring historical review. It does not reconcile them automatically. The original risks below describe the starting point. The remaining operational and historical checks are in the release notes.
+
 ## Scope and method
 
 Baseline: [`6deed2f`](https://github.com/oriokie/treasury/commit/6deed2faa9ce5ee9f309377c25e3abcbab38f518), v3.67.1. The review is a risk-based engineering audit of the Django application, including multi-church routing, platform billing/support, accounting and giving workflows, the reporting/export layer and deployment/backup/worker operations. It combines source inspection, defect reproduction, focused regression tests, dependency-advisory scanning, CI and an isolated combined checkout. It is **not** a certification that every possible defect is absent; no live church, production database, secrets, backup destination or external messaging provider was accessed.
 
-Each phase is a separate pull request against `main`. The combined checkout is for verification only, not a deployment branch. Review and merge in phase order, recheck CI after each merge and resolving any conflicts introduced by new changes on `main`. Do not cut a release until review and validation are complete.
+Review the integrated candidate as one change. Do not merge the phase branches separately. The earlier release workflow could publish a partial set of changes.
 
 ## Phase register
 
@@ -29,7 +37,7 @@ All six fixes were combined from the verified PR trees, without merge conflicts.
 - Phase 3's first full CI run identified a real query-count regression (267 extra queries for 27 extra queue rows against an existing ceiling of 216). The fix preserves atomic posting and eliminates redundant nested savepoints inside an already-atomic posting operation. The original assertion is unchanged and measured query growth is 213; the additional rollback regression and the 210-test phase suite passed.
 - Phase 4's first CI run identified an existing intentional `SplitFund.split()` preview contract: unconfigured split returns an empty list. The follow-up preserves that utility behavior, introduces a strict financial allocation path, refuses empty manual postings, and retains the entire original bank credit in review when a rule is unconfigured. It does not silently discard or round away giving. The final combined run includes the original contract and the new manual-cash/review safeguards; 51 independent migrated tests also passed, including live and file ingestion into disposable test data with external network blocked.
 - Phase 5's initial CI passed, then additional review reproduced daily/weekly reversed-original income inflation. Active unconfirmed receipts remain included; reversed originals and contra rows are excluded. Service, HTTP summary and both XLSX totals/net regressions passed.
-- At this report revision, full CI has passed for the latest Phase 1, 2 and 6 heads. Phase 3, 4 and 5 follow-up heads require their own latest-head CI verdicts, and Phase 7's independent workflow is tracked. Do not merge based on an earlier green SHA.
+- The seven independent runs succeeded. See the [phase 7 record](https://github.com/oriokie/treasury/pull/140) for their commit and run identifiers.
 
 ## Test reliability
 
@@ -40,11 +48,11 @@ python -m core.audit_test_discovery
 python manage.py test core.test_audit_test_discovery core.test_ci_coverage
 ```
 
-The scan should be clean after phases 4 and 6 have been merged. It intentionally remains an explicit check until those PRs land, so this final documentation/tool PR does not fail standalone CI against the unchanged baseline solely because the previous fixes have not yet been merged. It can then be added to required CI.
+The original baseline produced four findings. The combined tree is clean, and CI runs this check.
 
 Phase 1's hosted [verification run](https://github.com/oriokie/treasury/actions/runs/51767358479) exercises the real MariaDB schema and selected financial workflows; SQLite does not substitute for dedicated production-backend concurrency or load testing. Local full-suite verification was stopped because an existing legacy test could contact an external SMS service. No live provider requests are authorized by this audit. Select explicitly hermetic suites; Phase 2 fixes identified provider-mocking gaps. The Phase 1 hosted full workflow passed all jobs; independent PR workflows are tracked separately, not represented as local test success.
 
-## Parked decisions and checks
+## Original decisions and checks before integration
 
 These are not silently written off as fixed. They must be resolved with an authorized owner or staging environment, separately from source-level fixes:
 
@@ -63,7 +71,7 @@ The broader feature/refactor backlog in `docs/recommendations.md` remains distin
 
 ## Release gate
 
-- Merge only reviewed audit PRs, in dependency order, after required CI passes; verify the latest head rather than an outdated check for a previous commit.
+- Review the integrated change and verify required CI on its latest commit before merging.
 - Build fresh migrated staging databases on the production database engines and run the accounting equation, ledger/source, closed-fund, balance, billing, tenant-isolation and backup/restore checks against synthetic or properly authorized data.
 - Configure a rollback/backup plan with a tested restore and stable encryption key. Confirm live/test deployment isolation before any release.
 - Resolve or accept each parked risk explicitly. No code was merged, deployed or applied to production as part of this audit.
