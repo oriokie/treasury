@@ -27,7 +27,7 @@ class FinanceUiTests(TestCase):
             direction="CREDIT", confirmed=True, channel="BANK", allocation_status="AUTO")
         cls.expense = Expense.objects.create(
             date=dt.date(2026, 6, 5), department=cls.fund, amount=Decimal("21.35"),
-            description="Choir books", status=Expense.Status.APPROVED)
+            description="Choir books", recorded_by=cls.user, status=Expense.Status.APPROVED)
 
     def setUp(self):
         self.client.force_login(self.user)
