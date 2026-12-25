@@ -13,11 +13,12 @@ class RenderTests(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, "signin-form")
 
-    def test_404_renders_premium(self):
+    def test_404_renders_branded_recovery_with_return_link(self):
         r = self.client.get("/no-such-page-xyz/", secure=True)
         self.assertEqual(r.status_code, 404)
-        self.assertContains(r, "ep-card", status_code=404)
-        self.assertContains(r, "ep-mark", status_code=404)
+        self.assertContains(r, '<h1 id="recovery-title">Page not found</h1>', status_code=404)
+        self.assertContains(r, '<span class="mark" aria-hidden="true">₳</span>Treasury', status_code=404)
+        self.assertContains(r, '<a href="/">Return to Treasury</a>', status_code=404)
 
     def test_dashboard_renders(self):
         self.client.force_login(self.u)
