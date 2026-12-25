@@ -97,13 +97,16 @@ def measure(church):
         with context.use(church):
             usage.pending_migrations = pending_migrations()
             if usage.pending_migrations == 0:
-                usage.office_users = licensing.staff_users().count()
-                usage.members = licensing.member_count()
-                usage.transactions_month = monthly_gifts(timezone.localdate())
-                usage.last_activity = (User.objects.exclude(username__startswith="treasury-support-")
-                                       .aggregate(m=Max("last_login"))["m"])
+                office_users = licensing.staff_users().count()
+                members = licensing.member_count()
+                gifts = monthly_gifts(timezone.localdate())
+                last_activity = (User.objects.exclude(username__startswith="treasury-support-")
+                                 .aggregate(m=Max("last_login"))["m"])
             usage.storage_bytes = _storage_bytes(church)
         if not usage.pending_migrations:
+            # Publish the counts together, never a partial result from a failed read.
+            usage.office_users, usage.members = office_users, members
+            usage.transactions_month, usage.last_activity = gifts, last_activity
             usage.measured_at = timezone.now()
         usage.reachable, usage.error = True, ""
     except Exception as exc:  # noqa: BLE001 - shown on the console

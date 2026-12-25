@@ -200,9 +200,10 @@ def context(today=None):
         status__in=(Invoice.DRAFT, Invoice.VOID))
     paid_by = (reports.matched_payments(start, today)
                .values_list("method").annotate(Sum("amount"), Count("pk")).order_by())
+    lights = systems(ps, held, usage, len(live))
+    usage = [u for u in usage if u.has_snapshot]
     seats = [(u.office_users, licences[u.church_id].staff_user_limit) for u in usage
              if u.church_id in licences and licences[u.church_id].staff_user_limit]
-    lights = systems(ps, held, usage, len(live))
     # Last-known membership and seat counts remain useful. Never present last
     # month's receipts as activity for the new month.
     this_month = [u for u in usage if timezone.localdate(u.measured_at).replace(day=1)

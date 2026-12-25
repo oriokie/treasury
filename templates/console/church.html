@@ -25,6 +25,7 @@
 
 <section class="tab-panel stack-y" id="overview"><h2 class="panel-title">Overview</h2>
 <div class="cols even">
+  {% with latest=usage usage=usage.current_month_snapshot %}
   <div class="card" id="usage"><div class="card-head"><h2>Usage</h2>
     <form method="post" action="do/usage/">{% csrf_token %}<button class="btn btn-sm btn-ghost">Refresh</button></form></div>
     {% if usage %}<dl class="facts">
@@ -34,10 +35,18 @@
       <div><dt>Storage</dt><dd>{{ usage.storage_bytes|filesizeformat }}</dd></div>
       <div><dt>Last sign-in</dt><dd>{{ usage.last_activity|date:"j M Y H:i"|default:"Never" }}</dd></div>
       <div><dt>Updates waiting</dt><dd{% if usage.pending_migrations %} class="bad"{% endif %}>{{ usage.pending_migrations }}</dd></div>
-    </dl><p class="u-xs muted u-mb-0">Measured {{ usage.measured_at|date:"j M H:i" }}</p>
-    {% if not usage.reachable %}<p class="bad u-mb-0">Could not be measured: {{ usage.error|truncatechars:200 }}</p>{% endif %}
+    </dl><p class="u-xs muted u-mb-0">Measured {{ usage.measured_at|date:"j M Y H:i" }}</p>
+    {% elif latest.has_snapshot %}<p>Last measured {{ latest.measured_at|date:"j M Y H:i" }}. Refresh for this month's figures.</p>
+    <dl class="facts">
+      <div><dt>Office users</dt><dd>{{ latest.office_users }}</dd></div>
+      <div><dt>Members</dt><dd>{{ latest.members|intcomma }}</dd></div>
+      <div><dt>Gifts in {{ latest.measured_at|date:"F Y" }}</dt><dd>{{ latest.transactions_month|intcomma }}</dd></div>
+    </dl>
     {% else %}<p class="empty-line">Not measured yet. Press Refresh.</p>{% endif %}
+    {% if latest and not latest.reachable %}<p class="bad u-mb-0">Could not be measured. <a href="/console/releases/">Check the database on Releases</a>.</p>
+    {% elif latest.pending_migrations %}<p class="u-mb-0"><a href="/console/releases/">Update this church</a> before refreshing usage.</p>{% endif %}
   </div>
+  {% endwith %}
   <div class="card"><div class="card-head"><h2>Licence</h2>{% if lic %}<a href="#licence">Change</a>{% endif %}</div>
     <dl class="facts">
       <div><dt>Plan</dt><dd>{{ info.plan_name|default:"Custom" }}</dd></div>

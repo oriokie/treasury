@@ -207,7 +207,8 @@ def churches(request):
     show = request.GET.get("show", "")
     if show != "all":
         qs = qs.exclude(status=Church.ARCHIVED)
-    usage = {u.church_id: u for u in ChurchUsage.objects.using("control").all()}
+    usage = {u.church_id: u for u in ChurchUsage.objects.using("control").all()
+             if u.has_snapshot}
     today = timezone.localdate()
     rows = []
     for c in qs:

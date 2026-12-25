@@ -115,6 +115,66 @@ class VisibilityTests(ControlCase):
         self.assertFalse(Path(church.db_name).exists())
         self.assertEqual(overview.context()["gifts"], 0)
 
+    def test_first_failed_or_deferred_count_is_not_a_zero_measurement(self):
+        church = self.church()
+        with self.assertLogs("console.ops", level="ERROR"):
+            ops.measure(church)
+        another = self.church("ridge")
+        row = ChurchUsage.objects.using("control").create(
+            church=another, pending_migrations=1, measured_at=timezone.now())
+        ctx = overview.context()
+        self.assertEqual((ctx["measured_count"], ctx["month_count"]), (0, 0))
+        self.assertEqual(ctx["work"]["rows"], [])
+        self.assertContains(self.console.get("/console/"), "Not counted yet")
+        row.pending_migrations = 0
+        row.save(using="control")
+        self.assertEqual(overview.context()["measured_count"], 1)
+        self.assertContains(self.console.get("/console/releases/"), "Usage from")
+
+    def test_interrupted_measurement_does_not_overwrite_a_previous_count(self):
+        church = self.church()
+        old = timezone.now() - dt.timedelta(days=2)
+        ChurchUsage.objects.using("control").create(
+            church=church, measured_at=old, office_users=2, members=10)
+        with (mock.patch.object(ops, "_require_existing_database"),
+              mock.patch("tenants.context.use"),
+              mock.patch.object(ops, "pending_migrations", return_value=0),
+              mock.patch("tenants.licensing.staff_users") as staff,
+              mock.patch("tenants.licensing.member_count", side_effect=OSError("test only")),
+              self.assertLogs("console.ops", level="ERROR")):
+            staff.return_value.count.return_value = 5
+            result = ops.measure(church)
+        self.assertFalse(result.reachable)
+        self.assertTrue(result.has_snapshot)
+        self.assertEqual((result.office_users, result.members, result.measured_at), (2, 10, old))
+
+    def test_church_pages_disclose_missing_historical_and_zero_counts(self):
+        church = self.church()
+        row = ChurchUsage.objects.using("control").create(
+            church=church, reachable=False, measured_at=timezone.now())
+        with (mock.patch("console.people.office_users", return_value=[]),
+              mock.patch("console.support.church_grant", return_value=None)):
+            url = "/console/churches/harbour/"
+            self.assertContains(self.console.get("/console/churches/"), "Not measured")
+            page = self.console.get(url)
+            self.assertContains(page, "Could not be measured")
+            self.assertNotContains(page, "Gifts this month")
+            row.reachable, row.pending_migrations = True, 1
+            row.save(using="control")
+            self.assertContains(self.console.get(url), "Update this church")
+            row.pending_migrations = 0
+            row.measured_at = timezone.now() - dt.timedelta(days=40)
+            row.transactions_month = 45
+            row.save(using="control")
+            page = self.console.get(url)
+            self.assertContains(page, "Last measured")
+            self.assertContains(page, "Gifts in ")
+            self.assertNotContains(page, "Gifts this month")
+            row.measured_at, row.transactions_month = timezone.now(), 0
+            row.save(using="control")
+            self.assertContains(self.console.get(url), "Gifts this month</dt><dd>0")
+            self.assertNotContains(self.console.get("/console/churches/"), "Not measured")
+
     def test_empty_database_is_not_healthy(self):
         church = self.church()
         Path(church.db_name).touch()

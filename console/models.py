@@ -371,6 +371,21 @@ class ChurchUsage(models.Model):
     error = models.TextField(blank=True)
     measured_at = models.DateTimeField()
 
+    @property
+    def has_snapshot(self):
+        # A first failed or deferred count also has a row and timestamp.
+        # Only show retained figures if we have evidence of an earlier count.
+        return ((self.reachable and not self.pending_migrations)
+                or any((self.office_users, self.members, self.transactions_month,
+                        self.last_activity)))
+
+    @property
+    def current_month_snapshot(self):
+        if self.has_snapshot and timezone.localdate(self.measured_at).replace(day=1) == \
+                timezone.localdate().replace(day=1):
+            return self
+        return None
+
 
 # ---------------------------------------------------------------- support cases
 
