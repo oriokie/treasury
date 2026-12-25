@@ -29,7 +29,7 @@
   <div class="main">
     <header class="topbar">
       <button class="menu-toggle" id="menuToggle" type="button" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">{% icon "menu" %}</button>
-      <a class="platform-home" href="/console/" aria-label="Platform overview">Platform <span>console</span></a>
+      <a class="platform-home" href="/console/">Platform <span>console</span></a>
       <form class="find" method="get" action="/console/churches/" role="search">{% icon "search" %}<input type="search" name="q" value="{% if section == 'churches' %}{{ q }}{% endif %}" placeholder="Find a church" aria-label="Find a church by name, code or address"></form>
       <a class="btn btn-brass btn-sm new" href="/console/churches/new/" aria-label="New church">{% icon "plus" %}<span>New church</span></a>
     </header>

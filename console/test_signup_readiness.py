@@ -36,6 +36,16 @@ class SignupReadinessTests(TestCase):
         Plan.objects.using("control").create(code="paused", name="Paused", active=False)
         Plan.objects.using("control").create(code="parish-test", name="Parish offer")
 
+    def test_signup_reads_vat_without_initialising_billing(self):
+        from billing.models import BillingSettings
+
+        settings = BillingSettings.objects.using("control")
+        settings.all().delete()
+        self.assertContains(self.client.get("/signup/"), "Parish offer")
+        self.assertFalse(settings.exists())
+        settings.create(pk=1, vat_enabled=True, vat_rate=16, vat_label="VAT")
+        self.assertContains(self.client.get("/signup/"), "16% VAT")
+
     def test_retired_or_missing_selection_survives_unrelated_settings_save(self):
         self.ps.signup_plan_codes = ["paused", "former"]
         self.ps.save(using="control")

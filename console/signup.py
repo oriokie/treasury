@@ -60,8 +60,10 @@ def offers(plans, trial_days):
 def vat_note():
     """How the prices shown treat VAT, or "" when none is charged."""
     from billing.models import BillingSettings
-    s = BillingSettings.get()
-    if not s.vat_enabled or not s.vat_rate:
+    # Public page views can arrive together on a new platform. Reading
+    # the price note must not create the billing singleton or its token.
+    s = BillingSettings.objects.using("control").filter(pk=1).first()
+    if not s or not s.vat_enabled or not s.vat_rate:
         return ""
     rate = f"{s.vat_rate.normalize():f}% {s.vat_label or 'VAT'}"
     return f"Prices include {rate}." if s.prices_include_vat else f"{rate} is added to these prices."
