@@ -1,7 +1,7 @@
 {% extends "console/base.html" %}
 {% block title %}Settings{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Platform settings</h1><p class="sub">{% if staff.is_owner %}Addresses, new church databases, signup and the terms.{% else %}Only an owner can change these.{% endif %}</p></div></header>
+<header class="page-head"><div><h1>Platform settings</h1><p class="sub">{% if staff.is_owner %}Addresses, new church databases, signup and the terms.{% else %}Only an owner can change these.{% endif %}</p></div><div class="head-actions"><a class="btn btn-ghost" href="/console/settings/offsite/">Off-server copy</a></div></header>
 <form method="post">{% csrf_token %}
 <div class="flow">
 <section class="card"><div class="card-head"><h2>Addresses</h2></div><div class="fields one">

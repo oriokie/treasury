@@ -22,6 +22,7 @@ import gc
 import io
 import logging
 import sys
+import weakref
 from collections import deque
 
 from django.apps import apps
@@ -118,7 +119,14 @@ class MemoryGrowthTests(TestCase):
 
     def _measure(self):
         gc.collect()
-        return _container_sizes(), len(gc.get_objects())
+        # A weak reference whose object is gone is not counted: SQLite keeps
+        # one per cursor and clears the dead ones only every 200 cursors, so
+        # how many are waiting depends on how many queries ran before, not on
+        # anything kept. It made this count move by up to 200 when a change
+        # added or removed a query anywhere in the run.
+        live = sum(1 for o in gc.get_objects()
+                   if not (type(o) is weakref.ref and o() is None))
+        return _container_sizes(), live
 
     def test_nothing_grows_with_the_number_of_requests(self):
         pages = _pages()

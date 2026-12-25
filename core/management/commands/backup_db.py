@@ -141,10 +141,10 @@ class Command(BaseCommand):
             return
         try:
             from django.core.mail import EmailMessage
-            from core.services.email import _connection, is_configured
+            from core.services.email import _connection, own_configured
             stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
             kwargs = {}
-            if is_configured(cfg):
+            if own_configured(cfg):
                 kwargs["connection"] = _connection(cfg)
                 kwargs["from_email"] = cfg.email_from
             msg = EmailMessage(

@@ -124,6 +124,10 @@ class MovableDateDefaultInventoryTests(TestCase):
                                # a "last changed" time, only sorted by and
                                # shown, never compared with a date window;
                                # console.cases sets it on every change.
+                               # Also OffsiteCopy.sent_at (off-server copy):
+                               # offsite_copy.run always passes sent_at, and
+                               # the tests pass "now" relative to
+                               # timezone.now(), never an absolute date.
     }
 
     def test_no_new_movable_date_default_files_without_review(self):

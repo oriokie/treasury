@@ -35,6 +35,9 @@ class Command(BaseCommand):
         parser.add_argument("--trial", metavar="PLAN", default="",
                             help="Start a trial of this plan instead of an "
                                  "every-module licence with no end date.")
+        parser.add_argument("--platform-email", action="store_true",
+                            help="Send its emails through Treasury's own email until "
+                                 "it sets up its own (Settings, Email).")
 
     def handle(self, code, name, **o):
         if not o["host"]:
@@ -47,7 +50,7 @@ class Command(BaseCommand):
         church = Church(code=code, name=name, db_name=o["db_name"],
                         db_user=o["db_user"], db_password=o["db_password"],
                         db_host=o["db_host"], db_port=o["db_port"],
-                        media_dir=o["media_dir"])
+                        media_dir=o["media_dir"], platform_email=o["platform_email"])
         try:
             church.full_clean()
         except Exception as exc:

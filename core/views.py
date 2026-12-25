@@ -426,8 +426,9 @@ class SettingsView(TreasurerRequiredMixin, View):
         from core.models import OffsiteBackup
         from core.services import offsite
         offsite_level, offsite_health = offsite.health(OffsiteBackup.get())
+        from core.services.email import platform_fallback
         return render(request, self.template_name, {
-            "form": form,
+            "form": form, "platform_email": platform_fallback(cfg),
             "offsite_level": offsite_level, "offsite_health": offsite_health,
             "unplaced_settings": _unplaced_setting_fields(form),
             "recent_sms": SmsLog.objects.all()[:10],

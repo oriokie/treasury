@@ -359,6 +359,20 @@ def resend_setup(request, church):
     return f"Setup email sent to {email}."
 
 
+@handler("platform_email")
+def platform_email(request, church):
+    """Whether the church's emails go through Treasury's own email until it
+    sets up its own."""
+    on = request.POST.get("on") == "1"
+    if church.platform_email != on:
+        church.platform_email = on
+        church.save(using="control", update_fields=["platform_email"])
+        _done(None)
+        audit(request, "church.platform_email", church, "on" if on else "off")
+    return ("Its emails go through Treasury's email until it sets up its own." if on else
+            "It sends email only through its own settings now.")
+
+
 @handler("suspend")
 def suspend(request, church):
     from tenants.models import Church

@@ -55,5 +55,6 @@ urlpatterns = [
     path("console/announcements/", vo.announcements),
     path("console/staff/", vo.staff_list),
     path("console/settings/", vo.settings_view),
+    path("console/settings/offsite/", vo.offsite_view),
     path("console/audit/", views.audit_log),
 ]

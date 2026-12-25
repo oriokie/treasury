@@ -8,7 +8,7 @@ from tenants.models import CODE_VALIDATOR, Church, ChurchDomain, Plan, normalise
 
 RESERVED_CODES = {"admin", "www", "mail", "billing", "console", "api", "platform",
                   "support", "help", "status", "static", "cpanel", "webmail", "ftp",
-                  "training", "test", "demo", "new"}
+                  "training", "test", "demo", "new", "control"}
 
 
 def check_code(code, host="", exclude_signup=None, email="", count_unconfirmed=True):

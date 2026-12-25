@@ -133,6 +133,16 @@ class PlatformSettings(models.Model):
     last_restore_test = models.DateTimeField(null=True, blank=True)
     last_restore_test_ok = models.BooleanField(null=True, blank=True)
     last_restore_test_detail = models.TextField(blank=True)
+    #: the nightly off-server copy of every church's newest backup and of the
+    #: control database (platform offsite-copy); see console/offsite_copy.py
+    offsite_kind = models.CharField(max_length=8, blank=True)
+    #: {kind: {field: value}} as JSON, encrypted with the platform key
+    offsite_config = models.TextField(blank=True)
+    offsite_keep_days = models.PositiveSmallIntegerField(default=30)
+    offsite_tested_at = models.DateTimeField(null=True, blank=True)
+    last_offsite_copy = models.DateTimeField(null=True, blank=True)
+    last_offsite_ok = models.BooleanField(null=True, blank=True)
+    last_offsite_detail = models.TextField(blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -465,3 +475,26 @@ class CaseFile(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+class OffsiteCopy(models.Model):
+    """One backup file sent to the platform's off-server destination, so it
+    is sent once and tidied away after the days kept."""
+    name = models.CharField(max_length=255)
+    #: the church's code, or "control" for the list of churches
+    source = models.CharField(max_length=40)
+    kind = models.CharField(max_length=8)
+    #: which place it went to (offsite_copy.place_key): a copy sent to an
+    #: earlier bucket or server doesn't count for a new one
+    place = models.CharField(max_length=64, default="")
+    remote_id = models.CharField(max_length=500)
+    size = models.BigIntegerField(default=0)
+    sent_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-sent_at"]
+        constraints = [models.UniqueConstraint(fields=["place", "name"],
+                                               name="offsite_copy_once_per_place")]
+
+    def __str__(self):
+        return self.name

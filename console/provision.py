@@ -299,7 +299,8 @@ def run(job, by="system"):
         db = create_database(ps, job, log)
         church = Church(code=job.code, name=job.church_name, db_name=db["name"],
                         db_user=db["user"], db_password=db["password"],
-                        db_host=db["host"] or "", status=Church.SUSPENDED)
+                        db_host=db["host"] or "", status=Church.SUSPENDED,
+                        platform_email=True)
         church.full_clean()
         with transaction.atomic(using="control"):
             church.save(using="control")

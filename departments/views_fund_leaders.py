@@ -8,6 +8,7 @@ from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
 from core.permissions import TreasurerRequiredMixin
 from core.models import SiteConfig
+from core.services.email import is_configured as email_is_configured
 from .forms import FundLeaderForm, FundLeaderSendForm
 from .models import FundLeader
 from .services import fund_leaders as svc
@@ -29,8 +30,7 @@ class FundLeaderListView(TreasurerRequiredMixin, ListView):
         start, end = svc.default_period()
         ctx.update({
             "sms_enabled": cfg.sms_active,
-            "email_enabled": bool(cfg.email_enabled and cfg.email_host
-                                  and cfg.email_from),
+            "email_enabled": email_is_configured(cfg),
             "default_start": start.isoformat(),
             "default_end": end.isoformat(),
             "sms_ready": sum(1 for l in ctx["leaders"]
@@ -164,8 +164,7 @@ class FundLeaderSendView(TreasurerRequiredMixin, View):
             "channel": channel,
             "leaders": leaders,
             "sms_enabled": cfg.sms_active,
-            "email_enabled": bool(cfg.email_enabled and cfg.email_host
-                                  and cfg.email_from),
+            "email_enabled": email_is_configured(cfg),
         })
 
 

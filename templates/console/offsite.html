@@ -1,0 +1,24 @@
+{% extends "console/base.html" %}
+{% block title %}Off-server copy{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Off-server copy</h1><p class="sub">Every night the newest backup of each church, and of the list of churches with its licences, invoices and payments, goes to a place away from this server. If the server is lost, the churches are not.</p></div><div class="head-actions"><a class="btn btn-ghost" href="/console/settings/">Back to settings</a></div></header>
+<div class="flow">
+<section class="card"><div class="card-head"><h2>Now</h2>{% if ok %}<span class="pill pill-green">OK</span>{% else %}<span class="pill pill-red">Problem</span>{% endif %}</div>
+  <p>{{ detail }}</p>
+  {% if kind %}<p class="muted">Sending to {% for f in forms %}{% if f.kind == kind %}{{ f.label }}{% endif %}{% endfor %}{% if ps.offsite_tested_at %}, last connected {{ ps.offsite_tested_at|date:"j M Y H:i" }}{% endif %}. Copies are kept {{ ps.offsite_keep_days }} days; the newest copy of each church is always kept.</p>
+  {% if staff.is_owner %}<div class="inline"><form method="post">{% csrf_token %}<input type="hidden" name="action" value="test"><button class="btn btn-ghost">Test the connection</button></form><form method="post">{% csrf_token %}<input type="hidden" name="action" value="run"><button class="btn">Send the copies now</button></form></div>{% endif %}{% endif %}
+  <p class="hint">The files are sent encrypted, as they are on the server. Restoring one needs the key in the server's .env file (TREASURY_ENCRYPTION_KEY), so keep a copy of that file somewhere safe that is not this server, such as a password manager.</p>
+</section>
+<section class="card flush"><div class="card-head"><h2>Where the copies go</h2></div>
+  {% for d in forms %}<details class="act"{% if d.kind == kind or not kind and forloop.first %} open{% endif %}><summary><span class="grow"><b>{{ d.label }}</b>{% if d.kind == kind %}<span class="sub-line">Chosen</span>{% endif %}</span></summary><div class="in">
+    {% if staff.is_owner %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="save"><input type="hidden" name="kind" value="{{ d.kind }}"><div class="fields one">
+    {% for x in d.fields %}<label class="cf"><span>{{ x.f.label }}{% if not x.f.required %} (optional){% endif %}</span>{% if x.f.multiline %}<textarea name="{{ x.name }}" rows="4" autocomplete="off"></textarea>{% elif x.f.secret %}<input type="password" name="{{ x.name }}" autocomplete="new-password">{% else %}<input type="text" name="{{ x.name }}" value="{{ x.value }}" placeholder="{{ x.f.placeholder }}">{% endif %}{% if x.is_set %}<span class="hint">Set. Leave blank to keep it.</span>{% elif x.f.help %}<span class="hint">{{ x.f.help }}</span>{% endif %}</label>{% endfor %}
+    <label class="cf"><span>Keep copies for, days</span><input type="number" name="keep_days" value="{{ ps.offsite_keep_days }}" min="3" max="365"></label>
+    </div><div class="submit"><button class="btn">Save and test</button></div></form>{% else %}<p class="muted">Only an owner can change these.</p>{% endif %}
+  </div></details>{% endfor %}
+</section>
+{% if copies %}<section class="card"><div class="card-head"><h2>Latest copies sent</h2></div>
+  <ul class="rows">{% for c in copies %}<li><span class="grow">{{ c.source }}<span class="sub-line">{{ c.name }}</span></span><span class="muted">{{ c.size|filesizeformat }}, {{ c.sent_at|date:"j M H:i" }}</span></li>{% endfor %}</ul>
+</section>{% endif %}
+</div>
+{% endblock %}
