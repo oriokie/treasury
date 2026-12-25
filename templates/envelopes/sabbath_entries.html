@@ -67,7 +67,7 @@
 {% endif %}
 <div class="card u-mb"><div class="bd">
   <div class="filter-row">
-    <input type="search" id="envFilter" class="field" placeholder="Filter by receipt, contributor or fund…" autocomplete="off">
+    <input type="search" id="envFilter" aria-label="Filter by receipt, contributor or fund" class="field" placeholder="Filter by receipt, contributor or fund…" autocomplete="off">
     <span class="muted u-xs" id="filterCount">{{ sec.count }} shown</span>
     {% if can_enter_data %}
     <span class="grow"></span>
@@ -92,7 +92,7 @@
       <tbody id="envRows">
       {% for e in sec.items %}
         <tr data-search="{{ e.receipt_no|lower }} {{ e.contributor_name|lower }} {% for l in e.lines.all %}{{ l.department.name|lower }} {% endfor %}"{% if e.is_voided %} class="row-voided"{% endif %}>
-          {% if can_enter_data %}<td class="chk"><input type="checkbox" name="ids" value="{{ e.id }}" class="env-chk" form="bulkMoveForm"></td>{% endif %}
+          {% if can_enter_data %}<td class="chk"><input type="checkbox" name="ids" value="{{ e.id }}" aria-label="Select receipt {{ e.receipt_no|default:e.id }}" class="env-chk" form="bulkMoveForm"></td>{% endif %}
           <td class="mono u-nowrap">
             <a href="{% url 'envelope_detail' e.id %}">{{ e.receipt_no }}</a>
             {% if e.is_voided %}<span class="pill pill-red pill-xs" title="Reversed in the ledger">reversed</span>{% endif %}

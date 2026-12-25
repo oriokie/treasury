@@ -13,7 +13,8 @@
     <table class="ledger compact"><thead><tr><th scope="col"></th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Claimant</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>
     {% for e in candidates %}<tr>
-      <td><input type="radio" name="expense" value="{{ e.id }}" required></td>
+      <td><input type="radio" name="expense" value="{{ e.id }}" required
+                 aria-label="Select {{ e.description }} on {{ e.date|date:'d M Y' }} for {{ e.amount|money }}"></td>
       <td class="mono">{{ e.date|date:"d/m/y" }}</td>
       <td>{{ e.description }}{% if e.amount != obj.amount %} <span class="muted u-xs">· differs from {{ obj.amount|money:0 }}</span>{% endif %}</td>
       <td class="muted">{{ e.claimant }}</td>

@@ -2144,8 +2144,10 @@ class AccrualsView(ReadAccessMixin, TemplateView):
             "overdue_count": overdue_count,
             "open_payables": open_payables_total(), "open_accruals": open_accruals_total(),
             "unexpired_prepay": unexpired_prepayments_total(),
-            "payable_form": PayableForm(), "accrual_form": AccrualForm(),
-            "prepayment_form": PrepaymentForm(), "today": today,
+            "payable_form": PayableForm(),
+            "accrual_form": AccrualForm(auto_id="accrual_%s"),
+            "prepayment_form": PrepaymentForm(auto_id="prepayment_%s"),
+            "today": today,
             "reimburse_tag": reimburse_tag,
         })
         return ctx

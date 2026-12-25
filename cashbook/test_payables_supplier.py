@@ -74,9 +74,17 @@ class PayableSupplierSelectorTests(TestCase):
     def test_fund_typeahead_gets_unique_ids(self):
         """Three compose forms share name=department; without unique ids the
         payable Fund field stacked three search boxes."""
-        body = self.client.get(reverse("accruals")).content.decode()
-        self.assertIn("ob_dept_", body)
-        self.assertIn(reverse("fund_search"), body)
+        page = self.client.get(reverse("accruals"))
+        self.assertContains(page, reverse("fund_search"))
+        for field in ("date", "description", "amount", "category", "department"):
+            targets = set()
+            for form in ("payable_form", "accrual_form", "prepayment_form"):
+                control = page.context[form][field]
+                self.assertEqual(control.html_name, field)
+                targets.add(control.id_for_label)
+                self.assertContains(page, f'id="{control.id_for_label}"', count=1)
+                self.assertContains(page, f'for="{control.id_for_label}"', count=1)
+            self.assertEqual(len(targets), 3)
 
     def test_an_archived_supplier_is_not_offered(self):
         """Selectable must not mean 'everything ever recorded'."""

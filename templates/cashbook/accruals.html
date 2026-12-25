@@ -408,13 +408,8 @@
       }
     });
   }
-  // Three compose forms all render name="department" with the same Django id
-  // (id_department). Without unique ids, MemberSearch.enhance stacks three
-  // typeaheads on the payable Fund field. Give each select its own id first.
-  document.querySelectorAll('select[name="department"]').forEach(function(sel, i){
-    sel.id = 'ob_dept_' + i;
-    var lab = sel.closest('.ob-field');
-    if(lab){ var L = lab.querySelector('label'); if(L) L.setAttribute('for', sel.id); }
+  // Each form has distinct IDs from Django, even with scripting disabled.
+  document.querySelectorAll('select[name="department"]').forEach(function(sel){
     if(!window.MemberSearch) return;
     MemberSearch.enhance({
       selectId: sel.id,
