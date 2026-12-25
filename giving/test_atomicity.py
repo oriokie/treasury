@@ -128,9 +128,23 @@ class ReversalAtomicityTests(TestCase):
         self.assertEqual(Transaction.objects.filter(is_reversal=True).count(), 1)
         self.assertEqual(TransactionReversal.objects.count(), 1)
 
-    def test_overlong_reversal_reason_is_rejected_before_any_write(self):
-        with self.assertRaisesRegex(ValueError, "at most 200"):
-            self.t.reverse(self.tr, reason="x" * 201)
+    def test_overlong_reversal_reason_is_retained_in_full_narration(self):
+        from giving.models import TransactionReversal
+        reason = "x" * 201
+        contra = self.t.reverse(self.tr, reason=reason)
         self.t.refresh_from_db()
-        self.assertFalse(self.t.is_reversed)
-        self.assertFalse(Transaction.objects.filter(is_reversal=True).exists())
+        self.assertTrue(self.t.is_reversed)
+        self.assertIn(reason, contra.raw_narration)
+        self.assertEqual(TransactionReversal.objects.get(original=self.t).reason, reason[:200])
+
+    def test_http_reversal_accepts_long_reason_without_a_partial_write(self):
+        from giving.models import TransactionReversal
+        self.client.force_login(self.tr)
+        reason = "detailed reason " * 20
+        r = self.client.post(f"/transactions/{self.t.pk}/reverse/", {"reason": reason})
+        self.assertEqual(r.status_code, 302)
+        self.t.refresh_from_db()
+        self.assertTrue(self.t.is_reversed)
+        audit = TransactionReversal.objects.get(original=self.t)
+        self.assertIn(reason.strip(), audit.contra.raw_narration)
+        self.assertLessEqual(len(audit.reason), 200)

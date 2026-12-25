@@ -159,7 +159,9 @@ class ReconciliationReportView(ReadAccessMixin, View):
         from departments.models import Department
         from reports.services import balances
         eng = {r["department"].id: r for r in balances.department_summary(None, None, consolidated=False)}
-        funds = list(Department.objects.filter(active=True).order_by("is_trust", "name"))
+        # Include historical funds: even an inactive fund with no source
+        # movements may have a stray ledger-only balance.
+        funds = list(Department.objects.order_by("is_trust", "name"))
         # One grouped aggregate for every fund, not a query pair per fund.
         # `fund_balances_from_ledger_bulk` was written for this page — its
         # docstring names it — but the page went on calling the single-fund
@@ -170,7 +172,7 @@ class ReconciliationReportView(ReadAccessMixin, View):
         gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in funds])
         rows, diffs = [], Decimal(0)
         for d in funds:
-            engine_bal = eng.get(d.id, {}).get("closing", Decimal(0))
+            engine_bal = posting._stored_cents(eng.get(d.id, {}).get("closing"))
             gl_bal = gl_balances.get(d.id, Decimal(0))
             diff = engine_bal - gl_bal
             diffs += abs(diff)
@@ -207,7 +209,7 @@ class FundVarianceView(ReadAccessMixin, View):
         dept = get_object_or_404(Department, pk=pk)
         eng = {r["department"].id: r
                for r in balances.department_summary(None, None, consolidated=False)}
-        engine_bal = eng.get(dept.id, {}).get("closing", Decimal(0))
+        engine_bal = posting._stored_cents(eng.get(dept.id, {}).get("closing"))
         gl_bal = posting.fund_balance_from_ledger(dept)
         issues = posting.fund_variance_detail(dept)
         explained = sum((i["amount"] for i in issues), Decimal(0))

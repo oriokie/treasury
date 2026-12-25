@@ -73,3 +73,34 @@ class HealthCheckQueryCountTests(TestCase):
         result = run_health_check()
         self.assertTrue(result["trial_balance_balanced"])
         self.assertEqual(result["funds_out_of_balance"], [])
+
+
+class TenantMemoIsolationTests(TestCase):
+    def test_account_lookup_memo_is_tenant_scoped(self):
+        from unittest.mock import patch
+        from ledger.models import Account
+        from ledger.services.posting import account_cache, _acct
+        first, second = Account(name="Alpha cash"), Account(name="Beta cash")
+        with patch("tenants.context.current_code", return_value="alpha") as code, \
+                patch.object(Account.objects, "filter") as lookup, account_cache():
+            lookup.return_value.first.side_effect = [first, second]
+            self.assertIs(_acct("CASH"), first)
+            code.return_value = "beta"
+            self.assertIs(_acct("CASH"), second)
+            code.return_value = "alpha"
+            self.assertIs(_acct("CASH"), first)
+            self.assertEqual(lookup.call_count, 2)
+
+    def test_request_and_lookup_memos_do_not_share_tenant_values(self):
+        from unittest.mock import patch
+        from core.perfcache import request_scope, lookup_scope, cached, scoped_lookup
+        with patch("tenants.context.current_code", return_value="alpha") as code, \
+                request_scope(), lookup_scope():
+            self.assertEqual(cached("same", lambda: "alpha"), "alpha")
+            self.assertEqual(scoped_lookup("same", lambda: "alpha"), "alpha")
+            code.return_value = "beta"
+            self.assertEqual(cached("same", lambda: "beta"), "beta")
+            self.assertEqual(scoped_lookup("same", lambda: "beta"), "beta")
+            code.return_value = "alpha"
+            self.assertEqual(cached("same", lambda: "wrong"), "alpha")
+            self.assertEqual(scoped_lookup("same", lambda: "wrong"), "alpha")

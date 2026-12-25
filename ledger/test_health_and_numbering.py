@@ -364,3 +364,43 @@ class FundTransferReversalAtomicityTests(TestCase):
         mirror = self.transfer.reverse(self.tr)
         self.assertLessEqual(len(mirror.reason), limit)
         self.assertTrue(mirror.reason.startswith(f"[Reversal of transfer #{self.transfer.pk}]"))
+
+
+class ClosedFundReconciliationTests(TestCase):
+    def setUp(self):
+        ensure_chart()
+        self.tr = _tr("closed_fund_reconciliation")
+        self.fund = Department.objects.create(name="Closed historical fund", fund_type="LOCAL")
+        self.c = Client()
+        self.c.force_login(self.tr)
+
+    def test_closed_fund_included_and_mismatch_detected(self):
+        from ledger.services.health import funds_out_of_balance
+        t = Transaction.objects.create(date=dt.date(2026, 6, 1), amount=Decimal("100"),
+            direction="CREDIT", confirmed=True, channel="CASH",
+            allocation_status="MANUAL", department=self.fund)
+        self.fund.active = False
+        self.fund.save()
+        r = self.c.get("/ledger/reconciliation/")
+        self.assertTrue(r.context["all_tie"])
+        self.assertEqual([(row["fund"].pk, row["engine"]) for row in r.context["rows"]],
+                         [(self.fund.pk, Decimal("100"))])
+        JournalEntry.objects.filter(source_type="transaction", source_id=t.pk).delete()
+        self.assertEqual(funds_out_of_balance()[0]["fund"], self.fund)
+        r = self.c.get("/ledger/reconciliation/")
+        self.assertFalse(r.context["all_tie"])
+        self.assertEqual(r.context["rows"][0]["diff"], Decimal("100"))
+
+    def test_closed_fund_with_ledger_only_posting_is_not_hidden(self):
+        from ledger.services.posting import _entry, _acct
+        from ledger.services.health import funds_out_of_balance
+        self.fund.active = False
+        self.fund.save()
+        _entry(dt.date(2026, 6, 1), "stray", "manual", None, [
+            (_acct("CASH"), Decimal("25"), Decimal(0), self.fund),
+            (_acct("INC_OFFERINGS"), Decimal(0), Decimal("25"), self.fund),
+        ])
+        self.assertEqual(funds_out_of_balance()[0]["fund"], self.fund)
+        r = self.c.get("/ledger/reconciliation/")
+        self.assertFalse(r.context["all_tie"])
+        self.assertEqual(r.context["rows"][0]["diff"], Decimal("-25"))

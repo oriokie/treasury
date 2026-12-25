@@ -471,8 +471,6 @@ class Transaction(models.Model):
         from django.utils import timezone
 
         reason_limit = TransactionReversal._meta.get_field("reason").max_length
-        if len(reason) > reason_limit:
-            raise ValueError(f"Reversal reason must be at most {reason_limit} characters.")
 
         # A reversal is three coupled writes (contra, original and its audit
         # record), plus ledger/history signals. Lock and re-read the original
@@ -496,8 +494,10 @@ class Transaction(models.Model):
             current.is_reversed = True
             current.reversed_at = timezone.now()
             current.save(update_fields=["is_reversed", "reversed_at"])
+            # The full reason is in the contra's TextField narration above.
+            # Keep the existing audit summary within its bounded CharField.
             TransactionReversal.objects.create(
-                original=current, contra=contra, reason=reason, created_by=user)
+                original=current, contra=contra, reason=reason[:reason_limit], created_by=user)
         self.is_reversed = current.is_reversed
         self.reversed_at = current.reversed_at
         return contra

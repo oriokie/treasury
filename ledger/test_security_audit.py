@@ -146,3 +146,22 @@ class PostingIntegrityTests(TestCase):
                 ])
         self.assertFalse(JournalEntry.objects.filter(source_type="manual").exists())
         self.assertFalse(JournalSequence.objects.filter(year=2026).exists())
+
+    def test_persisted_cent_aggregates_do_not_trigger_fractional_posting_failure(self):
+        from ledger.services.posting import _entry, trial_balance, accounting_equation, post_asset_opening
+        from ledger.models import JournalEntry
+        # SQLite sums this repeated binary floating-point penny value with
+        # tiny numerical noise. The stored monetary lines are exact cents.
+        asset = _acct("FIXED_ASSETS")
+        _entry(dt.date(dt.date.today().year, 1, 1), "legacy cost", "manual", None,
+               [(asset, Decimal("0.10"), Decimal(0))] * 1000
+               + [(self.inc, Decimal(0), Decimal("100"))])
+        _, totals = trial_balance()
+        self.assertEqual(totals["debit"], Decimal("100"))
+        self.assertEqual(totals["credit"], Decimal("100"))
+        self.assertTrue(accounting_equation()["balanced"])
+        # With no asset register rows, the opening adjustment must offset the
+        # 100 legacy cost, not attempt to persist a fractional-cent delta.
+        post_asset_opening()
+        opening = JournalEntry.objects.get(source_type="asset_opening")
+        self.assertEqual(opening.lines.get(account=asset).credit, Decimal("100"))

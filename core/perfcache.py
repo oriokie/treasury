@@ -104,7 +104,10 @@ def request_scope():
     if existing is not None:
         yield existing
         return
-    token = _REQUEST_MEMO.set({})
+    # Nested scopes can be reused by jobs switching churches. Keep memo
+    # keys tenant-scoped just like the process-wide Django cache.
+    from tenants.context import ChurchKeyedCache
+    token = _REQUEST_MEMO.set(ChurchKeyedCache())
     try:
         yield _REQUEST_MEMO.get()
     finally:
@@ -163,7 +166,8 @@ def lookup_scope():
     if existing is not None:
         yield existing
         return
-    token = _LOOKUP_MEMO.set({})
+    from tenants.context import ChurchKeyedCache
+    token = _LOOKUP_MEMO.set(ChurchKeyedCache())
     try:
         yield _LOOKUP_MEMO.get()
     finally:

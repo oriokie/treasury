@@ -23,6 +23,15 @@ from django.db import transaction as db_tx
 from ledger.models import Account, JournalEntry, JournalLine, JournalEntryArchive
 
 
+def _stored_cents(value):
+    """Return a stored monetary aggregate in cents.
+
+    SQLite may SUM decimal columns using floating point; arithmetic noise
+    below the persisted precision is not a real fraction of a cent.
+    """
+    return (value or Decimal(0)).quantize(Decimal("0.01"))
+
+
 # ---- Chart of accounts ----------------------------------------------------
 CHART = [
     # --- Assets (1xxx) ---
@@ -117,7 +126,10 @@ def account_cache():
     one lookup per key is enough. Nesting reuses the outer cache."""
     outer = getattr(_acct_cache, "memo", None)
     if outer is None:
-        _acct_cache.memo = {}
+        # A batch may span tenant contexts; every church uses the "default"
+        # alias, so a plain key can reuse another church's account ID.
+        from tenants.context import ChurchKeyedCache
+        _acct_cache.memo = ChurchKeyedCache()
     try:
         yield
     finally:
@@ -478,7 +490,7 @@ def post_asset_opening():
         agg = (JournalLine.objects.filter(account=acct, entry__date__lte=d0)
                .exclude(entry__source_type="asset_opening")
                .aggregate(d=Sum("debit"), c=Sum("credit")))
-        return (agg["d"] or Decimal(0)) - (agg["c"] or Decimal(0))
+        return _stored_cents(agg["d"]) - _stored_cents(agg["c"])
 
     target_cost = Decimal(metrics.fixed_assets_cost(d0) or 0)
     # accumulated depreciation is brought in as at the day BEFORE the opening
@@ -716,14 +728,14 @@ def fund_balance_from_ledger(dept):
     if _is_trust(dept):
         agg = (JournalLine.objects.filter(department=dept, account__system_key="TRUST_PAYABLE")
                .aggregate(d=Sum("debit"), c=Sum("credit")))
-        return (agg["c"] or Decimal(0)) - (agg["d"] or Decimal(0))
+        return _stored_cents(agg["c"]) - _stored_cents(agg["d"])
     cash = (JournalLine.objects.filter(department=dept, account__system_key="CASH")
             .aggregate(d=Sum("debit"), c=Sum("credit")))
-    cash_net = (cash["d"] or Decimal(0)) - (cash["c"] or Decimal(0))
+    cash_net = _stored_cents(cash["d"]) - _stored_cents(cash["c"])
     tr = (JournalLine.objects.filter(department=dept, account__system_key="ACCUM_FUNDS",
                                      entry__source_type="transfer")
           .aggregate(d=Sum("debit"), c=Sum("credit")))
-    transfer_net = (tr["c"] or Decimal(0)) - (tr["d"] or Decimal(0))
+    transfer_net = _stored_cents(tr["c"]) - _stored_cents(tr["d"])
     return cash_net + transfer_net
 
 
@@ -752,17 +764,17 @@ def fund_balances_from_ledger_bulk(dept_ids):
                     account__system_key="TRUST_PAYABLE")
                 .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
         for r in rows:
-            out[r["department_id"]] = (r["c"] or Decimal(0)) - (r["d"] or Decimal(0))
+            out[r["department_id"]] = _stored_cents(r["c"]) - _stored_cents(r["d"])
     if local_ids:
         cash_rows = (JournalLine.objects.filter(department_id__in=local_ids,
                         account__system_key="CASH")
                      .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
-        cash_map = {r["department_id"]: (r["d"] or Decimal(0)) - (r["c"] or Decimal(0))
+        cash_map = {r["department_id"]: _stored_cents(r["d"]) - _stored_cents(r["c"])
                     for r in cash_rows}
         tr_rows = (JournalLine.objects.filter(department_id__in=local_ids,
                         account__system_key="ACCUM_FUNDS", entry__source_type="transfer")
                    .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
-        tr_map = {r["department_id"]: (r["c"] or Decimal(0)) - (r["d"] or Decimal(0))
+        tr_map = {r["department_id"]: _stored_cents(r["c"]) - _stored_cents(r["d"])
                   for r in tr_rows}
         for did in local_ids:
             out[did] = cash_map.get(did, Decimal(0)) + tr_map.get(did, Decimal(0))
@@ -775,7 +787,7 @@ def accounting_equation():
     def _net(types, credit_normal):
         agg = (JournalLine.objects.filter(account__type__in=types)
                .aggregate(d=Sum("debit"), c=Sum("credit")))
-        d, c = (agg["d"] or Decimal(0)), (agg["c"] or Decimal(0))
+        d, c = _stored_cents(agg["d"]), _stored_cents(agg["c"])
         return (c - d) if credit_normal else (d - c)
     assets = _net(["ASSET"], False)
     liabilities = _net(["LIABILITY"], True)
@@ -805,7 +817,7 @@ def trial_balance(start=None, end=None):
         a = agg.get(acct.id)
         if not a:
             continue
-        net = (a["d"] or 0) - (a["c"] or 0)
+        net = _stored_cents(a["d"]) - _stored_cents(a["c"])
         debit = net if net > 0 else Decimal(0)
         credit = -net if net < 0 else Decimal(0)
         if debit == 0 and credit == 0:
@@ -825,8 +837,7 @@ def ledger_for(account, start=None, end=None):
         # The date filter limits displayed activity, not the running balance.
         prior = JournalLine.objects.filter(f, entry__date__lt=start).aggregate(
             d=Sum("debit"), c=Sum("credit"), n=Count("id"))
-        bal = sign * ((prior["d"] or Decimal(0)) - (prior["c"] or Decimal(0))).quantize(
-            Decimal("0.01"))
+        bal = sign * (_stored_cents(prior["d"]) - _stored_cents(prior["c"]))
         if prior["n"]:
             rows.append({"date": start, "memo": "Opening balance brought forward",
                          "number": None, "debit": Decimal(0), "credit": Decimal(0),

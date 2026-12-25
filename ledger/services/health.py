@@ -173,11 +173,13 @@ def funds_out_of_balance():
     from reports.services import balances
     from ledger.services import posting
     eng = {r["department"].id: r for r in balances.department_summary(None, None, consolidated=False)}
-    depts = list(Department.objects.filter(active=True))
+    # Closed funds can receive an already-approved batch, and a stray ledger
+    # posting may exist without any engine activity. Check every fund.
+    depts = list(Department.objects.all())
     gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in depts])
     out = []
     for d in depts:
-        engine_bal = eng.get(d.id, {}).get("closing", Decimal(0))
+        engine_bal = posting._stored_cents(eng.get(d.id, {}).get("closing"))
         gl_bal = gl_balances.get(d.id, Decimal(0))
         diff = engine_bal - gl_bal
         if diff != 0:
