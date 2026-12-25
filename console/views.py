@@ -258,7 +258,11 @@ def church_detail(request, code):
         except Exception:  # noqa: BLE001 - the page still opens
             grant = None
     people_rows, people_error = [], False
-    if church.status != Church.ARCHIVED:
+    unfinished = None
+    if church.status != Church.ACTIVE and not church.is_training:
+        from console.church_actions import unfinished_setup
+        unfinished = unfinished_setup(church)
+    if church.status != Church.ARCHIVED and (not church.is_training or church.is_active):
         try:
             from console import people
             people_rows = people.office_users(church)
@@ -268,7 +272,7 @@ def church_detail(request, code):
     state = info.state(today)
     return page(request, "console/church.html", {
         "church": church, "lic": lic, "info": info, "state": state,
-        "erased": church.db_name.startswith("erased:"),
+        "erased": church.db_name.startswith("erased:"), "unfinished_setup": unfinished,
         "platform_email_ready": getattr(settings, "PLATFORM_EMAIL_READY", False),
         "state_label": licensing.STATE_LABELS.get(state, state),
         "days": (info.end - today).days if info.end else None,

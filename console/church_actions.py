@@ -438,6 +438,12 @@ def suspend(request, church):
     return "Closed: the church's address now says the account is not active."
 
 
+def unfinished_setup(church):
+    from console.models import ProvisionJob
+    return (ProvisionJob.objects.using("control").filter(church=church)
+            .exclude(status=ProvisionJob.DONE).order_by("-pk").first())
+
+
 @handler("reactivate")
 def reactivate(request, church):
     from tenants.models import Church
@@ -445,6 +451,12 @@ def reactivate(request, church):
         raise ActionError("The church is active already.")
     if church.db_name.startswith("erased:"):
         raise ActionError("This church's data was deleted.")
+    # A suspended copy may have stopped between loading and anonymising
+    # the data. Only a successful reset can establish that it is ready.
+    if church.is_training:
+        raise ActionError("Use Training copy to reset the copy before opening it.")
+    if unfinished_setup(church):
+        raise ActionError("Finish the church's setup before opening it.")
     reason = _reason(request)
     church.status = Church.ACTIVE
     church.save(using="control", update_fields=["status"])
@@ -493,6 +505,8 @@ def archive(request, church):
     church.save(using="control", update_fields=["status"])
     audit(request, "church.archived", church, reason)
     _done(None)
+    if church.is_training:
+        return "Training copy archived. No final backup was taken."
     return "Archived after a last backup. Its data stays until you delete it."
 
 
@@ -574,9 +588,9 @@ def training_create(request, church):
             call_command("migrate", interactive=False, verbosity=0)
         training.reset(copy)
     except Exception as exc:  # noqa: BLE001
-        audit(request, "training.create_failed", church, str(exc)[:500])
-        raise ActionError(f"The copy was registered but filling it failed: {exc}. "
-                          f"Reset it from its page.") from exc
+        audit(request, "training.create_failed", church, type(exc).__name__)
+        raise ActionError("The copy was registered but filling it failed. "
+                          "Check its database and reset it from the training page.") from exc
     audit(request, "training.created", church, host)
     return f"Training copy ready at {host}."
 
@@ -586,7 +600,11 @@ def training_reset(request, church):
     from tenants import training
     if not church.is_training:
         raise ActionError("This is not a training copy.")
-    counts = training.reset(church)
+    try:
+        counts = training.reset(church)
+    except Exception as exc:
+        audit(request, "training.reset_failed", church, type(exc).__name__)
+        raise ActionError("Reset failed. Check the source and training databases before retrying.") from exc
     audit(request, "training.reset", church, f"{sum(counts.values())} rows scrambled.")
     return "Reset from the real church and scrambled."
 

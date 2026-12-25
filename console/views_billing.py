@@ -296,10 +296,13 @@ def register_urls(request):
         return bad
     from billing.services import mpesa
     try:
-        data = mpesa.register_urls()
+        mpesa.register_urls()
     except mpesa.MpesaError as exc:
-        return done("/console/billing/settings/", f"Safaricom refused: {exc}", "error")
-    audit(request, "billing.register_urls", None, str(data)[:300])
+        return done("/console/billing/settings/", f"Registration failed. {exc}", "error")
+    except OSError:
+        return done("/console/billing/settings/", "Registration could not be confirmed. "
+                    "Check the payment addresses with Safaricom before retrying.", "error")
+    audit(request, "billing.register_urls")
     return done("/console/billing/settings/", "Payment addresses registered with Safaricom.")
 
 

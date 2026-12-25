@@ -99,6 +99,8 @@ def _label(row):
 
 def _use(church):
     from tenants import context
+    if church.is_training and not church.is_active:
+        raise PeopleError("This training copy is closed.")
     if context.database_missing(church):
         raise PeopleError("The church database is missing. Check its location or restore it.")
     return context.use(church)

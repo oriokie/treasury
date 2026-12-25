@@ -326,3 +326,61 @@ class ConsoleLifecycleTests(TestCase):
                 self.assertNotContains(response, "private diagnostics")
                 if pending or not reachable:
                     self.assertNotContains(response, "Figures refreshed.")
+
+    def test_only_a_successful_reset_can_reopen_an_interrupted_training_copy(self):
+        training = Church.objects.using("control").create(
+            code="practice", name="Practice", db_name="unused-practice",
+            is_training=True, parent=self.church, status=Church.SUSPENDED)
+        url = "/console/churches/practice/"
+        page = self.client.get(url)
+        self.assertNotContains(page, 'action="do/reactivate/"')
+        self.assertContains(page, 'action="do/training_reset/"')
+        self.client.post(url + "do/reactivate/", {"reason": "Try again"})
+        training.refresh_from_db()
+        self.assertEqual(training.status, Church.SUSPENDED)
+        with mock.patch("tenants.training.reset", side_effect=RuntimeError("test failure")):
+            reply = self.client.post(url + "do/training_reset/", follow=True)
+        self.assertContains(reply, "Reset failed")
+        self.assertTrue(AuditEntry.objects.filter(church=training,
+                                                 action="training.reset_failed").exists())
+
+    def test_failed_provisioning_cannot_be_opened_as_a_routine_reactivation(self):
+        from console.models import ProvisionJob
+        self.church.status = Church.SUSPENDED
+        self.church.save(using="control")
+        job = ProvisionJob.objects.using("control").create(
+            church=self.church, code=self.church.code, church_name=self.church.name,
+            host=self.host, status=ProvisionJob.FAILED, requested_by="edwin")
+        response = self.client.get(self.base)
+        self.assertContains(response, f"/console/jobs/{job.pk}/")
+        self.assertNotContains(response, 'action="do/reactivate/"')
+        self.action("reactivate", reason="Retry")
+        self.church.refresh_from_db()
+        self.assertEqual(self.church.status, Church.SUSPENDED)
+
+    def test_local_payment_configuration_is_not_a_provider_rejection(self):
+        with mock.patch("billing.services.mpesa._post") as send:
+            result = self.client.post("/console/billing/settings/register-urls/", follow=True)
+            send.assert_not_called()
+        self.assertContains(result, "public address and callback token")
+        self.assertNotContains(result, "Safaricom refused")
+
+    def test_interrupted_registration_offers_a_safe_retry(self):
+        with mock.patch("billing.services.mpesa.register_urls",
+                        side_effect=TimeoutError("internal detail")):
+            result = self.client.post("/console/billing/settings/register-urls/", follow=True)
+        self.assertContains(result, "could not be confirmed")
+        self.assertNotContains(result, "internal detail")
+        self.assertFalse(AuditEntry.objects.filter(action="billing.register_urls").exists())
+
+    def test_archiving_training_never_promises_a_final_backup(self):
+        practice = Church.objects.using("control").create(
+            code="practice", name="Practice", db_name="unused-practice",
+            is_training=True, parent=self.church)
+        with mock.patch("console.church_actions._final_backup") as backup:
+            result = self.client.post("/console/churches/practice/do/archive/",
+                                      {"reason": "Workshop ended"}, follow=True)
+            backup.assert_not_called()
+        self.assertContains(result, "No final backup was taken")
+        practice.refresh_from_db()
+        self.assertEqual(practice.status, Church.ARCHIVED)
