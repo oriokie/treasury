@@ -1,11 +1,19 @@
-{% for field in form %}
+{% if form.non_field_errors %}
+  <div class="flash error form-error-summary" role="alert">{{ form.non_field_errors }}</div>
+{% endif %}
+{% for field in form.hidden_fields %}
+  {{ field }}
+  {% if field.errors %}<div class="flash error form-error-summary" role="alert">{{ field.errors }}</div>{% endif %}
+{% endfor %}
+{% for field in form.visible_fields %}
   <div class="form-row">
     {% if field.field.widget.input_type == 'checkbox' %}
       <div class="check-row">{{ field }} <label for="{{ field.id_for_label }}" class="u-m-0">{{ field.label }}</label></div>
     {% else %}
-      <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+      <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span class="required" aria-hidden="true">*</span>{% endif %}</label>
+      {{ field }}
     {% endif %}
-    {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
-    {% for e in field.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
+    {% if field.help_text %}<div class="help" id="{{ field.auto_id }}_helptext">{{ field.help_text }}</div>{% endif %}
+    {{ field.errors }}
   </div>
 {% endfor %}

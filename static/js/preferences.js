@@ -59,11 +59,26 @@
   }
 
   // --- Tabs ---
-  document.querySelectorAll(".pref-tabs .pt").forEach(function (tab) {
+  var tabs = Array.from(document.querySelectorAll(".pref-tabs .pt"));
+  tabs.forEach(function (tab, index) {
+    tab.addEventListener("keydown", function (event) {
+      var target;
+      switch (event.key) {
+        case "ArrowRight": target = (index + 1) % tabs.length; break;
+        case "ArrowLeft": target = (index + tabs.length - 1) % tabs.length; break;
+        case "Home": target = 0; break;
+        case "End": target = tabs.length - 1; break;
+        default: return;
+      }
+      event.preventDefault();
+      tabs[target].focus();
+      tabs[target].click();
+    });
     tab.addEventListener("click", function () {
       var pane = tab.dataset.pane;
       document.querySelectorAll(".pref-tabs .pt").forEach(function (t) {
         var on = t === tab; t.classList.toggle("active", on);
+        t.tabIndex = on ? 0 : -1;
         t.setAttribute("aria-selected", on ? "true" : "false");
       });
       document.querySelectorAll(".pref-pane").forEach(function (p) {
@@ -76,7 +91,11 @@
   document.querySelectorAll(".seg[data-pref]").forEach(function (seg) {
     var key = seg.dataset.pref;
     seg.querySelectorAll("button[data-val]").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.classList.contains("on"));
       btn.addEventListener("click", function () {
+        seg.querySelectorAll("button").forEach(function (b) {
+          b.setAttribute("aria-pressed", b === btn);
+        });
         seg.querySelectorAll("button").forEach(function (b) { b.classList.remove("on"); });
         btn.classList.add("on");
         apply(key, btn.dataset.val);
@@ -89,7 +108,11 @@
   var picker = document.querySelector(".accent-picker[data-pref=accent]");
   if (picker) {
     picker.querySelectorAll(".swatch[data-val]").forEach(function (sw) {
+      sw.setAttribute("aria-pressed", sw.classList.contains("on"));
       sw.addEventListener("click", function () {
+        picker.querySelectorAll("button").forEach(function (b) {
+          b.setAttribute("aria-pressed", b === sw);
+        });
         picker.querySelectorAll(".swatch").forEach(function (s) { s.classList.remove("on"); });
         sw.classList.add("on");
         root.style.setProperty("--pref-accent", sw.dataset.hex);
@@ -101,6 +124,9 @@
     if (custom) {
       custom.addEventListener("input", function () {
         picker.querySelectorAll(".swatch").forEach(function (s) { s.classList.remove("on"); });
+        picker.querySelectorAll("button").forEach(function (b) {
+          b.setAttribute("aria-pressed", "false");
+        });
         custom.closest(".swatch").classList.add("on");
         root.style.setProperty("--pref-accent", custom.value);
         root.setAttribute("data-accent", "custom");
@@ -138,12 +164,22 @@
       var data = [].map.call(list.querySelectorAll(".wl-item"), function (li) {
         return { key: li.dataset.key, visible: li.querySelector(".wl-vis").checked };
       });
-      var body = new URLSearchParams();
-      body.append("csrfmiddlewaretoken", csrf());
-      body.append("key", "dashboard_widgets");
-      body.append("value", JSON.stringify(data));
-      fetch("/preferences/update/", { method: "POST", body: body }).catch(function () {});
+      save("dashboard_widgets", JSON.stringify(data));
     }
+    list.addEventListener("click", function (event) {
+      var button = event.target.closest("button[data-move]");
+      if (!button) return;
+      var row = button.closest(".wl-item");
+      var up = button.dataset.move === "up";
+      var other = up ? row.previousElementSibling : row.nextElementSibling;
+      if (!other) return;
+      list.insertBefore(row, up ? other : other.nextSibling);
+      button.focus();
+      var pos = Array.from(list.children).indexOf(row) + 1;
+      document.getElementById("widgetPosition").textContent =
+        row.querySelector(".wl-label").textContent + " moved to " + pos + " of " + list.children.length;
+      persistWidgets();
+    });
     list.querySelectorAll(".wl-vis").forEach(function (cb) {
       cb.addEventListener("change", persistWidgets);
     });
@@ -160,7 +196,7 @@
     list.addEventListener("dragover", function (e) {
       e.preventDefault();
       var li = e.target.closest(".wl-item");
-      if (!li || li === dragEl) return;
+      if (!dragEl || !li || li === dragEl) return;
       var rect = li.getBoundingClientRect();
       var after = (e.clientY - rect.top) > rect.height / 2;
       list.insertBefore(dragEl, after ? li.nextSibling : li);

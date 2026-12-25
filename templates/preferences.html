@@ -8,19 +8,19 @@
   </form>
 </div>
 
-<div class="pref-tabs" role="tablist">
-  <button class="pt active" data-pane="appearance" role="tab" aria-selected="true">Appearance</button>
-  <button class="pt" data-pane="dashboard" role="tab" aria-selected="false">Dashboard</button>
-  <button class="pt" data-pane="tables" role="tab" aria-selected="false">Tables</button>
-  <button class="pt" data-pane="access" role="tab" aria-selected="false">Accessibility</button>
-  <button class="pt" data-pane="notify" role="tab" aria-selected="false">Notifications</button>
+<div class="pref-tabs" role="tablist" aria-label="Preference categories">
+  <button class="pt active" data-pane="appearance" role="tab" id="tab-appearance" aria-controls="panel-appearance" aria-selected="true">Appearance</button>
+  <button class="pt" data-pane="dashboard" role="tab" id="tab-dashboard" aria-controls="panel-dashboard" tabindex="-1" aria-selected="false">Dashboard</button>
+  <button class="pt" data-pane="tables" role="tab" id="tab-tables" aria-controls="panel-tables" tabindex="-1" aria-selected="false">Tables</button>
+  <button class="pt" data-pane="access" role="tab" id="tab-access" aria-controls="panel-access" tabindex="-1" aria-selected="false">Accessibility</button>
+  <button class="pt" data-pane="notify" role="tab" id="tab-notify" aria-controls="panel-notify" tabindex="-1" aria-selected="false">Notifications</button>
 </div>
 
 <form method="post" id="prefForm">{% csrf_token %}
 <p class="help no-print" id="liveNote">Changes apply instantly and save automatically. <span class="muted">No save button needed.</span></p>
 
 <!-- APPEARANCE -->
-<section class="pref-pane" data-pane="appearance">
+<section class="pref-pane" data-pane="appearance" role="tabpanel" id="panel-appearance" aria-labelledby="tab-appearance">
   <div class="card"><div class="bd">
     <div class="pref-row"><div class="pl"><label>Theme</label><div class="ph">Light, dark, or follow your device.</div></div>
       <div class="seg" data-pref="theme">
@@ -103,14 +103,17 @@
 </section>
 
 <!-- DASHBOARD -->
-<section class="pref-pane" data-pane="dashboard" hidden>
+<section class="pref-pane" data-pane="dashboard" role="tabpanel" id="panel-dashboard" aria-labelledby="tab-dashboard" hidden>
   <div class="card"><div class="hd">Dashboard widgets</div><div class="bd">
-    <p class="help u-mt-0">Drag to reorder. Toggle to show or hide each section of your home dashboard.</p>
+    <p class="help u-mt-0">Drag or use the arrows to reorder. Toggle to show or hide each section of your home dashboard.</p>
+    <div role="status" class="help" id="widgetPosition"></div>
     <ul class="widget-list" id="widgetList">
       {% for w in widgets %}
       <li class="wl-item" draggable="true" data-key="{{ w.key }}">
         <span class="wl-grip" aria-hidden="true">⠿</span>
         <span class="wl-label">{{ w.label }}</span>
+        <button type="button" data-move="up" aria-label="Move {{ w.label }} up" class="btn btn-xs btn-ghost">↑</button>
+        <button type="button" data-move="down" aria-label="Move {{ w.label }} down" class="btn btn-xs btn-ghost">↓</button>
         <label class="switch"><input type="checkbox" class="wl-vis" {% if w.visible %}checked{% endif %} aria-label="Show {{ w.label }}"><span class="slider"></span></label>
       </li>
       {% endfor %}
@@ -126,7 +129,7 @@
 </section>
 
 <!-- TABLES -->
-<section class="pref-pane" data-pane="tables" hidden>
+<section class="pref-pane" data-pane="tables" role="tabpanel" id="panel-tables" aria-labelledby="tab-tables" hidden>
   <div class="card"><div class="bd">
     <div class="pref-row"><div class="pl"><label for="rppInput">Rows per page</label><div class="ph">Default number of rows in long lists.</div></div>
       <input type="number" id="rppInput" class="field" style="max-width:120px" value="{{ pref.rows_per_page }}" min="5" max="200" step="5" data-pref="rows_per_page"></div>
@@ -146,12 +149,12 @@
       </div></div>
 
     {% include "ui/pref_toggle.html" with key="sticky_headers" label="Sticky table headers" hint="Keep column headings visible while scrolling long tables." on=pref.sticky_headers %}
-    <p class="help">Tables also remember the columns you show and your sorting and filters as you use them — those are saved automatically per table.</p>
+    {% include "ui/help.html" with label="Which tables remember my settings?" hint="These display settings apply across the workspace. Tables with saved views can also keep their own columns, filters and sort order." only %}
   </div></div>
 </section>
 
 <!-- ACCESSIBILITY -->
-<section class="pref-pane" data-pane="access" hidden>
+<section class="pref-pane" data-pane="access" role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden>
   <div class="card"><div class="bd">
     {% include "ui/pref_toggle.html" with key="high_contrast" label="High contrast" hint="Stronger colours and outlines for readability." on=pref.high_contrast %}
     {% include "ui/pref_toggle.html" with key="reduced_motion" label="Reduce motion" hint="Minimise animations and transitions." on=pref.reduced_motion %}
@@ -161,7 +164,7 @@
 </section>
 
 <!-- NOTIFICATIONS -->
-<section class="pref-pane" data-pane="notify" hidden>
+<section class="pref-pane" data-pane="notify" role="tabpanel" id="panel-notify" aria-labelledby="tab-notify" hidden>
   <div class="card"><div class="bd">
     {% include "ui/pref_toggle.html" with key="toasts_enabled" label="Toast notifications" hint="Show brief pop-up messages for actions." on=pref.toasts_enabled %}
     <div class="pref-row"><div class="pl"><label for="toastDur">Toast duration</label><div class="ph">How long a toast stays on screen.</div></div>
@@ -179,7 +182,7 @@
 .pref-tabs .pt{background:none;border:none;padding:.5rem .85rem;font:inherit;font-weight:600;
   color:var(--muted);cursor:pointer;border-bottom:2.5px solid transparent;margin-bottom:-1.5px;border-radius:6px 6px 0 0}
 .pref-tabs .pt:hover{color:var(--ink);background:var(--forest-tint)}
-.pref-tabs .pt.active{color:var(--forest);border-bottom-color:var(--forest)}
+.pref-tabs .pt.active{color:var(--forest-ink);border-bottom-color:var(--forest-ink)}
 .pref-row{display:flex;justify-content:space-between;align-items:center;gap:1rem;
   padding:.85rem 0;border-bottom:1px solid var(--line)}
 .pref-row:last-child{border-bottom:none}
@@ -212,6 +215,17 @@
 .switch input:focus-visible+.slider{box-shadow:var(--ring)}
 .field--color{padding:.2rem;height:38px;width:54px;cursor:pointer}
 @media(max-width:620px){.pref-row{flex-direction:column;align-items:flex-start;gap:.5rem}}
+.seg{max-width:100%;flex-wrap:wrap}
+.seg button{min-height:var(--control)}
+.seg button:focus-visible{outline-offset:-4px!important}
+.wl-item [data-move]{min-width:36px;min-height:36px}
+.swatch.custom:focus-within{outline:3px solid var(--focus);outline-offset:3px}
+@media(max-width:700px){
+  .pref-row{align-items:stretch;flex-wrap:wrap;gap:.65rem}
+  .pref-row:has(.seg) .pl{width:100%}
+  .seg button{flex:auto;min-height:44px}
+  .wl-item{gap:.4rem}.wl-grip{display:none}.wl-label{min-width:0;overflow-wrap:anywhere}
+}
 </style>
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/preferences.js' %}"></script>{% endblock %}
