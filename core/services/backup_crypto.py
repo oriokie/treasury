@@ -77,6 +77,40 @@ def open_private(path):
     return os.fdopen(fd, "wb")
 
 
+def encrypt_local_backup(data):
+    """Seal cron dumps regardless of the optional field-encryption setting.
+
+    The legacy enc1 format is still recognised by backup.open_encrypted.
+    Disabling encryption of *database fields* must not turn an advertised
+    encrypted backup into an unprotected and unrestorable base64 file.
+    """
+    from core.fields import _fernet, _PREFIX
+    token = _fernet().encrypt(base64.b64encode(data)).decode("ascii")
+    return (_PREFIX + token).encode("ascii")
+
+
+def atomic_private_write(path, data):
+    """Publish a complete 0600 backup, never a partly written final file.
+
+    Keep the temporary file on the destination filesystem so the final
+    rename is atomic. A failed write leaves any previous copy untouched.
+    """
+    import tempfile
+    folder = os.path.dirname(os.path.abspath(os.fspath(path)))
+    fd, temporary = tempfile.mkstemp(prefix=".treasury-backup-", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temporary, path)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
 def is_encrypted_backup(path):
     with open(path, "rb") as fh:
         return fh.read(len(MAGIC)) == MAGIC

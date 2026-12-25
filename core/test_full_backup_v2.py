@@ -73,6 +73,16 @@ class FullBackupArchiveTests(_MediaMixin, TestCase):
         _, zf = self._archive(include_files=False)
         self.assertFalse([n for n in zf.namelist() if n.startswith("media/")])
 
+    def test_missing_media_file_does_not_publish_a_partial_backup(self):
+        with tempfile.TemporaryDirectory() as work, \
+                mock.patch.object(bk, "database_backup_bytes",
+                                  return_value=("treasury-backup-x.sqlite3", b"db")), \
+                mock.patch.object(bk, "_media_files",
+                                  return_value=[(os.path.join(self.media, "missing.pdf"), "missing.pdf")]):
+            with self.assertRaisesMessage(RuntimeError, "could not read media/missing.pdf"):
+                bk.full_backup_archive(folder=work)
+            self.assertEqual(os.listdir(work), [])
+
     def test_the_download_is_the_archive(self):
         user = User.objects.create_user("tess-full", password="office-pass-1")
         user.groups.add(Group.objects.get_or_create(name=roles.TREASURER)[0])

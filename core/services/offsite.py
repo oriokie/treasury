@@ -95,6 +95,13 @@ def queue(cfg, trigger=Trigger.MANUAL, user=None):
 # Running
 # --------------------------------------------------------------------------
 
+def _work_prefix():
+    # Scope abandoned work folders to the same installation as the lock.
+    # A sibling copy sharing /tmp and the same Unix user may still be running.
+    tag = hashlib.sha256(str(settings.BASE_DIR).encode()).hexdigest()[:12]
+    return f"{_WORK_PREFIX}{tag}-"
+
+
 @contextmanager
 def _one_at_a_time():
     """Yields False if another process on this server is making a copy. The
@@ -109,7 +116,10 @@ def _one_at_a_time():
     try:
         fd = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
     except OSError:
-        yield True
+        # The lock is essential to prevent overlapping copies and rotation.
+        # A broken lock path must fail closed, not permit an unlocked copy.
+        logger.exception("Could not open the off-server backup lock")
+        yield False
         return
     try:
         try:
@@ -171,7 +181,7 @@ def _clear_leftovers():
     for name in os.listdir(base):
         path = os.path.join(base, name)
         try:
-            if name.startswith(_WORK_PREFIX) and os.path.isdir(path) \
+            if name.startswith(_work_prefix()) and os.path.isdir(path) \
                     and not os.path.islink(path) and os.stat(path).st_uid == os.getuid() \
                     and time.time() - os.path.getmtime(path) > 6 * 3600:
                 shutil.rmtree(path)
@@ -199,7 +209,7 @@ def execute(run, cfg):
         if not cfg.installation:      # carried over from the old setting
             OffsiteBackup.objects.filter(pk=cfg.pk).update(installation=installation_id())
         dest = destination(cfg, beat)
-        with tempfile.TemporaryDirectory(prefix=_WORK_PREFIX) as work:
+        with tempfile.TemporaryDirectory(prefix=_work_prefix()) as work:
             name, sealed = _sealed_archive(cfg, work)
             size, sha = os.path.getsize(sealed), _sha256(sealed)
             remote = dest.put(sealed, name)
@@ -301,7 +311,7 @@ def check_copy(run, cfg, dest):
     """Download a copy and open it as a restore would: same bytes, the
     recovery key fits, every file in it reads, and the database is inside."""
     from core.services.backup import _open_full_backup
-    with tempfile.TemporaryDirectory(prefix=_WORK_PREFIX) as work:
+    with tempfile.TemporaryDirectory(prefix=_work_prefix()) as work:
         sealed, plain = os.path.join(work, "sealed"), os.path.join(work, "plain.zip")
         with open(sealed, "wb") as out:
             dest.get(run.remote_id, out)

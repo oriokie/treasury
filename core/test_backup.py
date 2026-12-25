@@ -4,8 +4,9 @@ import os
 import tempfile
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.core.management import call_command
+from django.core.management.base import CommandError
 
 
 # A fake dump payload so the test exercises the command's encrypt/rotate/write
@@ -40,10 +41,68 @@ class BackupCommandTests(TestCase):
             self.assertFalse(files[0].endswith(".enc"))
             self.assertEqual(open(files[0], "rb").read(), FAKE)
 
-    def test_backup_failure_is_reported_not_raised(self):
+    def test_backup_failure_returns_nonzero_for_cron_and_release(self):
         with tempfile.TemporaryDirectory() as d, \
              mock.patch("core.management.commands.backup_db.database_backup_bytes") as m:
             m.side_effect = RuntimeError("no db")
-            # should not raise — just write nothing
-            call_command("backup_db", out=d)
+            # Cron and release scripts must not mistake this for a backup.
+            with self.assertRaisesMessage(CommandError, "Backup failed: no db"):
+                call_command("backup_db", out=d)
             self.assertEqual(glob.glob(os.path.join(d, "treasury-backup-*")), [])
+
+    @override_settings(ENCRYPTION_ENABLED=False)
+    def test_backup_encryption_is_not_disabled_with_field_encryption(self):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch("core.management.commands.backup_db.database_backup_bytes",
+                        return_value=("treasury-backup-test.sqlite3", FAKE)):
+            call_command("backup_db", out=d)
+            from pathlib import Path
+            from core.services.backup import open_encrypted
+            path = Path(d) / "treasury-backup-test.sqlite3.enc"
+            self.assertTrue(path.read_bytes().startswith(b"enc1:"))
+            recovered = open_encrypted(str(path))
+            self.assertEqual(Path(recovered).read_bytes(), FAKE)
+
+    def test_backup_is_private_even_with_permissive_umask(self):
+        with tempfile.TemporaryDirectory() as d, \
+             mock.patch("core.management.commands.backup_db.database_backup_bytes",
+                        return_value=("treasury-backup-test.sqlite3", FAKE)):
+            previous = os.umask(0)
+            try:
+                call_command("backup_db", out=d, no_encrypt=True)
+            finally:
+                os.umask(previous)
+            path = os.path.join(d, "treasury-backup-test.sqlite3")
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
+    def test_atomic_write_failure_preserves_previous_backup(self):
+        from pathlib import Path
+        from core.services.backup_crypto import atomic_private_write
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "treasury-backup-test.sqlite3.enc"
+            path.write_bytes(b"previous successful backup")
+            with mock.patch("core.services.backup_crypto.os.replace", side_effect=OSError("full disk")):
+                with self.assertRaises(OSError):
+                    atomic_private_write(path, b"new backup")
+            self.assertEqual(path.read_bytes(), b"previous successful backup")
+            self.assertEqual(list(Path(d).iterdir()), [path])
+
+    def test_invalid_retention_cannot_delete_all_backups(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "treasury-backup-previous.sqlite3.enc"
+            path.write_bytes(FAKE)
+            for keep in (0, -1):
+                with self.assertRaisesMessage(CommandError, "--keep must be at least 1"):
+                    call_command("backup_db", out=d, keep=keep)
+            self.assertEqual(path.read_bytes(), FAKE)
+
+    def test_sibling_installations_cannot_share_default_backup_directory(self):
+        from pathlib import Path
+        from core.services.backup import default_backup_root
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("treasury", "treasury-test"):
+                root = Path(d) / name
+                root.mkdir()
+                with override_settings(BASE_DIR=root):
+                    self.assertEqual(default_backup_root(), Path(d) / (name + "_backups"))

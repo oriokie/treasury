@@ -116,6 +116,65 @@ class CampaignSmsJobTests(Fixture):
         job.refresh_from_db()
         self.assertEqual(job.status, BackgroundJob.Status.CANCELLED)
 
+    def test_cancelling_paused_campaign_also_closes_its_history(self):
+        self._enable(rate=1)
+        job = self._queue()
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent):
+            jobs.run_pending(budget_seconds=50, sleep=lambda s: None)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.QUEUED)
+        self.assertTrue(jobs.cancel(job))
+        record = CampaignMessage.objects.get()
+        self.assertEqual(record.state, CampaignMessage.State.INTERRUPTED)
+        self.assertEqual(record.sent_count, 1)
+
+    def test_uncaught_send_error_closes_its_history(self):
+        job = self._queue()
+        with mock.patch("core.services.sms.send_sms", side_effect=RuntimeError("broken")):
+            jobs.run_pending(budget_seconds=600, sleep=lambda s: None)
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.FAILED)
+        self.assertEqual(CampaignMessage.objects.get().state,
+                         CampaignMessage.State.INTERRUPTED)
+
+    def test_worker_that_has_been_marked_failed_stops_before_next_send(self):
+        self._enable(rate=30)
+        job = self._queue()
+
+        def stalled(_):
+            BackgroundJob.objects.filter(pk=job.pk).update(
+                touched_at=timezone.now() - dt.timedelta(minutes=30))
+            jobs._mark_stale()
+
+        with mock.patch("core.services.sms.send_sms", side_effect=_sent) as send:
+            jobs.run_pending(budget_seconds=600, sleep=stalled)
+        job.refresh_from_db()
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(job.status, BackgroundJob.Status.FAILED)
+        self.assertEqual(CampaignMessage.objects.get().state,
+                         CampaignMessage.State.INTERRUPTED)
+
+    def test_stale_scan_does_not_overwrite_a_renewed_heartbeat(self):
+        from django.db.models import QuerySet
+        job = self._queue()
+        BackgroundJob.objects.filter(pk=job.pk).update(
+            status=BackgroundJob.Status.RUNNING,
+            touched_at=timezone.now() - dt.timedelta(minutes=30))
+        original = QuerySet.__iter__
+
+        def renew(qs):
+            for row in original(qs):
+                if isinstance(row, BackgroundJob) and row.pk == job.pk:
+                    BackgroundJob.objects.filter(pk=job.pk).update(touched_at=timezone.now())
+                yield row
+
+        # Interleave a live worker's heartbeat between the stale scan and
+        # the status transition. No sleep or threads required.
+        with mock.patch.object(QuerySet, "__iter__", renew):
+            jobs._mark_stale()
+        job.refresh_from_db()
+        self.assertEqual(job.status, BackgroundJob.Status.RUNNING)
+
     def test_one_a_minute_still_progresses_across_passes(self):
         # A gap (60s) longer than a pass (50s) must not stall the job forever.
         self._enable(rate=1)
@@ -201,7 +260,7 @@ class ImportJobTests(Fixture):
         self.assertIn("Imported 3", job.result)
 
 
-class ImportJobTests(Fixture):
+class ImportJobParameterTests(Fixture):
     def _imp(self):
         from statements.models import StatementImport
         return StatementImport.objects.create(

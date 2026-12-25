@@ -29,10 +29,10 @@ import os
 from pathlib import Path
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from core.services.backup import database_backup_bytes, full_backup_bytes
-from core.fields import encrypt
+from core.services.backup import database_backup_bytes, default_backup_root, full_backup_bytes
+from core.services.backup_crypto import atomic_private_write, encrypt_local_backup
 
 
 class Command(BaseCommand):
@@ -54,14 +54,15 @@ class Command(BaseCommand):
                             help="Back up uploaded files too (full backup .zip).")
 
     def handle(self, *args, **opts):
-        out_dir = Path(opts["out"]) if opts["out"] else (
-            Path(settings.BASE_DIR).parent / "treasury_backups")
+        if opts["keep"] < 1:
+            raise CommandError("--keep must be at least 1.")
+        out_dir = Path(opts["out"]) if opts["out"] else default_backup_root()
         from tenants.context import current_code
         if current_code():
             # multi-church: a folder per church, so --keep rotates only this
             # church's backups and never deletes another church's
             out_dir = out_dir / current_code()
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         try:
             if opts.get("with_files"):
@@ -69,22 +70,17 @@ class Command(BaseCommand):
             else:
                 filename, data = database_backup_bytes()
         except RuntimeError as e:
-            self.stderr.write(self.style.ERROR(f"Backup failed: {e}"))
-            return
+            raise CommandError(f"Backup failed: {e}") from e
 
         encrypted = not opts["no_encrypt"]
         if encrypted:
-            # encrypt the dump bytes with the app's Fernet key. We base64 the
-            # bytes first so encrypt() (which takes text) round-trips cleanly.
-            import base64
-            token = encrypt(base64.b64encode(data).decode("ascii"))
-            data_out = token.encode("ascii")
+            data_out = encrypt_local_backup(data)
             filename = filename + ".enc"
         else:
             data_out = data
 
         path = out_dir / filename
-        path.write_bytes(data_out)
+        atomic_private_write(path, data_out)
         size_kb = len(data_out) / 1024
         self.stdout.write(self.style.SUCCESS(
             f"Wrote {path} ({size_kb:,.0f} KB){' [encrypted]' if encrypted else ''}"))
@@ -92,7 +88,7 @@ class Command(BaseCommand):
         self._rotate(out_dir, opts["keep"])
 
         if opts["email"]:
-            self._email(path, filename)
+            self._email(path, filename, encrypted=encrypted)
 
         self._offsite(force=opts["offsite"])
 
@@ -130,7 +126,7 @@ class Command(BaseCommand):
             except OSError:
                 pass
 
-    def _email(self, path, filename):
+    def _email(self, path, filename, *, encrypted):
         from core.models import SiteConfig
         cfg = SiteConfig.get()
         to = getattr(cfg, "backup_email", "") or ""
@@ -150,8 +146,9 @@ class Command(BaseCommand):
             msg = EmailMessage(
                 subject=f"{cfg.church_name or 'Treasury'} backup — {stamp}",
                 body=("Automated database backup attached. Keep this file safe; "
-                      "it is encrypted with the application key and can only be "
-                      "restored by this system."),
+                      + ("it is encrypted with the application key and can only be "
+                         "opened with that key." if encrypted else
+                         "it is NOT encrypted and contains confidential records.")),
                 to=[t.strip() for t in to.split(",") if t.strip()], **kwargs)
             msg.attach(filename, path.read_bytes(), "application/octet-stream")
             msg.send(fail_silently=False)
