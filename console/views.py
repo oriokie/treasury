@@ -41,7 +41,8 @@ def _nav(staff):
         "cases": cases.counts()["open"],
         "signups": Signup.objects.using("control").filter(status=Signup.PENDING).count(),
         "billing": payments.unmatched().count(),
-        "releases": Church.objects.using("control").filter(update_held=True).count()}
+        "releases": Church.objects.using("control").filter(update_held=True)
+            .exclude(status=Church.ARCHIVED).count()}
     return [(group, [{"key": key, "label": label, "url": url, "icon": icon,
                       "count": waiting.get(key, 0)}
                      for key, label, url, icon in items
@@ -157,8 +158,12 @@ def account(request):
         elif action == "totp_confirm":
             import pyotp
             secret = request.POST.get("secret", "")
-            if not pyotp.TOTP(secret).verify(request.POST.get("code", "").replace(" ", ""),
-                                             valid_window=1):
+            # Only the enrollment form creates this base32 key. Stale or
+            # incomplete forms should take the operator back to setup.
+            import re
+            if (staff.totp_secret or not re.fullmatch("[A-Z2-7]{32}", secret)
+                    or not pyotp.TOTP(secret).verify(
+                        request.POST.get("code", "").replace(" ", ""), valid_window=1)):
                 return done("/console/account/", "That code is not right. Start again.",
                             "error")
             staff.totp_secret = secret

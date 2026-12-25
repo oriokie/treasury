@@ -4,13 +4,13 @@
 <header class="page-head"><div><h1>Staff</h1><p class="sub">People who can sign in to this console. They can open any church through a support login, so keep the list short.</p></div></header>
 <div class="cols wide-left">
 <section class="card"><div class="card-head"><h2>Who has a login</h2></div><ul class="rows">
-{% for s in rows %}<li class="wrap"><span class="mono-badge" aria-hidden="true">{{ s|initials }}</span><span class="grow"><b>{{ s }}</b> {% if s.is_owner %}<span class="pill pill-brass">Owner</span>{% endif %}{% if not s.is_active %} <span class="pill pill-grey">Off</span>{% endif %}{% if s.locked_until %} <span class="pill pill-red">Locked</span>{% endif %}
+{% for s in rows %}<li class="wrap"><span class="mono-badge" aria-hidden="true">{{ s|initials }}</span><span class="grow"><b>{{ s }}</b> {% if s.is_owner %}<span class="pill pill-brass">Owner</span>{% endif %}{% if not s.is_active %} <span class="pill pill-grey">Off</span>{% endif %}{% if s.locked_until and s.locked_until > now %} <span class="pill pill-red">Locked</span>{% endif %}
   <span class="sub-line">{{ s.username }}{% if s.email %} · {{ s.email }}{% endif %}</span><span class="sub-line">Last sign-in {{ s.last_login_at|date:"j M Y H:i"|default:"never" }} · authenticator code {{ s.totp_secret|yesno:"on,off" }}</span></span>
   <form method="post" class="inline">{% csrf_token %}<input type="hidden" name="id" value="{{ s.pk }}">
-  {% if s.locked_until %}<button class="btn btn-sm" name="action" value="unlock">Unlock</button>{% endif %}
+  {% if s.locked_until and s.locked_until > now %}<button class="btn btn-sm" name="action" value="unlock">Unlock</button>{% endif %}
   <button class="btn btn-sm btn-ghost" name="action" value="signout">Sign out everywhere</button>
-  {% if s.totp_secret %}<button class="btn btn-sm btn-ghost" name="action" value="reset_totp">Remove code</button>{% endif %}
-  {% if s.is_active %}<button class="btn btn-sm btn-danger" name="action" value="off">Switch off</button>{% else %}<button class="btn btn-sm" name="action" value="on">Switch on</button>{% endif %}</form>
+  {% if s.pk != staff.pk %}{% if s.totp_secret %}<button class="btn btn-sm btn-ghost" name="action" value="reset_totp">Remove code</button>{% endif %}
+  {% if s.is_active %}<button class="btn btn-sm btn-danger" name="action" value="off">Switch off</button>{% else %}<button class="btn btn-sm" name="action" value="on">Switch on</button>{% endif %}{% endif %}</form>
   <details class="more"><summary>Edit</summary>
     <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ s.pk }}"><div class="fields">
       <label class="cf"><span>Full name</span><input type="text" name="full_name" value="{{ s.full_name }}" required></label>
@@ -23,7 +23,7 @@
   </details></li>{% endfor %}
 </ul></section>
 <form method="post" class="card">{% csrf_token %}<input type="hidden" name="action" value="add"><div class="card-head"><h2>Add staff</h2></div><div class="fields one">
-  <label class="cf"><span>Username</span><input type="text" name="username" required autocomplete="off"></label>
+  <label class="cf"><span>Username</span><input type="text" name="username" maxlength="60" required autocomplete="off"></label>
   <label class="cf"><span>Full name</span><input type="text" name="full_name" required></label>
   <label class="cf"><span>Email</span><input type="email" name="email"></label>
   <label class="cf"><span>First password</span><input type="password" name="password" required autocomplete="new-password"><span class="hint">They change it after signing in.</span></label>
