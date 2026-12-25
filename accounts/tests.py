@@ -188,10 +188,13 @@ class TwoFactorVerifyBothStatesTests(TestCase):
         self.assertContains(r, 'name="token"')
 
     def test_authenticated_unverified_renders_form(self):
-        from accounts.twofactor import PENDING_USER, VERIFIED
         c = self.client
+        # An alternate authentication path (e.g. the Django admin) established
+        # a password-only session. Let the actual middleware begin the 2FA
+        # challenge rather than fabricating a pending session.
         c.force_login(self.u)
-        s = c.session; s[PENDING_USER] = self.u.pk; s[VERIFIED] = False; s.save()
+        gate = c.get("/")
+        self.assertRedirects(gate, "/2fa/verify/", fetch_redirect_response=False)
         r = c.get("/2fa/verify/")
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'name="token"')
@@ -278,6 +281,8 @@ class OtpDeliveryTests(TestCase):
         cfg.sms_enabled = True; cfg.sms_api_key = "k"; cfg.sms_partner_id = "p"
         cfg.sms_shortcode = "SC"; cfg.save()
         tf = TwoFactor.objects.create(user=self.u, method="SMS", phone="254712345678")
-        tf.send_code()       # delivery may fail in test, but the code is stored
+        from unittest.mock import patch
+        with patch("core.services.net.post_json", return_value=(200, "ok")):
+            tf.send_code()
         self.assertTrue(tf.otp_hash)
         self.assertFalse(tf.verify_code("000000"))

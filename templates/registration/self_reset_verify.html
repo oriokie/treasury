@@ -6,8 +6,8 @@
     <div class="sb-inner">
       <div class="sb-mark">₳</div>
       <div class="sb-name">{{ CHURCH_NAME }}</div>
-      <h2 class="sb-headline">Check your phone.</h2>
-      <p class="sb-tagline">We've sent a 6-digit code by SMS. Enter it below along with your new password.</p>
+      <h2 class="sb-headline">Check your messages.</h2>
+      <p class="sb-tagline">If we sent a code by SMS, enter it below along with your new password. If we sent an email, follow the reset link in it.</p>
     </div>
     <div class="sb-foot">{{ SITE_NAME }}</div>
   </aside>
@@ -16,7 +16,7 @@
     <div class="sf-card">
       <div class="sf-mark">₳</div>
       <h1>Enter your code</h1>
-      <p class="sf-sub">The code expires 10 minutes after it was sent.</p>
+      <p class="sf-sub">An SMS code expires 10 minutes after it was sent.</p>
 
       {% if messages %}{% for m in messages %}<div class="sf-alert{% if m.tags == 'success' %} sf-alert-ok{% endif %}" role="status">{{ m }}</div>{% endfor %}{% endif %}
 
