@@ -69,5 +69,5 @@
 @media print{
   .register-tools,.register-sort:after,.directory-extras,.bulk-bar{display:none!important}
   .register-sort{padding:0;min-height:0}
-  [data-find-rows] tr[hidden]{display:table-row!important}
+  [data-find-rows] tr[hidden]{display:none!important}
 }
