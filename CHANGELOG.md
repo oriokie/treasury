@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.3
+
+Automated patch release covering: Guard the church-page retry after archive and validate changes to the registered name; Keep older signups, live announcements and audit entries reachable on filtered pages; Keep interrupted setups and training copies closed and clarify payment registration failures; Preserve retired public offers and show signup configuration warnings; Page complete billing histories and explain a blocked church usage refresh; Make links in dashboard notes and receipt details identifiable without color; Distinguish missing measurements from empty churches across dashboard and directory; Keep provisioning retries, plan selection and first access tied to the correct church (+3 more).
+
 ## 3.67.2
 
 Automated patch release covering: Compare old and new book snapshots by exact amount and preserve real differences; Fix PostgreSQL installs, legacy statement dates, reporting cutoffs and provisioning rollback; Validate journal entries in the browser and add read-only historical checks; Keep receipts, reversals and journal reports consistent across workflows; Protect backup recovery, deployment and release gates; Record CI follow-up fixes and final 161-test combined verification; Preserve unconfigured split utility contract without losing bank credits; Exclude reversed original receipts from daily and weekly summaries (+9 more).
