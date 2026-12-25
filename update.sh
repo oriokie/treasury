@@ -35,7 +35,8 @@ python manage.py collectstatic --noinput >/dev/null 2>&1 || true
 echo "==> Done. Now at $(cat VERSION) ($(git rev-parse --short HEAD))"
 echo "    The new code is on disk but NOT being served yet — the running"
 echo "    workers keep the old version until you do one of these:"
-echo "      systemd:            sudo systemctl restart treasury"
+SERVICE="$(bash deploy/app_service.sh 2>/dev/null | paste -sd' ' || true)"
+echo "      systemd:            sudo systemctl restart ${SERVICE:-<the service of this copy>}"
 echo "      gunicorn by hand:   sudo kill -HUP <master PID>   (see below)"
 echo "      cPanel/Passenger:   touch tmp/restart.txt"
 echo

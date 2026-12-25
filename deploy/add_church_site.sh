@@ -72,7 +72,7 @@ for kind in ssl std; do
     echo "ProxyPassReverse / http://127.0.0.1:${PORT}/"
   } > "${d}/treasury.conf"
 done
-/usr/local/cpanel/scripts/ensure_vhost_includes --user="$CPUSER" >/dev/null
+# not ensure_vhost_includes: it restarts Apache by itself, before the test below
 /usr/local/cpanel/scripts/rebuildhttpdconf >/dev/null
 # A test first, then a graceful reload: the other sites on the server are not
 # interrupted, and a bad file is taken out again instead of stopping Apache.
@@ -84,7 +84,16 @@ if ! CHECK="$(httpd -t 2>&1)"; then
   echo "Apache refused the new settings, so it was not reloaded: ${CHECK}" >&2
   exit 4
 fi
-systemctl reload httpd
+# cPanel's own script, because "systemctl reload httpd" is a full restart there
+if ! OUT="$(/usr/local/cpanel/scripts/restartsrv_httpd --graceful 2>&1)"; then
+  echo "Apache did not reload: ${OUT}" >&2
+  exit 5
+fi
+if ! grep -qsE "^[^#]*userdata/(ssl|std)/2_4/${CPUSER}/${FQDN}/" "${TREASURY_HTTPD_CONF:-/etc/apache2/conf/httpd.conf}"; then
+  echo "   note: Apache's httpd.conf doesn't name this address's settings. If it doesn't open, run"
+  echo "   /usr/local/cpanel/scripts/ensure_vhost_includes --user=${CPUSER} --no-restart"
+  echo "   and then this command again"
+fi
 
 echo "== 3/5 nginx"
 /usr/local/cpanel/scripts/ea-nginx config --all >/dev/null 2>&1 || true

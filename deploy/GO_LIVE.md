@@ -85,7 +85,7 @@ EOF
 
 # rebuild cPanel's Apache config and restart
 /usr/local/cpanel/scripts/rebuildhttpdconf
-systemctl restart httpd     # or: /scripts/restartsrv_httpd
+httpd -t && /usr/local/cpanel/scripts/restartsrv_httpd --graceful
 ```
 
 ## 6. Make sure the proxy modules are enabled
@@ -118,7 +118,7 @@ exclusion above lets the ACME validation reach Apache instead of the app.
 |---|---|---|
 | Browser spins forever, no response | Apache not proxying | `curl -ik https://kws.oriokie.com/healthz/` |
 | 502 Bad Gateway | gunicorn down or wrong port | `systemctl status treasury`, `ss -tlnp \| grep 8599` |
-| 403 / cPanel default page | proxy config not applied | re-run rebuildhttpdconf + restart httpd |
+| 403 / cPanel default page | proxy config not applied | re-run rebuildhttpdconf + `restartsrv_httpd --graceful` |
 | 500 from the app | app error | `journalctl -u treasury -n 50` |
 | DISALLOWED_HOST in logs | ALLOWED_HOSTS wrong | `.env`: `DJANGO_ALLOWED_HOSTS=kws.oriokie.com` |
 | CSS missing / unstyled | collectstatic not run | step 2 |
