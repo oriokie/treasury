@@ -187,8 +187,8 @@ class Batch2Tests(TestCase):
               date_issued=dt.date.today() - dt.timedelta(days=45))
         r = self.client.get(reverse("dashboard"))
         labels = [a["label"] for a in r.context["attention"]]
-        self.assertIn("payment(s) awaiting approval", labels)
-        self.assertIn("payment(s) outstanding over 30 days", labels)
+        self.assertIn("payment awaiting approval", labels)
+        self.assertIn("payment outstanding over 30 days", labels)
 
     def test_view_payments_right_opens_reports(self):
         """Someone given only the "view payments" right (not a staff role)

@@ -617,8 +617,10 @@ class DashboardAttentionTests(TestCase):
                               status="DRAFT")
         ctx = self._ctx()
         self.assertEqual(ctx["pledge_draft_count"], 1)
-        self.assertTrue(any("pledges awaiting approval" in a["label"]
-                            for a in ctx["attention"]))
+        self.assertIn("pledge awaiting approval", [a["label"] for a in ctx["attention"]])
+        Pledge.objects.create(campaign=camp, member=Member.objects.create(name="E Giver"),
+                              amount=Decimal("75"), status="DRAFT")
+        self.assertIn("pledges awaiting approval", [a["label"] for a in self._ctx()["attention"]])
 
     def test_all_attention_links_resolve(self):
         # every link we might emit must be a real, resolvable path

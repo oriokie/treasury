@@ -79,6 +79,21 @@ class EngineUiTests(TestCase):
         self.assertIn(">From</label>", h)
         self.assertIn(">To</label>", h)
 
+    def test_financial_report_titles_use_accounting_terms(self):
+        from core.reporting.engine import registry
+        for key, title in (
+            ("income_statement_v2", "Income & Expenditure"),
+            ("trial_balance_v2", "Trial Balance"),
+            ("cash_flow_v2", "Cash Flow Statement"),
+            ("fund_balances_v2", "Statement of Fund Balances"),
+            ("budget_vs_actual_v2", "Budget vs Actual"),
+            ("fund_overview", "Fund overview"),
+        ):
+            with self.subTest(report=key):
+                report = registry.get(key)
+                self.assertEqual(report.title, title)
+                self.assertNotIn("registry", report.description)
+
     def test_negative_value_gets_neg_class(self):
         # the financial statement shows benefits paid as a negative figure —
         # with a payout of 0 the row is 0.00, so instead assert the template

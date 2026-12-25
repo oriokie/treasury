@@ -224,33 +224,41 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         # tone and link. Only non-zero items appear.
         from django.urls import reverse as _rev
         import datetime as _dt_mod
+        from django.utils.translation import ngettext
         attention = []
         if ctx["queue_count"]:
-            attention.append({"label": "giving items need allocating",
+            attention.append({"label": ngettext(
+                    "giving item to allocate", "giving items to allocate", ctx["queue_count"]),
                 "count": ctx["queue_count"], "tone": "warn",
                 "url": _rev("queue"), "icon": "◷"})
         if ctx.get("debit_count"):
-            attention.append({"label": "bank debits need classifying",
+            attention.append({"label": ngettext(
+                    "bank debit to classify", "bank debits to classify", ctx["debit_count"]),
                 "count": ctx["debit_count"], "tone": "warn",
                 "url": _rev("debit_queue"), "icon": "◷"})
         if ctx["pending_expenses"]:
-            attention.append({"label": "expenses awaiting approval",
+            attention.append({"label": ngettext(
+                    "expense awaiting approval", "expenses awaiting approval", ctx["pending_expenses"]),
                 "count": ctx["pending_expenses"], "tone": "warn",
                 "url": _rev("expense_list") + "?status=PENDING", "icon": "✓"})
         if ctx["pledge_draft_count"]:
-            attention.append({"label": "pledges awaiting approval",
+            attention.append({"label": ngettext(
+                    "pledge awaiting approval", "pledges awaiting approval", ctx["pledge_draft_count"]),
                 "count": ctx["pledge_draft_count"], "tone": "warn",
                 "url": _rev("pledge_list") + "?status=DRAFT", "icon": "♡"})
         if ctx["remit_overdue"]:
-            attention.append({"label": "trust remittance(s) overdue",
+            attention.append({"label": ngettext(
+                    "overdue trust remittance", "overdue trust remittances", len(ctx["remit_overdue"])),
                 "count": len(ctx["remit_overdue"]), "tone": "danger",
                 "url": _rev("remittance_dashboard"), "icon": "⚠"})
         elif ctx["remit_due_soon"]:
-            attention.append({"label": "remittance(s) due soon",
+            attention.append({"label": ngettext(
+                    "remittance due soon", "remittances due soon", len(ctx["remit_due_soon"])),
                 "count": len(ctx["remit_due_soon"]), "tone": "warn",
                 "url": _rev("remittance_dashboard"), "icon": "⏲"})
         if ctx["pledge_overdue_count"]:
-            attention.append({"label": "pledges overdue (past end date)",
+            attention.append({"label": ngettext(
+                    "pledge past its end date", "pledges past their end dates", ctx["pledge_overdue_count"]),
                 "count": ctx["pledge_overdue_count"], "tone": "muted",
                 "url": _rev("pledge_list") + "?status=LAPSED", "icon": "♡"})
         # payments waiting on someone: drafts to approve, and cheques still
@@ -263,7 +271,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 _drafts = PaymentInstrument.objects.filter(
                     status=PaymentInstrument.Status.DRAFT).count()
                 if _drafts:
-                    attention.append({"label": "payment(s) awaiting approval",
+                    attention.append({"label": ngettext(
+                            "payment awaiting approval", "payments awaiting approval", _drafts),
                         "count": _drafts, "tone": "warn",
                         "url": _rev("payment_register") + "?status=_awaiting",
                         "icon": "✎"})
@@ -271,7 +280,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                     status__in=PaymentInstrument.OUTSTANDING_STATES,
                     date_issued__lt=_today - _dt_mod.timedelta(days=30)).count()
                 if _old:
-                    attention.append({"label": "payment(s) outstanding over 30 days",
+                    attention.append({"label": ngettext(
+                            "payment outstanding over 30 days", "payments outstanding over 30 days", _old),
                         "count": _old, "tone": "muted",
                         "url": _rev("payment_register") + "?status=_outstanding&sort=date_issued",
                         "icon": "⏲"})
@@ -279,7 +289,8 @@ class DashboardView(LoginRequiredMixin, TemplateView):
             from core.utils import log_exception as _lx
             _lx("dashboard payment signals")
         if ctx["dup_count"]:
-            attention.append({"label": "possible duplicate(s) to review",
+            attention.append({"label": ngettext(
+                    "possible duplicate to review", "possible duplicates to review", ctx["dup_count"]),
                 "count": ctx["dup_count"], "tone": "muted",
                 "url": _rev("member_duplicates"), "icon": "⧉"})
         from core.modules import links_on as _links_on
