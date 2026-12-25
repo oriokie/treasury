@@ -9,6 +9,10 @@ class UnconfiguredSplitError(ValidationError):
     """A split exists but has no component funds to receive the money."""
 
 
+class BulkPostingError(RuntimeError):
+    """The source update and its associated journal changes were rolled back."""
+
+
 class SplitFund(models.Model):
     """A collection a member gives as one lump sum that is split, by percentage,
     across several real funds — e.g. Combined Offering = 50% Trust + 50% Local.
@@ -323,8 +327,8 @@ class TransactionQuerySet(models.QuerySet):
 
     def signed_cash_total(self):
         """Aggregate the queryset's true effect on cash, signed the ONE
-        canonical way (see Transaction.signed_cash_case): reversals negative,
-        debits negative, bank-memo rows zero. Every running balance, cash book
+        canonical way (see Transaction.signed_cash_case): reversals invert
+        the original sign, bank-memo and banking rows are zero. Every running balance, cash book
         and export total should use this (or the Case directly) rather than
         re-deriving the signs — re-derivation is exactly how the reversal and
         memo double-counts happened."""
@@ -631,18 +635,26 @@ class Transaction(models.Model):
         return self.channel == self.Channel.BANK and self.manual_receipt
 
     @property
+    def is_cash_neutral(self):
+        """Bank-only records and their contras never add a second cash movement.
+
+        Use the explicit reversal record even on historical contras, which
+        do not carry their original's memo or banking flags.
+        """
+        if self.is_bank_memo or self.is_banking:
+            return True
+        if self.is_reversal and hasattr(self, "reverses"):
+            original = self.reverses.original
+            return original.is_bank_memo or original.is_banking
+        return False
+
+    @property
     def signed_cash_amount(self):
-        """This row's true effect on cash: zero for a bank-memo row (its cash
-        lives on the envelope counterpart), negative for a reversal (an
-        offsetting entry, stored with the original's direction and a positive
-        amount by design) and for a debit, otherwise the amount. The
-        per-instance twin of ``signed_cash_case`` — keep the two in step."""
-        from decimal import Decimal
-        if self.is_bank_memo:
+        """A contra keeps the original direction and reverses its cash effect."""
+        if self.is_cash_neutral:
             return Decimal(0)
-        if self.is_reversal or self.direction == self.Direction.DEBIT:
-            return -self.amount
-        return self.amount
+        amount = -self.amount if self.direction == self.Direction.DEBIT else self.amount
+        return -amount if self.is_reversal else amount
 
     @staticmethod
     def signed_cash_case():
@@ -650,10 +662,16 @@ class Transaction(models.Model):
         expression signing each row by its true effect on cash. Defined once so
         the transactions page, exports and cash book can never disagree about
         what a row does to the balance."""
-        from django.db.models import (Case, DecimalField, F, Value, When)
+        from django.db.models import Case, DecimalField, F, Q, Value, When
         return Case(
+            When(is_banking=True, then=Value(0)),
             When(channel=Transaction.Channel.BANK, manual_receipt=True,
                  then=Value(0)),
+            When(Q(reverses__original__is_banking=True)
+                 | Q(reverses__original__channel=Transaction.Channel.BANK,
+                     reverses__original__manual_receipt=True),
+                 is_reversal=True, then=Value(0)),
+            When(is_reversal=True, direction=Transaction.Direction.DEBIT, then=F("amount")),
             When(is_reversal=True, then=-F("amount")),
             When(direction=Transaction.Direction.DEBIT, then=-F("amount")),
             default=F("amount"),
@@ -728,10 +746,14 @@ class Transaction(models.Model):
         changed_txns = list(changed_txns)
         if not changed_txns:
             return 0
-        bulk_update_with_history(
-            changed_txns, cls, sorted(fields), default_user=user,
-            default_change_reason=reason)
-        cls._after_bulk_change(changed_txns, fields)
+        from django.db import transaction
+        # Some callers (including held-gift confirmation) have no enclosing
+        # transaction. The history, source and journal must commit together.
+        with transaction.atomic():
+            bulk_update_with_history(
+                changed_txns, cls, sorted(fields), default_user=user,
+                default_change_reason=reason)
+            cls._after_bulk_change(changed_txns, fields)
         return len(changed_txns)
 
     @staticmethod
@@ -747,8 +769,8 @@ class Transaction(models.Model):
             from ledger.services import posting
             if posting.chart_ready():
                 posting.repost_transactions(changed_txns)
-        except Exception:  # noqa: BLE001 — the save itself must still stand
-            from core.utils import log_exception as _lx; _lx("bulk save: ledger")
+        except Exception as exc:
+            raise BulkPostingError("Could not post the receipt batch.") from exc
         try:
             from pledges.signals import _MATCH_FIELDS
             if _MATCH_FIELDS & set(fields):
@@ -834,21 +856,43 @@ class Transaction(models.Model):
         entry's amount. The original entry becomes the first part; the remaining
         parts are created as sibling entries. Used when one lump sum (e.g. a 2,000
         bank deposit) is meant for two funds or two development groups."""
-        from decimal import Decimal
-        clean = [(d, Decimal(str(a)), g) for (d, a, g) in parts
-                 if a not in (None, "") and Decimal(str(a)) > 0]
+        from django.db import transaction
+        clean = []
+        for department, raw, group in parts:
+            if not department or not department.active:
+                raise ValueError("Choose an active fund for each part.")
+            try:
+                amount = Decimal(str(raw))
+                if (not amount.is_finite() or amount <= 0 or
+                        amount.quantize(Decimal("0.01")) != amount):
+                    raise ValueError
+            except (InvalidOperation, ValueError):
+                raise ValueError("Each part needs a positive amount in whole cents.") from None
+            clean.append((department, amount, group))
         if not clean or (len(clean) < 2 and not allow_single):
             raise ValueError("Provide at least two parts to split into.")
         total = sum((a for _, a, _ in clean), Decimal(0))
-        if total != self.amount:
-            raise ValueError(
-                f"The parts add up to {total:,.2f} but the entry is {self.amount:,.2f}. "
-                "They must be equal.")
-        if self.is_reversed or self.is_reversal:
-            raise ValueError("A reversed entry cannot be split.")
-
-        from django.db import transaction as _db_transaction
-        with _db_transaction.atomic():
+        # A second request can hold the original amount after the first split
+        # has already reduced the parent. Compare against the locked row and
+        # preserve any unrelated updates made since the page was loaded.
+        expected = (self.amount, self.department_id, self.dev_group_id,
+                    self.allocation_status, self.confirmed)
+        with transaction.atomic():
+            try:
+                self.refresh_from_db(from_queryset=Transaction.objects.select_for_update())
+            except Transaction.DoesNotExist:
+                raise ValueError("This entry no longer exists.") from None
+            if self.is_reversed or self.is_reversal:
+                raise ValueError("A reversed entry cannot be split.")
+            if self.manual_receipt or self.processed_via_envelope or self.is_banking:
+                raise ValueError("A receipted entry or banking deposit cannot be split.")
+            if expected != (self.amount, self.department_id, self.dev_group_id,
+                            self.allocation_status, self.confirmed):
+                raise ValueError("This entry changed. Reload it before splitting.")
+            if total != self.amount:
+                raise ValueError(
+                    f"The parts add up to {total:,.2f} but the entry is {self.amount:,.2f}. "
+                    "They must be equal.")
             d0, a0, g0 = clean[0]
             self.department = d0
             self.dev_group = g0
@@ -865,6 +909,9 @@ class Transaction(models.Model):
                     department=d, dev_group=g, member=self.member,
                     reference=self.reference, payer_name=self.payer_name,
                     payer_phone=self.payer_phone, confirmed=self.confirmed,
+                    attributed_via_code=self.attributed_via_code,
+                    excluded_from_income=self.excluded_from_income,
+                    campaign_id=self.campaign_id, campaign_group=self.campaign_group,
                     mpesa_ref=self.mpesa_ref,
                     statement_import=self.statement_import,
                     bank_account_id=getattr(self, "bank_account_id", None),

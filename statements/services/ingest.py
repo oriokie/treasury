@@ -329,13 +329,9 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
         # exclude both halves of a reversed pair everywhere it matters. Set at
         # creation rather than patched on afterwards so the ledger's post_save
         # never posts an entry that would only have to be withdrawn again.
-        # Both halves are marked REVERSED, not one of them REVERSAL. The
-        # distinction matters because `signed_cash_case` signs an `is_reversal`
-        # row negative whatever its direction: right for a mistaken credit
-        # taken back by a debit, and wrong for the opposite shape, where the
-        # bank debits in error and puts the money back with a CREDIT — that
-        # corrective credit would have signed negative too and the pair would
-        # have read as minus twice the amount instead of nothing.
+        # Both halves are marked REVERSED. A bank-supplied correction already
+        # has the opposite direction. An internal is_reversal contra instead
+        # preserves the original direction and flips the signed amount.
         # `is_reversed` carries no sign of its own, so each row signs by its own
         # direction and the pair nets to zero either way round, while
         # `TransactionQuerySet.active`/`.confirmed_credits` still exclude both

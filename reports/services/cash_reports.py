@@ -15,10 +15,11 @@ from reports.services import spend
 
 _PAID = [Expense.Status.APPROVED, Expense.Status.PAID]
 
-# A bank credit matched to an expense refund is the same money as the refund,
-# and the refund is already taken off spending. Counting the credit as a
-# receipt too would count it twice.
-_NOT_A_REFUND = Q(expense_refund__isnull=True)
+# Bank deposits of counted cash and manually receipted memos have an
+# existing receipt. A matched refund already reduces spending. None of
+# these bank lines is a second receipt.
+_RECEIPT = (Q(expense_refund__isnull=True, is_banking=False)
+            & ~Q(channel=Transaction.Channel.BANK, manual_receipt=True))
 
 
 # ---- Expenses (/reports/expenses/) -------------------------------------------
@@ -134,9 +135,7 @@ def cash_book(s, e):
     # unconfirmed, reversed originals, their reversal contras AND memo
     # rows — overstating receipts on all four counts.
     for t in (Transaction.objects.confirmed_credits()
-              .filter(_NOT_A_REFUND, date__gte=s, date__lte=e)
-              .exclude(channel=Transaction.Channel.BANK,
-                       manual_receipt=True)):
+              .filter(_RECEIPT, date__gte=s, date__lte=e)):
         entries.append({"date": t.date, "desc": t.payer_name or t.reference or "Receipt",
                         "credit": t.amount, "debit": None})
     for x in Expense.objects.filter(date__gte=s, date__lte=e,
@@ -199,7 +198,7 @@ def income_expense_by_fund(start, end):
     # Both sides of a reversal are inactive. Keep unconfirmed live credits,
     # but do not count the original once it has been reversed.
     inc = list(Transaction.objects.active().filter(
-        _NOT_A_REFUND, direction=Transaction.Direction.CREDIT,
+        _RECEIPT, direction=Transaction.Direction.CREDIT,
         date__gte=start, date__lte=end).values("department__name")
         .annotate(t=Sum("amount")).order_by("-t"))
     exp = [{"department__name": name, "t": amount} for name, amount in

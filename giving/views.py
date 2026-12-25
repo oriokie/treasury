@@ -41,7 +41,7 @@ from core.permissions import (DataEntryRequiredMixin, ReadAccessMixin, Treasurer
                               AllocateRequiredMixin, DebitClassifyRequiredMixin)
 from core.utils import sabbath_week_of
 from departments.models import Department
-from .models import Transaction, AllocationRule
+from .models import Transaction, AllocationRule, BulkPostingError
 from .forms import CashEntryForm, QueueResolveForm, RuleForm
 from .services.allocation import normalize_reference
 
@@ -247,8 +247,12 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                       "Confirmed", "Entry status", "Amount"]
 
             def _receipt_status(t):
+                if t.is_banking:
+                    return "Deposit of counted cash"
                 if t.is_bank_memo:
                     return "Memo — receipted manually (cash on envelope entry)"
+                if t.is_cash_neutral:
+                    return "Reversal of bank-only record"
                 if t.processed_via_envelope or t.channel == Transaction.Channel.ENVELOPE:
                     return "Receipted (envelope)"
                 if t.manual_receipt:
@@ -362,7 +366,7 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
     def get_queryset(self):
         order = ("date", "id") if self.request.GET.get("sort") == "oldest" else ("-date", "-id")
         qs = (Transaction.objects.select_related("department", "member", "dev_group",
-                                                  "bank_account")
+                                                  "bank_account", "reverses__original")
               .order_by(*order))
         q = self.request.GET.get("q")
         channel = self.request.GET.get("channel")
@@ -464,9 +468,10 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         # summary stats for the filtered set (header cards)
         from django.db.models import Sum, Count, Q as _Q
         qs = self.get_queryset()
+        signed = Transaction.signed_cash_case()
         agg = qs.aggregate(
-            credits=Sum("amount", filter=_Q(direction="CREDIT")),
-            debits=Sum("amount", filter=_Q(direction="DEBIT")),
+            credits=Sum(signed, filter=_Q(direction="CREDIT")),
+            debits=Sum(signed, filter=_Q(direction="DEBIT")),
             n=Count("id"),
             review=Count("id", filter=_Q(allocation_status="REVIEW")),
             # Held money is not "in review" — the rules allocated it
@@ -475,8 +480,8 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
             held=Count("id", filter=_Q(confirmed=False)),
             held_total=Sum("amount", filter=_Q(confirmed=False)))
         ctx["sum_credits"] = agg["credits"] or 0
-        ctx["sum_debits"] = agg["debits"] or 0
-        ctx["sum_net"] = (agg["credits"] or 0) - (agg["debits"] or 0)
+        ctx["sum_debits"] = -(agg["debits"] or 0)
+        ctx["sum_net"] = ctx["sum_credits"] - ctx["sum_debits"]
         ctx["sum_count"] = agg["n"] or 0
         ctx["sum_review"] = agg["review"] or 0
         ctx["sum_held"] = agg["held"] or 0
@@ -497,8 +502,8 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         own running balance, not the whole church's.
 
         Every row is signed by the CANONICAL Transaction.signed_cash_case /
-        signed_cash_amount definition: a reversal is subtracted (an offsetting
-        entry, not new income), and a manually-receipted bank row contributes
+        signed_cash_amount definition: a reversal cancels its original's sign,
+        and a manually-receipted bank row contributes
         ZERO — its cash lives on its envelope counterpart, and counting both
         halves of that pair was inflating the running balance by every
         manually-receipted amount (the memo row stays visible, badged, so the
@@ -784,6 +789,13 @@ class RunRulesOnQueueView(AllocateRequiredMixin, View):
         return redirect("queue")
 
 
+def _bulk_posting_failed(request, destination):
+    from core.utils import log_exception
+    log_exception("bulk receipt posting")
+    messages.error(request, "The ledger could not be updated. This batch was rolled back.")
+    return redirect(destination)
+
+
 class BulkAllocateView(AllocateRequiredMixin, View):
     """Allocate several review-queue contributions in one action.
 
@@ -795,6 +807,13 @@ class BulkAllocateView(AllocateRequiredMixin, View):
     """
 
     def post(self, request):
+        try:
+            with db_tx.atomic():
+                return self._allocate(request)
+        except BulkPostingError:
+            return _bulk_posting_failed(request, "queue")
+
+    def _allocate(self, request):
         from departments.models import DevelopmentGroup
         from giving.models import SplitFund
         ids = request.POST.getlist("txn")
@@ -805,10 +824,10 @@ class BulkAllocateView(AllocateRequiredMixin, View):
             messages.error(request, "Select at least one contribution to allocate.")
             return redirect("queue")
 
-        base = {t.pk: t for t in Transaction.objects.filter(
+        base = {t.pk: t for t in Transaction.objects.active().select_for_update().filter(
             id__in=ids, allocation_status=Transaction.Status.REVIEW,
             direction=Transaction.Direction.CREDIT,
-            processed_via_envelope=False, manual_receipt=False)}
+            processed_via_envelope=False, manual_receipt=False, is_banking=False).order_by("pk")}
 
         # Per-row mode when the form posted a pick for every selected id.
         use_picks = (len(pick_depts) == len(ids)
@@ -1749,6 +1768,13 @@ class QueueImportView(DataEntryRequiredMixin, View):
         return render(request, self.template_name, {})
 
     def post(self, request):
+        try:
+            with db_tx.atomic():
+                return self._import_allocations(request)
+        except BulkPostingError:
+            return _bulk_posting_failed(request, "queue_import")
+
+    def _import_allocations(self, request):
         f = request.FILES.get("file")
         remember = request.POST.get("remember") == "1"
         if not f:
@@ -1768,7 +1794,9 @@ class QueueImportView(DataEntryRequiredMixin, View):
             if not fund_name or not tid.isdigit():
                 continue
             wanted.append((int(tid), funds.get(fund_name)))
-        txns = Transaction.objects.in_bulk(
+        txns = Transaction.objects.active().select_for_update().filter(
+            direction=Transaction.Direction.CREDIT, processed_via_envelope=False,
+            manual_receipt=False, is_banking=False).in_bulk(
             list({tid for tid, _ in wanted})) if wanted else {}
         from core.models import blocked_reasons
         locked_dates = blocked_reasons((t.date for t in txns.values()),
@@ -1831,7 +1859,10 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
 
     def post(self, request):
         if request.POST.get("apply"):
-            return self._apply(request)
+            try:
+                return self._apply(request)
+            except BulkPostingError:
+                return _bulk_posting_failed(request, "mark_processed_import")
         return self._parse(request)
 
     def _template(self):
@@ -2501,73 +2532,103 @@ def _expense_refund_refusal(t):
             f"review queue.")
 
 
-class TransactionSendToReviewView(TreasurerRequiredMixin, View):
-    """Undo a wrong allocation and send it back to the review queue for
-    correct re-allocation — the answer to "this was wrongly auto-split
-    across funds/groups, how do I put it back as one fund?"
+def _review_family(txn):
+    """Find every live part before reversing any of them.
 
-    Reverses the entry (contra posting, same as TransactionReverseView) and,
-    if it's part of a split contribution, every sibling too — then creates
-    ONE new entry for the full combined original amount, in REVIEW status,
-    ready to be correctly allocated as a single fund via the normal review
-    queue. Nothing is ever deleted: the original split rows stay on the
-    ledger, reversed, with contra postings — the replacement entry is a new,
-    separate row, fully traceable back to what it replaced via its
-    raw_narration."""
-    def post(self, request, pk):
-        from core.models import period_locked
-        t = get_object_or_404(Transaction, pk=pk)
-        lock = period_locked(t.date)
-        if lock:
-            messages.error(request, f"{lock} is locked. An administrator must unlock "
-                                    "the period before this entry can be sent back to review.")
-            return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
-        if t.is_reversed or t.is_reversal:
-            messages.error(request, "This entry has already been reversed, or is itself "
-                                    "a reversal, and can't be sent back to review.")
-            return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
+    Ordinary envelope lines have neither a split parent nor a bank reference.
+    Follow the actual envelope links. Never match cash by payer or free text.
+    """
+    from envelopes.models import Envelope, EnvelopeLine
+    ids = {txn.pk}
+    if txn.channel == Transaction.Channel.BANK:
+        ids.update(txn.strict_split_siblings().active().values_list("pk", flat=True))
+    envelopes = set()
+    pending = ids.copy()
+    while pending:
+        # Include nested splits by their real FK in either direction.
+        parents = Transaction.objects.filter(pk__in=pending).values("split_of_id")
+        linked = set(Transaction.objects.active().filter(
+            Q(split_of_id__in=pending) | Q(pk__in=parents)).values_list("pk", flat=True))
+        line_envelopes = EnvelopeLine.objects.filter(
+            transaction_id__in=pending).values("envelope_id")
+        receipts = Envelope.objects.filter(
+            Q(pk__in=line_envelopes) | Q(bank_transaction_id__in=pending))
+        for receipt in receipts.exclude(pk__in=envelopes):
+            envelopes.add(receipt.pk)
+            linked.update(t.pk for t in receipt.linked_transactions)
+        pending = linked - ids
+        ids.update(pending)
+    return ids, envelopes
 
-        from loans.services.corrections import transaction_reclassification_refusal
-        refusal = _expense_refund_refusal(t) or transaction_reclassification_refusal(t)
+
+@db_tx.atomic
+def _send_receipt_to_review(txn, user, reason):
+    """Reverse one complete receipt and create its replacement together."""
+    from core.models import period_locked
+    from envelopes.models import Envelope, EnvelopeLine
+    from loans.services.corrections import transaction_reclassification_refusal
+
+    ids, envelopes = _review_family(txn)
+    # A click on either sibling locks the same rows in the same order.
+    group = list(Transaction.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
+    receipts = list(Envelope.objects.select_for_update().filter(
+        pk__in=envelopes).order_by("pk"))
+    if receipts:
+        list(EnvelopeLine.objects.select_for_update().filter(
+            envelope_id__in=envelopes).order_by("pk").values_list("pk", flat=True))
+    current = next((m for m in group if m.pk == txn.pk), None)
+    if (len(group) != len(ids) or len(receipts) != len(envelopes) or not current
+            or _review_family(current) != (ids, envelopes)):
+        raise ValidationError("The receipt changed. Reload it before trying again.")
+    if current.allocation_status == Transaction.Status.REVIEW or not current.department_id:
+        raise ValidationError("This entry has no allocation to undo.")
+
+    for member in group:
+        refusal = _expense_refund_refusal(member) or transaction_reclassification_refusal(member)
         if refusal:
-            messages.error(request, refusal)
-            return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
+            raise ValidationError(refusal)
+        if (member.is_reversed or member.is_reversal or period_locked(member.date)
+                or member.excluded_from_income or member.is_cash_neutral):
+            raise ValidationError("A linked entry is locked, reversed or not a giving receipt.")
+        if (member.direction != Transaction.Direction.CREDIT
+                or member.channel != current.channel or member.date != current.date
+                or member.bank_account_id != current.bank_account_id
+                or member.confirmed != current.confirmed or member.member_id != current.member_id):
+            raise ValidationError("The linked entries do not describe one receipt. Review them first.")
 
-        reason = (request.POST.get("reason") or "").strip()
-        group = [t] + list(t.strict_split_siblings())
-        # Never move a different, loan-linked sibling into ordinary giving.
-        for member in group:
-            refusal = transaction_reclassification_refusal(member)
-            if refusal:
-                messages.error(request, refusal)
-                return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
-        total = Decimal(0)
-        reversed_ids = []
-        for member in group:
-            if member.is_reversed or member.is_reversal or period_locked(member.date):
-                continue
-            total += member.amount
-            member.reverse(request.user,
-                          reason=reason or "Sent back to review for re-allocation")
-            reversed_ids.append(member.pk)
-            TransactionReverseView._delete_linked_envelope(member, request.user)
+    total = sum((m.amount for m in group), Decimal(0))
+    Transaction._meta.get_field("amount").clean(total, current)
+    for member in group:
+        member.reverse(user, reason=reason or "Sent back to review for re-allocation")
+    for receipt in receipts:
+        # Every linked row was checked and reversed exactly once above.
+        receipt.delete()
+    Transaction.objects.create(
+        date=current.date, sabbath_week=current.sabbath_week,
+        service_sabbath=current.service_sabbath, sabbath_confirm_pending=current.sabbath_confirm_pending,
+        channel=current.channel, direction=current.direction, amount=total,
+        member=current.member, reference=current.reference, payer_name=current.payer_name,
+        payer_phone=current.payer_phone, mpesa_ref=current.mpesa_ref, confirmed=current.confirmed,
+        bank_account_id=current.bank_account_id, statement_import_id=current.statement_import_id,
+        allocation_status=Transaction.Status.REVIEW,
+        raw_narration=(f"Replaces #{', #'.join(str(m.pk) for m in group)} — "
+                       "sent back to review for correct allocation"
+                       + (f': "{reason}"' if reason else "")))
+    return ids, total
 
-        if not reversed_ids:
-            messages.error(request, "Nothing could be reversed (already reversed, "
-                                    "or the period is locked).")
-            return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
 
-        replacement = Transaction.objects.create(
-            date=t.date, sabbath_week=t.sabbath_week, channel=t.channel,
-            direction=t.direction, amount=total, member=t.member,
-            reference=t.reference, payer_name=t.payer_name, payer_phone=t.payer_phone,
-            mpesa_ref=t.mpesa_ref, confirmed=t.confirmed,
-            allocation_status=Transaction.Status.REVIEW,
-            raw_narration=(f"Replaces #{', #'.join(str(i) for i in reversed_ids)} — "
-                          f"sent back to review for correct allocation"
-                          + (f': "{reason}"' if reason else "")))
+class TransactionSendToReviewView(TreasurerRequiredMixin, View):
+    """Undo one complete allocation and send it to the review queue."""
+    def post(self, request, pk):
+        txn = get_object_or_404(Transaction, pk=pk)
+        try:
+            ids, total = _send_receipt_to_review(
+                txn, request.user, (request.POST.get("reason") or "").strip())
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("transaction_list")
 
-        n = len(reversed_ids)
+        n = len(ids)
         messages.success(request,
             f"{n} entr{'y' if n == 1 else 'ies'} reversed and combined into one new "
             f"entry of {total:,.2f} in the review queue — allocate it to the right "
@@ -3269,55 +3330,28 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
         (messages.success if done else messages.info)(request, msg)
         return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
 
+    @db_tx.atomic
     def _send_to_review(self, request, ids):
         """Groups selected entries by split family so ticking both siblings
         of the same split contribution still produces exactly one combined
         replacement, not two — the same underlying logic as
         TransactionSendToReviewView, applied to a multi-select batch."""
-        from core.models import period_locked
         reason = (request.POST.get("reason") or "").strip()
         seen_ids = set()
         groups_done = entries_done = skipped = 0
         total_combined = Decimal(0)
-        from loans.services.corrections import transaction_reclassification_refusal
         for t in Transaction.objects.filter(pk__in=ids).order_by("id"):
             if t.pk in seen_ids:
                 continue
-            if t.is_reversed or t.is_reversal or t.allocation_status == Transaction.Status.REVIEW \
-                    or not t.department_id:
+            try:
+                group_ids, group_total = _send_receipt_to_review(t, request.user, reason)
+            except ValidationError:
                 skipped += 1
-                seen_ids.add(t.pk)
                 continue
-            group = [t] + list(t.strict_split_siblings())
-            if any(transaction_reclassification_refusal(member) for member in group):
-                skipped += 1
-                seen_ids.update(m.pk for m in group)
-                continue
-            reversible = [m for m in group if not m.is_reversed and not m.is_reversal
-                         and not period_locked(m.date)]
-            if not reversible:
-                skipped += 1
-                seen_ids.update(m.pk for m in group)
-                continue
-            group_total = Decimal(0)
-            for member in reversible:
-                group_total += member.amount
-                member.reverse(request.user,
-                              reason=reason or "Sent back to review for re-allocation")
-                TransactionReverseView._delete_linked_envelope(member, request.user)
-                entries_done += 1
-            Transaction.objects.create(
-                date=t.date, sabbath_week=t.sabbath_week, channel=t.channel,
-                direction=t.direction, amount=group_total, member=t.member,
-                reference=t.reference, payer_name=t.payer_name, payer_phone=t.payer_phone,
-                mpesa_ref=t.mpesa_ref, confirmed=t.confirmed,
-                allocation_status=Transaction.Status.REVIEW,
-                raw_narration=(f"Replaces #{', #'.join(str(m.pk) for m in reversible)} — "
-                              f"sent back to review for correct allocation"
-                              + (f': "{reason}"' if reason else "")))
+            seen_ids.update(group_ids)
+            entries_done += len(group_ids)
             total_combined += group_total
             groups_done += 1
-            seen_ids.update(m.pk for m in group)
 
         if groups_done:
             messages.success(request,

@@ -48,6 +48,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: System checks
         run: python manage.py check
+      - name: Reject shadowed test classes and methods
+        run: python -m core.audit_test_discovery
       - name: Migrations are complete
         # Fails if a model change was made without a matching migration.
         run: python manage.py makemigrations --check --dry-run
@@ -141,6 +143,8 @@ jobs:
         run: >-
           python manage.py test ledger.tests.DoubleEntryTests
           ledger.tests.LedgerReconciliationTests ledger.test_workflows.ManualJournalTests
+          giving.test_split_workflow_audit.ManualSplitIntegrityTests
+          giving.test_split_concurrency.ConcurrentSplitTests
           --verbosity 2 --noinput
 
   passed:

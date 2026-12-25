@@ -333,7 +333,9 @@ def post_transaction(txn, *, _replaced=False):
     if (txn.direction != Transaction.Direction.CREDIT or not txn.confirmed
             or txn.is_reversed or txn.is_reversal):
         return
-    if getattr(txn, "is_bank_memo", False) or _is_expense_refund(txn):
+    # Banking already-receipted cash moves it to the bank account. The
+    # original receipt owns the sole debit to the combined CASH account.
+    if txn.is_banking or txn.is_bank_memo or _is_expense_refund(txn):
         return
     cash = _acct("CASH")
     dept = txn.department
@@ -723,8 +725,16 @@ def rebuild():
     # date, so the register (temporal) and ledger agree before and after disposal.
     for a in FixedAsset.objects.filter(disposed=True, disposed_on__isnull=False):
         post_disposal(a)
-    for run in DepreciationRun.objects.exclude(status=DepreciationRun.Status.DRAFT):
-        post_depreciation_run(run)
+    for run in DepreciationRun.objects.select_for_update().exclude(
+            status=DepreciationRun.Status.DRAFT):
+        # Deleting the prior journal cleared the run's SET_NULL reference.
+        # Link the replacement without changing the approval or posting time.
+        entry = post_depreciation_run(run)
+        if run.total_charge and entry is None:
+            raise UnbalancedEntryError(f"Missing journal for depreciation run #{run.pk}")
+        if entry is not None:
+            run.journal = entry
+            run.save(update_fields=["journal"])
     return JournalEntry.objects.count()
 
 

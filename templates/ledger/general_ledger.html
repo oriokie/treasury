@@ -4,9 +4,9 @@
 <div class="page-head no-print"><div><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>General ledger</h1><div class="sub">{% if account %}{{ account.code }} · {{ account.name }}{% endif %}</div></div>
 <button class="btn btn-sm no-print" onclick="window.print()">⎙ PDF</button></div>
 <form method="get" class="filters no-print">
-  <div class="f"><label>Account</label><select name="account" class="field--select" onchange="this.form.submit()">{% for a in accounts %}<option value="{{ a.code }}" {% if account and a.code == account.code %}selected{% endif %}>{{ a.code }} — {{ a.name }}</option>{% endfor %}</select></div>
-  <div class="f"><label>From</label><input type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
-  <div class="f"><label>To</label><input type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
+  <div class="f"><label for="ledger-account">Account</label><select id="ledger-account" name="account" class="field--select" onchange="this.form.submit()">{% for a in accounts %}<option value="{{ a.code }}" {% if account and a.code == account.code %}selected{% endif %}>{{ a.code }} — {{ a.name }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="ledger-start">From</label><input id="ledger-start" type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
+  <div class="f"><label for="ledger-end">To</label><input id="ledger-end" type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
   <button class="btn btn-sm">View</button>
 </form>
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">General Ledger — {{ account.code }} {{ account.name }}</div></div>

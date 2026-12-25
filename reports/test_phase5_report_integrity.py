@@ -266,6 +266,15 @@ class JournalReportsTests(TestCase):
         self.assertContains(response, "JV-AUDIT-00000")
         self.assertContains(response, "Showing entries 2001–2001 of 2001")
 
+    def test_journal_archive_round_trip_keeps_dates_but_resets_pagination(self):
+        for source, target in (("journal", "journal_archive"), ("journal_archive", "journal")):
+            with self.subTest(source=source):
+                response = self.client.get(reverse(source), {"year": "2026", "month": "3", "page": "11"})
+                self.assertContains(response,
+                                    f'href="{reverse(target)}?start=2026-03-01&amp;end=2026-03-31"')
+                for key in ("start", "end"):
+                    self.assertContains(response, f'for="ledger-{key}"')
+                    self.assertContains(response, f'id="ledger-{key}"', count=1)
 
     def test_journal_archive_preserves_navigation_beyond_old_500_limit(self):
         from django.utils import timezone

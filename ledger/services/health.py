@@ -94,6 +94,7 @@ def missing_source_documents():
         # The envelope or ExpenseRefund owns the cash posting for these
         # counterparts. Zero-amount documents don't generate a pair either.
         .exclude(channel=Transaction.Channel.BANK, manual_receipt=True)
+        .exclude(is_banking=True)
         .exclude(excluded_from_income=True, expense_refund__isnull=False)
         .exclude(amount=0)
         .exclude(pk__in=posted_txn_ids).select_related("department")[:200])

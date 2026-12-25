@@ -147,3 +147,57 @@ class SplitWorkflowAuditTests(TestCase):
             "fund": f"s:{self.sf.pk}", "amount": "100", "reference": "quartered"})
         self.assertContains(response, "no component funds")
         self.assertEqual(Transaction.objects.filter(reference="quartered").count(), 0)
+
+
+class ManualSplitIntegrityTests(TestCase):
+    def setUp(self):
+        self.a = Department.objects.create(name="Review A")
+        self.b = Department.objects.create(name="Review B")
+        self.credit = Transaction.objects.create(
+            channel=Transaction.Channel.BANK, amount=Decimal("100.00"),
+            date=dt.date(2026, 1, 2), department=None, confirmed=True,
+            allocation_status=Transaction.Status.REVIEW, core_ref=None,
+        )
+
+    def test_second_writer_cannot_apply_a_stale_split(self):
+        stale = Transaction.objects.get(pk=self.credit.pk)
+        parts = [(self.a, "60.00", None), (self.b, "40.00", None)]
+        self.credit.split_into(parts)
+        try:
+            stale.split_into(parts)
+        except (ValueError, ValidationError):
+            pass
+        amounts = list(Transaction.objects.filter(
+            department__in=[self.a, self.b]).values_list("amount", flat=True))
+        self.assertEqual(sum(amounts), Decimal("100.00"), str(amounts))
+        self.assertEqual(len(amounts), 2)
+
+    def test_manual_splits_reject_subcent_legs(self):
+        with self.assertRaises((ValueError, ValidationError)):
+            self.credit.split_into([(self.a, "50.005", None), (self.b, "49.995", None)])
+        self.credit.refresh_from_db()
+        self.assertEqual(self.credit.amount, Decimal("100.00"))
+        self.assertFalse(self.credit.split_children.exists())
+
+    def test_receipt_issued_since_page_load_blocks_split(self):
+        Transaction.objects.filter(pk=self.credit.pk).update(manual_receipt=True)
+        with self.assertRaisesRegex(ValueError, "receipted"):
+            self.credit.split_into([(self.a, "60", None), (self.b, "40", None)])
+        self.assertTrue(self.credit.manual_receipt)
+        self.assertFalse(self.credit.split_children.exists())
+
+    def test_manual_split_rejects_bad_amounts_without_writes(self):
+        for bad in ("-1", "0", "NaN", "Infinity", "not money", "1e400"):
+            with self.subTest(amount=bad), self.assertRaises(ValueError):
+                self.credit.split_into([(self.a, "60", None), (self.b, "40", None),
+                                        (self.b, bad, None)])
+        self.credit.refresh_from_db()
+        self.assertEqual(self.credit.amount, Decimal("100.00"))
+        self.assertFalse(self.credit.split_children.exists())
+
+    def test_child_inherits_income_classification(self):
+        self.credit.excluded_from_income = True
+        self.credit.save(update_fields=["excluded_from_income"])
+        first, second = self.credit.split_into([(self.a, "60", None), (self.b, "40", None)])
+        self.assertTrue(first.excluded_from_income)
+        self.assertTrue(second.excluded_from_income)
