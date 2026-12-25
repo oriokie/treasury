@@ -242,9 +242,10 @@ def income_expense_sections():
                     rows=lambda d, f: [("Income", d["total_income"]),
                                        ("Expenses", d["total_expense"]),
                                        ("Net", d["net"], "grand")],
-                    note="Income is every credit received (confirmed or not) "
-                         "— the summaries' own basis; expenses are approved "
-                         "or paid.", layout=_order(10)),
+                    note="Income is every active credit received (confirmed "
+                         "or not), excluding reversals and refunds already "
+                         "netted against expenses; expenses are approved or "
+                         "paid.", layout=_order(10)),
         fund_table("income_by_fund", "Income by fund", "income"),
         fund_table("expense_by_fund", "Expenses by fund", "expense"),
     ]
