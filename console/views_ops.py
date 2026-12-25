@@ -6,6 +6,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
+from django.core.paginator import Paginator
 
 from console.auth import audit, client_ip, staff_required
 from console.models import Announcement, PlatformSettings, StaffUser
@@ -106,7 +107,9 @@ def announcements(request):
         return done("/console/announcements/", "Published. Churches see it within a minute.")
     now = timezone.now()
     return page(request, "console/announcements.html", {
-        "rows": Announcement.objects.using("control").prefetch_related("churches")[:100],
+        "rows": Paginator(Announcement.objects.using("control").prefetch_related("churches")
+                          .order_by("-starts_at", "-pk"), 50).get_page(request.GET.get("page")),
+        "query": request.GET,
         "now": now}, "announcements")
 
 

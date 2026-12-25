@@ -5,6 +5,7 @@ import datetime as dt
 
 from django.conf import settings
 from django.db.models import Q
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -477,7 +478,8 @@ def signups(request):
     if status != "all":
         qs = qs.filter(status=status)
     return page(request, "console/signups.html", {
-        "rows": qs[:200], "status": status, "statuses": Signup.STATUSES}, "signups")
+        "rows": Paginator(qs.order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page")),
+        "query": request.GET, "status": status, "statuses": Signup.STATUSES}, "signups")
 
 
 @staff_required
@@ -510,7 +512,9 @@ def audit_log(request):
     if q:
         qs = qs.filter(Q(action__icontains=q) | Q(who__icontains=q)
                        | Q(church_code__icontains=q) | Q(detail__icontains=q))
-    return page(request, "console/audit.html", {"rows": qs[:300], "q": q}, "audit")
+    return page(request, "console/audit.html", {
+        "rows": Paginator(qs, 50).get_page(request.GET.get("page")),
+        "query": request.GET, "q": q}, "audit")
 
 
 def home(request):

@@ -86,3 +86,47 @@ class SignupReadinessTests(TestCase):
         self.ps.terms_version = "draft"
         self.ps.save(using="control")
         self.assertNotContains(self.client.get("/console/settings/"), 'id="signup-review"')
+
+
+@override_settings(TREASURY_MULTI_CHURCH=True, ALLOWED_HOSTS=["*"],
+                   TREASURY_PLATFORM_HOSTS=[PLATFORM])
+class QueueHistoryTests(TestCase):
+    databases = {"control"}
+
+    def setUp(self):
+        self.client = staff_client(make_staff("queue-owner"))
+
+    def test_oldest_pending_application_can_be_reviewed(self):
+        from django.utils import timezone
+        from console.models import Signup
+        Signup.objects.using("control").bulk_create([
+            Signup(code=f"local-{n}", church_name=f"Request {n}", status="pending",
+                   accepted_at=timezone.now()) for n in range(201)])
+        path = "/console/signups/?status=pending"
+        self.assertContains(self.client.get(path), "status=pending&amp;page=2")
+        self.assertContains(self.client.get(path + "&page=5"), "Request 0")
+
+    def test_oldest_announcement_can_be_ended_even_with_same_start_times(self):
+        from django.utils import timezone
+        from console.models import Announcement
+        now = timezone.now()
+        Announcement.objects.using("control").bulk_create([
+            Announcement(title=f"Update {n}", starts_at=now) for n in range(101)])
+        first = self.client.get("/console/announcements/")
+        self.assertContains(first, "Update 100")
+        self.assertNotContains(first, "Update 0")
+        url = "/console/announcements/?page=3"
+        self.assertContains(self.client.get(url), "Update 0")
+        oldest = Announcement.objects.using("control").earliest("pk")
+        self.client.post(url, {"action": "end", "id": oldest.pk})
+        oldest.refresh_from_db()
+        self.assertIsNotNone(oldest.ends_at)
+
+    def test_audit_retains_search_after_300_matching_entries(self):
+        from console.models import AuditEntry
+        AuditEntry.objects.using("control").bulk_create([
+            AuditEntry(who="Local operator", action="staff.login", detail=f"Visit {n}")
+            for n in range(301)])
+        path = "/console/audit/?q=Local+operator"
+        self.assertContains(self.client.get(path), "q=Local+operator&amp;page=2")
+        self.assertContains(self.client.get(path + "&page=7"), "Visit 0")
