@@ -3,7 +3,7 @@
 {% block content %}
 <p class="crumb"><a href="/console/churches/">Churches</a></p>
 <div id="setup" data-signature="{{ signature }}"{% if live %} data-live{% endif %}>
-<header class="page-head"><div><h1>{% if is_open %}{{ job.church_name }} is open{% else %}Setting up {{ job.church_name }}{% endif %}</h1><p class="sub"><a href="https://{{ job.host }}/" target="_blank" rel="noopener">{{ job.host }}</a> · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p></div>
+<header class="page-head"><div><h1>{% if job.church and not job.church.is_active and job.status == "done" %}{{ job.church_name }} is {{ job.church.get_status_display|lower }}{% elif is_open %}{{ job.church_name }} is open{% else %}Setting up {{ job.church_name }}{% endif %}</h1><p class="sub"><a href="https://{{ job.host }}/" target="_blank" rel="noopener">{{ job.host }}</a> · Treasurer: {{ job.treasurer_name }} ({{ job.treasurer_email }})</p></div>
 {% if job.church %}<div class="head-actions"><a class="btn" href="/console/churches/{{ job.church.code }}/">Church page</a></div>{% endif %}</header>
 <div class="stack-y">
 {% if job.error %}<div class="flash error"><div>{{ job.error }}<form method="post" class="u-mt-sm">{% csrf_token %}<button class="btn btn-sm" type="submit">Try again</button></form></div></div>{% endif %}
@@ -23,9 +23,10 @@
     {% elif s.key == "live" and s.state == "waiting" %}<p class="muted u-small">{% if s.note %}Checked {{ s.updated_at|date:"j M, H:i" }}. {% endif %}Treasury keeps checking by itself.</p>
     {% elif s.key == "email" and s.state == "waiting" %}<p class="muted">Goes to {{ job.treasurer_email }} as soon as the address opens, so the link in it works.</p>
     {% elif s.key == "login" and s.state == "waiting" %}<p class="muted">{{ job.treasurer_name }} hasn't signed in yet.</p>{% endif %}
+    {% if job.church.is_active %}
     {% if s.key == "live" and s.state == "waiting" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/live/check/">{% csrf_token %}<button class="btn btn-sm">Check now</button></form></div>
-    {% elif s.key == "email" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/email/send/">{% csrf_token %}<button class="btn btn-sm btn-ghost">{% if s.state == "done" %}Send again{% else %}Send now{% endif %}</button></form>{% if staff.is_owner %}<form method="post" action="/console/jobs/{{ job.pk }}/email/link/">{% csrf_token %}<button class="btn btn-sm btn-ghost">Show the link instead</button></form>{% endif %}</div>
-    {% elif s.state == "failed" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/{{ s.key }}/retry/">{% csrf_token %}<button class="btn btn-sm">Try again</button></form></div>{% endif %}</div>
+    {% elif s.key == "email" %}{% if can_invite and s.state != "running" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/email/send/">{% csrf_token %}<button class="btn btn-sm btn-ghost">{% if s.state == "done" %}Send again{% else %}Send now{% endif %}</button></form>{% if staff.is_owner %}<form method="post" action="/console/jobs/{{ job.pk }}/email/link/">{% csrf_token %}<button class="btn btn-sm btn-ghost">Show the link instead</button></form>{% endif %}</div>{% endif %}
+    {% elif s.state == "failed" %}<div class="acts"><form method="post" action="/console/jobs/{{ job.pk }}/{{ s.key }}/retry/">{% csrf_token %}<button class="btn btn-sm">Try again</button></form></div>{% endif %}{% endif %}</div>
     <span class="pill pill-{{ s.state|tone }}">{{ s.get_state_display }}</span></li>{% endfor %}
 </ol></section>
 {% if job.status == "done" and not steps %}<section class="card"><div class="card-head"><h2>Still to do on the server</h2></div>

@@ -28,7 +28,7 @@ from pathlib import Path
 from django.conf import settings
 from django.utils import timezone
 
-from console.provision import CpanelAPI, ProvisionError, _cpanel_names
+from console.provision import CpanelAPI, ProvisionError, _cpanel_names, mail_available
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +63,13 @@ def _friendly(exc):
     return f"It could not be opened: {text[:200]}"
 
 
-def check_database(ps, name, user="", password="", host=None):
+def check_database(ps, name, user="", password="", host=None, *, retry=False):
     """A database made by hand is safe to build a church in: it opens, it is
     empty, and it belongs to nothing else. Raises ProvisionError otherwise.
 
     This is what stops a mistyped name from building a new church on top of
-    another church's books."""
+    another church's books. On a retry the job may have left its own tables,
+    but must still check ownership before writing to the database."""
     from django.db import connection, connections
     from tenants import context
     from tenants.models import Church
@@ -93,7 +94,7 @@ def check_database(ps, name, user="", password="", host=None):
                 tables = connection.introspection.table_names(cur)
     except Exception as exc:  # noqa: BLE001 - said in plain words
         raise ProvisionError(_friendly(exc)) from exc
-    if tables:
+    if tables and not retry:
         raise ProvisionError(f"{name} already has {len(tables)} table(s) in it. "
                              f"Create a new, empty database for this church.")
 
@@ -340,8 +341,11 @@ def advance(job, by="system", check=True):
         job=job, state=SetupStep.RUNNING, updated_at__lt=timezone.now() - STUCK).update(
         state=SetupStep.FAILED, note="Stopped part way (the app restarted). Press Try again.")
     steps = {s.key: s for s in SetupStep.objects.using("control").filter(job=job)}
-    if not steps:
-        return
+    # Planning runs after the database job commits. A restarted worker may
+    # have left no steps, or just a prefix (LOGIN is always inserted last).
+    if SetupStep.LOGIN not in steps:
+        plan(ps, job)
+        steps = {s.key: s for s in SetupStep.objects.using("control").filter(job=job)}
     waiting = (SetupStep.WAITING, SetupStep.TODO)
 
     s = steps.get(SetupStep.DNS)
@@ -474,10 +478,18 @@ def signed_in(church):
 def send_now(step, church):
     """Email the treasurer now, whether or not the address opens yet."""
     from console.models import SetupStep
+    from console.provision import resend_setup
+    if signed_in(church):
+        raise ProvisionError("The treasurer has signed in already.")
+    if step.state == SetupStep.RUNNING or not _claim(step):
+        raise ProvisionError("Another operator or worker is already sending this invitation.")
     try:
-        _set(step, SetupStep.DONE, send_email(church))
+        address = resend_setup(church)
     except ProvisionError as exc:
         _set(step, SetupStep.FAILED, str(exc))
+        return None
+    _set(step, SetupStep.DONE, f"Sent to {address}.")
+    return address
 
 
 def collect(job):
@@ -514,9 +526,12 @@ def tick(now=None):
     looked at on every run, and after two hours, twice an hour."""
     from console.models import ProvisionJob, SetupStep
     now = now or timezone.now()
+    from django.db.models import Exists, OuterRef
+    steps = SetupStep.objects.using("control").filter(job_id=OuterRef("pk"))
     jobs = ProvisionJob.objects.using("control").select_related("church").filter(
-        status=ProvisionJob.DONE, finished_at__gt=now - dt.timedelta(days=WATCH_DAYS),
-        steps__state__in=(SetupStep.WAITING, SetupStep.TODO, SetupStep.RUNNING)).distinct()
+        status=ProvisionJob.DONE, finished_at__gt=now - dt.timedelta(days=WATCH_DAYS)
+    ).filter(~Exists(steps.filter(key=SetupStep.LOGIN)) | Exists(steps.filter(
+        state__in=(SetupStep.WAITING, SetupStep.TODO, SetupStep.RUNNING))))
     n = 0
     for job in jobs:
         settled = now - job.finished_at > dt.timedelta(hours=2)
@@ -572,7 +587,7 @@ def readiness(ps):
     add("jobs", "Scheduled jobs", fresh, "Running. They follow the set-up and email the "
         "treasurer once the address opens.",
         "Not running, so nothing carries on by itself. Check the run_jobs cron line.")
-    add("email", "Email", "console" not in settings.EMAIL_BACKEND, "Set up.",
+    add("email", "Email", mail_available(), "Set up.",
         "No mail server in .env, so the treasurer's link can't be emailed. You can copy it "
         "from the set-up page instead.")
     return out

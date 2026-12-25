@@ -2,13 +2,37 @@
 import datetime as dt
 
 from django import forms
+from django.conf import settings as django_settings
+from django.core.validators import DomainNameValidator
 from django.utils import timezone
 
+from core.models import SiteConfig
 from tenants.models import CODE_VALIDATOR, Church, ChurchDomain, Plan, normalise_host
+
+# The name and absolute site URL are copied to the new church for reports and mail.
+CHURCH_NAME_LIMIT = SiteConfig._meta.get_field("church_name").max_length
+CHURCH_HOST_LIMIT = SiteConfig._meta.get_field("site_base_url").max_length - len("https://")
 
 RESERVED_CODES = {"admin", "www", "mail", "billing", "console", "api", "platform",
                   "support", "help", "status", "static", "cpanel", "webmail", "ftp",
                   "training", "test", "demo", "new", "control"}
+
+
+def church_host(value):
+    """Validate the complete name before stripping any port or scheme."""
+    host = value.strip().lower().removesuffix(".")
+    if host.endswith("."):
+        raise forms.ValidationError("Enter the church's domain name.", code="host")
+    validator = DomainNameValidator(accept_idna=False, code="host", message=(
+        "Enter just the domain name, for example hill.example.org, without a URL or path."))
+    validator(host)
+    if len(host) > CHURCH_HOST_LIMIT:
+        raise forms.ValidationError(
+            f"Use a domain of at most {CHURCH_HOST_LIMIT} characters for church links.",
+            code="host")
+    if host in {normalise_host(h) for h in django_settings.TREASURY_PLATFORM_HOSTS}:
+        raise forms.ValidationError("This address belongs to the platform console.", code="host")
+    return host
 
 
 def check_code(code, host="", exclude_signup=None, email="", count_unconfirmed=True):
@@ -17,6 +41,8 @@ def check_code(code, host="", exclude_signup=None, email="", count_unconfirmed=T
     ``count_unconfirmed=False`` while who asks isn't known yet."""
     code = (code or "").strip().lower()
     CODE_VALIDATOR(code)
+    if code.endswith("-"):
+        raise forms.ValidationError("An address cannot end with a hyphen.")
     if code in RESERVED_CODES or code.startswith("training-"):
         raise forms.ValidationError("That address is reserved. Choose another.")
     if Church.objects.using("control").filter(code=code).exists():
@@ -40,13 +66,18 @@ def check_code(code, host="", exclude_signup=None, email="", count_unconfirmed=T
         others = others.exclude(status=Signup.EMAIL)
     if others.exists():
         raise forms.ValidationError("Someone has asked for that address already.")
-    if host and ChurchDomain.objects.using("control").filter(host=normalise_host(host)).exists():
-        raise forms.ValidationError("That address is in use.")
+    if host:
+        host = church_host(host)
+        if ChurchDomain.objects.using("control").filter(host=host).exists():
+            raise forms.ValidationError("That address is in use.", code="host")
+        if ProvisionJob.objects.using("control").filter(
+                host=host, status__in=(ProvisionJob.PENDING, ProvisionJob.RUNNING)).exists():
+            raise forms.ValidationError("That address is being set up already.", code="host")
     return code
 
 
 class NewChurchForm(forms.Form):
-    church_name = forms.CharField(max_length=200)
+    church_name = forms.CharField(max_length=CHURCH_NAME_LIMIT)
     code = forms.CharField(max_length=30, help_text="Lower-case letters, digits and hyphens.")
     host = forms.CharField(max_length=253, required=False,
                            help_text="Blank: <code>.<product domain>.")
@@ -78,11 +109,11 @@ class NewChurchForm(forms.Form):
             if not host:
                 self.add_error("host", "Give the address, or set the product domain in Settings.")
             else:
-                data["host"] = normalise_host(host)
                 try:
-                    data["code"] = check_code(code, data["host"])
+                    data["code"] = check_code(code, host)
+                    data["host"] = normalise_host(host)
                 except forms.ValidationError as exc:
-                    self.add_error("code", exc)
+                    self.add_error("host" if data.get("host") and exc.code == "host" else "code", exc)
         if data.get("licence") == "trial" and not data.get("plan"):
             self.add_error("plan", "Choose the plan for the trial.")
         if self.ps.provision_backend == self.ps.BACKEND_MANUAL and not data.get("db_name"):
@@ -136,7 +167,7 @@ class SignupForm(forms.Form):
                                   error_messages={"required": "Choose a plan.",
                                                   "invalid_choice": "Choose a plan."})
     church_name = forms.CharField(
-        max_length=200, label="Church name", widget=_text("organization"),
+        max_length=CHURCH_NAME_LIMIT, label="Church name", widget=_text("organization"),
         error_messages={"required": "Give your church's name."})
     code = forms.CharField(
         max_length=30, label="Your Treasury address",
