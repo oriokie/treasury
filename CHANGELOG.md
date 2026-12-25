@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.1
+
+For servers that run more than one copy of Treasury: updating one copy restarts only that copy, the installer never replaces another copy's service, and adding a church's web address no longer restarts the web server for everyone. Nothing changes for your church.
+
 ## 3.67.0
 
 Churches on the platform: a church that hasn't set up its own email sends its receipts and notices through Treasury's email, from the church's name, with replies going to the church. Every night the newest backup of each church also goes to a place away from the server, and the Health page watches that and the backup of the list of churches. Nothing changes for a church that already sends its own email.
