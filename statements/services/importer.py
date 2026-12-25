@@ -14,7 +14,7 @@ from django.utils import timezone
 from core.perfcache import clear_lookups, lookup_scope
 from core.utils import sabbath_week_of
 from departments.models import Department
-from giving.models import Transaction, SplitFund
+from giving.models import Transaction, SplitFund, UnconfiguredSplitError
 from giving.services.allocation import allocate
 from members.services.matching import match_or_create_member
 from statements.models import StatementImport
@@ -400,6 +400,7 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
 
     imported = dup = queued = failed = reversals_skipped = reversals_linked = 0
     row_errors = []
+    unconfigured_split_ids = set()
     # core_ref is UNIQUE on Transaction, but a bank can share one core_ref across
     # several distinct receipts in one batch (see the dedup note below). These
     # track the bare core_refs already used within THIS file so later rows in the
@@ -719,6 +720,23 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
                     split_fund = None
                     status = Transaction.Status.AUTO
 
+                split_parts = None
+                unconfigured_split = False
+                if split_fund is not None:
+                    try:
+                        split_parts = split_fund.allocation_parts(amount)
+                    except UnconfiguredSplitError as exc:
+                        # Nothing configured is not malformed percentages. Keep
+                        # the original credit and its identity in the review
+                        # queue until the split is actually configured.
+                        unconfigured_split = True
+                        row_errors.append(f"{core_ref or receipt}: {exc.messages[0]} "
+                                          "The full credit was kept in review.")
+                        split_fund = None
+                        dept = dev_group = campaign = None
+                        campaign_group = ""
+                        status = Transaction.Status.REVIEW
+
                 # When import confirmation is required, auto/learned allocations are
                 # held unconfirmed (they don't affect balances until a treasurer
                 # confirms them). Review items are unaffected — they go to the queue.
@@ -774,9 +792,8 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
                                  else None),
                     raw_narration=row["raw_narration"])
 
-                if split_fund is not None:
-                    parts = split_fund.split(amount)
-                    for i, (pdept, pamt) in enumerate(parts):
+                if split_parts is not None:
+                    for i, (pdept, pamt) in enumerate(split_parts):
                         Transaction.objects.create(
                             amount=pamt, department=pdept,
                             core_ref=core_ref if i == 0 else
@@ -787,6 +804,8 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
                     txn = Transaction.objects.create(
                         amount=amount, department=dept, dev_group=dev_group,
                         core_ref=core_ref, bank_receipt=receipt, **common)
+                    if unconfigured_split:
+                        unconfigured_split_ids.add(txn.pk)
                     if reversal_of is not None:
                         # the earlier half: saving it withdraws its journal
                         # entry through the ledger's post_save (see ingest.py)
@@ -891,7 +910,8 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
                                              confirmed=True,
                                              is_reversed=False,
                                              excluded_from_income=False):
-            handle_new_contribution(t)
+            if t.pk not in unconfigured_split_ids:
+                handle_new_contribution(t)
     except Exception:
         pass
     return import_obj

@@ -13,24 +13,22 @@ set -euo pipefail
 cd "$(dirname "$0")"
 echo "==> Updating Church Treasury to the latest release"
 
-echo "==> Backing up the database"
-if [ -f db.sqlite3 ]; then
-  cp db.sqlite3 "db.sqlite3.backup-$(date +%Y%m%d-%H%M%S)"
-fi
+if [ -d .venv ]; then source .venv/bin/activate; fi
+echo "==> Backing up the configured database"
+python manage.py backup_db --pre-release
 
 echo "==> Pulling latest code"
 git fetch --all --tags
 git pull --ff-only
 
 echo "==> Installing dependencies"
-if [ -d .venv ]; then source .venv/bin/activate; fi
-pip install -r requirements.txt --quiet
+python -m pip install -r requirements.txt --quiet
 
 echo "==> Applying database migrations"
 python manage.py migrate --noinput
 
 echo "==> Collecting static files"
-python manage.py collectstatic --noinput >/dev/null 2>&1 || true
+python manage.py collectstatic --noinput >/dev/null
 
 echo "==> Done. Now at $(cat VERSION) ($(git rev-parse --short HEAD))"
 echo "    The new code is on disk but NOT being served yet — the running"

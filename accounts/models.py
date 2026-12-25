@@ -25,6 +25,12 @@ def _gen_recovery_codes(n=10):
 
 
 class TwoFactor(models.Model):
+    # Keep the five-tries-per-session rule. Across fresh password sessions,
+    # allow two such batches, then reserve one batch for recovery codes.
+    APP_ATTEMPTS = 10
+    RECOVERY_ATTEMPTS = 5
+    APP_WINDOW_MINUTES = 10
+
     class Method(models.TextChoices):
         TOTP = "TOTP", "Authenticator app"
         SMS = "SMS", "Text message (SMS)"
@@ -44,8 +50,9 @@ class TwoFactor(models.Model):
     otp_sent_at = models.DateTimeField(null=True, blank=True)
     otp_attempts = models.PositiveSmallIntegerField(default=0)
     confirmed = models.BooleanField(default=False)
-    # JSON list of unused recovery codes (each stored as plain string; they are
-    # single-use and the table itself is protected, mirroring app conventions)
+    # JSON list of unused recovery codes encrypted with the app's encryption
+    # key, like the TOTP secret. Legacy unencrypted JSON remains readable and is
+    # re-encrypted whenever the code list is changed.
     recovery_codes = models.TextField(blank=True, default="[]")
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
@@ -64,24 +71,33 @@ class TwoFactor(models.Model):
     # --- recovery codes ---
     def reset_recovery_codes(self):
         codes = _gen_recovery_codes()
-        self.recovery_codes = json.dumps(codes)
+        self.recovery_codes = encrypt(json.dumps(codes))
         return codes
 
     def get_recovery_codes(self):
         try:
-            return json.loads(self.recovery_codes or "[]")
-        except ValueError:
+            value = json.loads(decrypt(self.recovery_codes or "[]"))
+            return value if isinstance(value, list) else []
+        except (TypeError, ValueError):
             return []
 
     def consume_recovery_code(self, code):
         code = (code or "").strip().lower().replace(" ", "")
+        # Do not trust a list held by a prior request. Atomically replace only
+        # the value we inspected, so two requests cannot consume the same code
+        # or resurrect a code removed by another concurrent login.
+        self.refresh_from_db(fields=["recovery_codes"])
+        previous = self.recovery_codes
         codes = self.get_recovery_codes()
-        if code in codes:
-            codes.remove(code)
-            self.recovery_codes = json.dumps(codes)
-            self.save(update_fields=["recovery_codes"])
-            return True
-        return False
+        if code not in codes:
+            return False
+        codes.remove(code)
+        remaining = encrypt(json.dumps(codes))
+        if not type(self).objects.filter(pk=self.pk, recovery_codes=previous).update(
+                recovery_codes=remaining):
+            return False
+        self.recovery_codes = remaining
+        return True
 
     @property
     def secret_readable(self):
@@ -136,8 +152,12 @@ class TwoFactor(models.Model):
 
     @staticmethod
     def _hash_code(code):
-        import hashlib
-        return hashlib.sha256((code or "").strip().encode()).hexdigest()
+        from django.utils.crypto import salted_hmac
+        # Six digits are cheap to brute-force offline from a bare SHA-256 hash.
+        # Key the digest with the application secret so a copy of the database
+        # is not enough to recover an in-flight login code.
+        return salted_hmac("treasury-login-otp", (code or "").strip(),
+                           algorithm="sha256").hexdigest()
 
     @property
     def destination(self):
@@ -177,6 +197,10 @@ class TwoFactor(models.Model):
         from django.utils import timezone
         if not self.destination:
             return False, "no destination on file"
+        if self.method == self.Method.EMAIL:
+            from .twofactor import _email_configured
+            if not _email_configured():
+                return False, "email delivery isn't configured"
         code = f"{_secrets.randbelow(900000) + 100000}"
         self.otp_hash = self._hash_code(code)
         self.otp_expires_at = timezone.now() + _dt.timedelta(minutes=5)
@@ -191,7 +215,7 @@ class TwoFactor(models.Model):
         try:
             if self.method == self.Method.SMS:
                 from core.services.sms import send_sms
-                log = send_sms(self.phone, body, system=True)
+                log = send_sms(self.phone, body, system=True, sensitive=True)
                 ok = str(getattr(log, "status", "")).upper() in (
                     "SENT", "OK", "QUEUED", "SUCCESS")
                 return ok, (self.destination_masked if ok else "couldn't send the SMS")
@@ -214,29 +238,61 @@ class TwoFactor(models.Model):
             return False
         if timezone.now() > self.otp_expires_at:
             return False
-        if self.otp_attempts >= 5:
-            return False
-        self.otp_attempts += 1
-        if self._hash_code(token) == self.otp_hash:
-            self.otp_hash = ""
-            self.otp_expires_at = None
-            self.last_used_at = timezone.now()
-            self.save(update_fields=["otp_hash", "otp_expires_at", "otp_attempts",
-                                     "last_used_at"])
-            return True
-        self.save(update_fields=["otp_attempts"])
+        from django.db.models import F
+        from django.utils.crypto import constant_time_compare
+        now = timezone.now()
+        # The conditional write is the authoritative attempt check. Requests
+        # may have read the same row concurrently; only one may consume a code
+        # and wrong guesses must increment, not overwrite, its counter.
+        live = type(self).objects.filter(
+            pk=self.pk, otp_hash=self.otp_hash, otp_expires_at=self.otp_expires_at,
+            otp_expires_at__gte=now, otp_attempts__lt=5)
+        if constant_time_compare(self._hash_code(token), self.otp_hash):
+            consumed = live.update(otp_hash="", otp_expires_at=None,
+                                   otp_attempts=F("otp_attempts") + 1,
+                                   last_used_at=now)
+            self.refresh_from_db(fields=["otp_hash", "otp_expires_at", "otp_attempts",
+                                         "last_used_at"])
+            return bool(consumed)
+        live.update(otp_attempts=F("otp_attempts") + 1)
+        self.refresh_from_db(fields=["otp_attempts"])
         return False
 
     def authenticate(self, token):
         """Verify a login token by whatever method this user uses, falling back
         to a recovery code. The single entry point used by the verify view."""
         if self.is_code_method:
-            ok = self.verify_code(token)
-        else:
-            ok = self.verify(token)
-        if not ok:
-            ok = self.consume_recovery_code(token)
-        return ok
+            return self.verify_code(token) or self.consume_recovery_code(token)
+
+        # Authenticator accounts do not receive an OTP. Use their existing
+        # attempt and expiry fields for a fixed window across sessions. Lock
+        # the account before verification so concurrent requests share it.
+        from datetime import timedelta
+        from django.db import transaction
+        from django.utils import timezone
+        with transaction.atomic():
+            try:
+                self.refresh_from_db(from_queryset=type(self).objects.select_for_update())
+            except type(self).DoesNotExist:
+                return False
+            if not self.confirmed or self.method != self.Method.TOTP:
+                return False
+            now = timezone.now()
+            if not self.otp_expires_at or self.otp_expires_at <= now:
+                self.otp_attempts = 0
+                self.otp_expires_at = now + timedelta(minutes=self.APP_WINDOW_MINUTES)
+            if self.otp_attempts >= self.APP_ATTEMPTS + self.RECOVERY_ATTEMPTS:
+                return False
+            ok = self.otp_attempts < self.APP_ATTEMPTS and self.verify(token)
+            if not ok:
+                ok = self.consume_recovery_code(token)
+            if ok:
+                self.otp_attempts = 0
+                self.otp_expires_at = None
+            else:
+                self.otp_attempts += 1
+            self.save(update_fields=["otp_attempts", "otp_expires_at"])
+            return ok
 
 
 class PasswordResetCode(models.Model):
@@ -317,6 +373,15 @@ class PasswordResetCode(models.Model):
         return obj, raw_code
 
     @classmethod
+    def record_email_request(cls, user):
+        """Count emailed reset links in the same durable issuance window as
+        SMS. An already-used marker can never be accepted as an SMS code."""
+        from django.utils import timezone
+        now = timezone.now()
+        return cls.objects.create(user=user, code_hash="", expires_at=now,
+                                  used_at=now)
+
+    @classmethod
     def _live_codes(cls, user):
         """Every code for `user` that is still unused and unexpired, newest
         first. The one definition of "live" — ``verify`` and
@@ -360,8 +425,9 @@ class PasswordResetCode(models.Model):
                 continue
             if candidate.check_code(raw_code):
                 return candidate
-            candidate.attempts += 1
-            candidate.save(update_fields=["attempts"])
+            from django.db.models import F
+            cls._live_codes(user).filter(pk=candidate.pk,
+                attempts__lt=cls.MAX_VERIFY_ATTEMPTS).update(attempts=F("attempts") + 1)
         return None
 
     @classmethod
@@ -376,9 +442,15 @@ class PasswordResetCode(models.Model):
         return max(cls.MAX_VERIFY_ATTEMPTS - row.attempts, 0)
 
     def mark_used(self):
+        """Atomically claim a live code. Only the first reset can consume it."""
         from django.utils import timezone
-        self.used_at = timezone.now()
-        self.save(update_fields=["used_at"])
+        now = timezone.now()
+        claimed = type(self).objects.filter(
+            pk=self.pk, used_at__isnull=True, expires_at__gte=now,
+            attempts__lt=self.MAX_VERIFY_ATTEMPTS).update(used_at=now)
+        if claimed:
+            self.used_at = now
+        return bool(claimed)
 
 
 class UserProfile(models.Model):

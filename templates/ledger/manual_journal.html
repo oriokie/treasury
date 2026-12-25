@@ -7,41 +7,68 @@
 
 <form method="post" class="card"><div class="bd">{% csrf_token %}
   <div class="form-grid" style="display:grid;grid-template-columns:160px 1fr;gap:.8rem">
-    <div class="form-row u-m-0"><label>Date</label><input type="date" name="date" value="{{ today }}" class="field" required></div>
-    <div class="form-row u-m-0"><label>Narration</label><input name="memo" class="field" placeholder="e.g. Correct 2025 opening balance for Building Fund" required></div>
+    <div class="form-row u-m-0"><label for="journal-date">Date</label><input id="journal-date" type="date" name="date" value="{{ today }}" class="field" required></div>
+    <div class="form-row u-m-0"><label for="journal-memo">Narration</label><input id="journal-memo" name="memo" class="field" placeholder="e.g. Correct 2025 opening balance for Building Fund" required></div>
   </div>
 
   <table class="ledger compact u-mt" id="jlines">
     <thead><tr><th scope="col">Account</th><th scope="col">Fund (optional)</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
     <tbody>
     {% for i in "12345" %}<tr>
-      <td><select name="account" class="field--select"><option value="">—</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} · {{ a.name }}</option>{% endfor %}</select></td>
-      <td><select name="dept" class="field--select"><option value="">—</option>{% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></td>
-      <td><input name="debit" class="field mono dr" inputmode="decimal" class="u-right" value=""></td>
-      <td><input name="credit" class="field mono cr" inputmode="decimal" class="u-right" value=""></td>
+      <td><select name="account" aria-label="Account, line {{ i }}" class="field--select"><option value="">—</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} · {{ a.name }}</option>{% endfor %}</select></td>
+      <td><select name="dept" aria-label="Fund, line {{ i }}" class="field--select"><option value="">—</option>{% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></td>
+      <td><input name="debit" aria-label="Debit, line {{ i }}" class="field mono dr u-right" inputmode="decimal"></td>
+      <td><input name="credit" aria-label="Credit, line {{ i }}" class="field mono cr u-right" inputmode="decimal"></td>
     </tr>{% endfor %}
     </tbody>
     <tfoot><tr><td colspan="2" class="u-right"><strong>Totals</strong></td>
       <td class="num mono"><strong id="totDr">0.00</strong></td><td class="num mono"><strong id="totCr">0.00</strong></td></tr>
-      <tr><td colspan="4" id="balMsg" class="help"></td></tr></tfoot>
+    </tfoot>
   </table>
+  <p id="balMsg" class="help" role="status"></p>
   <div class="btn-row"><button class="btn" id="postBtn">Post entry</button></div>
   <p class="help">Debits must equal credits. By double-entry convention: increasing a fund balance or income is a credit; increasing an expense or asset is a debit.</p>
 </div></form>
 <script>
-function num(v){ v=parseFloat((v||"").toString().replace(/,/g,"")); return isNaN(v)?0:v; }
-function recompute(){
-  let dr=0, cr=0;
-  document.querySelectorAll("#jlines tbody tr").forEach(function(r){
-    dr+=num(r.querySelector(".dr").value); cr+=num(r.querySelector(".cr").value);
-  });
-  document.getElementById("totDr").textContent=dr.toFixed(2);
-  document.getElementById("totCr").textContent=cr.toFixed(2);
-  var msg=document.getElementById("balMsg"), btn=document.getElementById("postBtn");
-  var bal=Math.abs(dr-cr)<0.005 && dr>0;
-  msg.textContent = dr===0&&cr===0 ? "" : (bal ? "✓ Balanced." : "Not balanced — difference "+(dr-cr).toFixed(2));
-  msg.style.color = bal ? "var(--forest)" : "var(--red,#b00)";
-}
-document.querySelectorAll("#jlines input").forEach(i=>i.addEventListener("input",recompute));
+(() => {
+  const table = document.getElementById("jlines");
+  // JournalLine allows 12 whole digits and two decimals. Five rows of
+  // integer cents fit safely in a JavaScript Number.
+  function cents(input) {
+    const raw = input.value.trim();
+    if (!raw) return 0;
+    if (!/^\+?(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw)) return null;
+    const [whole, fraction = ""] = raw.replace(/^\+/, "").split(".");
+    if (Number(whole) >= 1e12) return null;
+    return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  }
+  function recompute() {
+    let debit = 0, credit = 0, error = "";
+    for (const row of table.tBodies[0].rows) {
+      const d = cents(row.querySelector(".dr")), c = cents(row.querySelector(".cr"));
+      if (d === null || c === null) {
+        error = "Enter amounts without commas, with up to 12 whole digits and two decimal places.";
+        break;
+      }
+      if (d && c) error ||= "Choose debit or credit for each line.";
+      if ((d || c) && !row.querySelector('[name="account"]').value) error ||= "Select an account on each line with an amount.";
+      debit += d;
+      credit += c;
+    }
+    const money = amount => (amount / 100).toFixed(2);
+    document.getElementById("totDr").textContent = error ? "—" : money(debit);
+    document.getElementById("totCr").textContent = error ? "—" : money(credit);
+    const balanced = !error && debit > 0 && debit === credit;
+    const message = document.getElementById("balMsg");
+    message.textContent = error || (balanced ? "✓ Balanced." :
+      debit !== credit ? "Not balanced — difference " + money(debit - credit) : "");
+    message.style.color = balanced ? "var(--forest)" : "var(--red,#b00)";
+    document.getElementById("postBtn").disabled = !balanced;
+  }
+  table.addEventListener("input", recompute);
+  table.addEventListener("change", recompute);
+  window.addEventListener("pageshow", recompute);
+  recompute();
+})();
 </script>
 {% endblock %}

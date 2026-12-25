@@ -60,6 +60,18 @@ def _mysql_tool(*names):
     return names[-1]
 
 
+def default_backup_root():
+    """Keep sibling installations' local backups and rotation independent.
+
+    The usual app folder is named treasury, so its legacy location remains
+    treasury_backups. A test or second installation uses its own folder name.
+    Explicit --out paths remain supported for configured deployments.
+    """
+    from pathlib import Path
+    app = Path(settings.BASE_DIR).resolve()
+    return app.parent / (app.name + "_backups")
+
+
 def church_tagged(filename):
     """In multi-church mode a backup's name carries the church code
     (treasury-backup-kws-...), so churches' backups never collide in one
@@ -77,6 +89,19 @@ def church_tagged(filename):
 def connection_engine():
     from django.db import connection as _conn
     return _conn.settings_dict["ENGINE"]
+
+
+def web_restore_allowed(user):
+    """Only an installation operator may hand an SQL dump to a DB client.
+
+    A church administrator on a shared server does not administer the host.
+    Keep recovery of shared installations outside the tenant HTTP process.
+    The view also enforces the normal treasurer permission.
+    """
+    from tenants.context import multi_church
+    if multi_church():
+        return False
+    return connection_engine().endswith("sqlite3") or user.is_superuser
 
 
 def database_backup_bytes():
@@ -111,7 +136,7 @@ def database_backup_bytes():
         env = dict(os.environ)
         ext = "sql"
     elif engine.endswith("postgresql"):
-        cmd = ["pg_dump", "-h", db.get("HOST") or "localhost",
+        cmd = ["pg_dump", "--clean", "--if-exists", "-h", db.get("HOST") or "localhost",
                "-p", str(db.get("PORT") or "5432"),
                "-U", db["USER"], db["NAME"]]
         env = dict(os.environ, PGPASSWORD=db.get("PASSWORD", ""))
@@ -135,6 +160,18 @@ def database_backup_bytes():
     return church_tagged(f"treasury-backup-{stamp}.{ext}"), proc.stdout
 
 
+def _copy_sqlite_snapshot(db_path, destination):
+    """Copy directly to disk, including committed pages from the WAL."""
+    import os
+    import sqlite3
+    from contextlib import closing
+    from pathlib import Path
+    source = Path(os.fsdecode(db_path)).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(source, uri=True)) as src, \
+            closing(sqlite3.connect(destination)) as dst:
+        src.backup(dst)
+
+
 def _sqlite_snapshot(db_path):
     """A consistent copy of a live SQLite database, as bytes.
 
@@ -144,18 +181,11 @@ def _sqlite_snapshot(db_path):
     running.
     """
     import os
-    import sqlite3
     import tempfile
     fd, tmp = tempfile.mkstemp(suffix=".sqlite3")
     os.close(fd)
     try:
-        src = sqlite3.connect(os.fspath(db_path))
-        dst = sqlite3.connect(tmp)
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
+        _copy_sqlite_snapshot(db_path, tmp)
         with open(tmp, "rb") as fh:
             return fh.read()
     finally:
@@ -177,12 +207,25 @@ def _media_files():
     from tenants.storage import church_media_root
     # this church's own folder (MEDIA_ROOT itself in single-church mode)
     root = church_media_root() if getattr(settings, "MEDIA_ROOT", None) else None
-    if not root or not os.path.isdir(root):
+    if not root:
         return []
     root = os.fspath(root)
+
+    def unreadable(exc):
+        raise RuntimeError("Full backup could not list the uploaded files. "
+                           "Check the media directory and its permissions.") from exc
+
+    # A new church may not have uploaded anything yet. A permission or
+    # traversal error, even in one subdirectory, must abort the whole copy.
+    try:
+        os.stat(root)
+    except FileNotFoundError:
+        return []
+    except OSError as exc:
+        unreadable(exc)
     at_media_root = os.path.realpath(root) == os.path.realpath(settings.MEDIA_ROOT)
     out = []
-    for folder, _dirs, files in os.walk(root):
+    for folder, _dirs, files in os.walk(root, onerror=unreadable):
         if at_media_root and folder == root and "churches" in _dirs:
             # other churches' folders are never part of this church's backup
             _dirs.remove("churches")
@@ -213,7 +256,7 @@ def _table_counts():
 
 def _secret_fields():
     """Every (model, field name) whose value is encrypted with this server's
-    key. TwoFactor encrypts its own column, so it is named here."""
+    key. TwoFactor encrypts two ordinary fields itself."""
     from django.apps import apps
     from core.fields import EncryptedCharField, EncryptedTextField
     out = []
@@ -223,7 +266,8 @@ def _secret_fields():
             continue
         out += [(model, f.name) for f in meta.concrete_fields
                 if isinstance(f, (EncryptedCharField, EncryptedTextField))]
-    out.append((apps.get_model("accounts", "TwoFactor"), "secret_enc"))
+    two_factor = apps.get_model("accounts", "TwoFactor")
+    out.extend((two_factor, name) for name in ("secret_enc", "recovery_codes"))
     return out
 
 
@@ -326,7 +370,10 @@ def full_backup_archive(include_files=True, credentials=False, folder=None):
                     total_bytes += os.path.getsize(full)
                     written += 1
                 except OSError:
-                    logger.warning("Full backup: could not read %s", full)
+                    # A file-bearing backup is only successful if it carries
+                    # every listed file. Otherwise offsite verification and
+                    # rotation could report a good copy while losing evidence.
+                    raise RuntimeError(f"Full backup could not read media/{rel}.") from None
             manifest = {
                 "format": FULL_BACKUP_FORMAT,
                 "format_version": FULL_BACKUP_VERSION,
@@ -1084,6 +1131,25 @@ def _looks_like_sqlite(path):
     if os.path.getsize(path) < 4096:
         return False, ("That file is a SQLite database but far too small to be "
                        "this system's — nothing has been restored.")
+    # The magic number alone is not proof of a readable database; a
+    # corrupted or unrelated SQLite file must not replace the live books.
+    import sqlite3
+    from pathlib import Path
+    try:
+        src = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            intact = src.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+            tables = {r[0] for r in src.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        finally:
+            src.close()
+    except sqlite3.Error:
+        return False, "That SQLite backup is damaged. Your data is untouched."
+    if not intact:
+        return False, "That SQLite backup is damaged. Your data is untouched."
+    if not {"django_migrations", "core_siteconfig", "giving_transaction"} <= tables:
+        return False, ("That SQLite file is not a Treasury database. "
+                       "Your data is untouched.")
     return True, ""
 
 
@@ -1332,13 +1398,43 @@ def _restore_media(zf):
     return restored, skipped
 
 
+def _safety_snapshot(stamp, *, sqlite_path=None, dump_command=None, env=None):
+    """Reserve a unique private rollback file even for concurrent restores."""
+    import os
+    import subprocess
+    import tempfile
+
+    if sqlite_path is not None:
+        folder = os.path.dirname(os.path.abspath(sqlite_path))
+        prefix = f"{os.path.basename(sqlite_path)}.pre-restore-{stamp}-"
+    else:
+        folder = None
+        prefix = f"treasury-pre-restore-{stamp}-"
+    out = tempfile.NamedTemporaryFile(dir=folder, prefix=prefix, delete=False,
+                                      suffix=".sqlite3" if sqlite_path else ".sql")
+    try:
+        with out:
+            if sqlite_path is not None:
+                _copy_sqlite_snapshot(sqlite_path, out.name)
+            else:
+                subprocess.run(dump_command, stdout=out, env=env, timeout=300, check=True)
+            out.flush()
+            if not os.fstat(out.fileno()).st_size:
+                raise RuntimeError("The safety backup was empty. Restore stopped.")
+            os.fsync(out.fileno())
+    except Exception:
+        os.unlink(out.name)
+        raise
+    return out.name
+
+
 def _restore_database_file(path, engine, db, stamp, connection):
     """Load one database file (.sqlite3 snapshot or .sql dump) over the live
     database, after a safety copy. Returns (ok, message)."""
     import os
     import subprocess
-    from core.services.backup_crypto import open_private
     tmp_name = path
+    safety = None
     try:
 
         if engine.endswith("sqlite3"):
@@ -1361,8 +1457,7 @@ def _restore_database_file(path, engine, db, stamp, connection):
                     "into — it is running in memory or from a URI. Restore needs "
                     "a database file.")
             import shutil
-            safety = f"{path}.pre-restore-{stamp}"
-            shutil.copy2(path, safety)
+            safety = _safety_snapshot(stamp, sqlite_path=path)
             connection.close()
             shutil.copy2(tmp_name, path)
             return True, (f"Database restored from backup. The previous database "
@@ -1373,16 +1468,13 @@ def _restore_database_file(path, engine, db, stamp, connection):
             if not ok:
                 return False, why
             # safety dump of current state
-            safety = f"/tmp/treasury-pre-restore-{stamp}.sql"
             defaults_file = _write_mysql_defaults_file(db)
             env = dict(os.environ)
             try:
-                with open_private(safety) as out:
-                    subprocess.run([_mysql_tool("mariadb-dump", "mysqldump"),
-                                    f"--defaults-extra-file={defaults_file}",
-                                    "--single-transaction", "--no-tablespaces",
-                                    db["NAME"]],
-                                   stdout=out, env=env, timeout=300, check=True)
+                safety = _safety_snapshot(stamp, env=env, dump_command=[
+                    _mysql_tool("mariadb-dump", "mysqldump"),
+                    f"--defaults-extra-file={defaults_file}",
+                    "--single-transaction", "--no-tablespaces", db["NAME"]])
                 # load the uploaded dump
                 with open(tmp_name, "rb") as src:
                     proc = subprocess.run([_mysql_tool("mariadb", "mysql"),
@@ -1396,9 +1488,10 @@ def _restore_database_file(path, engine, db, stamp, connection):
                 except OSError:
                     pass
             if proc.returncode != 0:
-                return False, ("Restore failed while loading the backup. Your data "
-                               "was not changed beyond the safety dump at "
-                               f"{safety}. Detail: {proc.stderr.decode()[:300]}")
+                return False, ("Restore failed while loading the backup. Some tables "
+                               "may already have changed. A copy of the previous "
+                               f"database is at {safety}. Detail: "
+                               f"{proc.stderr.decode(errors='replace')[:300]}")
             return True, (f"Database restored from backup. A safety copy of the "
                           f"previous data was saved to {safety} on the server.")
 
@@ -1406,16 +1499,19 @@ def _restore_database_file(path, engine, db, stamp, connection):
             ok, why = _looks_like_sql_dump(tmp_name)
             if not ok:
                 return False, why
-            safety = f"/tmp/treasury-pre-restore-{stamp}.sql"
             env = dict(os.environ, PGPASSWORD=db.get("PASSWORD", ""))
             host = db.get("HOST") or "localhost"
             port = str(db.get("PORT") or "5432")
-            with open_private(safety) as out:
-                subprocess.run(["pg_dump", "-h", host, "-p", port, "-U", db["USER"],
-                                db["NAME"]], stdout=out, env=env, timeout=300, check=True)
+            safety = _safety_snapshot(stamp, env=env, dump_command=[
+                "pg_dump", "--clean", "--if-exists", "-h", host,
+                "-p", port, "-U", db["USER"], db["NAME"]])
             with open(tmp_name, "rb") as src:
-                proc = subprocess.run(["psql", "-h", host, "-p", port, "-U", db["USER"],
-                                       db["NAME"]], stdin=src, env=env, timeout=600,
+                # psql normally continues after SQL errors and may exit 0.
+                # Stop immediately and roll back the whole restore on failure.
+                proc = subprocess.run(["psql", "-X", "--single-transaction",
+                                       "--set=ON_ERROR_STOP=1", "-h", host,
+                                       "-p", port, "-U", db["USER"],
+                                       "-f", "-", db["NAME"]], stdin=src, env=env, timeout=600,
                                       capture_output=True)
             if proc.returncode != 0:
                 return False, ("Restore failed while loading the backup. A safety "
@@ -1424,4 +1520,7 @@ def _restore_database_file(path, engine, db, stamp, connection):
 
         return False, "Restore isn't supported for this database engine."
     except subprocess.TimeoutExpired:
-        return False, "Restore timed out."
+        if safety is None:
+            return False, "The safety backup timed out. Restore did not start."
+        warning = " Some tables may already have changed." if engine.endswith("mysql") else ""
+        return False, f"Restore timed out.{warning} The safety backup is at {safety}."

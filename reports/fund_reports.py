@@ -196,16 +196,29 @@ def _dev_rows(data, f):
                "_url": rc.url("report_dev_group_members", _args=[g.id])}
 
 
+class DevelopmentProgressTable(MetricTable):
+    """A group drills down to its contribution detail for this report's dates."""
+    def render(self, ctx, filters):
+        from urllib.parse import urlencode
+        section = super().render(ctx, filters)
+        period = urlencode(rc.period_query(ctx))
+        if period:
+            for row in section.rows:
+                if row.url:
+                    separator = "&" if "?" in row.url else "?"
+                    row.url += separator + period
+        return section
+
+
 def _dev_detailed_xlsx(rendered, request):
-    """The detailed all-groups workbook — byte-for-byte the legacy
-    /reports/dev-groups/excel/ download, from the shared service."""
+    """The detailed all-groups workbook, used by the legacy download link too."""
     from django.http import HttpResponse
-    from core.utils import parse_period
     from reports.exports import XLSX_CONTENT_TYPE
     from reports.services.devgroup_reports import (DETAILED_FILENAME,
                                                    detailed_workbook)
-    start, end = (parse_period(request)[:2] if request.GET.get("start")
-                  else (None, None))
+    # The visible report has already resolved the period, including its
+    # default and preset filters. Do not unpack raw query parameters again.
+    start, end = rendered.context.start, rendered.context.end
     resp = HttpResponse(detailed_workbook(start, end),
                         content_type=XLSX_CONTENT_TYPE)
     resp["Content-Disposition"] = f'attachment; filename="{DETAILED_FILENAME}"'
@@ -227,7 +240,7 @@ registry.register(Report(
     exporters={"detail": _dev_detailed_xlsx},
     export_labels={"detail": "Detailed workbook"},
     sections=[
-        MetricTable("dev_group_progress", "Progress by group",
+        DevelopmentProgressTable("dev_group_progress", "Progress by group",
                     "dev_group_progress",
                     columns=[rc.text("group", "Group", drilldown=True),
                              rc.money("collected", "Collected"),

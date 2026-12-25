@@ -3,7 +3,10 @@
 {% block content %}
 <div class="ws-head"><div class="ws-titles"><h1>Journal archive</h1>
   <div class="ws-sub">Snapshots of journal entries taken just before a correction replaced them</div></div>
-  {% if is_treasurer %}<div class="toolbar"><a class="btn btn-sm btn-ghost" href="{% url 'settings' %}">Settings</a></div>{% endif %}
+  <div class="toolbar">
+    <a class="btn btn-sm btn-ghost" href="{% url 'journal' %}?start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">← Journal</a>
+    {% if is_treasurer %}<a class="btn btn-sm btn-ghost" href="{% url 'settings' %}">Settings</a>{% endif %}
+  </div>
 </div>
 {% include 'ledger/_period.html' %}
 
@@ -31,4 +34,6 @@
   {% empty %}<tr><td colspan="5" class="empty">No replaced entries in this period{% if not archiving_on %} — and archiving is off{% endif %}.</td></tr>{% endfor %}
   </tbody>
 </table></div>
+{% if page_obj.paginator.count %}<p class="help">Showing archived entries {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}.</p>{% endif %}
+{% include 'partials/pagination.html' %}
 {% endblock %}

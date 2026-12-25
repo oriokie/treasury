@@ -5,6 +5,7 @@ deployments see no behaviour change until a treasurer opts in."""
 import datetime as dt
 from decimal import Decimal
 from django.test import TestCase, Client
+from django.utils import timezone
 from django.contrib.auth.models import User, Group
 from departments.models import Department
 from cashbook.models import Expense, StaffAdvance
@@ -228,7 +229,7 @@ class LeaderDeleteWindowAndReasonTests(TestCase):
             description="old line", amount=Decimal("200"), category="OTHER",
             status="PAID", recorded_by=self.leader, date=dt.date(2026, 6, 5))
         Expense.objects.filter(id=exp.id).update(
-            created_at=dt.datetime.now() - dt.timedelta(days=5))
+            created_at=timezone.now() - dt.timedelta(days=5))
         self.c.post(f"/leader/advances/{self.adv.id}/",
             {"action": "delete_expense", "expense_id": exp.id, "delete_reason": "late"})
         self.assertTrue(Expense.objects.filter(id=exp.id).exists())

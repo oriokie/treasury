@@ -83,10 +83,10 @@ class OffsiteCopyTests(ControlCase):
                                                    db_name=str(self.root / f"{code}.db"))
         Church.objects.using("control").create(code="grace-training", name="Grace (training)",
                                                db_name=str(self.root / "t.db"), is_training=True)
-        self.write("control", "treasury-control-20261224-010000.sql.enc", b"control")
-        self.write("grace", "treasury-backup-grace-20261224-023000.sqlite3.enc", b"grace!")
-        self.write("hope", "treasury-backup-hope-20261224-023000.sqlite3.enc", b"hope")
-        self.write("grace-training", "treasury-backup-grace-training-1.sqlite3.enc", b"no")
+        self.write("control", "treasury-control-20261224-010000.sql.enc", b"enc1:control")
+        self.write("grace", "treasury-backup-grace-20261224-023000.sqlite3.enc", b"enc1:grace!")
+        self.write("hope", "treasury-backup-hope-20261224-023000.sqlite3.enc", b"enc1:hope")
+        self.write("grace-training", "treasury-backup-grace-training-1.sqlite3.enc", b"enc1:no")
 
     def write(self, folder, name, data, age_hours=0):
         path = self.root / folder / name
@@ -115,7 +115,7 @@ class OffsiteCopyTests(ControlCase):
     def test_the_newest_backups_are_sent_once_and_checked(self):
         ps = self.set_up_s3()
         # an older backup of grace is not sent: only the newest
-        self.write("grace", "treasury-backup-grace-20261223-023000.sqlite3.enc", b"old",
+        self.write("grace", "treasury-backup-grace-20261223-023000.sqlite3.enc", b"enc1:old",
                    age_hours=24)
         ok, detail = offsite_copy.run(ps)
         self.assertTrue(ok, detail)
@@ -144,6 +144,25 @@ class OffsiteCopyTests(ControlCase):
         self.assertTrue(ok, detail)
         self.assertIn("3 sent", detail)
         self.assertEqual(OffsiteCopy.objects.using("control").count(), 6)
+
+    def test_plaintext_or_mislabelled_backups_are_never_uploaded(self):
+        ps = self.set_up_s3()
+        for name in ("treasury-backup-grace-20261225-023000.sqlite3",
+                     "treasury-backup-grace-20261226-023000.sqlite3.enc"):
+            # Remove the prior backup to avoid relying on mtime resolution.
+            shutil.rmtree(self.root / "grace")
+            self.write("grace", name, b"private church books")
+            ok, detail = offsite_copy.run(ps)
+            self.assertFalse(ok)
+            self.assertIn("not encrypted", detail)
+            self.assertFalse(any(key.startswith("grace--") for key in FakeS3.store))
+
+    def test_case_sensitive_destination_paths_are_kept_distinct(self):
+        ps = self.set_up_s3()
+        offsite_copy.save(ps, Kind.S3, {**S3_DETAILS, "folder": "Copies"})
+        before = offsite_copy.place_key(ps)
+        offsite_copy.save(ps, Kind.S3, {**S3_DETAILS, "folder": "copies"})
+        self.assertNotEqual(before, offsite_copy.place_key(ps))
 
     def test_a_copy_that_arrives_short_is_a_problem(self):
         ps = self.set_up_s3()

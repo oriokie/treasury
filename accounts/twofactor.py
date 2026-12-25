@@ -11,6 +11,28 @@ PENDING_USER = "2fa_pending_user_id"     # set after password ok, before TOTP
 VERIFIED = "2fa_verified"                 # set true once TOTP passed this session
 ATTEMPTS = "2fa_attempts"                 # failed-code counter for this pending login
 MAX_ATTEMPTS = 5
+PENDING_HASH = "2fa_pending_auth_hash"
+PENDING_SINCE = "2fa_pending_since"
+PENDING_NEXT = "2fa_next"
+PENDING_TTL_SECONDS = 10 * 60
+
+
+def clear_pending_login(request):
+    for key in (PENDING_USER, PENDING_HASH, PENDING_SINCE, PENDING_NEXT, ATTEMPTS):
+        request.session.pop(key, None)
+
+
+def begin_pending_login(request, user, next_url=None):
+    """The second factor is valid only for this password check, for ten minutes."""
+    from django.utils import timezone
+
+    clear_pending_login(request)
+    request.session[PENDING_USER] = user.pk
+    request.session[PENDING_HASH] = user.get_session_auth_hash()
+    request.session[PENDING_SINCE] = timezone.now().timestamp()
+    request.session[VERIFIED] = False
+    if next_url:
+        request.session[PENDING_NEXT] = next_url
 
 
 def _qr_data_uri(uri):
@@ -44,8 +66,12 @@ def _qr_data_uri(uri):
 def _email_configured():
     from django.conf import settings
     backend = getattr(settings, "EMAIL_BACKEND", "")
-    if "console" in backend or "locmem" in backend or "dummy" in backend:
-        return True   # dev/test backends "work" for our purposes
+    if "locmem" in backend:
+        return True  # Django's test mail outbox
+    if "console" in backend:
+        return settings.DEBUG  # only developer machines may show codes in stdout
+    if "dummy" in backend:
+        return False
     return bool(getattr(settings, "EMAIL_HOST", ""))
 
 
@@ -83,10 +109,21 @@ class TwoFactorSetupView(LoginRequiredMixin, View):
 
     def post(self, request):
         tf, _ = TwoFactor.objects.get_or_create(user=request.user)
+        # Confirmed factors are managed via the explicit management actions.
+        # The enrollment POST must never overwrite the enrolled destination,
+        # secret, method or recovery codes on a direct/form-forged request.
+        if tf.confirmed:
+            return redirect("twofactor_setup")
         action = request.POST.get("action", "confirm")
 
         # 1) the user asked us to send a code to a phone / email
         if action in ("send_sms", "send_email"):
+            if not tf.can_resend():
+                messages.info(request, "Please wait a few seconds before requesting another code.")
+                ctx = {"awaiting_code": tf.is_code_method, "method": tf.method,
+                       "dest": tf.destination_masked, "tf": tf}
+                ctx.update(self._options())
+                return render(request, self.template_name, ctx)
             if action == "send_sms":
                 if not _sms_configured():
                     messages.error(request, "SMS isn't configured on this server.")
@@ -103,7 +140,13 @@ class TwoFactorSetupView(LoginRequiredMixin, View):
                     messages.error(request, "Email isn't configured on this server.")
                     return redirect("twofactor_setup")
                 email = (request.POST.get("email") or request.user.email or "").strip()
-                if "@" not in email:
+                from django.core.exceptions import ValidationError
+                from django.core.validators import validate_email
+                try:
+                    validate_email(email)
+                    if len(email) > TwoFactor._meta.get_field("delivery_email").max_length:
+                        raise ValidationError("Email address is too long.")
+                except ValidationError:
                     messages.error(request, "Enter a valid email address.")
                     return redirect("twofactor_setup")
                 tf.method = TwoFactor.Method.EMAIL
@@ -155,10 +198,23 @@ class TwoFactorVerifyView(View):
             return None, None
         from django.contrib.auth import get_user_model
         User = get_user_model()
-        user = User.objects.filter(pk=uid).first()
-        if not user:
+        from django.utils import timezone
+        from django.utils.crypto import constant_time_compare
+
+        user = User.objects.filter(pk=uid, is_active=True).first()
+        tf = getattr(user, "two_factor", None)
+        profile = getattr(user, "profile", None)
+        now = timezone.now().timestamp()
+        since = request.session.get(PENDING_SINCE)
+        auth_hash = request.session.get(PENDING_HASH, "")
+        if (not user or not tf or not tf.confirmed
+                or (profile and profile.locked)
+                or not isinstance(since, (int, float))
+                or not 0 <= now - since <= PENDING_TTL_SECONDS
+                or not constant_time_compare(auth_hash, user.get_session_auth_hash())):
+            clear_pending_login(request)
             return None, None
-        return user, getattr(user, "two_factor", None)
+        return user, tf
 
     def get(self, request):
         user, tf = self._pending_tf(request)
@@ -201,11 +257,10 @@ class TwoFactorVerifyView(View):
         ok = tf.authenticate(request.POST.get("token", "")) if tf else False
         if ok:
             user.backend = "django.contrib.auth.backends.ModelBackend"
+            nxt = request.session.get(PENDING_NEXT)
+            clear_pending_login(request)
             login(request, user)
             request.session[VERIFIED] = True
-            request.session.pop(PENDING_USER, None)
-            request.session.pop(ATTEMPTS, None)
-            nxt = request.session.pop("2fa_next", None)
             return redirect(nxt or "/")
         # Rate-limit code guesses: the password step is protected by django-axes,
         # but without this, a 6-digit TOTP (only 1,000,000 possibilities, often
@@ -216,10 +271,17 @@ class TwoFactorVerifyView(View):
         attempts = request.session.get(ATTEMPTS, 0) + 1
         request.session[ATTEMPTS] = attempts
         if attempts >= MAX_ATTEMPTS:
-            request.session.pop(PENDING_USER, None)
-            request.session.pop(ATTEMPTS, None)
+            clear_pending_login(request)
             messages.error(request, "Too many incorrect codes. Please sign in again.")
             return redirect("login")
+        if tf and tf.method == TwoFactor.Method.TOTP and tf.otp_attempts >= tf.APP_ATTEMPTS:
+            if tf.otp_attempts >= tf.APP_ATTEMPTS + tf.RECOVERY_ATTEMPTS:
+                clear_pending_login(request)
+                messages.error(request, "Too many incorrect codes. Please wait ten minutes before signing in.")
+                return redirect("login")
+            messages.error(request, "Authenticator codes are temporarily paused. "
+                           "Use a saved recovery code or wait ten minutes before signing in again.")
+            return render(request, self.template_name, {"secret_lost": True})
         secret_lost = bool(tf and tf.method == TwoFactor.Method.TOTP
                            and not tf.secret_readable)
         messages.error(request, "Invalid code. You can use a recovery code if you "

@@ -557,6 +557,24 @@ class CrossChurchTests(TransactionTestCase):
         self.assertEqual(calls, [("backup_db", "--out", "/x", "--no-encrypt")] * 2
                          + [("run_jobs", "--seconds", "5")])
 
+    def test_release_snapshots_include_suspended_churches_and_exclude_archived(self):
+        import io
+        from pathlib import Path
+        from unittest import mock
+        from console import ops
+        Church.objects.using("control").filter(code="beta").update(status=Church.SUSPENDED)
+        Church.objects.using("control").create(
+            code="old", name="Old", db_name="unused", status=Church.ARCHIVED)
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch("core.services.offsite.tick") as offsite:
+            call_command("each_church", "backup_db", "--pre-release", "--out", out,
+                         stdout=io.StringIO())
+            copied = {p.parent.name for p in Path(out).glob("*/*.enc")}
+            self.assertEqual(copied, {"alpha", "beta"})
+            self.assertEqual(copied, {c.code for c in ops.churches()})
+            self.assertEqual([c.code for c in lookup.active_churches()], ["alpha"])
+            offsite.assert_not_called()
+
     def test_lookup_caches_unknown_and_known_hosts(self):
         self.assertIsNotNone(lookup.church_for_host("ALPHA.test:8000"))
         self.assertIsNone(lookup.church_for_host("ghost.test"))

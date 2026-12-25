@@ -17,6 +17,8 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connections
 
 from tenants import secrets
+from core.services.backup_crypto import atomic_private_write
+from core.services.backup import default_backup_root
 
 
 class Command(BaseCommand):
@@ -27,24 +29,31 @@ class Command(BaseCommand):
         parser.add_argument("--keep", type=int, default=72)
 
     def handle(self, *args, **o):
+        if o["keep"] < 1:
+            raise CommandError("--keep must be at least 1.")
         if "control" not in settings.DATABASES:
             raise CommandError("No control database is configured.")
         db = connections["control"].settings_dict
-        out = Path(o["out"]) if o["out"] else (
-            Path(settings.BASE_DIR).parent / "treasury_backups" / "control")
-        out.mkdir(parents=True, exist_ok=True)
+        out = Path(o["out"]) if o["out"] else default_backup_root() / "control"
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         engine = db["ENGINE"]
         if engine.endswith("sqlite3"):
             import sqlite3
-            tmp = out / f".control-{stamp}.tmp"
-            conn = connections["control"]
-            conn.ensure_connection()
-            dst = sqlite3.connect(os.fspath(tmp))
-            conn.connection.backup(dst)
-            dst.close()
-            data = tmp.read_bytes()
-            tmp.unlink()
+            import tempfile
+            # The control database holds every church's connection secrets.
+            # Never create a raw dump in the output directory or leave one
+            # behind when snapshotting/encryption fails.
+            with tempfile.TemporaryDirectory(prefix="treasury-control-") as work:
+                tmp = Path(work) / "database.sqlite3"
+                conn = connections["control"]
+                conn.ensure_connection()
+                dst = sqlite3.connect(os.fspath(tmp))
+                try:
+                    conn.connection.backup(dst)
+                finally:
+                    dst.close()
+                data = tmp.read_bytes()
             name = f"treasury-control-{stamp}.sqlite3"
         elif engine.endswith("mysql"):
             from core.services.backup import _mysql_tool, _write_mysql_defaults_file
@@ -64,15 +73,16 @@ class Command(BaseCommand):
             name = f"treasury-control-{stamp}.sql"
         else:
             raise CommandError(f"Unsupported engine {engine}.")
+        if not data:
+            raise CommandError("Backup failed: the control database dump was empty.")
         token = secrets.encrypt(base64.b64encode(data).decode("ascii"))
         path = out / (name + ".enc")
-        path.write_text(token)
-        os.chmod(path, 0o600)
+        atomic_private_write(path, token.encode("ascii"))
         self.stdout.write(f"Wrote {path}")
         backups = sorted((p for p in out.iterdir()
-                          if p.name.startswith("treasury-control-")),
+                          if p.is_file() and p.name.startswith("treasury-control-")),
                          key=lambda p: p.stat().st_mtime, reverse=True)
-        for old in backups[max(1, o["keep"]):]:
+        for old in backups[o["keep"]:]:
             old.unlink(missing_ok=True)
 
 

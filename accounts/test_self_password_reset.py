@@ -71,6 +71,12 @@ class PasswordResetCodeModelTests(TestCase):
 
 
 class SmsResetFlowTests(TestCase):
+    def setUp(self):
+        super().setUp()
+        gateway = mock.patch("core.services.net.post_json", return_value=(200, "ok"))
+        gateway.start()
+        self.addCleanup(gateway.stop)
+
     def test_request_sends_code_and_redirects_to_verify(self):
         _sms_configured_user()
         c = Client()
@@ -184,6 +190,12 @@ class EmailResetFlowTests(TestCase):
 class NoEnumerationTests(TestCase):
     """The response must be identical whether the account exists, has no
     contact channel on file, or is rate-limited — never distinguishable."""
+    def setUp(self):
+        super().setUp()
+        gateway = mock.patch("core.services.net.post_json", return_value=(200, "ok"))
+        gateway.start()
+        self.addCleanup(gateway.stop)
+
     def test_nonexistent_username_gives_same_response_as_real_one(self):
         _sms_configured_user("realaccountuser")
         c1 = Client()

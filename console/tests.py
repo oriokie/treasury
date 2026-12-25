@@ -446,7 +446,8 @@ class PlatformCase(TransactionTestCase):
         self.console = staff_client(self.staff)
         ps = PlatformSettings.get()
         ps.provision_backend = ps.BACKEND_SQLITE
-        ps.sqlite_dir = os.path.join(self.tmp, f"dbs-{self._testMethodName}")
+        # The absolute database path must fit Church.db_name even in long workspaces.
+        ps.sqlite_dir = tempfile.mkdtemp(prefix="dbs-", dir=self.tmp)
         ps.product_domain = "example.test"
         ps.console_url = f"https://{PLATFORM}"
         ps.save(using="control")
@@ -558,6 +559,34 @@ class ProvisioningTests(PlatformCase):
                 "church_name": "X", "code": code, "licence": "open",
                 "treasurer_name": "Y", "treasurer_email": "y@example.org"})
             self.assertContains(r, why)
+
+    def _assert_registration_failed(self, reason):
+        job = ProvisionJob.objects.using("control").create(
+            code="hope", church_name="Hope", host="hope.example.test", licence="open",
+            treasurer_name="Y", treasurer_email="y@example.org", requested_by="edwin")
+        with self.assertLogs("console.provision", level="ERROR"), \
+                mock.patch.object(provision, "discard_database") as discard:
+            self._run_now(job)
+        discard.assert_called_once()
+        job.refresh_from_db(using="control")
+        self.assertEqual(job.status, ProvisionJob.FAILED)
+        self.assertIsNotNone(job.finished_at)
+        self.assertIn(reason, job.error)
+        self.assertIsNone(job.church_id)
+        self.assertFalse(Church.objects.using("control").filter(code=job.code).exists())
+        event = AuditEntry.objects.using("control").get(action="church.provision_failed")
+        self.assertIsNone(event.church_id)
+        self.assertIn(job.code, event.detail)
+        self.assertIn(reason, event.detail)
+
+    def test_invalid_church_is_audited_without_an_unsaved_foreign_key(self):
+        db = {"name": "x" * 201, "user": "", "password": "", "host": ""}
+        with mock.patch.object(provision, "create_database", return_value=db):
+            self._assert_registration_failed("db_name")
+
+    def test_domain_failure_rolls_back_the_church_and_finishes_the_job(self):
+        with mock.patch.object(ChurchDomain, "save", side_effect=RuntimeError("domain failed")):
+            self._assert_registration_failed("domain failed")
 
     def test_a_failed_setup_can_be_retried(self):
         with mock.patch("console.seed.starter_data", side_effect=RuntimeError("disk full")):

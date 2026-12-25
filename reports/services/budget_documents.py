@@ -121,6 +121,8 @@ def budget_document_xlsx(ctx):
         _xl_sheet(wb, f"{kind} lines", ["Fund", "Line", "When"] + MONTHS_SHORT + ["Total"],
                   lines, church, f"{kind} breakdown {year}", money_from=3)
     buf = io.BytesIO()
+    from reports.exports import literalize_report_workbook
+    literalize_report_workbook(wb)
     wb.save(buf)
     resp = HttpResponse(buf.getvalue(), content_type=(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
@@ -163,6 +165,8 @@ def budget_review_xlsx(ctx):
         ws.cell(i, 1, s)
     ws.column_dimensions["A"].width = 140
     buf = io.BytesIO()
+    from reports.exports import literalize_report_workbook
+    literalize_report_workbook(wb)
     wb.save(buf)
     resp = HttpResponse(buf.getvalue(), content_type=(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
@@ -207,6 +211,8 @@ def budget_estimates_xlsx(ctx):
                                  f"{ny} estimate (fill in)"],
               lines, church, f"{y} budget lines, to estimate {ny} line by line", money_from=4)
     buf = io.BytesIO()
+    from reports.exports import literalize_report_workbook
+    literalize_report_workbook(wb)
     wb.save(buf)
     resp = HttpResponse(buf.getvalue(), content_type=(
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))

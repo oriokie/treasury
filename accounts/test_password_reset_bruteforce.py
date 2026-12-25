@@ -25,6 +25,7 @@ prove it by deliberately handing a fresh session to an attacker who already
 burned the code.
 """
 import datetime as dt
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase
@@ -148,6 +149,12 @@ class CodeAttemptCapTests(TestCase):
 class VerifyViewBruteForceTests(TestCase):
     """The same limit, seen from the outside — this is the surface an attacker
     actually has, and it is the one that was wide open."""
+
+    def setUp(self):
+        super().setUp()
+        gateway = mock.patch("core.services.net.post_json", return_value=(200, "ok"))
+        gateway.start()
+        self.addCleanup(gateway.stop)
 
     def test_the_view_stops_accepting_guesses_and_drops_the_pending_reset(self):
         user = _sms_configured_user("viewcapuser")

@@ -73,7 +73,7 @@ class PortalConfinementMiddleware:
         "/accounts/login", "/accounts/logout",
         "/accounts/password_change", "/accounts/forgot-password",
         "/2fa/",
-        "/static/", "/media/", "/healthz",
+        "/static/", "/healthz",
         "/c/",
         # installing the app on a phone (G1): no church data behind these
         "/manifest.webmanifest", "/sw.js", "/offline/",

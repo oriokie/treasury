@@ -76,9 +76,28 @@ def cancel(job):
     Returns True if the job was cancelled."""
     statuses = ([Job.Status.QUEUED] if job.kind == Job.Kind.STATEMENT_IMPORT
                 else list(Job.OPEN))
-    return Job.objects.filter(pk=job.pk, status__in=statuses).update(
+    changed = Job.objects.filter(pk=job.pk, status__in=statuses).update(
         status=Job.Status.CANCELLED, finished_at=timezone.now(),
         result=(job.result + "\nCancelled.").strip()) == 1
+    if changed:
+        _interrupt_campaign(job.pk)
+    return changed
+
+
+def _interrupt_campaign(job_id):
+    """Keep the campaign history consistent with a stopped queue job.
+
+    A paused (QUEUED) campaign may already have sent messages and have a
+    RUNNING record. Cancelling it means no worker will return to close that
+    record. Re-read the saved parameters rather than using a stale job.
+    """
+    p = Job.objects.filter(pk=job_id, kind=Job.Kind.CAMPAIGN_SMS).values_list(
+        "params", flat=True).first()
+    if p and p.get("record_id"):
+        from giving.models import CampaignMessage
+        CampaignMessage.objects.filter(pk=p["record_id"],
+                                       state=CampaignMessage.State.RUNNING).update(
+            state=CampaignMessage.State.INTERRUPTED)
 
 
 # ---------------------------------------------------------------------------
@@ -97,15 +116,16 @@ def _mark_stale():
     restarted on its own; the treasurer sees where it stopped."""
     cutoff = timezone.now() - STALE_AFTER
     for job in Job.objects.filter(status=Job.Status.RUNNING, touched_at__lt=cutoff):
-        Job.objects.filter(pk=job.pk).update(
+        # The original query is only a scan. A worker may have updated the
+        # heartbeat or finished meanwhile, or a treasurer may have cancelled.
+        changed = Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING,
+                                     touched_at__lt=cutoff).update(
             status=Job.Status.FAILED, finished_at=timezone.now(),
             result=(job.result + f"\nStopped part-way after {job.done} of {job.total}. "
-                    "It was not restarted, so nothing is sent twice. Start a new "
-                    "send for the rest if needed.").strip())
-        if job.kind == Job.Kind.CAMPAIGN_SMS and job.params.get("record_id"):
-            from giving.models import CampaignMessage
-            CampaignMessage.objects.filter(pk=job.params["record_id"]).update(
-                state=CampaignMessage.State.INTERRUPTED)
+                    "It was not restarted automatically. Confirm what completed "
+                    "before trying the remainder.").strip())
+        if changed:
+            _interrupt_campaign(job.pk)
 
 
 def run_pending(budget_seconds=50, sleep=time.sleep):
@@ -142,15 +162,14 @@ def run_job(job, deadline=None, sleep=time.sleep):
         else:
             raise ValueError(f"Unknown job kind {job.kind}")
     except Exception as exc:  # noqa: BLE001 — the worker must carry on
-        Job.objects.filter(pk=job.pk).update(
-            status=Job.Status.FAILED, finished_at=timezone.now(),
-            result=f"{type(exc).__name__}: {exc}"[:2000])
+        if _finish(job, f"{type(exc).__name__}: {exc}"[:2000], Job.Status.FAILED):
+            _interrupt_campaign(job.pk)
 
 
 def _finish(job, result, status=Job.Status.DONE, **extra):
-    Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(
+    return Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(
         status=status, finished_at=timezone.now(), touched_at=timezone.now(),
-        result=result, **extra)
+        result=result, **extra) == 1
 
 
 def _sabbath_param(value):
@@ -196,7 +215,11 @@ def _run_sms(job, deadline, sleep):
             sent_by=job.created_by, skipped_count=p.get("skipped", 0),
             intended_count=len(recipients), state=CampaignMessage.State.RUNNING)
         p["record_id"] = record.pk
-        Job.objects.filter(pk=job.pk).update(params=p)
+        if not Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(params=p):
+            # Cancelled (or marked failed) before attaching the new record.
+            CampaignMessage.objects.filter(pk=record.pk).update(
+                state=CampaignMessage.State.INTERRUPTED)
+            return
     gap = 60.0 / max(1, cfg.sms_rate_per_minute or 60)
     i = p.get("next", 0)
     sent, failed = job.done, job.failed
@@ -224,7 +247,11 @@ def _run_sms(job, deadline, sleep):
             return
         if wait:
             sleep(wait)
-        if Job.objects.filter(pk=job.pk, status=Job.Status.CANCELLED).exists():
+        # Refresh the heartbeat at the point we are about to send; stop for
+        # *any* terminal state, not just CANCELLED. A worker paused long
+        # enough to be declared dead must not resume sending behind the UI.
+        if not Job.objects.filter(pk=job.pk, status=Job.Status.RUNNING).update(
+                touched_at=timezone.now()):
             break
         phone, message = recipients[i]
         log = send_sms(phone, message, cfg=cfg)
@@ -240,8 +267,9 @@ def _run_sms(job, deadline, sleep):
         CampaignMessage.objects.filter(pk=p["record_id"]).update(
             sent_count=sent, failed_count=failed)
     complete = i >= len(recipients)
+    finished = _finish(job, f"{sent} sent, {failed} failed"
+                       + (f", {p.get('skipped')} had no phone number" if p.get("skipped") else "")
+                       + ("." if complete else f". Stopped after {i} of {len(recipients)}."))
     CampaignMessage.objects.filter(pk=p["record_id"]).update(
-        state=CampaignMessage.State.DONE if complete else CampaignMessage.State.INTERRUPTED)
-    _finish(job, f"{sent} sent, {failed} failed"
-                 + (f", {p.get('skipped')} had no phone number" if p.get("skipped") else "")
-                 + ("." if complete else f". Stopped after {i} of {len(recipients)}."))
+        state=(CampaignMessage.State.DONE if complete and finished
+               else CampaignMessage.State.INTERRUPTED))

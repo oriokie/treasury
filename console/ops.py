@@ -11,9 +11,11 @@ from django.conf import settings
 from django.core.management import call_command
 from django.utils import timezone
 
+from core.services.backup import default_backup_root
+
 logger = logging.getLogger(__name__)
 
-BACKUP_ROOT = Path(settings.BASE_DIR).parent / "treasury_backups"
+BACKUP_ROOT = default_backup_root()
 #: a church with no backup newer than this is reported
 BACKUP_STALE_HOURS = 36
 #: a heartbeat older than this is reported
@@ -168,7 +170,7 @@ def _newest_backup(church):
         return None
     newest = None
     for p in folder.iterdir():
-        if p.is_file():
+        if p.is_file() and p.name.startswith(("treasury-backup-", "treasury-full-backup-")):
             m = p.stat().st_mtime
             newest = m if newest is None or m > newest else newest
     return dt.datetime.fromtimestamp(newest, tz=dt.timezone.utc) if newest else None

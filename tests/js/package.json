@@ -1,0 +1,13 @@
+{
+  "name": "treasury-browser-regressions",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}

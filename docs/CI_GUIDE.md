@@ -10,11 +10,12 @@ ran it".*
 
 ## What CI does
 
-Every push and every pull request triggers `.github/workflows/ci.yml`, which runs
-three things:
+Pushes to main and pull requests trigger `.github/workflows/ci.yml`, which runs
+six groups of checks.
 
 1. **Checks** — a fast gate (under a minute) that:
    - runs `python manage.py check` (does the app boot? are settings/URLs sane?)
+   - runs `python -m core.audit_test_discovery` to reject shadowed tests
    - runs `python manage.py makemigrations --check --dry-run` (do the models and
      the migrations agree? — this catches the single most common
      "worked-on-my-machine, broke-on-deploy" mistake: changing a model without
@@ -23,11 +24,18 @@ three things:
 2. **Tests** — the full test suite, split into parallel **shards** (see below)
    so it finishes in reasonable wall-clock time. Every shard must pass.
 
-3. **CI Passed** — a single summary status that is green only if *every* job
+3. **JavaScript tests** — all `tests/js/*.test.js` files, run using Node 24
+   and the checked-in `npm` lockfile (`npm ci && npm test`).
+4. **MariaDB ledger smoke test** — builds a fresh schema on a disposable
+   MariaDB 10.11 service and runs posting, fund-reconciliation and manual
+   journal tests and manual split regressions with the PyMySQL driver used on cPanel.
+5. **PostgreSQL schema and ledger smoke test** — builds an empty PostgreSQL 16
+   database from the complete migration history. Both database jobs run the
+   same financial checks, including a split with two concurrent writers.
+6. **CI Passed** — a single summary status that is green only if *every* job
    above succeeded. Branch protection can require just this one check.
 
-If all three are green, the change is safe to merge on the three things that
-matter most: it boots, models and migrations are in sync, and nothing is broken
+If all checks are green, the change has passed these automated gates: it boots, models and migrations are in sync, and nothing is broken
 that the tests cover.
 
 ---
@@ -92,20 +100,22 @@ serial run. `--noinput` (which CI uses) never stops to ask a question.
 
 ## How the shards work, and how to change them
 
-The suite is large, so a single job would be slow. The `tests` job uses a
+The suite is large, so a single job would be slow. The `test` job uses a
 **matrix** of shards — each shard is one parallel CI job that runs a named subset
 of apps:
 
 | Shard | Apps |
 |---|---|
-| `core-giving-envelopes` | giving envelopes core |
-| `cashbook` | cashbook |
-| `reports-statements` | reports statements |
 | `benevolent` | benevolent |
-| `the-rest` | accounts assets departments leaders ledger loans members pledges |
+| `core` | core tenants billing console |
+| `cashbook` | cashbook ledger |
+| `reports` | reports departments pledges |
+| `giving` | giving envelopes accounts |
+| `the-rest` | statements assets loans leaders members vendors |
+| `e2e` | e2e |
 
 They are balanced by rough test volume so they finish at about the same time. To
-add or rebalance a shard, edit the `matrix.shard` list in
+add or rebalance a shard, edit the `matrix.include` list in
 `.github/workflows/ci.yml` — it is a plain list of `{name, apps}` entries.
 
 ### The shards can't silently rot
@@ -130,12 +140,11 @@ being written.)
 ## Environment
 
 - **Python 3.12** — matches the development and production runtime.
-- **SQLite** for tests — the default when no `POSTGRES_DB`/`MYSQL_DB` env var is
-  set. Tests never touch the production database. (Production runs MariaDB; the
-  test suite does not need it, and the app's SQL is ORM-only so it behaves the
-  same on both.)
-- `DJANGO_DEBUG=1` in CI so the production-only start-up guards (which *raise* if
-  the real secret key is missing) don't fire against throwaway CI values.
+- **SQLite** runs the full test shards. **MariaDB** and **PostgreSQL** run
+  focused checks on disposable databases. Verify the full production
+  configuration, workload and recovery process separately in staging.
+- `DJANGO_DEBUG=False` in CI exercises the production start-up guards with
+  throwaway, CI-only secret and encryption keys.
 - `DJANGO_SECRET_KEY` is a fixed CI-only string, never a real secret. **No
   production secret is ever needed by CI** — it neither deploys nor connects to
   any real service.
@@ -166,6 +175,18 @@ no extra setup. To make it *enforced* (so nothing merges red):
 1. Push the repository (including `.github/workflows/ci.yml`) to GitHub.
 2. In the repo: **Settings → Branches → Add branch protection rule** for `main`.
 3. Enable **"Require status checks to pass before merging"** and select
-   **"CI Passed"**.
+   **"CI Passed"** after that check has run.
 
 From then on, a pull request cannot be merged until the build is green.
+
+## Publishing an update
+
+The Auto-release job accepts a successful CI run from a push to this
+repository's main branch. It checks out the SHA that CI tested and checks
+that main still points to it. The release commit and tag are pushed together.
+The generated version and changelog commit follows CI. An open pull request,
+a failed run or a manual CI rerun on another branch cannot publish an update.
+
+Review the combined candidate before merging any individual phase. The old
+workflow runs on a push to main and can publish an incomplete set of changes.
+Use one reviewed integration change to introduce the gate and all the fixes.

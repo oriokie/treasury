@@ -3,6 +3,10 @@
     manage.py each_church migrate
     manage.py each_church run_scheduled_reports
 
+For backup_db --pre-release, include every church that platform migrate-all
+will update, including suspended churches. Ordinary scheduled jobs keep using
+active churches only.
+
 A church that fails is reported and the rest still run; the command exits
 with an error at the end if any church failed.
 
@@ -45,7 +49,12 @@ class Command(BaseCommand):
         if not context.multi_church():
             raise CommandError("Multi-church mode is off: run the command directly.")
         failed = []
-        for church in lookup.active_churches():
+        if command_name == "backup_db" and "--pre-release" in args:
+            from console.ops import churches
+            targets = churches()
+        else:
+            targets = lookup.active_churches()
+        for church in targets:
             if command_name not in ALWAYS and church.update_held:
                 self.stdout.write(f"== {church.code}: skipped, held read-only after a "
                                   f"failed update")

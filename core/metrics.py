@@ -1297,9 +1297,9 @@ register_forwarding_metrics((
      "reports.services.cash_reports.reconciliation_summary", "start, end",
      "KES"),
     ("income_expense_by_fund", "Income and expenses by fund", "Income",
-     "Every non-reversal credit (confirmed or not) and approved / paid "
-     "expenses per fund, with totals and net — the daily and weekly "
-     "summaries' basis.",
+     "Active confirmed and unconfirmed receipts excluding deposits of counted "
+     "cash, bank memos and matched refunds, and approved / paid expenses per fund, with "
+     "totals and net — the daily and weekly summaries' basis.",
      "reports.services.cash_reports.income_expense_by_fund", "start, end",
      "KES"),
     ("cash_flow_by_month", "Cash flow by month", "Balance",

@@ -184,7 +184,7 @@ def apply_if_paid(invoice):
         return False
     with transaction.atomic(using="control"):
         inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
-        if inv.applied_at is not None:
+        if inv.status != Invoice.PAID or inv.applied_at is not None:
             return False
         if inv.kind == Invoice.RENEWAL and inv.licence_id:
             lic = inv.licence
@@ -200,12 +200,18 @@ def apply_if_paid(invoice):
 
 def _receipt(payment):
     """Number the payment's receipt and email it."""
-    if payment.receipt_number:
-        return
-    settings = BillingSettings.get()
-    payment.receipt_number = NumberSequence.next(
-        "receipt", settings.receipt_prefix, timezone.localdate().year)
-    payment.save(using="control", update_fields=["receipt_number"])
+    # A callback retry can have loaded the payment before the first
+    # callback numbered its receipt. Check again while holding its row lock.
+    with transaction.atomic(using="control"):
+        pay = Payment.objects.using("control").select_for_update().get(pk=payment.pk)
+        if pay.receipt_number:
+            payment.refresh_from_db(using="control")
+            return
+        settings = BillingSettings.get()
+        pay.receipt_number = NumberSequence.next(
+            "receipt", settings.receipt_prefix, timezone.localdate().year)
+        pay.save(using="control", update_fields=["receipt_number"])
+    payment.refresh_from_db(using="control")
     try:
         from billing.services import notify
         notify.send_receipt(payment)

@@ -37,16 +37,19 @@ def _format(template, **ctx):
     return out
 
 
-def send_sms(to, message, cfg=None, *, system=False):
+def send_sms(to, message, cfg=None, *, system=False, sensitive=False):
     """Send one SMS. Returns the SmsLog row. Never raises.
 
     ``system`` marks a message the church cannot do without whatever modules
     it uses: sign-in and verification codes, password resets and error alerts
     to the administrator. Every other text needs the Messaging module on
-    (Settings -> Modules) and is logged as disabled while it is not."""
+    (Settings -> Modules) and is logged as disabled while it is not.
+    ``sensitive`` delivers a verification message without retaining its secret
+    body (or a provider response that might echo it) in the SMS log."""
     cfg = cfg or SiteConfig.get()
     phone = normalize_phone(to) or (to or "")
-    log = SmsLog(to=phone, message=message)
+    log = SmsLog(to=phone, message="[Sensitive verification message omitted]"
+                 if sensitive else message)
 
     from tenants.context import is_training
     if is_training():
@@ -84,12 +87,13 @@ def send_sms(to, message, cfg=None, *, system=False):
     url = cfg.sms_api_url.rstrip("/") + "/api/services/sendsms/"
     try:
         from core.services.net import post_json
-        _status, body = post_json(url, payload, timeout=15)
-        log.status = SmsLog.Status.SENT
-        log.response = body[:2000]
+        status, body = post_json(url, payload, timeout=15)
+        log.status = SmsLog.Status.SENT if 200 <= status < 300 else SmsLog.Status.FAILED
+        log.response = f"HTTP {status}" if sensitive else body[:2000]
     except Exception as exc:  # network/credential errors surfaced, never fatal
         log.status = SmsLog.Status.FAILED
-        log.response = f"{type(exc).__name__}: {exc}"[:2000]
+        log.response = (type(exc).__name__ if sensitive
+                        else f"{type(exc).__name__}: {exc}"[:2000])
     log.save()
     return log
 

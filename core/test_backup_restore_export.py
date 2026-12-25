@@ -25,7 +25,7 @@ from decimal import Decimal
 import openpyxl
 from django.contrib.auth.models import Group, User
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from core import roles
@@ -87,6 +87,37 @@ class RestoreAcceptsAnOrdinaryInstallationTests(TestCase):
         ok, _ = bk._looks_like_sql_dump(path)
         self.assertTrue(ok)
 
+    def test_a_large_file_with_sqlite_magic_but_corrupt_pages_is_refused(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3") as fh:
+            fh.write(bk.SQLITE_MAGIC + b"x" * 8192)
+            fh.flush()
+            ok, why = bk._looks_like_sqlite(fh.name)
+        self.assertFalse(ok)
+        self.assertIn("damaged", why)
+
+    def test_an_unrelated_valid_sqlite_database_is_refused(self):
+        import sqlite3
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3") as fh:
+            db = sqlite3.connect(fh.name)
+            db.execute("CREATE TABLE unrelated (id INTEGER)")
+            db.close()
+            ok, why = bk._looks_like_sqlite(fh.name)
+        self.assertFalse(ok)
+        self.assertIn("not a Treasury database", why)
+
+    def test_valid_treasury_sqlite_schema_passes(self):
+        import sqlite3
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".sqlite3") as fh:
+            db = sqlite3.connect(fh.name)
+            for table in ("django_migrations", "core_siteconfig", "giving_transaction"):
+                db.execute(f"CREATE TABLE {table} (id INTEGER)")
+            db.close()
+            ok, why = bk._looks_like_sqlite(fh.name)
+        self.assertTrue(ok, why)
+
     def test_a_real_database_file_passes_the_check(self):
         from django.conf import settings
         import os
@@ -95,6 +126,50 @@ class RestoreAcceptsAnOrdinaryInstallationTests(TestCase):
             self.skipTest("test database is not on disk")
         ok, _ = bk._looks_like_sqlite(path)
         self.assertTrue(ok)
+
+
+class PostgreSQLRestoreSafetyTests(SimpleTestCase):
+    def test_backup_can_replace_existing_objects(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        from django.db import connection
+        db = {"ENGINE": "django.db.backends.postgresql", "USER": "dbuser", "NAME": "treasury"}
+        with mock.patch.object(connection, "settings_dict", db), \
+                mock.patch("subprocess.run", return_value=SimpleNamespace(
+                    returncode=0, stdout=b"dump")) as run:
+            _, data = bk.database_backup_bytes()
+        self.assertEqual(data, b"dump")
+        cmd = run.call_args.args[0]
+        self.assertIn("--clean", cmd)
+        self.assertIn("--if-exists", cmd)
+
+    def test_restore_is_transactional_and_fails_on_sql_error(self):
+        import tempfile
+        from types import SimpleNamespace
+        from unittest import mock
+        from django.db import connection
+        stamp = "test-restore"
+        def simulate(cmd, **kwargs):
+            if cmd[0] == "pg_dump":
+                kwargs["stdout"].write(b"-- safety dump")
+                return SimpleNamespace(returncode=0)
+            return SimpleNamespace(returncode=3)
+
+        db = {"ENGINE": "django.db.backends.postgresql", "USER": "dbuser", "NAME": "treasury"}
+        with tempfile.TemporaryDirectory() as folder, mock.patch("tempfile.tempdir", folder), \
+                tempfile.NamedTemporaryFile(suffix=".sql") as fh:
+            fh.write(b"-- PostgreSQL database dump; test input")
+            fh.flush()
+            with mock.patch("subprocess.run", side_effect=simulate) as run:
+                ok, why = bk._restore_database_file(fh.name, db["ENGINE"], db, stamp, connection)
+        self.assertFalse(ok)
+        self.assertIn("Restore failed", why)
+        safety_call, restore_call = run.call_args_list
+        self.assertIn("--clean", safety_call.args[0])
+        cmd = restore_call.args[0]
+        for flag in ("-X", "--single-transaction", "--set=ON_ERROR_STOP=1", "-f"):
+            self.assertIn(flag, cmd)
+        self.assertEqual(cmd[cmd.index("-f") + 1], "-")
 
 
 class DataExportCoversTheWholeChurchTests(TestCase):

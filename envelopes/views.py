@@ -5,6 +5,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import DataError, transaction as db_tx
 from django.http import JsonResponse
 from django.shortcuts import redirect, render, get_object_or_404
@@ -847,6 +848,8 @@ class EnvelopeBatchAutosaveView(DataEntryRequiredMixin, View):
             request.session.save()
         try:
             bsvc.autosave_rows(batch, rows_payload)
+        except ValidationError as exc:
+            return JsonResponse({"ok": False, "error": " ".join(exc.messages)}, status=409)
         except DataError:
             # Backstop for a money column MySQL still rejects. A 500 here is
             # what Submit for review surfaces, because the button saves first.

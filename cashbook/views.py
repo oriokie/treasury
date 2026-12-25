@@ -750,6 +750,11 @@ class ExpenseUpdate(DataEntryRequiredMixin, UpdateView):
         if _block_if_locked(self.request, exp.date):
             return redirect(self.success_url)
         original = Expense.objects.get(pk=exp.pk) if exp.pk else None
+        from loans.services.corrections import expense_edit_refusal
+        refusal = expense_edit_refusal(exp, form.changed_data)
+        if refusal:
+            form.add_error(None, refusal)
+            return self.render_to_response(self.get_context_data(form=form))
         # Money already returned can't exceed what was spent, nor come back
         # before it was spent: correct the refund first.
         refunded = original.refunds_total if original else Decimal(0)
@@ -921,6 +926,11 @@ class ExpenseApprove(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
         from core.models import SiteConfig
         exp = get_object_or_404(Expense, pk=pk)
         action = request.POST.get("action")
+        from loans.services.corrections import expense_decision_refusal
+        refusal = expense_decision_refusal(exp, action)
+        if refusal:
+            messages.error(request, refusal)
+            return redirect("expense_list")
         if _block_if_locked(request, exp.date):
             return redirect("expense_list")
         # Starting or stopping to count moves the expense's refunds with it.
@@ -1025,6 +1035,11 @@ class ExpenseDeleteView(TreasurerRequiredMixin, View):
     which posts an offsetting entry and keeps both sides of the story."""
     def post(self, request, pk):
         exp = get_object_or_404(Expense, pk=pk)
+        from loans.services.corrections import expense_decision_refusal
+        refusal = expense_decision_refusal(exp, "delete")
+        if refusal:
+            messages.error(request, refusal)
+            return redirect("expense_list")
         if _block_if_locked(request, exp.date):
             return redirect("expense_list")
         if exp.status != Expense.Status.PENDING:
@@ -3622,7 +3637,11 @@ class ExpenseBulkActionView(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
         done = skipped = 0
         S = Expense.Status
         from .services.refunds import locked_refund_refusal
+        from loans.services.corrections import expense_decision_refusal
         for exp in Expense.objects.filter(pk__in=ids):
+            if expense_decision_refusal(exp, action):
+                skipped += 1
+                continue
             # paying an approved expense leaves its refunds as they are
             if period_locked(exp.date) or (
                     not (action == "pay" and exp.status == S.APPROVED)
@@ -3648,7 +3667,7 @@ class ExpenseBulkActionView(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
                 done += 1
             elif action == "reject" and exp.status in (S.PENDING, S.APPROVED):
                 exp.status = S.REJECTED
-                exp.approved_by = request.user
+                exp.rejected_by = request.user
                 exp.save()
                 _refresh_paid_obligation(exp)
                 done += 1
@@ -3662,7 +3681,7 @@ class ExpenseBulkActionView(_ExpenseDecisionGate, TreasurerRequiredMixin, View):
                 exp.save()
                 _refresh_paid_obligation(exp)
                 done += 1
-            elif action == "delete":
+            elif action == "delete" and exp.status == S.PENDING:
                 obligation = _paid_obligation(exp)
                 exp.delete()
                 if obligation is not None:

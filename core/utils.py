@@ -105,14 +105,23 @@ def parse_period(request):
         return start, end
 
     if year:
-        y = int(year)
-        if month:
-            m = int(month)
-            start = dt.date(y, m, 1)
-            end = (dt.date(y + (m == 12), (m % 12) + 1, 1) - dt.timedelta(days=1))
+        # Bookmarks and hand-edited filter URLs can contain a mangled year or
+        # month just as easily as a mangled ISO start/end. Treat them like an
+        # unset period instead of raising a server error. Monthrange also
+        # avoids having to construct the following year for December.
+        import calendar
+        try:
+            y = int(year)
+            if month:
+                m = int(month)
+                start = dt.date(y, m, 1)
+                end = dt.date(y, m, calendar.monthrange(y, m)[1])
+            else:
+                start, end = dt.date(y, 1, 1), dt.date(y, 12, 31)
+        except (ValueError, OverflowError):
+            pass
         else:
-            start, end = dt.date(y, 1, 1), dt.date(y, 12, 31)
-        return start, end
+            return start, end
 
     return today.replace(day=1), today
 

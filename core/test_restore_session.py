@@ -51,6 +51,26 @@ class RestoreCompletesWithoutBreakingTheSessionTests(TestCase):
     def _backup(self):
         return SimpleUploadedFile("treasury-backup.sqlite3", self.FAKE)
 
+    def test_shared_server_requires_operator_restore_even_for_a_church_admin(self):
+        self.user.is_superuser = True
+        self.user.save(update_fields=["is_superuser"])
+        with mock.patch("tenants.context.multi_church", return_value=True):
+            self.assertFalse(bk.web_restore_allowed(self.user))
+
+    def test_server_dumps_require_a_single_site_administrator(self):
+        for engine in ("mysql", "postgresql"):
+            with self.subTest(engine=engine), mock.patch.object(
+                    bk, "connection_engine", return_value=f"django.db.backends.{engine}"):
+                self.assertFalse(bk.web_restore_allowed(self.user))
+                with mock.patch.object(bk, "database_restore") as restore:
+                    response = self.client.post(reverse("backup_restore"), {
+                        "backup_file": self._backup(), "confirm": "RESTORE"})
+                    self.assertRedirects(response, reverse("settings"), fetch_redirect_response=False)
+                    restore.assert_not_called()
+                self.user.is_superuser = True
+                self.assertTrue(bk.web_restore_allowed(self.user))
+                self.user.is_superuser = False
+
     def _restore(self, upload, confirm="RESTORE", succeeds=True,
                  message="Database restored from backup. The previous database "
                          "was saved as db.sqlite3.pre-restore-20260727-120000."):

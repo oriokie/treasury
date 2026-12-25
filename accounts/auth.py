@@ -4,7 +4,7 @@ from django.contrib.auth.views import LoginView
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
 
-from .twofactor import PENDING_USER, VERIFIED
+from .twofactor import VERIFIED, begin_pending_login, clear_pending_login
 
 
 class LockAwareAuthenticationForm(AuthenticationForm):
@@ -34,16 +34,20 @@ class TwoFactorLoginView(LoginView):
         user = form.get_user()
         tf = getattr(user, "two_factor", None)
         if tf and tf.confirmed:
-            # hold the login: record pending id, do not call login()
-            from .twofactor import ATTEMPTS
-            self.request.session[PENDING_USER] = user.pk
-            self.request.session[VERIFIED] = False
-            self.request.session.pop(ATTEMPTS, None)
+            # Hold the login before calling Django's login(). A browser may
+            # already be signed in as another user; no old authenticated
+            # identity or stale pending redirect should survive this change.
+            from django.contrib.auth import logout
             nxt = self.get_redirect_url()
-            if nxt:
-                self.request.session["2fa_next"] = nxt
+            if self.request.user.is_authenticated:
+                logout(self.request)
+            else:
+                self.request.session.cycle_key()
+            begin_pending_login(self.request, user, next_url=nxt)
             return redirect("twofactor_verify")
-        # no 2FA — normal login
+        # no 2FA — normal login, invalidating any earlier incomplete login.
+        clear_pending_login(self.request)
+        self.request.session.pop(VERIFIED, None)
         return super().form_valid(form)
 
 
@@ -54,15 +58,14 @@ class AccountLockMiddleware:
     Checked before the 2FA gate, so a locked account is stopped at the door
     regardless of its 2FA state."""
     EXEMPT_PREFIXES = ("/accounts/login", "/accounts/logout", "/static/",
-                       "/healthz", "/media/")
+                       "/healthz")
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         user = getattr(request, "user", None)
-        if (user and user.is_authenticated and not user.is_superuser
-                and not self._exempt(request.path)):
+        if user and user.is_authenticated and not self._exempt(request.path):
             profile = getattr(user, "profile", None)
             if profile and profile.locked:
                 from django.contrib.auth import logout
@@ -86,7 +89,7 @@ class ForcePasswordChangeMiddleware:
     is cleared automatically by _track_password_change (below) the moment
     the password actually changes, regardless of which view did it."""
     EXEMPT_PREFIXES = ("/accounts/login", "/accounts/logout", "/accounts/password_change",
-                       "/2fa/", "/static/", "/healthz", "/media/")
+                       "/2fa/", "/static/", "/healthz")
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -110,11 +113,11 @@ class TwoFactorMiddleware:
     * If SiteConfig.require_2fa_for_treasurers is on and the user is a treasurer
       without 2FA set up, force them to the setup page until they enrol.
 
-    Login, logout, static, healthcheck and the 2FA pages themselves are exempt so
-    a user can always complete or recover the flow.
+    Login, logout, static, healthcheck and the verification page are exempt so
+    a user can always complete the flow; 2FA management is not exempt.
     """
-    EXEMPT_PREFIXES = ("/accounts/login", "/accounts/logout", "/2fa/",
-                       "/static/", "/healthz", "/media/")
+    EXEMPT_PREFIXES = ("/accounts/login", "/accounts/logout",
+                       "/static/", "/healthz")
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -126,12 +129,11 @@ class TwoFactorMiddleware:
             tf = getattr(user, "two_factor", None)
             # 1) confirmed 2FA but session not verified → must verify
             if tf and tf.confirmed and not request.session.get(VERIFIED):
-                uid = user.pk
                 from django.contrib.auth import logout
                 # drop the auth so they can't act unverified, then send to gate.
                 # logout() flushes the session, so set the pending id AFTER it.
                 logout(request)
-                request.session[PENDING_USER] = uid
+                begin_pending_login(request, user)
                 return redirect("twofactor_verify")
             # 2) treasurer required to enrol but hasn't (Treasury support
             # signs in through the platform console's own login instead)
@@ -142,7 +144,11 @@ class TwoFactorMiddleware:
         return self.get_response(request)
 
     def _exempt(self, path):
-        return any(path.startswith(p) for p in self.EXEMPT_PREFIXES)
+        # A password-only session must NOT reach setup, disable or recovery
+        # regeneration for a confirmed factor: those can change credentials.
+        from django.urls import reverse
+        return path == reverse("twofactor_verify") or any(
+            path.startswith(p) for p in self.EXEMPT_PREFIXES)
 
     def _enrolment_required(self, user):
         try:

@@ -4,21 +4,32 @@ import csv
 import io
 import re
 
+from django import forms
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
 
 def _dec(raw, default=None):
     if raw is None or raw == "":
         return default
-    if isinstance(raw, Decimal):
-        return raw
-    if isinstance(raw, (int, float)):
-        return Decimal(str(raw))
     s = str(raw).strip().replace(",", "").replace("KES", "").replace(" ", "")
     if not s:
         return default
     try:
-        return Decimal(s)
+        value = Decimal(s)
+        return value if value.is_finite() else default
     except (InvalidOperation, ValueError):
         return default
+
+
+def item_decimal(raw, *, min_value):
+    """Validate an item quantity or price against the database's precision.
+
+    Invalid, non-finite or unrepresentable values are ordinary input errors,
+    not failed SQL writes partway through a spreadsheet replacement.
+    """
+    return forms.DecimalField(max_digits=12, decimal_places=2,
+                              min_value=Decimal(min_value)).clean(_dec(raw))
 
 
 def _norm_header(h):
@@ -58,9 +69,17 @@ def parse_items_file(uploaded):
     if hasattr(uploaded, "seek"):
         uploaded.seek(0)
 
-    if name.endswith((".xlsx", ".xlsm", ".xls")):
-        return _parse_xlsx(raw)
-    return _parse_csv(raw)
+    try:
+        if name.endswith(".xls"):
+            import xlrd
+            wb = xlrd.open_workbook(file_contents=raw)
+            sheet = wb.sheet_by_index(0)
+            return _rows_from_table([sheet.row_values(i) for i in range(sheet.nrows)])
+        if name.endswith((".xlsx", ".xlsm")):
+            return _parse_xlsx(raw)
+        return _parse_csv(raw)
+    except Exception:  # malformed spreadsheet contents are a user input error
+        return [], "Could not read the spreadsheet. Check that it is a valid CSV or Excel file."
 
 
 def _parse_csv(raw):
@@ -84,10 +103,13 @@ def _parse_xlsx(raw):
     except ImportError:
         return [], "Excel support is not available on this server."
     wb = openpyxl.load_workbook(io.BytesIO(raw), data_only=True, read_only=True)
-    ws = wb.active
-    rows = [[c if c is not None else "" for c in row]
-            for row in ws.iter_rows(values_only=True)]
-    return _rows_from_table(rows)
+    try:
+        ws = wb.active
+        rows = [[c if c is not None else "" for c in row]
+                for row in ws.iter_rows(values_only=True)]
+        return _rows_from_table(rows)
+    finally:
+        wb.close()
 
 
 def _rows_from_table(table):
@@ -117,15 +139,18 @@ def _rows_from_table(table):
 
         name = str(cell("name") or "").strip()
         if not name:
+            errors.append(f"Row {n}: missing item name.")
             continue
         if _norm_header(name) in ("total", "totalkes", "grandtotal"):
             continue
-        qty = _dec(cell("qty"))
-        price = _dec(cell("price"))
-        if qty is None or qty <= 0:
+        try:
+            qty = item_decimal(cell("qty"), min_value="0.01")
+        except ValidationError:
             errors.append(f"Row {n}: missing or invalid quantity for “{name}”.")
             continue
-        if price is None or price < 0:
+        try:
+            price = item_decimal(cell("price"), min_value="0")
+        except ValidationError:
             errors.append(f"Row {n}: missing or invalid unit price for “{name}”.")
             continue
         unit = str(cell("unit") or "").strip()[:40]
@@ -137,11 +162,14 @@ def _rows_from_table(table):
         })
     if not out and not errors:
         return [], "No item rows found under the header."
-    if errors and not out:
-        return [], " ".join(errors[:3])
+    if errors:
+        # This upload REPLACES the old budget, so a partially successful
+        # parse would silently delete any lines whose values were rejected.
+        return [], " ".join(errors[:3]) + " No items were imported."
     return out, ""
 
 
+@transaction.atomic
 def replace_campaign_items(campaign, rows, user=None):
     """Replace active items on ``campaign`` with ``rows`` from parse_items_file.
 

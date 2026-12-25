@@ -14,8 +14,9 @@ Usage (typical cron line, 02:30 nightly):
         .venv/bin/python manage.py backup_db --out ~/treasury_backups --keep 30 --email
 
 Flags:
-    --out DIR     where to write backups (default: BASE_DIR/../treasury_backups)
+    --out DIR     where to write backups (default: sibling <app-name>_backups)
     --keep N      how many recent backups to retain (default 30)
+    --pre-release  make a local encrypted snapshot before changing a database
     --offsite     send an off-server copy now unless tonight's has already gone
     --email       also email the backup to SiteConfig.backup_email if set
     --no-encrypt  write the raw dump (NOT recommended; default is encrypted)
@@ -25,14 +26,12 @@ Flags:
                   Larger; mind mailbox limits if combined with --email.
 """
 import datetime as dt
-import os
 from pathlib import Path
 
-from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from core.services.backup import database_backup_bytes, full_backup_bytes
-from core.fields import encrypt
+from core.services.backup import database_backup_bytes, default_backup_root, full_backup_bytes
+from core.services.backup_crypto import atomic_private_write, encrypt_local_backup
 
 
 class Command(BaseCommand):
@@ -43,6 +42,9 @@ class Command(BaseCommand):
                             help="Directory to write backups to.")
         parser.add_argument("--keep", type=int, default=30,
                             help="Number of recent backups to retain.")
+        parser.add_argument("--pre-release", action="store_true",
+                            help="Write an encrypted local snapshot without contacting "
+                                 "off-server services.")
         parser.add_argument("--email", action="store_true",
                             help="Also email the backup off-site if configured.")
         parser.add_argument("--offsite", action="store_true",
@@ -54,14 +56,20 @@ class Command(BaseCommand):
                             help="Back up uploaded files too (full backup .zip).")
 
     def handle(self, *args, **opts):
-        out_dir = Path(opts["out"]) if opts["out"] else (
-            Path(settings.BASE_DIR).parent / "treasury_backups")
-        from tenants.context import current_code
+        if opts["keep"] < 1:
+            raise CommandError("--keep must be at least 1.")
+        out_dir = Path(opts["out"]) if opts["out"] else default_backup_root()
+        from tenants.context import current_code, multi_church
+        if opts["pre_release"]:
+            if opts["no_encrypt"] or opts["email"] or opts["offsite"]:
+                raise CommandError("--pre-release requires an encrypted local backup.")
+            if multi_church() and not current_code():
+                raise CommandError("Use deploy/release.sh for a multi-church installation.")
         if current_code():
             # multi-church: a folder per church, so --keep rotates only this
             # church's backups and never deletes another church's
             out_dir = out_dir / current_code()
-        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
 
         try:
             if opts.get("with_files"):
@@ -69,22 +77,19 @@ class Command(BaseCommand):
             else:
                 filename, data = database_backup_bytes()
         except RuntimeError as e:
-            self.stderr.write(self.style.ERROR(f"Backup failed: {e}"))
-            return
+            raise CommandError(f"Backup failed: {e}") from e
+        if not data:
+            raise CommandError("Backup failed: the database dump was empty.")
 
         encrypted = not opts["no_encrypt"]
         if encrypted:
-            # encrypt the dump bytes with the app's Fernet key. We base64 the
-            # bytes first so encrypt() (which takes text) round-trips cleanly.
-            import base64
-            token = encrypt(base64.b64encode(data).decode("ascii"))
-            data_out = token.encode("ascii")
+            data_out = encrypt_local_backup(data)
             filename = filename + ".enc"
         else:
             data_out = data
 
         path = out_dir / filename
-        path.write_bytes(data_out)
+        atomic_private_write(path, data_out)
         size_kb = len(data_out) / 1024
         self.stdout.write(self.style.SUCCESS(
             f"Wrote {path} ({size_kb:,.0f} KB){' [encrypted]' if encrypted else ''}"))
@@ -92,9 +97,10 @@ class Command(BaseCommand):
         self._rotate(out_dir, opts["keep"])
 
         if opts["email"]:
-            self._email(path, filename)
+            self._email(path, filename, encrypted=encrypted)
 
-        self._offsite(force=opts["offsite"])
+        if not opts["pre_release"]:
+            self._offsite(force=opts["offsite"])
 
     def _offsite(self, force):
         from core.models import OffsiteBackup, OffsiteRun
@@ -130,7 +136,7 @@ class Command(BaseCommand):
             except OSError:
                 pass
 
-    def _email(self, path, filename):
+    def _email(self, path, filename, *, encrypted):
         from core.models import SiteConfig
         cfg = SiteConfig.get()
         to = getattr(cfg, "backup_email", "") or ""
@@ -150,8 +156,9 @@ class Command(BaseCommand):
             msg = EmailMessage(
                 subject=f"{cfg.church_name or 'Treasury'} backup — {stamp}",
                 body=("Automated database backup attached. Keep this file safe; "
-                      "it is encrypted with the application key and can only be "
-                      "restored by this system."),
+                      + ("it is encrypted with the application key and can only be "
+                         "opened with that key." if encrypted else
+                         "it is NOT encrypted and contains confidential records.")),
                 to=[t.strip() for t in to.split(",") if t.strip()], **kwargs)
             msg.attach(filename, path.read_bytes(), "application/octet-stream")
             msg.send(fail_silently=False)

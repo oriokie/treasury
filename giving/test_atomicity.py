@@ -93,3 +93,58 @@ class RemittanceBatchSettlementAtomicityTests(TestCase):
         self.assertEqual(batch.status, "APPROVED")
         self.assertEqual(exp.status, "PENDING")
         self.assertEqual(txn.allocation_status, "REVIEW")
+
+
+class ReversalAtomicityTests(TestCase):
+    def setUp(self):
+        from ledger.services.posting import ensure_chart
+        ensure_chart()
+        self.tr = _tr()
+        self.fund = Department.objects.create(name="Reversal fund", fund_type="LOCAL")
+        self.t = Transaction.objects.create(date=dt.date(2026, 6, 1), amount=Decimal("100"),
+            direction="CREDIT", confirmed=True, channel="CASH",
+            allocation_status="MANUAL", department=self.fund)
+
+    def test_failed_audit_record_rolls_back_contra_original_and_ledger(self):
+        from unittest.mock import patch
+        from giving.models import TransactionReversal
+        from ledger.models import JournalEntry
+        before = JournalEntry.objects.get(source_type="transaction", source_id=self.t.pk).pk
+        with patch.object(TransactionReversal.objects, "create", side_effect=RuntimeError("audit failed")):
+            with self.assertRaises(RuntimeError):
+                self.t.reverse(self.tr)
+        self.t.refresh_from_db()
+        self.assertFalse(self.t.is_reversed)
+        self.assertFalse(Transaction.objects.filter(is_reversal=True).exists())
+        self.assertFalse(TransactionReversal.objects.exists())
+        self.assertEqual(JournalEntry.objects.get(source_type="transaction", source_id=self.t.pk).pk, before)
+
+    def test_stale_instance_cannot_create_second_contra(self):
+        from giving.models import TransactionReversal
+        stale = Transaction.objects.get(pk=self.t.pk)
+        self.t.reverse(self.tr)
+        with self.assertRaisesRegex(ValueError, "already been reversed"):
+            stale.reverse(self.tr)
+        self.assertEqual(Transaction.objects.filter(is_reversal=True).count(), 1)
+        self.assertEqual(TransactionReversal.objects.count(), 1)
+
+    def test_overlong_reversal_reason_is_retained_in_full_narration(self):
+        from giving.models import TransactionReversal
+        reason = "x" * 201
+        contra = self.t.reverse(self.tr, reason=reason)
+        self.t.refresh_from_db()
+        self.assertTrue(self.t.is_reversed)
+        self.assertIn(reason, contra.raw_narration)
+        self.assertEqual(TransactionReversal.objects.get(original=self.t).reason, reason[:200])
+
+    def test_http_reversal_accepts_long_reason_without_a_partial_write(self):
+        from giving.models import TransactionReversal
+        self.client.force_login(self.tr)
+        reason = "detailed reason " * 20
+        r = self.client.post(f"/transactions/{self.t.pk}/reverse/", {"reason": reason})
+        self.assertEqual(r.status_code, 302)
+        self.t.refresh_from_db()
+        self.assertTrue(self.t.is_reversed)
+        audit = TransactionReversal.objects.get(original=self.t)
+        self.assertIn(reason.strip(), audit.contra.raw_narration)
+        self.assertLessEqual(len(audit.reason), 200)

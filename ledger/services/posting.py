@@ -23,6 +23,15 @@ from django.db import transaction as db_tx
 from ledger.models import Account, JournalEntry, JournalLine, JournalEntryArchive
 
 
+def _stored_cents(value):
+    """Return a stored monetary aggregate in cents.
+
+    SQLite may SUM decimal columns using floating point; arithmetic noise
+    below the persisted precision is not a real fraction of a cent.
+    """
+    return (value or Decimal(0)).quantize(Decimal("0.01"))
+
+
 # ---- Chart of accounts ----------------------------------------------------
 CHART = [
     # --- Assets (1xxx) ---
@@ -117,7 +126,10 @@ def account_cache():
     one lookup per key is enough. Nesting reuses the outer cache."""
     outer = getattr(_acct_cache, "memo", None)
     if outer is None:
-        _acct_cache.memo = {}
+        # A batch may span tenant contexts; every church uses the "default"
+        # alias, so a plain key can reuse another church's account ID.
+        from tenants.context import ChurchKeyedCache
+        _acct_cache.memo = ChurchKeyedCache()
     try:
         yield
     finally:
@@ -166,7 +178,7 @@ class UnbalancedEntryError(Exception):
     a mistake in one) silently corrupting the general ledger."""
 
 
-def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
+def _replace_entries(source_type, source_id=None, *, filter_kwargs=None, exclude_kwargs=None):
     """Delete the existing journal entry/entries for a source document so a
     fresh one can be posted — first archiving their current detail (if
     SiteConfig.archive_replaced_ledger_entries is on) so a correction never
@@ -174,6 +186,8 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
     ledger always reflects only the current, correct posting."""
     qs = (JournalEntry.objects.filter(**filter_kwargs) if filter_kwargs is not None
           else JournalEntry.objects.filter(source_type=source_type, source_id=source_id))
+    if exclude_kwargs is not None:
+        qs = qs.exclude(**exclude_kwargs)
     try:
         from core.models import SiteConfig
         archive_on = SiteConfig.get().archive_replaced_ledger_entries
@@ -203,21 +217,49 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
     qs.delete()
 
 
-def _entry(date, memo, source_type, source_id, lines):
-    """lines: list of (account, debit, credit[, department]). Balanced JournalEntry.
-    Validates debits == credits before anything is written — see
-    UnbalancedEntryError."""
+def _entry(date, memo, source_type, source_id, lines, *, _savepoint=True):
+    """Write a balanced journal header, its number and all lines atomically.
+
+    Direct callers get an isolated savepoint even inside a wider transaction.
+    A posting helper that already owns a rollback boundary can omit the
+    redundant savepoint. Django still marks its enclosing transaction for
+    rollback if a write fails; it cannot commit only the header.
+    """
+    with db_tx.atomic(savepoint=_savepoint):
+        return _write_entry(date, memo, source_type, source_id, lines)
+
+
+def _write_entry(date, memo, source_type, source_id, lines):
+    """Validate and persist the entry inside _entry's transaction boundary."""
+    # Validate the values as they will be persisted. Balancing fractional
+    # cents can become unbalanced once the database rounds individual lines;
+    # non-finite or over-limit values cannot be stored at all. Existing
+    # source postings may carry signed opening balances, so allow negative
+    # values here (the manual-entry form independently forbids them).
+    lines = list(lines)
+    field = JournalLine._meta.get_field("debit")
+    maximum = Decimal(10) ** (field.max_digits - field.decimal_places)
+    cent = Decimal(1).scaleb(-field.decimal_places)
+    for ln in lines:
+        for amount in ln[1:3]:
+            value = Decimal(amount)
+            if (not value.is_finite() or abs(value) >= maximum
+                    or value != value.quantize(cent)):
+                raise UnbalancedEntryError(
+                    f"Refusing an invalid journal amount ({source_type} #{source_id}): {value}")
+        if ln[1] and ln[2]:
+            raise UnbalancedEntryError(
+                f"Refusing to post a line with both a debit and a credit "
+                f"({source_type} #{source_id}): {ln!r}")
+    if len(lines) < 2:
+        raise UnbalancedEntryError(
+            f"Refusing a journal with fewer than two lines ({source_type} #{source_id})")
     total_debit = sum((ln[1] for ln in lines), Decimal(0))
     total_credit = sum((ln[2] for ln in lines), Decimal(0))
     if total_debit != total_credit:
         raise UnbalancedEntryError(
             f"Refusing to post an unbalanced entry ({source_type} #{source_id}): "
             f"debits {total_debit} != credits {total_credit}. memo={memo!r}")
-    for ln in lines:
-        if ln[1] and ln[2]:
-            raise UnbalancedEntryError(
-                f"Refusing to post a line with both a debit and a credit "
-                f"({source_type} #{source_id}): {ln!r}")
     je = JournalEntry.objects.create(date=date, memo=memo[:200],
                                      source_type=source_type, source_id=source_id)
     JournalLine.objects.bulk_create([
@@ -237,7 +279,11 @@ def _post_pair(date, memo, stype, sid, debit_acct, credit_acct, amount, dept=Non
         lines = [(debit_acct, a, Decimal(0), dept), (credit_acct, Decimal(0), a, dept)]
     else:
         lines = [(credit_acct, a, Decimal(0), dept), (debit_acct, Decimal(0), a, dept)]
-    return _entry(date, memo, stype, sid, lines)
+    # Every pair posting is already enclosed by its document's @atomic
+    # boundary (including the deletion/archiving of the prior posting).
+    # Reuse that rollback boundary rather than issuing two more savepoint
+    # queries for every receipt in a bulk allocation.
+    return _entry(date, memo, stype, sid, lines, _savepoint=False)
 
 
 # ---- Posting individual documents ----------------------------------------
@@ -287,7 +333,9 @@ def post_transaction(txn, *, _replaced=False):
     if (txn.direction != Transaction.Direction.CREDIT or not txn.confirmed
             or txn.is_reversed or txn.is_reversal):
         return
-    if getattr(txn, "is_bank_memo", False) or _is_expense_refund(txn):
+    # Banking already-receipted cash moves it to the bank account. The
+    # original receipt owns the sole debit to the combined CASH account.
+    if txn.is_banking or txn.is_bank_memo or _is_expense_refund(txn):
         return
     cash = _acct("CASH")
     dept = txn.department
@@ -402,8 +450,15 @@ def post_opening():
         ob = d.opening_balance or Decimal(0)
         if not ob:
             continue
-        lines.append((cash, ob, Decimal(0), d))
-        lines.append((trust if _is_trust(d) else accum, Decimal(0), ob, d))
+        equity = trust if _is_trust(d) else accum
+        # A deficit is legitimate but debit and credit columns are magnitudes;
+        # reverse the posting sides instead of writing a negative amount.
+        if ob > 0:
+            lines.append((cash, ob, Decimal(0), d))
+            lines.append((equity, Decimal(0), ob, d))
+        else:
+            lines.append((cash, Decimal(0), -ob, d))
+            lines.append((equity, -ob, Decimal(0), d))
     if not lines:
         return
     from giving.models import Transaction
@@ -450,7 +505,7 @@ def post_asset_opening():
         agg = (JournalLine.objects.filter(account=acct, entry__date__lte=d0)
                .exclude(entry__source_type="asset_opening")
                .aggregate(d=Sum("debit"), c=Sum("credit")))
-        return (agg["d"] or Decimal(0)) - (agg["c"] or Decimal(0))
+        return _stored_cents(agg["d"]) - _stored_cents(agg["c"])
 
     target_cost = Decimal(metrics.fixed_assets_cost(d0) or 0)
     # accumulated depreciation is brought in as at the day BEFORE the opening
@@ -638,7 +693,9 @@ def rebuild():
     from giving.models import Transaction
     from cashbook.models import Expense, FundTransfer, ExpenseRefund
     ensure_chart()
-    JournalEntry.objects.exclude(source_type="manual").delete()  # keep manual adjustments
+    # A rebuild replaces postings just as a correction does. Keep manual
+    # adjustments and retain each superseded voucher when archiving is on.
+    _replace_entries(None, filter_kwargs={}, exclude_kwargs={"source_type": "manual"})
     post_opening()
     for t in Transaction.objects.filter(direction=Transaction.Direction.CREDIT, confirmed=True):
         post_transaction(t)
@@ -668,8 +725,16 @@ def rebuild():
     # date, so the register (temporal) and ledger agree before and after disposal.
     for a in FixedAsset.objects.filter(disposed=True, disposed_on__isnull=False):
         post_disposal(a)
-    for run in DepreciationRun.objects.exclude(status=DepreciationRun.Status.DRAFT):
-        post_depreciation_run(run)
+    for run in DepreciationRun.objects.select_for_update().exclude(
+            status=DepreciationRun.Status.DRAFT):
+        # Deleting the prior journal cleared the run's SET_NULL reference.
+        # Link the replacement without changing the approval or posting time.
+        entry = post_depreciation_run(run)
+        if run.total_charge and entry is None:
+            raise UnbalancedEntryError(f"Missing journal for depreciation run #{run.pk}")
+        if entry is not None:
+            run.journal = entry
+            run.save(update_fields=["journal"])
     return JournalEntry.objects.count()
 
 
@@ -686,14 +751,14 @@ def fund_balance_from_ledger(dept):
     if _is_trust(dept):
         agg = (JournalLine.objects.filter(department=dept, account__system_key="TRUST_PAYABLE")
                .aggregate(d=Sum("debit"), c=Sum("credit")))
-        return (agg["c"] or Decimal(0)) - (agg["d"] or Decimal(0))
+        return _stored_cents(agg["c"]) - _stored_cents(agg["d"])
     cash = (JournalLine.objects.filter(department=dept, account__system_key="CASH")
             .aggregate(d=Sum("debit"), c=Sum("credit")))
-    cash_net = (cash["d"] or Decimal(0)) - (cash["c"] or Decimal(0))
+    cash_net = _stored_cents(cash["d"]) - _stored_cents(cash["c"])
     tr = (JournalLine.objects.filter(department=dept, account__system_key="ACCUM_FUNDS",
                                      entry__source_type="transfer")
           .aggregate(d=Sum("debit"), c=Sum("credit")))
-    transfer_net = (tr["c"] or Decimal(0)) - (tr["d"] or Decimal(0))
+    transfer_net = _stored_cents(tr["c"]) - _stored_cents(tr["d"])
     return cash_net + transfer_net
 
 
@@ -722,17 +787,17 @@ def fund_balances_from_ledger_bulk(dept_ids):
                     account__system_key="TRUST_PAYABLE")
                 .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
         for r in rows:
-            out[r["department_id"]] = (r["c"] or Decimal(0)) - (r["d"] or Decimal(0))
+            out[r["department_id"]] = _stored_cents(r["c"]) - _stored_cents(r["d"])
     if local_ids:
         cash_rows = (JournalLine.objects.filter(department_id__in=local_ids,
                         account__system_key="CASH")
                      .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
-        cash_map = {r["department_id"]: (r["d"] or Decimal(0)) - (r["c"] or Decimal(0))
+        cash_map = {r["department_id"]: _stored_cents(r["d"]) - _stored_cents(r["c"])
                     for r in cash_rows}
         tr_rows = (JournalLine.objects.filter(department_id__in=local_ids,
                         account__system_key="ACCUM_FUNDS", entry__source_type="transfer")
                    .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
-        tr_map = {r["department_id"]: (r["c"] or Decimal(0)) - (r["d"] or Decimal(0))
+        tr_map = {r["department_id"]: _stored_cents(r["c"]) - _stored_cents(r["d"])
                   for r in tr_rows}
         for did in local_ids:
             out[did] = cash_map.get(did, Decimal(0)) + tr_map.get(did, Decimal(0))
@@ -745,7 +810,7 @@ def accounting_equation():
     def _net(types, credit_normal):
         agg = (JournalLine.objects.filter(account__type__in=types)
                .aggregate(d=Sum("debit"), c=Sum("credit")))
-        d, c = (agg["d"] or Decimal(0)), (agg["c"] or Decimal(0))
+        d, c = _stored_cents(agg["d"]), _stored_cents(agg["c"])
         return (c - d) if credit_normal else (d - c)
     assets = _net(["ASSET"], False)
     liabilities = _net(["LIABILITY"], True)
@@ -775,7 +840,7 @@ def trial_balance(start=None, end=None):
         a = agg.get(acct.id)
         if not a:
             continue
-        net = (a["d"] or 0) - (a["c"] or 0)
+        net = _stored_cents(a["d"]) - _stored_cents(a["c"])
         debit = net if net > 0 else Decimal(0)
         credit = -net if net < 0 else Decimal(0)
         if debit == 0 and credit == 0:
@@ -786,16 +851,25 @@ def trial_balance(start=None, end=None):
 
 
 def ledger_for(account, start=None, end=None):
-    from django.db.models import Q
+    """Account activity in the selected period, including brought-forward balance."""
+    from django.db.models import Q, Sum, Count
     f = Q(account=account)
+    rows, bal = [], Decimal(0)
+    sign = 1 if account.is_debit_normal else -1
     if start:
+        # The date filter limits displayed activity, not the running balance.
+        prior = JournalLine.objects.filter(f, entry__date__lt=start).aggregate(
+            d=Sum("debit"), c=Sum("credit"), n=Count("id"))
+        bal = sign * (_stored_cents(prior["d"]) - _stored_cents(prior["c"]))
+        if prior["n"]:
+            rows.append({"date": start, "memo": "Opening balance brought forward",
+                         "number": None, "debit": Decimal(0), "credit": Decimal(0),
+                         "balance": bal})
         f &= Q(entry__date__gte=start)
     if end:
         f &= Q(entry__date__lte=end)
     lines = (JournalLine.objects.filter(f).select_related("entry")
-             .order_by("entry__date", "entry__id"))
-    rows, bal = [], Decimal(0)
-    sign = 1 if account.is_debit_normal else -1
+             .order_by("entry__date", "entry__id", "id"))
     for ln in lines:
         bal += sign * (ln.debit - ln.credit)
         rows.append({"date": ln.entry.date, "memo": ln.entry.memo,

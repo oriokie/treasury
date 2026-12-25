@@ -21,15 +21,15 @@ Security posture, deliberately:
 import datetime as dt
 
 from django.contrib import messages
-from django.contrib.auth import login
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views import View
 
-from .models import PasswordResetCode, UserProfile, log_user_admin_action
+from .models import PasswordResetCode, log_user_admin_action
 
 PENDING_RESET_USER = "self_reset_pending_user_id"
 # Wrong codes entered against the pending reset in THIS session. The durable
@@ -87,43 +87,55 @@ class SelfPasswordResetRequestView(View):
 
     def post(self, request):
         username = (request.POST.get("username") or "").strip()
-        user = User.objects.filter(username__iexact=username, is_active=True).first() \
-            if username else None
-
-        if user is not None and not _rate_limited(user):
-            profile = getattr(user, "profile", None)
-            phone = profile.phone if profile else ""
-            if phone and _sms_really_configured():
-                self._send_sms_code(request, user)
-                messages.success(request, GENERIC_MESSAGE)
-                return redirect("self_reset_verify")
-            if user.email and _email_really_configured():
-                self._send_email_link(request, user)
-                messages.success(request, GENERIC_MESSAGE)
-                return redirect("login")
-        # no matching account, no viable channel, or rate-limited: identical
-        # response either way, so none of that is discoverable from outside
+        # Always open the same next page, including unknown/limited accounts.
+        # A dummy pending value gives a stranger the same code-entry behavior
+        # without revealing whether this login exists or uses SMS versus email.
+        request.session[PENDING_RESET_USER] = 0
+        request.session[VERIFY_ATTEMPTS] = 0
+        channel, raw_code = None, None
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(
+                username__iexact=username, is_active=True).first() if username else None
+            if user is not None and not _rate_limited(user):
+                profile = getattr(user, "profile", None)
+                phone = profile.phone if profile else ""
+                if phone and _sms_really_configured():
+                    _row, raw_code = PasswordResetCode.issue(user, request=request)
+                    channel = "sms"
+                elif user.email and user.has_usable_password() and _email_really_configured():
+                    PasswordResetCode.record_email_request(user)
+                    channel = "email"
+        # Reserve the slot while the user row is locked, but release the lock
+        # before doing slow external delivery.
+        if channel == "sms":
+            self._send_sms_code(request, user, raw_code)
+            request.session[PENDING_RESET_USER] = user.pk
+        elif channel == "email":
+            self._send_email_link(request, user)
         messages.success(request, GENERIC_MESSAGE)
-        return redirect("login")
+        return redirect("self_reset_verify")
 
-    def _send_sms_code(self, request, user):
+    def _send_sms_code(self, request, user, raw_code):
         from core.services.sms import send_sms
-        code_obj, raw_code = PasswordResetCode.issue(user, request=request)
         send_sms(user.profile.phone,
                  f"Your password reset code is {raw_code}. It expires in "
                  f"10 minutes. If you didn't request this, ignore this message.",
-                 system=True)
-        request.session[PENDING_RESET_USER] = user.pk
-        # A new code is a clean slate: the row's own counter starts at zero, so
-        # the session's has to as well or a user who asked for a second code
-        # would inherit the failures of the first one.
-        request.session[VERIFY_ATTEMPTS] = 0
+                 system=True, sensitive=True)
         log_user_admin_action(None, user, "PASSWORD_RESET",
             detail="Self-service reset code sent by SMS", request=request)
 
     def _send_email_link(self, request, user):
         from django.contrib.auth.forms import PasswordResetForm
-        form = PasswordResetForm({"email": user.email})
+
+        class TargetResetForm(PasswordResetForm):
+            # The user selected a username, not every account that shares an
+            # email contact. Preserve Django's token creation/delivery while
+            # restricting it to that one eligible user.
+            def get_users(self, email):
+                return (candidate for candidate in super().get_users(email)
+                        if candidate.pk == user.pk)
+
+        form = TargetResetForm({"email": user.email})
         if form.is_valid():
             form.save(request=request,
                       email_template_name="registration/self_reset_email.txt",
@@ -146,34 +158,29 @@ class SelfPasswordResetVerifyView(View):
     template_name = "registration/self_reset_verify.html"
 
     def get(self, request):
-        if not request.session.get(PENDING_RESET_USER):
+        if PENDING_RESET_USER not in request.session:
             return redirect("self_reset_request")
         return render(request, self.template_name, {})
 
     def post(self, request):
-        user_id = request.session.get(PENDING_RESET_USER)
-        if not user_id:
+        if PENDING_RESET_USER not in request.session:
             return redirect("self_reset_request")
-        user = User.objects.filter(pk=user_id).first()
+        user_id = request.session.get(PENDING_RESET_USER)
+        user = User.objects.filter(pk=user_id, is_active=True).first() if user_id else None
         code = (request.POST.get("code") or "").strip()
         new_password = request.POST.get("new_password") or ""
         confirm_password = request.POST.get("confirm_password") or ""
 
-        if not user:
-            request.session.pop(PENDING_RESET_USER, None)
-            return redirect("self_reset_request")
-
-        match = PasswordResetCode.verify(user, code)
+        match = PasswordResetCode.verify(user, code) if user is not None else None
         if not match:
             limit = PasswordResetCode.MAX_VERIFY_ATTEMPTS
             attempts = request.session.get(VERIFY_ATTEMPTS, 0) + 1
             request.session[VERIFY_ATTEMPTS] = attempts
-            remaining = PasswordResetCode.remaining_attempts(user)
-            if attempts >= limit or remaining <= 0:
-                # Out of tries, or there is no live code left to try against
-                # (expired, or already spent). Drop the pending reset rather
-                # than leave a form up that can no longer succeed; requesting a
-                # new code is the way forward and is itself rate-limited.
+            # Keep the same visible response even for unknown accounts or
+            # codes that were already spent by another browser. The database
+            # still enforces the durable limit, independently of this page.
+            remaining = max(limit - attempts, 0)
+            if attempts >= limit:
                 request.session.pop(PENDING_RESET_USER, None)
                 request.session.pop(VERIFY_ATTEMPTS, None)
                 messages.error(request, "That code is wrong or has expired, and "
@@ -197,9 +204,20 @@ class SelfPasswordResetVerifyView(View):
                 messages.error(request, err)
             return render(request, self.template_name, {})
 
-        match.mark_used()
-        user.set_password(new_password)
-        user.save()
+        with transaction.atomic():
+            # Recheck the user's eligibility and claim the one-time code in
+            # the same transaction as changing the password. Another request
+            # may have verified that same string while we validated the new
+            # password; only one request may actually use the code.
+            user = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+            if user is None or not match.mark_used():
+                request.session.pop(PENDING_RESET_USER, None)
+                request.session.pop(VERIFY_ATTEMPTS, None)
+                messages.error(request, "That code is incorrect or has expired. "
+                                        "Request a new code to try again.")
+                return redirect("self_reset_request")
+            user.set_password(new_password)
+            user.save()
         request.session.pop(PENDING_RESET_USER, None)
         request.session.pop(VERIFY_ATTEMPTS, None)
         log_user_admin_action(None, user, "PASSWORD_CHANGED",

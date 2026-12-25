@@ -286,6 +286,11 @@ class ExpenseRefund(models.Model):
         if self.amount is None or self.amount <= 0:
             raise ValidationError("Refund amount must be greater than zero.")
         if self.expense_id:
+            from loans.services.corrections import expense_event
+            event = expense_event(self.expense)
+            if event is not None:
+                raise ValidationError(f"This voucher belongs to loan {event.loan.number}. "
+                                      "Record a loan correction rather than a generic expense refund.")
             if not self.expense.affects_balance:
                 raise ValidationError("Only approved or paid expenses can be refunded.")
             already = self.expense.refunds.exclude(pk=self.pk).aggregate(
@@ -505,19 +510,29 @@ class FundTransfer(models.Model):
     def reverse(self, user):
         """Post a mirror transfer (funds swapped) that backs this one out, keeping
         both for the audit trail. Never deletes."""
+        from django.db import transaction
         from django.utils import timezone
-        if self.is_reversed:
-            raise ValueError("This transfer has already been reversed.")
-        if self.is_reversal:
-            raise ValueError("A reversal entry cannot itself be reversed.")
-        mirror = FundTransfer.objects.create(
-            date=self.date, source=self.destination, destination=self.source,
-            amount=self.amount, reason=f"[Reversal of transfer #{self.pk}] {self.reason}".strip(),
-            reference=self.reference, recorded_by=user, is_reversal=True)
-        self.is_reversed = True
-        self.reversed_at = timezone.now()
-        self.save(update_fields=["is_reversed", "reversed_at"])
+        # Serialise reversals against the persisted original, not a possibly
+        # stale instance. The mirror and original flag must commit together.
+        with transaction.atomic():
+            current = FundTransfer.objects.select_for_update().get(pk=self.pk)
+            if current.is_reversed:
+                raise ValueError("This transfer has already been reversed.")
+            if current.is_reversal:
+                raise ValueError("A reversal entry cannot itself be reversed.")
+            reason_limit = FundTransfer._meta.get_field("reason").max_length
+            mirror_reason = f"[Reversal of transfer #{current.pk}] {current.reason}".strip()
+            mirror = FundTransfer.objects.create(
+                date=current.date, source=current.destination, destination=current.source,
+                amount=current.amount, reason=mirror_reason[:reason_limit],
+                reference=current.reference, recorded_by=user, is_reversal=True)
+            current.is_reversed = True
+            current.reversed_at = timezone.now()
+            current.save(update_fields=["is_reversed", "reversed_at"])
+        self.is_reversed = current.is_reversed
+        self.reversed_at = current.reversed_at
         return mirror
+
 
 
 class RecurringExpense(models.Model):

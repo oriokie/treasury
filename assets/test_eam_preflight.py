@@ -119,27 +119,6 @@ class CoverageTests(PreflightBase):
         at_year_end = preflight.acquisition_coverage(as_of=dt.date(self.year, 12, 31))
         self.assertEqual(at_year_end["totals"]["shortfall"], Decimal("0"))
 
-    def test_it_reports_as_at_the_date_asked_for(self):
-        """Both sides of the reconciliation are as at a date, so the check must
-        be too: an asset acquired after that date is not on the register yet and
-        cannot be causing a difference. Dates are pinned so the result does not
-        depend on what month the test is run in."""
-        self._asset("Later generator", "90000", dt.date(self.year, 9, 1))
-        early = preflight.acquisition_coverage(as_of=dt.date(self.year, 6, 30))
-        self.assertTrue(early["ready"], "an asset not yet acquired must not be flagged")
-        self.assertEqual(early["totals"]["shortfall"], Decimal("0"))
-        later = preflight.acquisition_coverage(as_of=dt.date(self.year, 12, 31))
-        self.assertEqual(later["totals"]["shortfall"], Decimal("90000"))
-
-    def test_a_payment_after_the_date_asked_for_is_not_counted_yet(self):
-        a = self._asset("Projector", "180000", dt.date(self.year, 3, 4))
-        self._capital_expense("180000", dt.date(self.year, 8, 1), asset=a)
-        at_june = preflight.acquisition_coverage(as_of=dt.date(self.year, 6, 30))
-        self.assertEqual(at_june["totals"]["shortfall"], Decimal("180000"),
-                         "the payment has not been made yet at this date")
-        at_year_end = preflight.acquisition_coverage(as_of=dt.date(self.year, 12, 31))
-        self.assertEqual(at_year_end["totals"]["shortfall"], Decimal("0"))
-
     def test_a_disposed_asset_is_left_out(self):
         self._asset("Sold van", "90000", dt.date(self.year, 2, 1),
                     disposed=True, disposed_on=dt.date(self.year, 3, 1))

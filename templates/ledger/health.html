@@ -28,7 +28,7 @@
     <div class="value">{% if accounting_equation.balanced %}<span class="pill pill-green">✓ A = L + F</span>{% else %}<span class="pill pill-red">Out of balance</span>{% endif %}</div>
   </div>
   <div class="stat {% if not unbalanced_journals %}accent{% else %}warn{% endif %}">
-    <div class="label">Unbalanced journals</div>
+    <div class="label">Invalid / unbalanced journals</div>
     <div class="value">{{ unbalanced_journals|length }}</div>
     <div class="foot">Should always be zero</div>
   </div>
@@ -39,7 +39,7 @@
   </div>
   <div class="stat {% if not missing_source_documents.transactions and not missing_source_documents.expenses %}accent{% else %}warn{% endif %}">
     <div class="label">Missing postings</div>
-    <div class="value">{{ missing_source_documents.transactions|length|add:missing_source_documents.expenses|length }}</div>
+    <div class="value">{{ missing_posting_count }}</div>
     <div class="foot">Should be posted, isn't</div>
   </div>
   <div class="stat {% if not duplicate_postings %}accent{% else %}warn{% endif %}">
@@ -58,9 +58,9 @@
 </div>
 
 {% if unbalanced_journals %}
-<div class="card u-mb"><div class="hd">Unbalanced journals</div><div class="bd">
-  <table class="ledger"><thead><tr><th scope="col">Entry</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th><th scope="col" class="num">Difference</th></tr></thead><tbody>
-  {% for b in unbalanced_journals %}<tr class="row-warn"><td>{{ b.entry.number|default:b.entry_id }} — {{ b.entry.memo }}</td>
+<div class="card u-mb"><div class="hd">Invalid / unbalanced journals</div><div class="bd">
+  <table class="ledger"><thead><tr><th scope="col">Entry</th><th scope="col">Problem</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th><th scope="col" class="num">Difference</th></tr></thead><tbody>
+  {% for b in unbalanced_journals %}<tr class="row-warn"><td>{{ b.entry.number|default:b.entry_id }} — {{ b.entry.memo }}</td><td>{{ b.reason }}</td>
     <td class="num mono">{{ b.debit|money }}</td><td class="num mono">{{ b.credit|money }}</td>
     <td class="num mono">{{ b.diff|money }}</td></tr>{% endfor %}
   </tbody></table>

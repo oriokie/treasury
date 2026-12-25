@@ -320,7 +320,7 @@ def _expand_lines(amounts, funds, splits, dev_group=None):
             # cannot be turned into lines summing to the whole, so it is
             # reported the same way — the all-or-nothing refusal below.
             try:
-                expanded = ([(pd, pa) for pd, pa in sf.split(amt) if pa]
+                expanded = ([(pd, pa) for pd, pa in sf.allocation_parts(amt) if pa]
                             if sf is not None else [])
             except DjangoValidationError as exc:
                 raise UnpostableAllocation(

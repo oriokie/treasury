@@ -286,14 +286,16 @@ class SecurityAndControlsTests(TestCase):
 
 class OutboundAndLlmTests(TestCase):
     def test_post_json_returns_http_error_status(self):
-        # 401 from a bad key should be returned, not raised (so callers see the reason)
+        from io import BytesIO
+        from unittest.mock import patch
+        from urllib.error import HTTPError
         from core.services.net import post_json
-        try:
-            status, body = post_json("https://api.anthropic.com/v1/messages", {},
-                headers={"x-api-key": "bad", "anthropic-version": "2023-06-01"}, timeout=15)
-        except Exception:
-            self.skipTest("network unavailable in this environment")
-        self.assertGreaterEqual(status, 400)
+
+        url = "https://provider.invalid/messages"
+        error = HTTPError(url, 401, "Unauthorized", {}, BytesIO(b"invalid key"))
+        with patch("core.services.net.urllib.request.urlopen", side_effect=error) as send:
+            self.assertEqual(post_json(url, {}), (401, "invalid key"))
+        send.assert_called_once()
 
     def test_test_llm_reports_when_disabled(self):
         from core.models import SiteConfig

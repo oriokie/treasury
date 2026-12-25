@@ -92,6 +92,36 @@ class RecoveryKeyTests(SimpleTestCase):
             call_command("decrypt_backup", sealed, out=target)
 
 
+class LocalBackupLockTests(SimpleTestCase):
+    def test_a_broken_lock_does_not_allow_an_unlocked_backup(self):
+        try:
+            import fcntl  # noqa: F401
+        except ImportError:
+            self.skipTest("POSIX file lock")
+        folder = tempfile.gettempdir()
+        with mock.patch("core.services.offsite.tempfile.gettempdir", return_value=folder), \
+                mock.patch("core.services.offsite.os.open", side_effect=PermissionError("no lock")):
+            with offsite._one_at_a_time() as mine:
+                self.assertFalse(mine)
+
+    def test_leftover_cleanup_stays_within_one_installation(self):
+        from pathlib import Path
+        import time
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder:
+            other_tag = hashlib.sha256(b"sibling").hexdigest()[:12]
+            own = Path(folder) / (offsite._work_prefix() + "abandoned")
+            other = Path(folder) / (offsite._WORK_PREFIX + other_tag + "-still-running")
+            for path in (own, other):
+                path.mkdir()
+                old = time.time() - 7 * 3600
+                os.utime(path, (old, old))
+            with mock.patch("core.services.offsite.tempfile.gettempdir", return_value=folder):
+                offsite._clear_leftovers()
+            self.assertFalse(own.exists())
+            self.assertTrue(other.exists())
+
+
 class _Shelf(store.Destination):
     """A destination in memory."""
     kind = "S3"
@@ -293,7 +323,9 @@ class RestoreElsewhereTests(_Base):
         cfg.save()
         tf = TwoFactor(user=self.treasurer)
         tf.set_secret("JBSWY3DPEHPK3PXP")
+        codes = tf.reset_recovery_codes()
         tf.save()
+        self.assertTrue(tf.consume_recovery_code(codes[0]))
         key = OffsiteBackup.get().recovery_key
         sent = _Shelf.files[self._run().remote_id]
         path = _write(sent)
@@ -309,7 +341,12 @@ class RestoreElsewhereTests(_Base):
             with zipfile.ZipFile(plain) as zf:
                 self.assertGreaterEqual(backup._restore_credentials(zf), 3)
             self.assertEqual(SiteConfig.objects.get().sms_api_key, "sms-secret")
-            self.assertEqual(TwoFactor.objects.get().secret, "JBSWY3DPEHPK3PXP")
+            restored = TwoFactor.objects.get()
+            self.assertEqual(restored.secret, "JBSWY3DPEHPK3PXP")
+            self.assertTrue(restored.recovery_codes.startswith("enc1:"))
+            self.assertEqual(restored.get_recovery_codes(), codes[1:])
+            self.assertFalse(restored.consume_recovery_code(codes[0]))
+            self.assertTrue(restored.consume_recovery_code(codes[1]))
             self.assertEqual(OffsiteBackup.objects.get().recovery_key, key)
 
     def test_the_plain_download_never_holds_credentials(self):

@@ -49,6 +49,27 @@ class DashboardChartSwapTests(TestCase):
         self.assertNotIn("monthlyChart", b)
         self.assertNotIn("Receipts vs expenses by month", b)
 
+    def test_new_givers_use_the_selected_month_through_the_local_cutoff(self):
+        from django.utils import timezone
+        from core.services.dashboard import insights
+        from members.models import Member
+
+        start = dt.date(2026, 6, 1)
+        end = dt.date(2026, 6, 15)
+        first = timezone.make_aware(dt.datetime.combine(start, dt.time.min))
+        after = timezone.make_aware(dt.datetime(2026, 6, 16))
+        for idx, joined in enumerate([first - dt.timedelta(seconds=1), first,
+                                      after - dt.timedelta(seconds=1), after]):
+            member = Member.objects.create(name=f"Member {idx}")
+            Member.objects.filter(pk=member.pk).update(created_at=joined)
+            Transaction.objects.create(
+                date=end, amount=Decimal("25.00"), direction="CREDIT",
+                confirmed=True, channel="CASH", allocation_status="MANUAL",
+                department=self.d, member=member)
+        participation = insights(start, end)["participation"]
+        self.assertEqual(participation["givers"], 4)
+        self.assertEqual(participation["new_givers"], 2)
+
     def test_dashboard_has_local_trust_pie(self):
         b = self.c.get("/?start=2026-06-01&end=2026-06-30").content.decode()
         self.assertIn("localTrustChart", b)

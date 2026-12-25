@@ -77,7 +77,8 @@ urlpatterns = [
 ]
 
 if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    from tenants.storage import serve_church_media
+    urlpatterns += static(settings.MEDIA_URL, view=serve_church_media)
 
 
 handler500 = "core.views.error_500"
