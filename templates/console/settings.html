@@ -30,10 +30,21 @@
   <label class="ck"><input type="checkbox" name="cloudflare_proxied" value="1" {% if ps.cloudflare_proxied %}checked{% endif %}><span>Send visitors through Cloudflare (proxy on)</span></label>
   <div class="cf"><span>Server helper</span><div><span class="pill pill-{{ helper|yesno:'green,grey' }}">{{ helper|yesno:"Running,Not running" }}</span></div><span class="hint">Sets up the web server for each new church. Install it once, as root: see docs/CONSOLE.md, "The server helper".</span></div>
 </div></section>
-<section class="card"><div class="card-head"><h2>Signup</h2></div><div class="fields one">
+<section class="card"><div class="card-head"><h2>Signup</h2></div>
+{% if ps.signup_open %}{% if no_offers or unpublished or draft_version %}
+<div class="flash warning" id="signup-review" role="status"><div>
+  <strong>Review public signup</strong>
+  {% if no_offers %}<p>Visitors cannot sign up. {% if plans %}No selected plan is active. Select an active plan below.{% else %}<a href="/console/plans/">Create or activate a plan</a> and include it below.{% endif %}</p>{% endif %}
+  {% if unpublished %}<p>Unpublished pages{% for key, label in unpublished %}{% if not forloop.first %}, {% else %} · {% endif %}<a href="/{{ key }}/" target="_blank" rel="noopener">{{ label }}</a>{% endfor %}. Add the approved text under Terms.</p>{% endif %}
+  {% if draft_version %}<p>New signups would record a draft version. Check the version under Terms.</p>{% endif %}
+</div></div>
+{% endif %}{% endif %}
+<div class="fields one">
   <label class="ck"><input type="checkbox" name="signup_open" value="1" {% if ps.signup_open %}checked{% endif %}><span>The signup page is open</span></label>
   <label class="ck"><input type="checkbox" name="auto_approve" value="1" {% if ps.auto_approve %}checked{% endif %}><span>Set churches up as soon as their email is confirmed</span></label>
-  <fieldset class="cf"><legend>Plans offered</legend>{% for p in plans %}<label class="ck"><input type="checkbox" name="signup_plans" value="{{ p.code }}" {% if p.code in ps.signup_plan_codes %}checked{% endif %}><span>{{ p.name }}</span></label>{% endfor %}<span class="hint">None ticked: all of them.</span></fieldset>
+  <fieldset class="cf"><legend>Plans offered</legend>{% for p in plans %}<label class="ck"><input type="checkbox" name="signup_plans" value="{{ p.code }}" {% if p.code in ps.signup_plan_codes %}checked{% endif %}><span>{{ p.name }}</span></label>{% endfor %}
+    {% for code in unavailable %}<label class="ck"><input type="checkbox" name="signup_plans" value="{{ code }}" checked><span>{{ code }} (unavailable)</span></label>{% endfor %}
+    <span class="hint">Leave all boxes unticked to offer every active plan.{% if unavailable %} A selected unavailable plan will be offered if it becomes active again.{% endif %}</span></fieldset>
 </div></section>
 <section class="card"><div class="card-head"><h2>Terms</h2></div><div class="fields one">
   <label class="cf"><span>Version (recorded with each signup)</span><input type="text" name="terms_version" value="{{ ps.terms_version }}"></label>

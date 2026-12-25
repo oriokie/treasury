@@ -8,6 +8,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
+from django.core.paginator import Paginator
 
 from console.auth import audit, client_ip, staff_required
 from console.models import Announcement, PlatformSettings, StaffUser
@@ -135,7 +136,9 @@ def announcements(request):
         return done("/console/announcements/", "Published. Churches see it within a minute.")
     now = timezone.now()
     return page(request, "console/announcements.html", {
-        "rows": Announcement.objects.using("control").prefetch_related("churches")[:100],
+        "rows": Paginator(Announcement.objects.using("control").prefetch_related("churches")
+                          .order_by("-starts_at", "-pk"), 50).get_page(request.GET.get("page")),
+        "query": request.GET,
         "now": now}, "announcements")
 
 
@@ -283,8 +286,20 @@ def settings_view(request):
 def _settings_page(request, ps, tests=None):
     from console import onboarding
     from tenants.models import Plan
+    plans = list(Plan.objects.using("control").filter(active=True))
+    active = {plan.code for plan in plans}
+    # Preserve selections even after retirement. An empty list offers every
+    # active plan, so silently dropping the last retired code broadens access.
+    unavailable = [code for code in ps.signup_plan_codes if code not in active]
+    no_offers = not active or (bool(ps.signup_plan_codes)
+                               and active.isdisjoint(ps.signup_plan_codes))
+    missing = [("terms", "Terms of service", ps.terms_text),
+               ("privacy", "Privacy policy", ps.privacy_text),
+               ("dpa", "Data processing agreement", ps.dpa_text)]
     return page(request, "console/settings.html", {
-        "ps": ps, "plans": Plan.objects.using("control").filter(active=True),
+        "ps": ps, "plans": plans, "unavailable": unavailable, "no_offers": no_offers,
+        "unpublished": [(key, label) for key, label, text in missing if not text.strip()],
+        "draft_version": ps.terms_version.strip().lower() in ("", "draft"),
         "tests": tests, "helper": onboarding.helper_alive(),
         "same_server": onboarding.same_server_command(ps)}, "settings")
 

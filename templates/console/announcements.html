@@ -6,7 +6,8 @@
 <section class="card"><div class="card-head"><h2>Published</h2></div>
 <ul class="rows">{% for a in rows %}<li><span class="grow"><b>{{ a.title }}</b>{% if a.body %}<br>{{ a.body|truncatechars:160 }}{% endif %}
   <span class="sub-line">{{ a.starts_at|date:"j M H:i" }} to {{ a.ends_at|date:"j M H:i"|default:"when you end it" }} · {% if a.all_churches %}All churches{% else %}{% for c in a.churches.all %}{{ c.code }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</span></span>
-  {% if a.ends_at and a.ends_at <= now %}<span class="pill pill-grey">Ended</span>{% else %}{% if a.starts_at > now %}<span class="pill pill-blue">Planned</span>{% else %}<span class="pill pill-green">Showing</span>{% endif %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="end"><input type="hidden" name="id" value="{{ a.pk }}"><button class="btn btn-sm btn-ghost">End now</button></form>{% endif %}</li>{% empty %}<li class="muted">None yet.</li>{% endfor %}</ul></section>
+  {% if a.ends_at and a.ends_at <= now %}<span class="pill pill-grey">Ended</span>{% else %}{% if a.starts_at > now %}<span class="pill pill-blue">Planned</span>{% else %}<span class="pill pill-green">Showing</span>{% endif %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="end"><input type="hidden" name="id" value="{{ a.pk }}"><button class="btn btn-sm btn-ghost">End now</button></form>{% endif %}</li>{% empty %}<li class="muted">None yet.</li>{% endfor %}</ul>
+{% include "console/_history_pages.html" with label="Announcements pages" %}</section>
 <form method="post" class="card">{% csrf_token %}<div class="card-head"><h2>New announcement</h2></div><div class="fields one">
   <label class="cf"><span>Title</span><input type="text" name="title" required maxlength="120"></label>
   <label class="cf"><span>Text</span><textarea name="body" rows="3"></textarea></label>

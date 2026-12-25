@@ -19,4 +19,5 @@
   </div>{% endif %}
 </section>{% empty %}<div class="card"><div class="empty">{% if status == "pending" %}No signups are waiting.{% else %}None here.{% endif %}</div></div>{% endfor %}
 </div>
+{% include "console/_history_pages.html" with label="Signups pages" %}
 {% endblock %}
