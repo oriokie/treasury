@@ -538,14 +538,27 @@ def training_reset(request, church):
 def reset_failed_job(job, staff):
     """Before a retry: remove what the failed attempt registered. Only a
     church that was never opened (still closed, no licence payments) goes."""
+    from django.db import transaction
+    with transaction.atomic(using="control"):
+        _reset_failed_job(job, staff)
+
+
+def _reset_failed_job(job, staff):
     from console.models import ProvisionJob
     from tenants import lookup
     from tenants.models import Church
+    job.refresh_from_db(from_queryset=ProvisionJob.objects.using("control").select_for_update())
     if job.status != ProvisionJob.FAILED:
         raise ActionError("Only a failed set-up can be retried.")
-    church = job.church or Church.objects.using("control").filter(code=job.code).first()
+    # A code can have been claimed by a different job. It never establishes
+    # ownership of an existing church or permission to discard its books.
+    churches = Church.objects.using("control").select_for_update()
+    if not job.church_id and churches.filter(code=job.code).exists():
+        raise ActionError("Another church uses this code. Its data was left untouched.")
+    church = churches.get(pk=job.church_id) if job.church_id else None
     if church is not None:
-        if church.status == Church.ACTIVE or church.invoices.using("control").exists():
+        if (church.status != Church.SUSPENDED or church.code != job.code
+                or church.invoices.using("control").exists()):
             raise ActionError("The church from the failed attempt is in use: fix it by hand.")
         from console import provision
         from console.models import PlatformSettings
@@ -554,8 +567,8 @@ def reset_failed_job(job, staff):
             # a database the platform made: made again on the retry
             try:
                 provision.drop_database(ps, church)
-            except provision.ProvisionError:
-                pass
+            except (provision.ProvisionError, OSError) as exc:
+                raise ActionError(f"Could not clear the failed setup. {exc}") from exc
         church.delete(using="control")
         lookup.clear()
         job.steps.using("control").all().delete()

@@ -7,6 +7,7 @@ import logging
 from django.conf import settings
 from django.core import signing
 from django.core.mail import send_mail
+from django.db import transaction
 from django.utils import timezone
 
 from tenants.letter import Button, Letter, Quote
@@ -79,6 +80,9 @@ def confirm_token(signup):
 
 
 def send_confirmation(signup, base_url):
+    from console.provision import mail_available
+    if not mail_available():
+        return False
     link = f"{base_url.rstrip('/')}/signup/confirm/{confirm_token(signup)}/"
     letter = Letter("Confirm your email", f"Dear {signup.contact_name}", [
         f"Thank you for signing {signup.church_name} up for Treasury. Confirm your email "
@@ -86,8 +90,7 @@ def send_confirmation(signup, base_url):
         Button("Confirm my email", link, f"the link works for {CONFIRM_DAYS} days"),
         "If you didn't ask for this, ignore this email."])
     try:
-        letter.send("Confirm your email for Treasury", [signup.email])
-        return True
+        return bool(letter.send("Confirm your email for Treasury", [signup.email]))
     except Exception:  # noqa: BLE001
         logger.exception("Signup confirmation to %s failed", signup.email)
         return False
@@ -138,14 +141,20 @@ def _tell_staff(s, ps):
         logger.exception("Signup alert failed")
 
 
+@transaction.atomic(using="control")
 def approve(s, staff):
     """Queue the church's setup. Returns the ProvisionJob."""
     from console.auth import audit
     from console.forms import check_code
     from console.models import PlatformSettings, ProvisionJob, Signup
     from django import forms
+    # Concurrent approval clicks must see the latest decision, and the job
+    # and the approval must either both commit or both roll back.
+    s.refresh_from_db(from_queryset=Signup.objects.using("control").select_for_update())
     if s.status not in (Signup.PENDING, Signup.FAILED):
         raise SignupError(f"This signup is {s.get_status_display().lower()}.")
+    if s.plan is None or not s.plan.active:
+        raise SignupError("The requested trial plan is unavailable. Review the plan first.")
     if s.status == Signup.FAILED:
         failed = s.jobs.using("control").filter(status=ProvisionJob.FAILED).first()
         if failed is not None:
@@ -174,7 +183,7 @@ def approve(s, staff):
     s.save(using="control", update_fields=["status", "decided_by", "decided_at"])
     job = ProvisionJob.objects.using("control").create(
         code=s.code, church_name=s.church_name, field_name=s.field_name, host=host,
-        plan=s.plan, licence="trial" if s.plan_id else "open",
+        plan=s.plan, licence="trial",
         treasurer_name=s.contact_name, treasurer_email=s.email, treasurer_phone=s.phone,
         signup=s, requested_by=s.decided_by)
     audit(staff or "auto-approve", "signup.approved", None, f"{s.church_name} ({s.code})")

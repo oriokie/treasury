@@ -29,7 +29,7 @@
   <div class="fields plain-plan">{% include "console/_form_field.html" with field=form.licence %}{% include "console/_form_field.html" with field=form.plan must=True hint="A trial needs one." %}</div>
   <div class="choices" role="radiogroup" aria-label="Licence">
   {% for p in plans %}<label class="choice"><input type="radio" name="choice" value="{{ p.pk }}" data-label="{{ trial_days }}-day trial of {{ p.name }}"><span class="box"><b>{{ p.name }}</b><em>{{ trial_days }}-day trial</em>
-    <span>{% if p.annual_price %}Then {{ p.currency }} {{ p.annual_price|floatformat:"0g" }} a year{% else %}No price set yet{% endif %}</span>
+    <span>{% if p.annual_price %}Then {{ p.currency }} {{ p.annual_price|floatformat:"-2g" }} a year{% if p.monthly_price %} or {{ p.currency }} {{ p.monthly_price|floatformat:"-2g" }} a month{% endif %}{% elif p.monthly_price %}Then {{ p.currency }} {{ p.monthly_price|floatformat:"-2g" }} a month{% else %}No price set yet{% endif %}</span>
     <span>{% if p.staff_user_limit %}Up to {{ p.staff_user_limit }} office users{% else %}No limit on office users{% endif %}</span>
     <span class="muted">{% if p.module_names %}Core, {{ p.module_names|join:", " }}{% else %}Core only{% endif %}</span></span></label>{% endfor %}
   <label class="choice"><input type="radio" name="choice" value="open" data-label="Every module, no end date"><span class="box"><b>Everything</b><em>No end date</em><span>No invoices are raised</span><span>No limit on office users</span><span class="muted">All {{ module_count }} optional modules</span></span></label>

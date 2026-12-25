@@ -406,7 +406,9 @@ def job_detail(request, pk, link=None):
         return redirect(f"/console/jobs/{job.pk}/")
     ps = PlatformSettings.get()
     # the helper's answer shows as soon as the page is looked at
-    onboarding.collect(job)
+    active = bool(job.church_id and job.church.is_active)
+    if active:
+        onboarding.collect(job)
     steps = list(job.steps.using("control").all())
     sub, _, root = job.host.partition(".")
     left = [s for s in steps if s.state != SetupStep.DONE]
@@ -414,11 +416,12 @@ def job_detail(request, pk, link=None):
     return page(request, "console/job.html", {
         "job": job, "steps": steps, "sub": sub, "root": root, "ps": ps, "link": link,
         "port": port, "cpanel_user": ps.cpanel_user or "<cpanel user>",
-        "is_open": bool(steps) and not [s for s in left if s.key != SetupStep.LOGIN],
+        "is_open": active and bool(steps) and not [s for s in left if s.key != SetupStep.LOGIN],
+        "can_invite": active and any(s.key == SetupStep.LOGIN for s in left),
         "done_count": len(steps) - len(left),
         "live": job.status in (ProvisionJob.PENDING, ProvisionJob.RUNNING)
-        or any(s.state in (SetupStep.WAITING, SetupStep.RUNNING) for s in left
-               if s.key != SetupStep.LOGIN),
+        or (active and any(s.state in (SetupStep.WAITING, SetupStep.RUNNING)
+                          for s in left if s.key != SetupStep.LOGIN)),
         # changes whenever something on the page does, so it is redrawn only then
         "signature": "|".join([job.status, str(len(job.log))]
                               + [f"{s.key}:{s.state}:{s.updated_at.timestamp()}" for s in steps]),
@@ -438,6 +441,8 @@ def job_step(request, pk, key, action):
     if step is None or job.church is None:
         raise Http404
     url = f"/console/jobs/{job.pk}/"
+    if not job.church.is_active:
+        return done(url, "This church is not active.", "error")
     if action == "retry":
         onboarding.retry(step)
         onboarding.advance(job, by=request.staff.username, check=False)
@@ -451,9 +456,13 @@ def job_step(request, pk, key, action):
         ok = step.state == SetupStep.DONE
         return done(url, step.note, "ok" if ok else "error")
     if action == "send" and key == SetupStep.EMAIL:
-        onboarding.send_now(step, job.church)
-        audit(request, "church.setup_resent", job.church, job.treasurer_email)
-        return done(url, step.note, "ok" if step.state == SetupStep.DONE else "error")
+        try:
+            email = onboarding.send_now(step, job.church)
+        except provision.ProvisionError as exc:
+            return done(url, str(exc), "error")
+        if email:
+            audit(request, "church.setup_resent", job.church, email)
+        return done(url, step.note, "ok" if email else "error")
     if action == "link" and key == SetupStep.EMAIL:
         # whoever holds the link becomes the treasurer: owners only, and only
         # until the treasurer has signed in (fresh_link refuses after that)

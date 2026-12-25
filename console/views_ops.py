@@ -384,12 +384,17 @@ def signup_confirm(request, token):
         return _public(request, "console/public_message.html",
                        {"title": "Link not valid", "text": str(exc), "again": True},
                        status=400)
+    # An attempted automatic approval can fail, and confirmation links may
+    # be reopened after staff decisions. Report the actual application state.
+    s.refresh_from_db(using="control")
+    message = {
+        s.APPROVED: "Your church is being set up. Look out for a separate sign-in email.",
+        s.DONE: "Your church has been set up. Check your email for sign-in instructions.",
+        s.REJECTED: "This application was declined. Contact support if you need help.",
+        s.FAILED: "Setup needs attention. Contact support about your application.",
+    }.get(s.status, "Your request is waiting for review. We will email you after review.")
     return _public(request, "console/public_message.html", {
-        "title": "Email confirmed", "done": True,
-        "text": (f"Thank you. {s.church_name} is being set up: you'll get an email with "
-                 f"your sign-in details shortly." if PlatformSettings.get().auto_approve else
-                 f"Thank you. We'll set {s.church_name} up and email you within one "
-                 f"working day.")})
+        "title": "Email confirmed", "done": True, "text": message})
 
 
 def legal(request, which):

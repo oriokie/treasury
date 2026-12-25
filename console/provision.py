@@ -21,6 +21,7 @@ import time
 import urllib.parse
 import urllib.request
 
+from django.conf import settings
 from django.core.management import call_command
 from django.db import transaction
 from django.utils import timezone
@@ -128,16 +129,15 @@ def create_database(ps, job, log):
     if backend == ps.BACKEND_MANUAL:
         if not job.db_name:
             raise ProvisionError("Give the name of the database you created in cPanel.")
-        # a training copy passes a plain spec with no such field, not a job
-        if not getattr(job, "db_checked", False):
-            # never build a church on top of someone's books: a retry of this
-            # job is the only time the database may have anything in it
-            from console.models import ProvisionJob
-            from console.onboarding import check_database
-            check_database(ps, job.db_name, job.db_user, job.db_password)
-            if isinstance(job, ProvisionJob):
-                job.db_checked = True
-                job.save(using="control", update_fields=["db_checked"])
+        from console.models import ProvisionJob
+        from console.onboarding import check_database
+        # Training copies use a plain spec. Only a job that found this database
+        # empty on its first attempt may continue with partially created tables.
+        retry = isinstance(job, ProvisionJob) and job.db_checked
+        check_database(ps, job.db_name, job.db_user, job.db_password, retry=retry)
+        if isinstance(job, ProvisionJob) and not retry:
+            job.db_checked = True
+            job.save(using="control", update_fields=["db_checked"])
         log(f"Using the database {job.db_name} created by hand.")
         return {"name": job.db_name, "user": job.db_user, "password": job.db_password,
                 "host": ps.db_host if job.db_user else ""}
@@ -296,6 +296,8 @@ def run(job, by="system"):
             raise ProvisionError(f"A church with the code {job.code} already exists.")
         if ChurchDomain.objects.using("control").filter(host=job.host).exists():
             raise ProvisionError(f"The address {job.host} is already in use.")
+        if job.licence != "open" and (job.plan is None or not job.plan.active):
+            raise ProvisionError("The selected trial plan is unavailable. Review the plan before retrying.")
         db = create_database(ps, job, log)
         pending = Church(code=job.code, name=job.church_name, db_name=db["name"],
                          db_user=db["user"], db_password=db["password"],
@@ -305,11 +307,10 @@ def run(job, by="system"):
         with transaction.atomic(using="control"):
             pending.save(using="control")
             ChurchDomain(church=pending, host=job.host, is_primary=True).save(using="control")
-        # A rolled-back insert can leave a primary key on the Python object.
-        # Only a registered church can be suspended or linked to an audit entry.
+            # Registration and the job's proof of ownership must commit together.
+            ProvisionJob.objects.using("control").filter(pk=job.pk).update(church=pending)
         church = pending
         job.church = church
-        job.save(using="control", update_fields=["church"])
         log(f"Registered {church.code} at {job.host} (closed until it is ready).")
 
         with context.use(church):
@@ -331,13 +332,10 @@ def run(job, by="system"):
         if job.licence == "open":
             licensing.ensure_licence(church, by=by)
             log("Licence: every module, no end date.")
-        elif job.plan is not None:
+        else:
             licensing.start_trial(church, job.plan, by=by,
                                   reason=f"New church: trial of {job.plan.name}.")
             log(f"Licence: a trial of {job.plan.name}.")
-        else:
-            licensing.ensure_licence(church, by=by)
-            log("Licence: every module, no end date (no plan chosen).")
         _billing_contact(church, job)
 
         church.status = Church.ACTIVE
@@ -386,7 +384,17 @@ def _billing_contact(church, job):
     b.save(using="control")
 
 
+def mail_available():
+    """Do not print one-time credentials to stdout or report a discarded send."""
+    return settings.EMAIL_BACKEND not in {
+        "django.core.mail.backends.console.EmailBackend",
+        "django.core.mail.backends.dummy.EmailBackend",
+    }
+
+
 def send_setup_email(church, email, name, username, link):
+    if not mail_available():
+        return False
     from tenants.letter import Button, Facts, Letter, church_url
     from tenants.models import LicenceSettings
     support = LicenceSettings.get().support_contact
@@ -400,8 +408,7 @@ def send_setup_email(church, email, name, username, link):
         "your church's details, bank accounts, funds and colleagues."],
         footer=f"Questions? {support}" if support else "")
     try:
-        letter.send(title, [email])
-        return True
+        return bool(letter.send(title, [email]))
     except Exception:  # noqa: BLE001
         logger.exception("Setup email to %s failed", email)
         return False
@@ -411,19 +418,27 @@ def fresh_link(church):
     """(name, email, username, link) for the church's treasurer who hasn't
     signed in yet. The link lets them choose their password, once."""
     from django.contrib.auth.models import User
+    from console.models import ProvisionJob
     from console.seed import setup_link
     from tenants import context
     from core.roles import TREASURER
+    if not church.is_active:
+        raise ProvisionError("This church is not active.")
     host = church.domains.using("control").order_by("-is_primary").first()
     if host is None:
         raise ProvisionError("The church has no address.")
+    job = ProvisionJob.objects.using("control").filter(church=church).first()
     with context.use(church):
-        user = (User.objects.filter(groups__name=TREASURER, is_active=True,
-                                    last_login__isnull=True)
-                .exclude(email="").order_by("date_joined").first())
-        if user is None:
-            raise ProvisionError("Every treasurer has signed in already. They can use "
-                                 "Forgot password on the sign-in page.")
+        # This is the original handoff, never a password reset for a colleague.
+        user = (User.objects.filter(groups__name=TREASURER)
+                .order_by("date_joined", "pk").first())
+        if user is None or user.last_login is not None:
+            raise ProvisionError("The first treasurer has signed in already or is no longer "
+                                 "available. Use Forgot password on the sign-in page.")
+        if (not user.is_active or not user.email or user.has_usable_password()
+                or not job or job.treasurer_email.casefold() != user.email.casefold()):
+            raise ProvisionError("The original invitation is no longer available. "
+                                 "Use Forgot password on the sign-in page.")
         link = setup_link(user, host.host)
         return user.get_full_name() or user.username, user.email, user.username, link
 
