@@ -38,10 +38,16 @@
 </div>
 <script>
 document.getElementById("expenseDecision").addEventListener("submit", function(event) {
-  const action=event.submitter?.textContent.trim();
+  const clicked=event.submitter;
+  if(!clicked || clicked.form!==event.currentTarget || clicked.type!=="submit" || clicked.name!=="action" ||
+     clicked.disabled || !["approve","reject","second_approve","pay"].includes(clicked.value)){
+    event.preventDefault();
+    return;
+  }
+  const action=clicked.textContent.trim();
   const subject="{{ expense.description|escapejs }}";
   const amount="{{ CURRENCY|escapejs }} {{ expense.amount|money|escapejs }}";
-  if(action && !window.confirm(action+"?\n\n"+subject+"\n"+amount)) event.preventDefault();
+  if(!window.confirm(action+"?\n\n"+subject+"\n"+amount)) event.preventDefault();
 });
 </script>
 {% endif %}

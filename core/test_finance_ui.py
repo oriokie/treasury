@@ -42,6 +42,12 @@ class FinanceUiTests(TestCase):
         self.assertIn(self.fund.name, payload["department_spending"]["labels"])
         self.assertIn("finance-charts", response.content.decode())
 
+    def test_keyboard_reaches_quick_actions_before_attention_links(self):
+        self.expense.status = Expense.Status.PENDING
+        self.expense.save(update_fields=["status"])
+        html = self.client.get(reverse("dashboard")).content.decode()
+        self.assertLess(html.index('aria-label="Quick actions"'), html.index('data-w="attention"'))
+
     def test_hidden_charts_not_initialized_when_data_exists(self):
         pref = UserPreference.get_for(self.user)
         pref.dashboard_widgets = [{"key": "charts", "visible": False}]

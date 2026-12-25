@@ -174,8 +174,14 @@
   }
   if(form){
     form.addEventListener('submit',function(e){
-      var clicked=e.submitter || document.activeElement;
-      var action=(clicked&&clicked.value)||"";
+      // No implicit action: the server treats a missing action as a reversal.
+      const clicked=e.submitter;
+      if(!clicked || clicked.form!==form || clicked.type!=="submit" || clicked.name!=="action" ||
+         clicked.disabled || !["reverse","send_to_review"].includes(clicked.value)){
+        e.preventDefault();
+        return;
+      }
+      const action=clicked.value;
       if(action==="reverse"){
         if(!confirmBulk("reverse","Each gets a contra posting (and any linked envelope receipt is removed). This is kept on the ledger for audit.")){
           e.preventDefault();

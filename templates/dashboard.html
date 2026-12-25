@@ -14,6 +14,16 @@
 </div>
 
 <div class="dash-widgets finance-dash">
+{% if can_enter_data %}
+<nav class="quick-actions" aria-label="Quick actions">
+  <a class="qa" href="{% url 'envelope_ledger' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2z M2 6l10 8 10-8"/></svg><span>Record envelopes</span></a>
+  <a class="qa" href="{% url 'cash_new' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2z M6 12h.5 M18 12h.5 M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg><span>Cash entry</span></a>
+  <a class="qa" href="{% url 'expense_create' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2z M9 10h6 M9 14h4"/></svg><span>New expense</span></a>
+  <a class="qa" href="{% url 'statement_upload' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3 M7 8l5-5 5 5 M4 14v6h16v-6"/></svg><span>Import statement</span></a>
+  <a class="qa" href="{% report_url 'report_collections_summary' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17 M9 15v-4 M14 15V6 M19 15V9"/></svg><span>Collections summary</span></a>
+</nav>
+{% endif %}
+
 {% if attention and "attention" in widget_visible %}
 <div class="attention-card" data-w="attention" style="order:{{ widget_order.attention }}">
   <div class="att-head"><h2 class="att-title">Needs attention</h2><span class="att-count">{{ attention|length }}</span></div>
@@ -26,16 +36,6 @@
     {% endfor %}
   </div>
 </div>
-{% endif %}
-
-{% if can_enter_data %}
-<nav class="quick-actions" aria-label="Quick actions">
-  <a class="qa" href="{% url 'envelope_ledger' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2z M2 6l10 8 10-8"/></svg><span>Record envelopes</span></a>
-  <a class="qa" href="{% url 'cash_new' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2z M6 12h.5 M18 12h.5 M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg><span>Cash entry</span></a>
-  <a class="qa" href="{% url 'expense_create' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2z M9 10h6 M9 14h4"/></svg><span>New expense</span></a>
-  <a class="qa" href="{% url 'statement_upload' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3 M7 8l5-5 5 5 M4 14v6h16v-6"/></svg><span>Import statement</span></a>
-  <a class="qa" href="{% report_url 'report_collections_summary' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17 M9 15v-4 M14 15V6 M19 15V9"/></svg><span>Collections summary</span></a>
-</nav>
 {% endif %}
 
 {% url 'remittance_dashboard' as remit_url %}

@@ -126,13 +126,18 @@
   if(all){all.addEventListener('change',function(){rows().forEach(function(c){c.checked=all.checked;});upd();});}
   document.addEventListener('change',function(e){if(e.target&&e.target.classList.contains('rowchk'))upd();});
   document.getElementById("bulkform").addEventListener("submit",function(event){
-    const action=event.submitter?.value;
-    if(!action) return;
+    const clicked=event.submitter;
+    if(!clicked || clicked.form!==event.currentTarget || clicked.type!=="submit" || clicked.name!=="action" ||
+       clicked.disabled || !["approve","reject","pay","delete"].includes(clicked.value)){
+      event.preventDefault();
+      return;
+    }
+    const action=clicked.value;
     const selected=rows().filter(c=>c.checked);
     const total=selectionAmount(selected,"{{ CURRENCY|escapejs }}");
     const warning=action==="delete" ? "Only eligible pending expenses can be deleted. This cannot be undone."
       : "Only eligible expenses will change. The server checks approval rules and locked periods.";
-    if(!window.confirm(event.submitter.textContent.trim()+"?\n\nSelected expenses · "+selected.length+"\nSelected amount · "+total+"\n\n"+warning)){
+    if(!window.confirm(clicked.textContent.trim()+"?\n\nSelected expenses · "+selected.length+"\nSelected amount · "+total+"\n\n"+warning)){
       event.preventDefault();
     }
   });
