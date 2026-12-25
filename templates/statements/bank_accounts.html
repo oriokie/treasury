@@ -16,10 +16,10 @@
 
 <form method="post" class="u-mt">{% csrf_token %}
   <div class="form-grid" style="display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;gap:.6rem;align-items:end">
-    <div class="form-row u-m-0"><label>Name</label><input name="name" class="field" placeholder="e.g. Co-op Current"></div>
-    <div class="form-row u-m-0"><label>Bank</label><input name="bank_name" class="field" placeholder="Cooperative Bank"></div>
-    <div class="form-row u-m-0"><label>Account number</label><input name="account_number" class="field"></div>
-    <div class="form-row u-m-0"><label>Type</label><select name="kind" class="field--select">{% for v,l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="form-row u-m-0"><label for="field-name">Name</label><input id="field-name" name="name" class="field" placeholder="e.g. Co-op Current"></div>
+    <div class="form-row u-m-0"><label for="field-bank-name">Bank</label><input id="field-bank-name" name="bank_name" class="field" placeholder="Cooperative Bank"></div>
+    <div class="form-row u-m-0"><label for="field-account-number">Account number</label><input id="field-account-number" name="account_number" class="field"></div>
+    <div class="form-row u-m-0"><label for="field-kind">Type</label><select id="field-kind" name="kind" class="field--select">{% for v,l in kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
     <button class="btn">Add</button>
   </div>
   <label class="check-row u-mt-sm"><input type="checkbox" name="is_default"> Make this the default account</label>

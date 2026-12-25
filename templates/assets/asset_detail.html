@@ -60,9 +60,9 @@
   <form method="post" action="{% url 'asset_accumulate' asset.id %}">{% csrf_token %}
     <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
       <div class="form-row"><label>Fund the work is paid from</label><select name="fund" class="field--select" required><option value="">—</option>{% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
-      <div class="form-row"><label>Mode</label><select name="mode" class="field--select"><option value="set">Set cost to total</option><option value="add">Add total to current cost</option></select></div>
-      <div class="form-row"><label>From date (incl. prior years)</label><input type="date" name="start" class="field"></div>
-      <div class="form-row"><label>To date</label><input type="date" name="end" value="{{ today|date:'Y-m-d' }}" class="field"></div>
+      <div class="form-row"><label for="field-mode">Mode</label><select id="field-mode" name="mode" class="field--select"><option value="set">Set cost to total</option><option value="add">Add total to current cost</option></select></div>
+      <div class="form-row"><label for="field-start">From date (incl. prior years)</label><input type="date" id="field-start" name="start" class="field"></div>
+      <div class="form-row"><label for="field-end">To date</label><input type="date" id="field-end" name="end" value="{{ today|date:'Y-m-d' }}" class="field"></div>
     </div>
     <p class="help">Totals the <strong>capital</strong> expenses (approved or paid) on the chosen fund over the date range — leave “From” blank to include every prior year — and uses it as this asset's cost. You can also just type the cost on the <a class="link" href="{% url 'asset_edit' asset.id %}">edit</a> page.</p>
     <div class="btn-row"><button class="btn">Accumulate cost</button></div>
@@ -74,9 +74,9 @@
 <div class="card u-narrow-md u-mt"><div class="hd">Dispose of this asset</div><div class="bd">
   <form method="post" action="{% url 'asset_dispose' asset.id %}">{% csrf_token %}
     <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
-      <div class="form-row"><label>Date</label><input type="date" name="disposed_on" value="{{ today|date:'Y-m-d' }}" class="field"></div>
-      <div class="form-row"><label>Method</label><select name="method" class="field--select">{% for v,l in asset.DisposalMethod.choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
-      <div class="form-row"><label>Proceeds (KES)</label><input name="proceeds" value="0" class="field"></div>
+      <div class="form-row"><label for="field-disposed-on">Date</label><input type="date" id="field-disposed-on" name="disposed_on" value="{{ today|date:'Y-m-d' }}" class="field"></div>
+      <div class="form-row"><label for="field-method">Method</label><select id="field-method" name="method" class="field--select">{% for v,l in asset.DisposalMethod.choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label for="field-proceeds">Proceeds (KES)</label><input id="field-proceeds" name="proceeds" value="0" class="field"></div>
       <div class="form-row"><label>Fund <span class="req">*</span></label><select name="fund" class="field--select" required><option value="">Choose a fund…</option>{% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
     </div>
     <p class="help">Gain or loss is proceeds less net book value ({{ nbv|money }}). The fund is required: it receives any proceeds and carries the gain or loss.</p>
@@ -98,8 +98,8 @@
   {% if can_enter_data %}
   <form method="post" action="{% url 'asset_attachment_upload' asset.id %}" enctype="multipart/form-data" style="margin-top:.8rem;display:flex;gap:.6rem;flex-wrap:wrap;align-items:end">
     {% csrf_token %}
-    <div class="form-row u-m-0"><label>Label</label><input name="label" class="field" placeholder="e.g. Purchase receipt / Warranty"></div>
-    <div class="form-row u-m-0"><label>File</label><input type="file" name="file" class="field" required></div>
+    <div class="form-row u-m-0"><label for="field-label">Label</label><input id="field-label" name="label" class="field" placeholder="e.g. Purchase receipt / Warranty"></div>
+    <div class="form-row u-m-0"><label for="field-file">File</label><input type="file" id="field-file" name="file" class="field" required></div>
     <button class="btn">Attach document</button>
   </form>{% endif %}
 </div></div>
@@ -110,8 +110,8 @@
     {% if is_treasurer %}
     <form method="post" action="{% url 'asset_checkin' asset.id %}">{% csrf_token %}
       <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
-        <div class="form-row"><label>Returned on</label><input type="date" name="to_date" value="{{ today|date:'Y-m-d' }}" class="field"></div>
-        <div class="form-row"><label>Condition on return</label><input name="condition_in" class="field" placeholder="e.g. good"></div>
+        <div class="form-row"><label for="field-to-date">Returned on</label><input type="date" id="field-to-date" name="to_date" value="{{ today|date:'Y-m-d' }}" class="field"></div>
+        <div class="form-row"><label for="field-condition-in">Condition on return</label><input id="field-condition-in" name="condition_in" class="field" placeholder="e.g. good"></div>
       </div>
       <div class="btn-row"><button class="btn">Check back in</button></div>
     </form>
@@ -119,10 +119,10 @@
   {% elif is_treasurer and not asset.disposed %}
     <form method="post" action="{% url 'asset_assign' asset.id %}">{% csrf_token %}
       <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
-        <div class="form-row"><label>Issue to (user)</label><select name="custodian" class="field--select"><option value="">—</option>{% for u in users %}<option value="{{ u.id }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select></div>
-        <div class="form-row"><label>…or name</label><input name="holder_name" class="field" placeholder="If not a system user"></div>
-        <div class="form-row"><label>From</label><input type="date" name="from_date" value="{{ today|date:'Y-m-d' }}" class="field"></div>
-        <div class="form-row"><label>Condition issued</label><input name="condition_out" class="field"></div>
+        <div class="form-row"><label for="field-custodian">Issue to (user)</label><select id="field-custodian" name="custodian" class="field--select"><option value="">—</option>{% for u in users %}<option value="{{ u.id }}">{{ u.get_full_name|default:u.username }}</option>{% endfor %}</select></div>
+        <div class="form-row"><label for="field-holder-name">…or name</label><input id="field-holder-name" name="holder_name" class="field" placeholder="If not a system user"></div>
+        <div class="form-row"><label for="field-from-date">From</label><input type="date" id="field-from-date" name="from_date" value="{{ today|date:'Y-m-d' }}" class="field"></div>
+        <div class="form-row"><label for="field-condition-out">Condition issued</label><input id="field-condition-out" name="condition_out" class="field"></div>
       </div>
       <div class="btn-row"><button class="btn">Issue asset</button></div>
     </form>
@@ -159,10 +159,10 @@
   {% if is_treasurer and not asset.disposed %}
   <form method="post" action="{% url 'asset_transfer' asset.id %}" class="u-mt">{% csrf_token %}
     <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
-      <div class="form-row"><label>Move to location</label><select name="to_location" class="field--select"><option value="">— unchanged —</option>{% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select></div>
-      <div class="form-row"><label>Move to fund</label><select name="to_fund" class="field--select"><option value="">— unchanged —</option>{% for d in all_funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
-      <div class="form-row"><label>Date</label><input type="date" name="date" value="{{ today|date:'Y-m-d' }}" class="field"></div>
-      <div class="form-row"><label>Reason</label><input name="reason" class="field"></div>
+      <div class="form-row"><label for="field-to-location">Move to location</label><select id="field-to-location" name="to_location" class="field--select"><option value="">— unchanged —</option>{% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label for="field-to-fund">Move to fund</label><select id="field-to-fund" name="to_fund" class="field--select"><option value="">— unchanged —</option>{% for d in all_funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label for="field-date">Date</label><input type="date" id="field-date" name="date" value="{{ today|date:'Y-m-d' }}" class="field"></div>
+      <div class="form-row"><label for="field-reason">Reason</label><input id="field-reason" name="reason" class="field"></div>
     </div>
     <p class="help">Changing the owning fund moves the asset's value between funds, so it needs a second person's approval.</p>
     <div class="btn-row"><button class="btn btn-ghost">Request transfer</button></div>

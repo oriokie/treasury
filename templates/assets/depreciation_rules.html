@@ -8,8 +8,8 @@
 <table class="ledger compact"><thead><tr><th scope="col">Category</th><th scope="col">Method</th><th scope="col" class="num">Rate %</th></tr></thead><tbody>
 {% for c in cats %}
   <tr><td>{{ c.label }}</td>
-    <td><select name="method_{{ c.value }}" class="field--select">{% for mv,ml in methods %}<option value="{{ mv }}" {% if c.rule and c.rule.method == mv %}selected{% endif %}>{{ ml }}</option>{% endfor %}</select></td>
-    <td class="num"><input name="rate_{{ c.value }}" value="{% if c.rule %}{{ c.rule.rate }}{% endif %}" class="field mono" style="width:90px;text-align:right" placeholder="0"></td></tr>
+    <td><select name="method_{{ c.value }}" aria-label="Depreciation method for {{ c.label }}" class="field--select">{% for mv,ml in methods %}<option value="{{ mv }}" {% if c.rule and c.rule.method == mv %}selected{% endif %}>{{ ml }}</option>{% endfor %}</select></td>
+    <td class="num"><input name="rate_{{ c.value }}" aria-label="Depreciation rate (%) for {{ c.label }}" value="{% if c.rule %}{{ c.rule.rate }}{% endif %}" class="field mono" style="width:90px;text-align:right" placeholder="0"></td></tr>
 {% endfor %}
 </tbody></table>
 <div class="btn-row"><button class="btn">Save rules</button></div>

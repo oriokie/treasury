@@ -3,33 +3,39 @@
 {% block title %}Members · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+  <div class="directory-heading">
     <div>
       <div class="eyebrow">Members · {{ SITE_NAME }}</div>
       <h1>Members</h1>
-      <div class="desc">Everyone who has given, however they were recorded</div>
+      <div class="desc">Contact details, giving history and household records</div>
     </div>
     <div class="rpt-actions no-print"><div class="btn-row">
-  {% if dup_count %}<a class="btn btn-ghost" href="{% url 'member_duplicates' %}">⚑ Duplicates <span class="badge">{{ dup_count }}</span></a>{% endif %}
+  {% if dup_count %}<a class="btn btn-ghost" href="{% url 'member_duplicates' %}">Duplicates <span class="badge">{{ dup_count }}</span></a>{% endif %}
   {% comment %}Carries the current filter through, so the file matches the
   screen it was downloaded from.{% endcomment %}
   <a class="btn btn-ghost btn-sm" href="{% url 'member_export' %}{% if request.GET.urlencode %}?{{ request.GET.urlencode }}{% endif %}"
-     title="Downloads the members currently filtered, in the same order">⬇ Export CSV</a>
-  {% if is_treasurer %}{% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'member_sms' %}">✉ SMS members</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'member_contrib_sms' %}">✉ Contribution links</a>{% endif %}
-  <a class="btn btn-ghost btn-sm" id="givingSummariesLink" href="{% url 'giving_summaries' %}">✉ Giving summaries</a>{% endif %}
-  <a class="btn btn-ghost btn-sm" id="householdsLink" href="{% url 'household_list' %}">Households</a>
-  {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'member_import' %}">⬆ Import</a>
-  <a class="btn" href="{% url 'member_create' %}">＋ New member</a>{% endif %}
+     title="Downloads the members currently filtered, in the same order">Export CSV</a>
+  {% if can_enter_data %}  <a class="btn" href="{% url 'member_create' %}">New member</a>{% endif %}
 </div></div>
   </div>
+  <details class="directory-extras no-print">
+    <summary>Households and member tools</summary>
+    <div class="btn-row">
+  {% if is_treasurer %}{% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'member_sms' %}">SMS members</a>
+  <a class="btn btn-ghost btn-sm" href="{% url 'member_contrib_sms' %}">Contribution links</a>{% endif %}
+  <a class="btn btn-ghost btn-sm" id="givingSummariesLink" href="{% url 'giving_summaries' %}">Giving summaries</a>{% endif %}
+  <a class="btn btn-ghost btn-sm" id="householdsLink" href="{% url 'household_list' %}">Households</a>
+  {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'member_import' %}">Import</a>
+{% endif %}
+    </div>
+  </details>
   <div class="rule"></div>
 </div>
 
 {% comment %}A register of givers that showed no giving. "How much has this
 member given, and when did they last give" is the question the page exists to
 answer, and answering it meant opening every member in turn.{% endcomment %}
-<div class="grid cols-4 u-mb">
+<div class="grid directory-stats u-mb">
   <div class="stat accent"><div class="lbl">Members</div>
     <div class="val mono">{{ sum_members|intcomma }}</div>
     <div class="foot">{% if filters.q or filters.group or filters.source or filters.type %}matching this filter{% elif status == 'active' %}on the register{% else %}including inactive{% endif %}</div></div>
@@ -44,48 +50,49 @@ answer, and answering it meant opening every member in turn.{% endcomment %}
     <div class="foot">{% if sum_inactive %}<a class="link" href="?status=inactive">See them</a>{% else %}none{% endif %}</div></div>
 </div>
 
-<form method="get" class="filters">
-  <div class="f"><label>Search</label><input name="q" value="{{ filters.q }}" class="field" placeholder="Name, phone…"></div>
-  <div class="f"><label>Group</label><select name="group" class="field--select"><option value="">All</option>{% for v,l in groups %}<option value="{{ v }}" {% if filters.group == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="f"><label>Type</label><select name="type" class="field--select"><option value="">All</option>{% for v,l in member_types %}<option value="{{ v }}" {% if filters.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="f"><label>Source</label><select name="source" class="field--select"><option value="">All</option>{% for v,l in sources %}<option value="{{ v }}" {% if filters.source == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+<form method="get" class="filters directory-filters" aria-label="Filter members">
+  <div class="f"><label for="members-q">Search</label><input id="members-q" name="q" value="{{ filters.q }}" class="field" placeholder="Name, phone…"></div>
+  <div class="f"><label for="members-group">Group</label><select id="members-group" name="group" class="field--select"><option value="">All</option>{% for v,l in groups %}<option value="{{ v }}" {% if filters.group == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="members-type">Type</label><select id="members-type" name="type" class="field--select"><option value="">All</option>{% for v,l in member_types %}<option value="{{ v }}" {% if filters.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="members-source">Source</label><select id="members-source" name="source" class="field--select"><option value="">All</option>{% for v,l in sources %}<option value="{{ v }}" {% if filters.source == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
   {% comment %}Status was settable in bulk from this page and visible nowhere,
   so a member made inactive simply vanished with no way to find them.{% endcomment %}
-  <div class="f"><label>Status</label><select name="status" class="field--select">
+  <div class="f"><label for="members-status">Status</label><select id="members-status" name="status" class="field--select">
     <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
     <option value="inactive" {% if status == 'inactive' %}selected{% endif %}>Inactive</option>
     <option value="all" {% if status == 'all' %}selected{% endif %}>Active and inactive</option>
   </select></div>
-  <div class="f"><label>Sort by</label><select name="sort" class="field--select">
+  <div class="f"><label for="members-sort">Sort by</label><select id="members-sort" name="sort" class="field--select">
     {% for v,l in sorts %}<option value="{{ v }}" {% if sort == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
   </select></div>
   <button class="btn btn-sm">Filter</button>
+  {% if request.GET %}<a class="btn btn-ghost btn-sm" href="{% url 'member_list' %}">Clear filters</a>{% endif %}
 </form>
 
 <form method="post" action="{% url 'member_bulk' %}" id="bulkForm">{% csrf_token %}
   {% if can_enter_data %}
-  <div class="bulk-bar">
-    <span class="muted"><span id="selCount">0</span> selected</span>
-    <select name="field" class="field--select" id="bulkField" class="u-w-auto">
+  <div class="bulk-bar no-print" id="member-bulk">
+    <span class="muted"><span id="selCount" aria-live="polite">0</span> selected</span>
+    <select name="field" class="field--select" id="bulkField" aria-label="Change member field">
       <option value="group">Set group</option>
       <option value="member_type">Set member type</option>
       <option value="active">Set status</option>
     </select>
-    <select name="value" class="field--select" id="bulkValue" class="u-w-auto"></select>
+    <select name="value" class="field--select" id="bulkValue" aria-label="New field value"></select>
     <button class="btn btn-sm" onclick="return document.querySelectorAll('.rowcb:checked').length>0 || (alert('Select members first'),false);">Apply to selected</button>
   </div>
   {% endif %}
   <div class="table-wrap">
     <table class="ledger">
       <thead><tr>
-        {% if can_enter_data %}<th scope="col" style="width:34px"><input type="checkbox" id="selAll"></th>{% endif %}
+        {% if can_enter_data %}<th scope="col" style="width:34px"><input type="checkbox" id="selAll" aria-label="Select all members on this page"></th>{% endif %}
         <th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Group</th><th scope="col">Type</th>
         <th scope="col" class="num">Given</th><th scope="col" class="num">Gifts</th><th scope="col">Last gift</th>
         <th scope="col">Source</th><th scope="col"></th></tr></thead>
       <tbody>
       {% for m in members %}
         <tr>
-          {% if can_enter_data %}<td><input type="checkbox" class="rowcb" name="ids" value="{{ m.id }}"></td>{% endif %}
+          {% if can_enter_data %}<td><input type="checkbox" class="rowcb" name="ids" value="{{ m.id }}" aria-label="Select {{ m.name }}"></td>{% endif %}
           <td><a href="{% url 'member_detail' m.id %}"><strong>{{ m.name }}</strong></a>
             {% if not m.active %}<span class="pill pill-grey u-xs">Inactive</span>{% endif %}</td>
           <td class="mono muted">{{ m.phone|phone_for:user|default:"—" }}</td>
@@ -99,7 +106,7 @@ answer, and answering it meant opening every member in turn.{% endcomment %}
           <td><span class="pill {% if m.source == 'AUTO_BANK' %}pill-amber{% else %}pill-grey{% endif %}">{{ m.get_source_display }}</span></td>
           <td class="num"><a class="link" href="{% report_url 'report_member' m.id %}">Statement</a></td>
         </tr>
-      {% empty %}<tr><td colspan="10" class="empty"><div class="big">☺</div>No members match this filter.</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="10" class="empty">No members match this filter. <a class="link" href="{% url 'member_list' %}">Clear filters</a></td></tr>{% endfor %}
       </tbody>
     </table>
   </div>
@@ -120,7 +127,17 @@ function fillValues(){
 }
 if(field){ field.addEventListener("change",fillValues); fillValues(); }
 const selAll=document.getElementById("selAll");
-function count(){ const n=document.querySelectorAll(".rowcb:checked").length; const c=document.getElementById("selCount"); if(c) c.textContent=n; }
+function count(){
+  if(!selAll) return;
+  const total=document.querySelectorAll(".rowcb").length;
+  const n=document.querySelectorAll(".rowcb:checked").length;
+  document.getElementById("selCount").textContent=n;
+  document.getElementById("member-bulk").hidden=n===0;
+  selAll.indeterminate=n>0 && n<total;
+  selAll.checked=total>0 && n===total;
+}
+count();
+window.addEventListener("pageshow", count);
 if(selAll){ selAll.addEventListener("change",()=>{ document.querySelectorAll(".rowcb").forEach(cb=>cb.checked=selAll.checked); count(); }); }
 document.querySelectorAll(".rowcb").forEach(cb=>cb.addEventListener("change",count));
 </script>

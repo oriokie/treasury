@@ -45,6 +45,15 @@ class CountEditDeleteTests(TestCase):
         self.assertContains(r, "original note")
         self.assertContains(r, "Jane")
 
+    def test_delete_has_a_separate_form_and_denomination_inputs_are_named(self):
+        html = self.client.get(reverse("count_edit", args=[self.cs.pk])).content.decode()
+        update = html.index(reverse("count_edit", args=[self.cs.pk]))
+        delete = html.index('<form id="delete-count"')
+        self.assertIn('form="delete-count"', html[update:delete])
+        self.assertIn('</form>', html[update:delete])
+        self.assertIn(reverse("count_delete", args=[self.cs.pk]), html[delete:])
+        self.assertIn('aria-label="Quantity of ', html)
+
     def test_edit_updates_denominations_and_recomputes_total(self):
         r = self.client.post(reverse("count_edit", args=[self.cs.pk]), {
             "date": SAB.isoformat(), "d_1000": "2", "d_500": "1", "note": "corrected",

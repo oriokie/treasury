@@ -27,7 +27,7 @@
   <label class="bulk-bar-lbl"><input type="checkbox" id="nlAll"> Select all on this page</label>
   <span class="bulk-count muted"><span id="nlN">0</span> selected</span>
   <div class="pos-rel" style="min-width:240px;flex:1 1 220px">
-    <input id="nlMemberSearch" class="field" autocomplete="off"
+    <input id="nlMemberSearch" aria-label="Find a member" class="field" autocomplete="off"
            placeholder="Link selected to member…">
     <div class="ac-box" id="nlMemberAc"></div>
     <input type="hidden" name="member" id="nlMemberId">
@@ -106,7 +106,7 @@
     <tbody>
     {% for t in items %}
       <tr>
-        {% if can_enter_data %}<td><input type="checkbox" class="nl-check" name="ids" value="{{ t.id }}" form="namelessBulk"></td>{% endif %}
+        {% if can_enter_data %}<td><input type="checkbox" class="nl-check" name="ids" aria-label="Select transaction {{ t.id }}" value="{{ t.id }}" form="namelessBulk"></td>{% endif %}
         <td class="mono">{{ t.date|date:"d/m/y" }}</td>
         <td class="num mono">{{ t.amount|money }}</td>
         <td class="mono muted">{{ t.payer_phone|default:"—" }}</td>

@@ -6,10 +6,10 @@
 
 <form method="post" class="card u-mt"><div class="bd">{% csrf_token %}
   <div class="form-grid">
-    <div class="form-row"><label>Contributor name</label>
-      <input class="field" name="contributor_name" value="{{ env.contributor_name }}"></div>
-    <div class="form-row"><label>Receipt no</label>
-      <input class="field mono" name="receipt_no" value="{{ env.receipt_no }}"></div>
+    <div class="form-row"><label for="field-contributor-name">Contributor name</label>
+      <input class="field" id="field-contributor-name" name="contributor_name" value="{{ env.contributor_name }}"></div>
+    <div class="form-row"><label for="field-receipt-no">Receipt no</label>
+      <input class="field mono" id="field-receipt-no" name="receipt_no" value="{{ env.receipt_no }}"></div>
   </div>
 
   <table class="ledger u-mt"><thead><tr>

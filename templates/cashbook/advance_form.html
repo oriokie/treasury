@@ -7,22 +7,22 @@
 <form method="post" class="card form-card u-narrow-md" {% if editing %}action="{% url 'advance_edit' adv.id %}"{% endif %}><div class="bd">{% csrf_token %}
   {% if fund_request %}<input type="hidden" name="fund_request" value="{{ fund_request.pk }}">
   <div class="alert alert-info u-mb" id="fundRequestBanner">Issuing the advance {{ fund_request.claimant }} asked for{% if fund_request.needed_by %} (needed by {{ fund_request.needed_by|date:"d M Y" }}){% endif %}{% if fund_request.pay_to %}. Pay to: {{ fund_request.pay_to }}{% endif %}. They will be told it is paid.</div>{% endif %}
-  <div class="form-row"><label>Staff name</label><input name="staff_name" class="field" required value="{{ adv.staff_name }}"></div>
-  <div class="form-row"><label>Fund charged</label><select name="department" class="field--select" required><option value="">Choose…</option>{% for d in departments %}<option value="{{ d.id }}" {% if adv.department_id == d.id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+  <div class="form-row"><label for="field-staff-name">Staff name</label><input id="field-staff-name" name="staff_name" class="field" required value="{{ adv.staff_name }}"></div>
+  <div class="form-row"><label for="field-department">Fund charged</label><select id="field-department" name="department" class="field--select" required><option value="">Choose…</option>{% for d in departments %}<option value="{{ d.id }}" {% if adv.department_id == d.id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
   <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:.7rem">
-    <div class="form-row u-m-0"><label>Amount</label><input name="amount" class="field mono u-right" required value="{{ adv.amount|default_if_none:'' }}"></div>
-    <div class="form-row u-m-0"><label>Date issued</label><input type="date" name="date_issued" value="{% if editing %}{{ adv.date_issued|date:'Y-m-d' }}{% else %}{{ today }}{% endif %}" class="field"></div>
-    <div class="form-row u-m-0"><label>Method</label><select name="method" class="field--select">
+    <div class="form-row u-m-0"><label for="field-amount">Amount</label><input id="field-amount" name="amount" class="field mono u-right" required value="{{ adv.amount|default_if_none:'' }}"></div>
+    <div class="form-row u-m-0"><label for="field-date-issued">Date issued</label><input type="date" id="field-date-issued" name="date_issued" value="{% if editing %}{{ adv.date_issued|date:'Y-m-d' }}{% else %}{{ today }}{% endif %}" class="field"></div>
+    <div class="form-row u-m-0"><label for="field-method">Method</label><select id="field-method" name="method" class="field--select">
       <option {% if adv.method == 'CASH' %}selected{% endif %}>CASH</option>
       <option {% if adv.method == 'BANK' %}selected{% endif %}>BANK</option>
       <option {% if adv.method == 'CHEQUE' %}selected{% endif %}>CHEQUE</option>
       <option {% if adv.method == 'MPESA' %}selected{% endif %}>MPESA</option></select></div>
   </div>
-  <div class="form-row"><label>Bank / M-Pesa charge (optional)</label>
-    <input name="bank_charge" class="field mono u-right" value="{{ adv.bank_charge|default_if_none:'' }}" placeholder="0.00">
+  <div class="form-row"><label for="field-bank-charge">Bank / M-Pesa charge (optional)</label>
+    <input id="field-bank-charge" name="bank_charge" class="field mono u-right" value="{{ adv.bank_charge|default_if_none:'' }}" placeholder="0.00">
     <span class="help u-mt-0">Recorded as a bank-charge expense on the same fund — a cost of issuing the advance, not part of the amount advanced.</span></div>
-  <div class="form-row"><label>Purpose</label><input name="purpose" class="field" placeholder="e.g. Advance for camp meeting travel" value="{{ adv.purpose }}"></div>
-  <div class="form-row"><label>Reference (optional)</label><input name="reference" class="field" value="{{ adv.reference }}"></div>
+  <div class="form-row"><label for="field-purpose">Purpose</label><input id="field-purpose" name="purpose" class="field" placeholder="e.g. Advance for camp meeting travel" value="{{ adv.purpose }}"></div>
+  <div class="form-row"><label for="field-reference">Reference (optional)</label><input id="field-reference" name="reference" class="field" value="{{ adv.reference }}"></div>
   <label class="check-row" style="display:flex;gap:.5rem;align-items:flex-start;margin:.4rem 0">
     <input type="checkbox" name="from_petty_cash" value="1" class="form-check" id="fromPetty" style="margin-top:.2rem" {% if adv.from_petty_cash %}checked{% endif %}>
     <span>Issue from the <strong>petty-cash float</strong> (reduces petty cash; method is treated as cash).

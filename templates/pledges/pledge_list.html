@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'base.html' %}{% load humanize treasury_extras l10n %}
 {% block title %}Pledges · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="ws-head">
@@ -11,22 +11,22 @@
   <div class="ws-metric is-warn"><span class="wm-l">Outstanding</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_outstanding|money:0 }}</span></div>
 </div>
 <form method="get" class="ws-toolbar">
-  <div class="f grow"><label>Search</label><input name="q" value="{{ filters.q }}" class="field" placeholder="Member or campaign…"></div>
-  <div class="f"><label>Status</label><select name="status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="f"><label>Campaign</label><select name="campaign" class="field--select"><option value="">All</option>{% for c in campaigns %}<option value="{{ c.id }}" {% if filters.campaign == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
+  <div class="f grow"><label for="pledge-q">Search</label><input id="pledge-q" name="q" value="{{ filters.q }}" class="field" placeholder="Member or campaign…"></div>
+  <div class="f"><label for="pledge-status">Status</label><select id="pledge-status" name="status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="pledge-campaign">Campaign</label><select id="pledge-campaign" name="campaign" class="field--select"><option value="">All</option>{% for c in campaigns %}<option value="{{ c.id }}" {% if filters.campaign == c.id|stringformat:'s' %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
   <div class="ws-tb-actions"><button class="btn btn-sm">Filter</button>{% if has_filters %}<a class="btn btn-sm btn-ghost" href="{% url 'pledge_list' %}">Clear</a>{% endif %}</div>
 </form>
-<div class="ws-table"><table class="ledger compact">
-  <thead><tr><th scope="col">Member</th><th scope="col">Campaign</th><th scope="col">Status</th><th scope="col" class="num">Pledged</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Outstanding</th><th scope="col">Progress</th></tr></thead>
+<div class="ws-table"><table data-register class="ledger compact">
+  <thead><tr><th scope="col" data-order="text">Member</th><th scope="col" data-order="text">Campaign</th><th scope="col" data-order="text">Status</th><th scope="col" class="num" data-order="amount">Pledged</th><th scope="col" class="num" data-order="amount">Paid</th><th scope="col" class="num" data-order="amount">Outstanding</th><th scope="col">Progress</th></tr></thead>
   <tbody>
   {% for p in pledges %}
     <tr><td><a class="link" href="{% url 'pledge_detail' p.id %}">{{ p.member.name }}</a></td>
       <td>{{ p.campaign.name }}</td>
       <td><span class="pill {% if p.status == 'FULFILLED' %}pill-green{% elif p.status == 'ACTIVE' %}pill-blue{% elif p.status == 'LAPSED' %}pill-red{% elif p.status == 'DRAFT' %}pill-amber{% else %}pill-grey{% endif %}">{{ p.get_status_display }}</span>{% if p.is_overdue %} <span class="pill pill-red" title="Past due with a balance">overdue</span>{% endif %}</td>
-      <td class="num mono">{{ p.amount|money:0 }}</td>
-      <td class="num mono">{{ p.paid|money:0 }}</td>
-      <td class="num mono {% if p.outstanding %}row-debit{% endif %}">{{ p.outstanding|money:0 }}</td>
-      <td style="min-width:110px"><div class="pbar"><span style="width:{{ p.pct_paid }}%"></span></div></td>
+      <td class="num mono" data-value="{{ p.amount|unlocalize }}">{{ p.amount|money:0 }}</td>
+      <td class="num mono" data-value="{{ p.paid|unlocalize }}">{{ p.paid|money:0 }}</td>
+      <td class="num mono {% if p.outstanding %}row-debit{% endif %}" data-value="{{ p.outstanding|unlocalize }}">{{ p.outstanding|money:0 }}</td>
+      <td style="min-width:110px"><div class="pbar" role="img" aria-label="{{ p.pct_paid }}% paid"><span style="width:{{ p.pct_paid }}%"></span></div></td>
     </tr>
   {% empty %}<tr><td colspan="7"><div class="ws-empty"><div class="we-mark">◷</div><div class="we-title">No pledges</div><div class="we-hint">{% if has_filters %}<a href="{% url 'pledge_list' %}">Clear filters</a>.{% elif can_enter_data %}<a href="{% url 'pledge_create' %}">Record a pledge</a>.{% endif %}</div></div></td></tr>{% endfor %}
   </tbody>

@@ -60,8 +60,8 @@
     <a class="btn btn-xs btn-ghost no-print" href="{% url 'advance_import' adv.id %}">⬆ Import from Excel</a></div>
   <div class="form-grid" style="display:grid;grid-template-columns:110px 1.5fr 1fr .8fr .8fr auto;gap:.6rem;align-items:end">
     <div class="form-row u-m-0"><label>Date</label><input type="date" name="date" value="{{ today }}" class="field"></div>
-    <div class="form-row u-m-0"><label>Description</label><input name="description" class="field" placeholder="e.g. Bus fare, hotel"></div>
-    <div class="form-row u-m-0"><label>Category</label><select name="category" class="field--select">{% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="form-row u-m-0"><label for="field-description">Description</label><input id="field-description" name="description" class="field" placeholder="e.g. Bus fare, hotel"></div>
+    <div class="form-row u-m-0"><label for="field-category">Category</label><select id="field-category" name="category" class="field--select">{% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
     <div class="form-row u-m-0"><label>Amount</label><input name="amount" class="field mono u-right"></div>
     <div class="form-row u-m-0"><label>Charge</label><input name="charge" class="field mono u-right" placeholder="0.00"></div>
     <button class="btn">Add</button>
@@ -86,7 +86,7 @@
 
 {% if is_treasurer and adv.status != 'CLOSED' %}
 <form method="post" action="{% url 'advance_close' adv.id %}" class="u-mt" onsubmit="return confirm('Close this advance? The surplus/shortfall should already be recovered or reimbursed.');">{% csrf_token %}
-  {% if adv.from_petty_cash and adv.balance > 0 %}<div class="form-row u-m-0" style="display:inline-block;margin-right:.5rem"><label>Unspent cash returned to petty (KSh)</label><input name="returned_to_petty" class="field mono u-right" style="max-width:160px" placeholder="{{ adv.balance|floatformat:2 }}"></div>{% endif %}
+  {% if adv.from_petty_cash and adv.balance > 0 %}<div class="form-row u-m-0" style="display:inline-block;margin-right:.5rem"><label for="field-returned-to-petty">Unspent cash returned to petty (KSh)</label><input id="field-returned-to-petty" name="returned_to_petty" class="field mono u-right" style="max-width:160px" placeholder="{{ adv.balance|floatformat:2 }}"></div>{% endif %}
   <input name="note" class="field" placeholder="Closing note (e.g. surplus KES 500 returned to cashier)" style="max-width:480px;display:inline-block">
   <button class="btn btn-ghost">Close advance</button>
 </form>{% endif %}

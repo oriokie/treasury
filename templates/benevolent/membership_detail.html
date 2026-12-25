@@ -170,8 +170,8 @@
           <select class="field field--select" name="relationship">
             {% for v, l in relationship_choices %}<option value="{{ v }}" {% if v == h.dependant.relationship %}selected{% endif %}>{{ l }}</option>{% endfor %}
           </select></div>
-        <div class="form-row"><label>Date of birth</label>
-          <input class="field" type="date" name="date_of_birth" value="{{ h.dependant.date_of_birth|date:'Y-m-d' }}"></div>
+        <div class="form-row"><label for="field-date-of-birth">Date of birth</label>
+          <input class="field" type="date" id="field-date-of-birth" name="date_of_birth" value="{{ h.dependant.date_of_birth|date:'Y-m-d' }}"></div>
       </div>
       <div class="btn-row u-mt-sm"><button class="btn btn-ghost btn-sm">Save changes</button></div>
     </form>

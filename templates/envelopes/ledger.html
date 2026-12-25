@@ -263,7 +263,13 @@ function allColumnDefs(){
 async function loadLayout(){
   try{
     const d = await (await fetch(tableStateUrl)).json();
-    if(d.ok && d.state && d.state.order && d.state.order.length) return d.state;
+    if(d.ok && d.state && Array.isArray(d.state.order) && d.state.order.length) {
+      const state = d.state;
+      if(!Array.isArray(state.hidden)) state.hidden = [];
+      if(!Array.isArray(state.pinned)) state.pinned = [];
+      if(!state.widths || typeof state.widths !== "object") state.widths = {};
+      return state;
+    }
   }catch(e){ /* fall through to default */ }
   return null;
 }
@@ -370,6 +376,8 @@ function onResizeUp(){
 // simply scroll like ordinary columns until there is room again.
 const PIN_MAX_SHARE = 0.6;
 function applyPinLeftOffsets(){
+  // A resize may fire before either the receipt or column settings arrive.
+  if(!layout) return;
   const cols = visibleOrderedColumns();
   let left = 0;
   const widths = cols.map(c => layout.widths[c.key] || c.width || 90);
