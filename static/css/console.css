@@ -360,7 +360,7 @@ body.console{background:var(--parchment);font-size:14.5px;letter-spacing:-.003em
 .console .hint{display:block;font-size:.79rem;color:var(--muted);margin-top:.28rem;font-weight:400;line-height:1.4}
 .console .err{display:block;font-size:.8rem;color:var(--danger);margin-top:.28rem}
 .console :is(.cf,.inline) :is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea){width:100%;font:inherit;font-size:.92rem;
-  max-width:100%;min-width:0;padding:.58rem .75rem;border:1px solid #849a97;border-radius:var(--radius-sm);background:#fff;color:var(--ink);
+  max-width:100%;min-width:0;padding:.58rem .75rem;border:1px solid #798e87;border-radius:var(--radius-sm);background:#fff;color:var(--ink);
   transition:border-color var(--t),box-shadow var(--t)}
 .console :is(.cf,.inline) :is(input,select,textarea):focus-visible{outline:none;border-color:var(--forest);box-shadow:var(--ring)}
 .console .cf .pair{display:flex;gap:.6rem}
