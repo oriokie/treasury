@@ -28,8 +28,11 @@ def summary_period(request):
     pending = None
     if pending_id and pending_id.isdigit():   # a mangled id is ignored, not a 500
         from cashbook.models import RemittanceDeadline
-        pending = (RemittanceDeadline.objects
-                   .filter(pk=pending_id, remitted=False).first())
+        try:
+            pending = (RemittanceDeadline.objects
+                       .filter(pk=int(pending_id), remitted=False).first())
+        except (ValueError, OverflowError):
+            pass
 
     def _d(raw):
         try:
@@ -63,6 +66,8 @@ def summary_period(request):
     try:
         year = int(request.GET.get("year", today.year))
         month = int(request.GET.get("month", today.month))
+        if not dt.MINYEAR <= year <= dt.MAXYEAR:
+            raise ValueError("Year outside the date range")
     except ValueError:
         year, month = today.year, today.month
     month = min(max(month, 1), 12)
@@ -227,6 +232,8 @@ def offering_summary_xlsx(data, label, church, field_name, signatures):
     ws.sheet_properties.pageSetUpPr.fitToPage = True
 
     buf = io.BytesIO()
+    from reports.exports import literalize_report_workbook
+    literalize_report_workbook(wb)
     wb.save(buf)
     safe_label = label.replace(" ", "_").replace("–", "-").replace("/", "-")
     fname = f"offering_summary_{safe_label}.xlsx"

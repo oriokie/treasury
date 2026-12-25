@@ -3,32 +3,40 @@ waiting to discover a problem during an audit. Every check here is read-only
 and safe to run at any time; none of them modify data."""
 from decimal import Decimal
 
-from django.db.models import Sum, Count
+from django.db.models import Sum, Count, Q
 
 from ledger.models import Account, JournalEntry, JournalLine
 
 
 def unbalanced_journals():
-    """Journal entries whose lines don't sum to debit == credit. Should always
-    be empty — every posting path validates this before writing (see
+    """Malformed journal entries (unbalanced, incomplete or two-sided lines).
+    Should always be empty — every posting path validates before writing (see
     UnbalancedEntryError in posting.py) — but a health check should verify it
     directly against the database rather than only trust the code path that's
     supposed to prevent it, in case of a manual edit, a bad migration, or a
     future bug."""
+    # Start at the header, not the lines: a header left behind by a failed
+    # insert has no line group and previously disappeared from this check.
+    aggregates = (JournalEntry.objects.order_by().values("pk").annotate(
+        d=Sum("lines__debit"), c=Sum("lines__credit"), n=Count("lines"),
+        dual=Count("lines", filter=(~Q(lines__debit=0) & ~Q(lines__credit=0)))))
     bad = []
-    agg = (JournalLine.objects.values("entry_id")
-           .annotate(d=Sum("debit"), c=Sum("credit"))
-           .filter(**{}))
-    for row in agg:
-        d, c = row["d"] or Decimal(0), row["c"] or Decimal(0)
-        if d != c:
-            bad.append({"entry_id": row["entry_id"], "debit": d, "credit": c,
-                       "diff": d - c})
+    cent = Decimal("0.01")
+    for row in aggregates:
+        # SQLite SUM may introduce floating-point artifacts even though every
+        # stored line has two decimal places. Compare in persisted cents.
+        d = (row["d"] or Decimal(0)).quantize(cent)
+        c = (row["c"] or Decimal(0)).quantize(cent)
+        if row["n"] < 2 or d != c or row["dual"]:
+            bad.append({"entry_id": row["pk"], "debit": d, "credit": c,
+                        "diff": d - c,
+                        "reason": ("Fewer than two lines" if row["n"] < 2 else
+                                   "Line with both debit and credit" if row["dual"] else
+                                   "Debits differ from credits")})
     if bad:
-        entries = {e.id: e for e in JournalEntry.objects.filter(
-            id__in=[b["entry_id"] for b in bad])}
-        for b in bad:
-            b["entry"] = entries.get(b["entry_id"])
+        entries = JournalEntry.objects.in_bulk([row["entry_id"] for row in bad])
+        for row in bad:
+            row["entry"] = entries.get(row["entry_id"])
     return bad
 
 
@@ -83,11 +91,17 @@ def missing_source_documents():
         # "missing" forever, surviving every rebuild, since rebuild()
         # correctly declines to post them too.
         .exclude(is_reversed=True).exclude(is_reversal=True)
+        # The envelope or ExpenseRefund owns the cash posting for these
+        # counterparts. Zero-amount documents don't generate a pair either.
+        .exclude(channel=Transaction.Channel.BANK, manual_receipt=True)
+        .exclude(excluded_from_income=True, expense_refund__isnull=False)
+        .exclude(amount=0)
         .exclude(pk__in=posted_txn_ids).select_related("department")[:200])
     posted_exp_ids = set(JournalEntry.objects.filter(source_type="expense")
                         .order_by().values_list("source_id", flat=True))
     missing["expenses"] = list(
         Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+        .exclude(amount=0)
         .exclude(pk__in=posted_exp_ids).select_related("department")[:200])
     return missing
 
@@ -126,16 +140,27 @@ def duplicate_references():
     for d in dupes[:100]:
         rows = list(Transaction.objects.filter(mpesa_ref=d["mpesa_ref"])
                     .select_related("department"))
-        # Transaction.split_into() gives every sibling of one original
-        # contribution its OWN core_ref — the base reference plus "-S1",
-        # "-S2", etc. — never the same core_ref repeated. So a legitimate
-        # split shows several *distinct* core_refs that all share the same
-        # base (the part before "-S<number>"); only when the base itself
-        # differs across rows is it a genuine, unexplained duplicate worth a
-        # human's attention.
-        bases = {re.sub(r"-S\d+$", "", r.core_ref) for r in rows if r.core_ref}
+        # Prefer split_of relationships to core_ref heuristics. Follow chains
+        # within this reference group, since a split part may itself be split.
+        # Unlinked payments with no core_ref are not evidence of a split.
+        links = {r.pk: r.split_of_id for r in rows if r.split_of_id}
+        if links:
+            def root(pk):
+                seen = set()
+                while pk in links:
+                    if pk in seen:  # corrupt/cyclic link: do not clear the alert
+                        return None
+                    seen.add(pk)
+                    pk = links[pk]
+                return pk
+            roots = {root(r.pk) for r in rows}
+            likely_split = None not in roots and len(roots) == 1
+        else:
+            # Legacy rows predating split_of may still share a core_ref base.
+            bases = {re.sub(r"(?:-S\d+)+$", "", r.core_ref) for r in rows if r.core_ref}
+            likely_split = all(r.core_ref for r in rows) and len(bases) == 1
         out.append({"mpesa_ref": d["mpesa_ref"], "count": d["n"], "rows": rows,
-                    "likely_split": len(bases) <= 1})
+                    "likely_split": likely_split})
     return out
 
 
@@ -148,11 +173,13 @@ def funds_out_of_balance():
     from reports.services import balances
     from ledger.services import posting
     eng = {r["department"].id: r for r in balances.department_summary(None, None, consolidated=False)}
-    depts = list(Department.objects.filter(active=True))
+    # Closed funds can receive an already-approved batch, and a stray ledger
+    # posting may exist without any engine activity. Check every fund.
+    depts = list(Department.objects.all())
     gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in depts])
     out = []
     for d in depts:
-        engine_bal = eng.get(d.id, {}).get("closing", Decimal(0))
+        engine_bal = posting._stored_cents(eng.get(d.id, {}).get("closing"))
         gl_bal = gl_balances.get(d.id, Decimal(0))
         diff = engine_bal - gl_bal
         if diff != 0:

@@ -1,5 +1,8 @@
 import datetime as dt
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+
+from django import forms
+from django.core.exceptions import ValidationError
 
 from django.contrib import messages
 from django.shortcuts import render, redirect, get_object_or_404
@@ -7,7 +10,7 @@ from django.views import View
 
 from core.permissions import ReadAccessMixin, TreasurerRequiredMixin
 from core.utils import parse_period
-from .models import Account, JournalEntry
+from .models import Account, JournalEntry, JournalLine
 from .services import posting
 
 
@@ -67,26 +70,32 @@ class JournalView(ReadAccessMixin, View):
     def get(self, request):
         start, end = parse_period(request)
         entries = (JournalEntry.objects.filter(date__gte=start, date__lte=end)
-                   .prefetch_related("lines__account").order_by("-date", "-id")[:2000])
+                   .prefetch_related("lines__account").order_by("-date", "-id"))
         if request.GET.get("export") in ("csv", "xlsx"):
             from reports.exports import csv_response, xlsx_response
             from core.models import SiteConfig
             header = ["JV #", "Date", "Source", "Account", "Memo", "Debit", "Credit"]
-            rows = []
-            for en in entries:
-                for ln in en.lines.all():
-                    rows.append([en.number or "", en.date.isoformat(),
-                                 f"{en.source_type}#{en.source_id}" if en.source_id else en.source_type,
-                                 ln.account.name if ln.account else "",
-                                 en.memo or "", ln.debit or 0, ln.credit or 0])
+            def export_rows():
+                # Export the whole selected period, not just the first 2,000
+                # entries. Prefetch in bounded batches instead of retaining
+                # every entry and its associated lines in memory.
+                for en in entries.iterator(chunk_size=500):
+                    for ln in en.lines.all():
+                        yield [en.number or "", en.date.isoformat(),
+                               f"{en.source_type}#{en.source_id}" if en.source_id else en.source_type,
+                               ln.account.name if ln.account else "",
+                               en.memo or "", ln.debit or 0, ln.credit or 0]
             fn = f"general_journal_{start}_{end}"
             if request.GET.get("export") == "xlsx":
-                return xlsx_response(fn + ".xlsx", header, rows,
+                return xlsx_response(fn + ".xlsx", header, export_rows(),
                     title=f"General journal {start} to {end}",
                     church=SiteConfig.get().church_name)
-            return csv_response(fn + ".csv", header, rows)
+            return csv_response(fn + ".csv", header, export_rows())
+        from django.core.paginator import Paginator
+        page_obj = Paginator(entries, 200).get_page(request.GET.get("page"))
         return render(request, self.template_name,
-                      {"entries": entries[:200], "start": start, "end": end})
+                      {"entries": page_obj.object_list, "page_obj": page_obj,
+                       "start": start, "end": end})
 
 
 class JournalArchiveView(ReadAccessMixin, View):
@@ -101,9 +110,12 @@ class JournalArchiveView(ReadAccessMixin, View):
         from core.models import SiteConfig
         start, end = parse_period(request)
         archives = (JournalEntryArchive.objects.filter(date__gte=start, date__lte=end)
-                    .order_by("-replaced_at")[:500])
+                    .order_by("-replaced_at", "-id"))
+        from django.core.paginator import Paginator
+        page_obj = Paginator(archives, 200).get_page(request.GET.get("page"))
         return render(request, self.template_name, {
-            "archives": archives, "start": start, "end": end,
+            "archives": page_obj.object_list, "page_obj": page_obj,
+            "start": start, "end": end,
             "archiving_on": SiteConfig.get().archive_replaced_ledger_entries})
 
 
@@ -139,7 +151,9 @@ class LedgerHealthView(ReadAccessMixin, View):
                      and not r["unbalanced_journals"] and not r["orphan_journals"]
                      and not r["missing_source_documents"]["transactions"]
                      and not r["missing_source_documents"]["expenses"]
-                     and not r["duplicate_postings"] and not r["funds_out_of_balance"])
+                     and not r["duplicate_postings"] and not r["duplicate_references_concerning"]
+                     and not r["funds_out_of_balance"])
+        r["missing_posting_count"] = sum(len(rows) for rows in r["missing_source_documents"].values())
         r["all_clear"] = all_clear
         return render(request, self.template_name, r)
 
@@ -154,7 +168,9 @@ class ReconciliationReportView(ReadAccessMixin, View):
         from departments.models import Department
         from reports.services import balances
         eng = {r["department"].id: r for r in balances.department_summary(None, None, consolidated=False)}
-        funds = list(Department.objects.filter(active=True).order_by("is_trust", "name"))
+        # Include historical funds: even an inactive fund with no source
+        # movements may have a stray ledger-only balance.
+        funds = list(Department.objects.order_by("is_trust", "name"))
         # One grouped aggregate for every fund, not a query pair per fund.
         # `fund_balances_from_ledger_bulk` was written for this page — its
         # docstring names it — but the page went on calling the single-fund
@@ -165,7 +181,7 @@ class ReconciliationReportView(ReadAccessMixin, View):
         gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in funds])
         rows, diffs = [], Decimal(0)
         for d in funds:
-            engine_bal = eng.get(d.id, {}).get("closing", Decimal(0))
+            engine_bal = posting._stored_cents(eng.get(d.id, {}).get("closing"))
             gl_bal = gl_balances.get(d.id, Decimal(0))
             diff = engine_bal - gl_bal
             diffs += abs(diff)
@@ -202,7 +218,7 @@ class FundVarianceView(ReadAccessMixin, View):
         dept = get_object_or_404(Department, pk=pk)
         eng = {r["department"].id: r
                for r in balances.department_summary(None, None, consolidated=False)}
-        engine_bal = eng.get(dept.id, {}).get("closing", Decimal(0))
+        engine_bal = posting._stored_cents(eng.get(dept.id, {}).get("closing"))
         gl_bal = posting.fund_balance_from_ledger(dept)
         issues = posting.fund_variance_detail(dept)
         explained = sum((i["amount"] for i in issues), Decimal(0))
@@ -295,23 +311,37 @@ class ManualJournalCreate(TreasurerRequiredMixin, View):
         depts = request.POST.getlist("dept")
         debits = request.POST.getlist("debit")
         credits = request.POST.getlist("credit")
+        # These parallel arrays are the rows rendered by the form. Never
+        # discard a malformed or incomplete row: that can post a different
+        # journal than the one the treasurer intended.
+        if not len(accts) == len(debits) == len(credits) or (
+            depts and len(depts) != len(accts)
+        ):
+            messages.error(request, "Incomplete journal rows. Please enter the journal again.")
+            return redirect("manual_journal")
+
+        field = JournalLine._meta.get_field("debit")
+        amount_field = forms.DecimalField(required=False, min_value=Decimal(0),
+                                          max_digits=field.max_digits,
+                                          decimal_places=field.decimal_places)
+        account_field = forms.ModelChoiceField(queryset=self._accounts(), required=False)
+        fund_field = forms.ModelChoiceField(queryset=Department.objects.filter(active=True),
+                                           required=False)
         lines, tot_d, tot_c = [], Decimal(0), Decimal(0)
         for i, acc_id in enumerate(accts):
-            if not acc_id:
-                continue
-            acc = Account.objects.filter(pk=acc_id).first()
-            if not acc:
-                continue
             try:
-                d = Decimal(debits[i] or "0")
-                c = Decimal(credits[i] or "0")
-            except (InvalidOperation, IndexError):
-                d = c = Decimal(0)
+                d = amount_field.clean(debits[i]) or Decimal(0)
+                c = amount_field.clean(credits[i]) or Decimal(0)
+                acc = account_field.clean(acc_id)
+                dep = fund_field.clean(depts[i] if depts else "")
+            except ValidationError:
+                messages.error(request, f"Invalid account, fund or amount on line {i + 1}.")
+                return redirect("manual_journal")
             if d == 0 and c == 0:
                 continue
-            dep = None
-            if i < len(depts) and depts[i]:
-                dep = Department.objects.filter(pk=depts[i]).first()
+            if acc is None:
+                messages.error(request, f"Choose an account for line {i + 1}.")
+                return redirect("manual_journal")
             lines.append((acc, d, c, dep))
             tot_d += d
             tot_c += c
@@ -326,6 +356,10 @@ class ManualJournalCreate(TreasurerRequiredMixin, View):
             messages.error(request, f"Entry is not balanced: debits {tot_d:,.2f} ≠ "
                                     f"credits {tot_c:,.2f}.")
             return redirect("manual_journal")
-        posting._entry(date, memo, "manual", None, lines)
+        try:
+            posting._entry(date, memo, "manual", None, lines)
+        except posting.UnbalancedEntryError:
+            messages.error(request, "The journal contains invalid amounts.")
+            return redirect("manual_journal")
         messages.success(request, f"Manual journal entry posted ({tot_d:,.2f}).")
         return redirect("journal")

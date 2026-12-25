@@ -84,14 +84,17 @@ def settings_currency():
 
 def issue(invoice, by="", send=True, today=None):
     """Number a draft, date it and send it. Returns the invoice."""
-    if invoice.status != Invoice.DRAFT:
-        raise ValueError(f"{invoice} has already been issued.")
-    if invoice.total <= 0:
-        raise ValueError("An invoice for nothing is not issued.")
-    settings = BillingSettings.get()
     today = today or timezone.localdate()
     with transaction.atomic(using="control"):
         inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
+        # Check the locked row, not the caller's possibly stale draft. A
+        # second issue request must never replace an issued invoice's number
+        # or the payment reference already sent to the church.
+        if inv.status != Invoice.DRAFT:
+            raise ValueError(f"{inv} has already been issued.")
+        if inv.total <= 0:
+            raise ValueError("An invoice for nothing is not issued.")
+        settings = BillingSettings.get()
         inv.number = NumberSequence.next("invoice", settings.invoice_prefix, today.year)
         inv.payment_reference = normalise_reference(inv.number)
         inv.issue_date = today
@@ -210,21 +213,21 @@ def raise_change(lic, *, modules=(), staff=0, training=False, by="", reason="",
 
 def credit(invoice, amount, reason, by="", today=None):
     """A credit note against an issued invoice."""
-    if invoice.status == Invoice.DRAFT:
-        raise ValueError("A draft is changed, not credited.")
-    if invoice.status == Invoice.VOID:
-        raise ValueError(f"{invoice} is void.")
     amount = pricing.money(amount)
     if amount <= 0:
         raise ValueError("A credit note needs an amount.")
-    if amount > invoice.total - invoice.amount_credited:
-        raise ValueError("A credit note cannot be more than the invoice.")
     if not (reason or "").strip():
         raise ValueError("Give a reason for the credit note.")
-    settings = BillingSettings.get()
     today = today or timezone.localdate()
     with transaction.atomic(using="control"):
         inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
+        if inv.status == Invoice.DRAFT:
+            raise ValueError("A draft is changed, not credited.")
+        if inv.status == Invoice.VOID:
+            raise ValueError(f"{inv} is void.")
+        if amount > inv.total - inv.amount_credited:
+            raise ValueError("A credit note cannot be more than the invoice.")
+        settings = BillingSettings.get()
         vat = ZERO
         if inv.vat_enabled and inv.vat_rate:
             rate = Decimal(inv.vat_rate)
@@ -245,21 +248,23 @@ def credit(invoice, amount, reason, by="", today=None):
 def void(invoice, reason, by=""):
     """Cancel an invoice nobody has paid. A draft is simply marked void; an
     issued one gets a credit note for its full amount, so the books show why."""
-    if invoice.pk:
-        invoice.refresh_from_db(using="control")       # payments may have come in
-    if invoice.status == Invoice.VOID:
-        return invoice
-    if invoice.amount_paid > 0:
-        raise ValueError(f"{invoice} has payments: credit what is wrong instead.")
     if not (reason or "").strip():
         raise ValueError("Give a reason for voiding the invoice.")
-    if invoice.status != Invoice.DRAFT and invoice.total - invoice.amount_credited > 0:
-        credit(invoice, invoice.total - invoice.amount_credited, f"Void: {reason}", by=by)
-        invoice.refresh_from_db(using="control")
-    invoice.status = Invoice.VOID       # clears renewal_key (Invoice.save)
-    invoice.voided_at = timezone.now()
-    invoice.void_reason = reason.strip()[:200]
-    invoice.save(using="control")
+    with transaction.atomic(using="control"):
+        # Serialise with payment allocation and crediting. A payment that
+        # arrives during a void cannot be lost to a stale invoice.save().
+        inv = Invoice.objects.using("control").select_for_update().get(pk=invoice.pk)
+        if inv.status != Invoice.VOID:
+            if inv.amount_paid > 0:
+                raise ValueError(f"{inv} has payments: credit what is wrong instead.")
+            if inv.status != Invoice.DRAFT and inv.total - inv.amount_credited > 0:
+                credit(inv, inv.total - inv.amount_credited, f"Void: {reason}", by=by)
+                inv.refresh_from_db(using="control")
+            inv.status = Invoice.VOID       # clears renewal_key (Invoice.save)
+            inv.voided_at = timezone.now()
+            inv.void_reason = reason.strip()[:200]
+            inv.save(using="control", update_fields=["status", "voided_at", "void_reason"])
+    invoice.refresh_from_db(using="control")
     return invoice
 
 

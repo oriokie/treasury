@@ -5,17 +5,20 @@ gating and close-aware service-Sabbath assignment. Keeping this in one place
 means the live feed and the file import can never drift apart in how they
 recognise a donation."""
 import datetime as dt
+import logging
 from decimal import Decimal
 
 from django.db import transaction as db_tx
 from django.db.models import Q
 from django.utils import timezone
 
-from giving.models import Transaction, SplitFund
+from giving.models import Transaction, SplitFund, UnconfiguredSplitError
 from giving.services.allocation import allocate
 from members.services.matching import match_or_create_member
 from statements.models import BankAccount
 from statements.services.importer import _resolve   # reuse, never diverge
+
+logger = logging.getLogger(__name__)
 
 
 # How far back to FETCH candidates for the reversal check below. This is not the
@@ -293,6 +296,20 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
         dev_group = _pin_campaign_dev_group(
             dev_group, campaign, campaign_group)
 
+    split_parts = None
+    unconfigured_split = False
+    if split_fund is not None:
+        try:
+            split_parts = split_fund.allocation_parts(amount)
+        except UnconfiguredSplitError:
+            # The bank really received the WHOLE credit. An empty split is a
+            # configuration gap, not permission to acknowledge and drop it.
+            logger.warning("Split fund %s has no components; keeping bank credit in review", split_fund.pk)
+            unconfigured_split = True
+            dept = dev_group = campaign = None
+            campaign_group = ""
+            status = Transaction.Status.REVIEW
+
     confirmed = True
     if require_confirm and status in (Transaction.Status.AUTO, Transaction.Status.LEARNED):
         confirmed = False
@@ -328,10 +345,9 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
         raw_narration=raw_narration or "")
 
     with db_tx.atomic():
-        if split_fund is not None:
-            parts = split_fund.split(amount)
+        if split_parts is not None:
             first = None
-            for i, (pdept, pamt) in enumerate(parts):
+            for i, (pdept, pamt) in enumerate(split_parts):
                 t = Transaction.objects.create(
                     amount=pamt, department=pdept,
                     core_ref=core_ref if i == 0 else
@@ -354,7 +370,7 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
             reversal_of.save(update_fields=["is_reversed", "reversed_at"])
         # Pledge match (incl. match_code in the reference) — same hook as file
         # import. Best-effort; never break ingest.
-        if (is_credit and confirmed and not t.is_reversed
+        if (is_credit and confirmed and not t.is_reversed and not unconfigured_split
                 and not getattr(t, "excluded_from_income", False)):
             try:
                 from pledges.services.matching import handle_new_contribution

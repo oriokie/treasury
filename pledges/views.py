@@ -2,6 +2,7 @@ import datetime as dt
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction as db_tx
 from django.db.models import Sum, Count, Q
 from django.shortcuts import render, redirect, get_object_or_404
@@ -1651,6 +1652,11 @@ class CampaignItemsView(TreasurerRequiredMixin, View):
         })
 
     def post(self, request, pk):
+        from cashbook.services.locks import balance_lock
+        with balance_lock("pledge_campaign_items"):
+            return self._post(request, pk)
+
+    def _post(self, request, pk):
         camp = get_object_or_404(PledgeCampaign, pk=pk)
         action = (request.POST.get("action") or "").strip()
 
@@ -1702,10 +1708,11 @@ class CampaignItemsView(TreasurerRequiredMixin, View):
         if action == "add":
             name = (request.POST.get("name") or "").strip()[:160]
             unit = (request.POST.get("unit") or "").strip()[:40]
+            from pledges.services.items import item_decimal
             try:
-                qty = Decimal((request.POST.get("quantity") or "").replace(",", ""))
-                price = Decimal((request.POST.get("unit_price") or "").replace(",", ""))
-            except (InvalidOperation, AttributeError):
+                qty = item_decimal(request.POST.get("quantity"), min_value="0.01")
+                price = item_decimal(request.POST.get("unit_price"), min_value="0")
+            except ValidationError:
                 messages.error(request, "Enter a valid quantity and unit price.")
                 return redirect("pledge_campaign_items", pk=pk)
             if not name or qty <= 0 or price < 0:
@@ -1751,7 +1758,7 @@ class CampaignItemsView(TreasurerRequiredMixin, View):
             # so the public list and matching treat the item as taken.
             from members.models import Member
             from members.services.matching import normalize_phone
-            from pledges.services.items import pledge_amount_for, remaining_allows
+            from pledges.services.items import item_decimal, pledge_amount_for, remaining_allows
 
             item = get_object_or_404(
                 PledgeCampaignItem, pk=request.POST.get("item_id"),
@@ -1760,8 +1767,8 @@ class CampaignItemsView(TreasurerRequiredMixin, View):
             phone = (request.POST.get("phone") or "").strip()
             member_id = request.POST.get("member")
             try:
-                qty = Decimal((request.POST.get("quantity") or "").replace(",", ""))
-            except (InvalidOperation, AttributeError):
+                qty = item_decimal(request.POST.get("quantity"), min_value="0.01")
+            except ValidationError:
                 messages.error(request, "Enter a valid quantity.")
                 return redirect("pledge_campaign_items", pk=pk)
             if qty <= 0:
@@ -1773,6 +1780,11 @@ class CampaignItemsView(TreasurerRequiredMixin, View):
                     f"Only {item.quantity_remaining} of {item.name} still needed.")
                 return redirect("pledge_campaign_items", pk=pk)
 
+            try:
+                amount = item_decimal(pledge_amount_for(item, qty), min_value="0.01")
+            except (ValidationError, InvalidOperation):
+                messages.error(request, "That quantity has no valid total pledge amount.")
+                return redirect("pledge_campaign_items", pk=pk)
             member = None
             if member_id:
                 member = Member.objects.filter(pk=member_id).first()
@@ -1795,9 +1807,8 @@ class CampaignItemsView(TreasurerRequiredMixin, View):
                 member.phone = ph
                 member.save(update_fields=["phone"])
 
-            amount = pledge_amount_for(item, qty)
             unit = (item.unit or "").strip()
-            qty_s = format(qty.normalize(), "f").rstrip("0").rstrip(".")
+            qty_s = format(qty.normalize(), "f")
             note = f"{qty_s} {unit} {item.name}".strip()[:200]
             contact = f"{member.name} / {ph or member.receipt_phone or ''}"[:120]
             pledge = Pledge.objects.create(
@@ -1859,10 +1870,15 @@ class PublicItemPledgeView(View):
         })
 
     def post(self, request, token):
+        from cashbook.services.locks import balance_lock
+        with balance_lock("pledge_campaign_items"):
+            return self._post(request, token)
+
+    def _post(self, request, token):
         from core.models import SiteConfig
         from members.models import Member
         from members.services.matching import name_key, normalize_phone
-        from pledges.services.items import pledge_amount_for, remaining_allows
+        from pledges.services.items import item_decimal, pledge_amount_for, remaining_allows
 
         cfg = SiteConfig.get()
         camp = self._campaign(token)
@@ -1900,8 +1916,8 @@ class PublicItemPledgeView(View):
         if item is None:
             return fail("Please choose an item from the list.")
         try:
-            qty = Decimal(qty_raw.replace(",", ""))
-        except (InvalidOperation, AttributeError):
+            qty = item_decimal(qty_raw, min_value="0.01")
+        except ValidationError:
             return fail("Please enter how many you will cover.")
         if qty <= 0:
             return fail("Quantity must be greater than zero.")
@@ -1911,9 +1927,10 @@ class PublicItemPledgeView(View):
                 f"Only {left.normalize()} {item.unit or 'left'} of "
                 f"{item.name} still needed.".replace("  ", " "))
 
-        amount = pledge_amount_for(item, qty)
-        if amount <= 0:
-            return fail("That item has no unit price set yet.")
+        try:
+            amount = item_decimal(pledge_amount_for(item, qty), min_value="0.01")
+        except (ValidationError, InvalidOperation):
+            return fail("That quantity has no valid total pledge amount.")
 
         member = Member.objects.filter(phone=ph).first()
         if not member:
@@ -1932,7 +1949,7 @@ class PublicItemPledgeView(View):
                        == SiteConfig.PledgePublicSubmitMode.ACTIVE)
         status = (Pledge.Status.ACTIVE if auto_accept else Pledge.Status.DRAFT)
         unit = (item.unit or "").strip()
-        qty_s = format(qty.normalize(), "f").rstrip("0").rstrip(".")
+        qty_s = format(qty.normalize(), "f")
         note = f"{qty_s} {unit} {item.name}".strip()[:200]
 
         pledge = Pledge.objects.create(

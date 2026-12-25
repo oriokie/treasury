@@ -193,11 +193,13 @@ def reconciliation_summary(s, e):
 # ---- Daily / weekly summaries (/reports/daily/, /reports/weekly/) ------------
 
 def income_expense_by_fund(start, end):
-    """Credits (every non-reversal credit, confirmed or not — the daily and
-    weekly summaries' own basis) and approved / paid expenses net of refunds
-    per fund for [start, end], largest first, with their totals and the net."""
-    inc = list(Transaction.objects.filter(
-        _NOT_A_REFUND, direction=Transaction.Direction.CREDIT, is_reversal=False,
+    """Active credits (confirmed or not — the daily and weekly summaries'
+    own basis) and approved / paid expenses net of refunds per fund for
+    [start, end], largest first, with their totals and the net."""
+    # Both sides of a reversal are inactive. Keep unconfirmed live credits,
+    # but do not count the original once it has been reversed.
+    inc = list(Transaction.objects.active().filter(
+        _NOT_A_REFUND, direction=Transaction.Direction.CREDIT,
         date__gte=start, date__lte=end).values("department__name")
         .annotate(t=Sum("amount")).order_by("-t"))
     exp = [{"department__name": name, "t": amount} for name, amount in

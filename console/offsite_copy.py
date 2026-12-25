@@ -127,7 +127,7 @@ def place_key(ps):
     afresh; a new password for the same place is not."""
     import hashlib
     o = options(ps)
-    ident = [ps.offsite_kind] + [(o.get(n) or "").strip().rstrip("/").lower()
+    ident = [ps.offsite_kind] + [(o.get(n) or "").strip().rstrip("/")
                                  for n in PLACE_FIELDS]
     return hashlib.sha256(json.dumps(ident).encode()).hexdigest()
 
@@ -208,6 +208,14 @@ def run(ps=None, root=None, now=None):
                 problems.append(f"{source}: not sent, after {failures} failures in a row")
                 continue
             try:
+                # backup_db explicitly permits local plaintext via --no-encrypt.
+                # That choice does not authorise sending the raw church books
+                # off-server. Also reject old fake .enc files written while
+                # field encryption was disabled (they had no enc1 header).
+                with path.open("rb") as fh:
+                    if path.suffix != ".enc" or fh.read(5) != b"enc1:":
+                        raise OffsiteError("newest backup is not encrypted; "
+                                           "run the encrypted backup command first")
                 size = path.stat().st_size
                 remote = dest.put(str(path), name)
                 there = dest.size(remote)

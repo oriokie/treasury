@@ -1,7 +1,12 @@
 from django.db import models
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_DOWN, InvalidOperation
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from simple_history.models import HistoricalRecords
+
+
+class UnconfiguredSplitError(ValidationError):
+    """A split exists but has no component funds to receive the money."""
 
 
 class SplitFund(models.Model):
@@ -32,40 +37,56 @@ class SplitFund(models.Model):
         return sum((c.percent for c in self.components.all()), Decimal(0))
 
     def split(self, amount):
-        """Return [(department, amount), …] summing exactly to `amount`.
-        The last component absorbs any rounding remainder."""
-        amount = Decimal(amount)
+        """Return positive [(department, amount), …] summing exactly to amount.
+
+        An unconfigured split returns an empty list. Posting callers must use
+        ``allocation_parts`` to refuse that state instead of losing the gift.
+        Allocate whole cents first, then distribute the remaining cents to
+        the largest fractional remainders (ties use component order). Rounding
+        each leg independently and dumping the difference on the last fund
+        can make that fund negative: 0.02 split four ways at 25% used to be
+        0.01 + 0.01 + 0.01 - 0.01.
+        """
+        try:
+            amount = Decimal(amount)
+            if not amount.is_finite() or amount <= 0 or amount.quantize(Decimal("0.01")) != amount:
+                raise ValueError
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValidationError("A split needs a positive amount in whole cents.")
         comps = list(self.components.select_related("department").all())
         if not comps:
-            return []
-        # The last component absorbing the remainder is right for rounding — a
-        # cent that cannot be divided has to land somewhere. It is wrong for a
-        # configuration error: a fund set up as 40/40 would put 40% in the first
-        # department and 60% in the second, and the split would still sum to the
-        # whole, so nothing downstream could tell that 20% had gone to the wrong
-        # fund. Money silently moved to a fund the church did not choose is the
-        # worst kind of error this system can make, because every total still
-        # reconciles.
+            return []  # unconfigured is distinct from a malformed percentage set
+        if any(not c.percent.is_finite() or c.percent < 0 or c.percent > 100 for c in comps):
+            raise ValidationError(f"The split '{self.name}' has a component outside 0–100%.")
         total = sum((c.percent for c in comps), Decimal(0))
         if total != Decimal(100):
-            from django.core.exceptions import ValidationError
             raise ValidationError(
                 f"The split '{self.name}' is set up to divide "
                 f"{total}% of what it receives, not 100%. "
-                f"{'Only ' if total < 100 else ''}"
-                f"{', '.join(f'{c.department.name} {c.percent}%' for c in comps)}"
-                f" — correct the split before allocating money through it, or "
-                f"the remainder lands on whichever fund happens to be last.")
-        out, running = [], Decimal(0)
-        for i, c in enumerate(comps):
-            if i == len(comps) - 1:
-                share = amount - running
-            else:
-                share = (amount * c.percent / Decimal(100)).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP)
-                running += share
-            out.append((c.department, share))
-        return out
+                f"Correct the split before allocating money through it.")
+        cents = int(amount * 100)
+        precise = [Decimal(cents) * c.percent / Decimal(100) for c in comps]
+        shares = [int(n.to_integral_value(rounding=ROUND_DOWN)) for n in precise]
+        remaining = cents - sum(shares)
+        for i in sorted(range(len(comps)), key=lambda i: precise[i] - shares[i],
+                        reverse=True)[:remaining]:
+            shares[i] += 1
+        # Zero-value legs are not receipts. Keeping them creates invalid money
+        # rows in the bank importer, whereas dropping them loses no value.
+        return [(c.department, Decimal(n) / 100) for c, n in zip(comps, shares) if n]
+
+    def allocation_parts(self, amount):
+        """The posting contract: one or more positive legs, or a refusal.
+
+        ``split()`` retains its empty-list meaning for unconfigured splits so
+        configuration and preview callers can distinguish them from malformed
+        percentages. A money-writing caller must never interpret that empty
+        list as a completed allocation.
+        """
+        parts = self.split(amount)
+        if not parts:
+            raise UnconfiguredSplitError(f"The split '{self.name}' has no component funds.")
+        return parts
 
 
 class SplitComponent(models.Model):
@@ -467,24 +488,39 @@ class Transaction(models.Model):
     def reverse(self, user, reason=""):
         """Create a contra posting that nets this entry to zero, keeping both for
         the audit trail. Never deletes. Returns the contra Transaction."""
+        from django.db import transaction
         from django.utils import timezone
-        if self.is_reversed:
-            raise ValueError("This entry has already been reversed.")
-        if self.is_reversal:
-            raise ValueError("A reversal entry cannot itself be reversed.")
-        contra = Transaction.objects.create(
-            date=self.date, sabbath_week=self.sabbath_week, channel=self.channel,
-            direction=self.direction, amount=self.amount, department=self.department,
-            dev_group=self.dev_group, member=self.member, reference=self.reference,
-            payer_name=self.payer_name, payer_phone=self.payer_phone,
-            confirmed=self.confirmed,
-            allocation_status=Transaction.Status.MANUAL, is_reversal=True,
-            raw_narration=f"[Reversal of #{self.pk}] {reason}".strip())
-        self.is_reversed = True
-        self.reversed_at = timezone.now()
-        self.save(update_fields=["is_reversed", "reversed_at"])
-        TransactionReversal.objects.create(
-            original=self, contra=contra, reason=reason, created_by=user)
+
+        reason_limit = TransactionReversal._meta.get_field("reason").max_length
+
+        # A reversal is three coupled writes (contra, original and its audit
+        # record), plus ledger/history signals. Lock and re-read the original
+        # inside the transaction: another browser may have reversed it after
+        # this instance was fetched. Failure anywhere must restore the books.
+        with transaction.atomic():
+            current = Transaction.objects.select_for_update().get(pk=self.pk)
+            if current.is_reversed:
+                raise ValueError("This entry has already been reversed.")
+            if current.is_reversal:
+                raise ValueError("A reversal entry cannot itself be reversed.")
+            contra = Transaction.objects.create(
+                date=current.date, sabbath_week=current.sabbath_week,
+                channel=current.channel, direction=current.direction,
+                amount=current.amount, department=current.department,
+                dev_group=current.dev_group, member=current.member,
+                reference=current.reference, payer_name=current.payer_name,
+                payer_phone=current.payer_phone, confirmed=current.confirmed,
+                allocation_status=Transaction.Status.MANUAL, is_reversal=True,
+                raw_narration=f"[Reversal of #{current.pk}] {reason}".strip())
+            current.is_reversed = True
+            current.reversed_at = timezone.now()
+            current.save(update_fields=["is_reversed", "reversed_at"])
+            # The full reason is in the contra's TextField narration above.
+            # Keep the existing audit summary within its bounded CharField.
+            TransactionReversal.objects.create(
+                original=current, contra=contra, reason=reason[:reason_limit], created_by=user)
+        self.is_reversed = current.is_reversed
+        self.reversed_at = current.reversed_at
         return contra
 
     def strict_split_siblings(self):
@@ -792,7 +828,7 @@ class Transaction(models.Model):
                 name="giving_txn_member_cover_idx"),
         ]
 
-    def split_into(self, parts, user=None):
+    def split_into(self, parts, user=None, *, allow_single=False):
         """Split this single entry across several funds/groups. `parts` is a list
         of (department, amount, dev_group) tuples whose amounts must sum to this
         entry's amount. The original entry becomes the first part; the remaining
@@ -801,7 +837,7 @@ class Transaction(models.Model):
         from decimal import Decimal
         clean = [(d, Decimal(str(a)), g) for (d, a, g) in parts
                  if a not in (None, "") and Decimal(str(a)) > 0]
-        if len(clean) < 2:
+        if not clean or (len(clean) < 2 and not allow_single):
             raise ValueError("Provide at least two parts to split into.")
         total = sum((a for _, a, _ in clean), Decimal(0))
         if total != self.amount:

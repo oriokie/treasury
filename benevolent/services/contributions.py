@@ -452,7 +452,6 @@ def dues_schedule(membership, policy=None, as_of=None):
 # Recording a contribution
 # ---------------------------------------------------------------------------
 
-@db_tx.atomic
 def _check_funding_method(scheme, policy, kind):
     """Refuse money the scheme's constitution does not permit it to take.
 
@@ -482,6 +481,7 @@ def _check_funding_method(scheme, policy, kind):
         f"church has decided otherwise.")
 
 
+@db_tx.atomic
 def record_contribution(scheme, *, date, amount, user=None, membership=None,
                         member=None, channel=None, period_label=None, case=None,
                         note="", reference="", existing_transaction=None, fund=None,
@@ -505,6 +505,10 @@ def record_contribution(scheme, *, date, amount, user=None, membership=None,
             f"{scheme.name} is {scheme.get_status_display().lower()} and cannot take contributions.")
     if membership is not None and membership.scheme_id != scheme.pk:
         raise ValidationError("That membership belongs to a different scheme.")
+    if case is not None and case.scheme_id != scheme.pk:
+        raise ValidationError("That case belongs to a different scheme.")
+    if membership is not None and member is not None and member.pk != membership.member_id:
+        raise ValidationError("The selected member does not match the membership.")
 
     lock = period_locked(date)
     if lock:
@@ -548,11 +552,16 @@ def record_contribution(scheme, *, date, amount, user=None, membership=None,
         period_label = period_label_for(date, policy.contribution_frequency)
 
     if existing_transaction is not None:
-        txn = existing_transaction
-        if hasattr(txn, "benevolent_contribution"):
+        txn = Transaction.objects.select_for_update().get(pk=existing_transaction.pk)
+        if BenevolentContribution.objects.select_for_update().filter(transaction=txn).exists():
             raise ValidationError("That receipt is already recorded as a scheme contribution.")
         if txn.direction != Transaction.Direction.CREDIT:
             raise ValidationError("Only a CREDIT can be a contribution.")
+        if (not txn.confirmed or txn.is_reversed or txn.is_reversal or txn.is_banking
+                or txn.excluded_from_income):
+            raise ValidationError("Only an effective income credit can be a contribution.")
+        if txn.date != date or txn.amount != amount:
+            raise ValidationError("The receipt changed. Reload it before allocating the contribution.")
         txn.department = fund
         if member and not txn.member_id:
             txn.member = member

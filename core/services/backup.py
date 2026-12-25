@@ -60,6 +60,18 @@ def _mysql_tool(*names):
     return names[-1]
 
 
+def default_backup_root():
+    """Keep sibling installations' local backups and rotation independent.
+
+    The usual app folder is named treasury, so its legacy location remains
+    treasury_backups. A test or second installation uses its own folder name.
+    Explicit --out paths remain supported for configured deployments.
+    """
+    from pathlib import Path
+    app = Path(settings.BASE_DIR).resolve()
+    return app.parent / (app.name + "_backups")
+
+
 def church_tagged(filename):
     """In multi-church mode a backup's name carries the church code
     (treasury-backup-kws-...), so churches' backups never collide in one
@@ -111,7 +123,7 @@ def database_backup_bytes():
         env = dict(os.environ)
         ext = "sql"
     elif engine.endswith("postgresql"):
-        cmd = ["pg_dump", "-h", db.get("HOST") or "localhost",
+        cmd = ["pg_dump", "--clean", "--if-exists", "-h", db.get("HOST") or "localhost",
                "-p", str(db.get("PORT") or "5432"),
                "-U", db["USER"], db["NAME"]]
         env = dict(os.environ, PGPASSWORD=db.get("PASSWORD", ""))
@@ -326,7 +338,10 @@ def full_backup_archive(include_files=True, credentials=False, folder=None):
                     total_bytes += os.path.getsize(full)
                     written += 1
                 except OSError:
-                    logger.warning("Full backup: could not read %s", full)
+                    # A file-bearing backup is only successful if it carries
+                    # every listed file. Otherwise offsite verification and
+                    # rotation could report a good copy while losing evidence.
+                    raise RuntimeError(f"Full backup could not read media/{rel}.") from None
             manifest = {
                 "format": FULL_BACKUP_FORMAT,
                 "format_version": FULL_BACKUP_VERSION,
@@ -1084,6 +1099,25 @@ def _looks_like_sqlite(path):
     if os.path.getsize(path) < 4096:
         return False, ("That file is a SQLite database but far too small to be "
                        "this system's — nothing has been restored.")
+    # The magic number alone is not proof of a readable database; a
+    # corrupted or unrelated SQLite file must not replace the live books.
+    import sqlite3
+    from pathlib import Path
+    try:
+        src = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            intact = src.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+            tables = {r[0] for r in src.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'")}
+        finally:
+            src.close()
+    except sqlite3.Error:
+        return False, "That SQLite backup is damaged. Your data is untouched."
+    if not intact:
+        return False, "That SQLite backup is damaged. Your data is untouched."
+    if not {"django_migrations", "core_siteconfig", "giving_transaction"} <= tables:
+        return False, ("That SQLite file is not a Treasury database. "
+                       "Your data is untouched.")
     return True, ""
 
 
@@ -1396,9 +1430,10 @@ def _restore_database_file(path, engine, db, stamp, connection):
                 except OSError:
                     pass
             if proc.returncode != 0:
-                return False, ("Restore failed while loading the backup. Your data "
-                               "was not changed beyond the safety dump at "
-                               f"{safety}. Detail: {proc.stderr.decode()[:300]}")
+                return False, ("Restore failed while loading the backup. Some tables "
+                               "may already have changed. A copy of the previous "
+                               f"database is at {safety}. Detail: "
+                               f"{proc.stderr.decode(errors='replace')[:300]}")
             return True, (f"Database restored from backup. A safety copy of the "
                           f"previous data was saved to {safety} on the server.")
 
@@ -1411,11 +1446,16 @@ def _restore_database_file(path, engine, db, stamp, connection):
             host = db.get("HOST") or "localhost"
             port = str(db.get("PORT") or "5432")
             with open_private(safety) as out:
-                subprocess.run(["pg_dump", "-h", host, "-p", port, "-U", db["USER"],
+                subprocess.run(["pg_dump", "--clean", "--if-exists", "-h", host,
+                                "-p", port, "-U", db["USER"],
                                 db["NAME"]], stdout=out, env=env, timeout=300, check=True)
             with open(tmp_name, "rb") as src:
-                proc = subprocess.run(["psql", "-h", host, "-p", port, "-U", db["USER"],
-                                       db["NAME"]], stdin=src, env=env, timeout=600,
+                # psql normally continues after SQL errors and may exit 0.
+                # Stop immediately and roll back the whole restore on failure.
+                proc = subprocess.run(["psql", "-X", "--single-transaction",
+                                       "--set=ON_ERROR_STOP=1", "-h", host,
+                                       "-p", port, "-U", db["USER"],
+                                       "-f", "-", db["NAME"]], stdin=src, env=env, timeout=600,
                                       capture_output=True)
             if proc.returncode != 0:
                 return False, ("Restore failed while loading the backup. A safety "

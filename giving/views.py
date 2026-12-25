@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 from django.db import transaction as db_tx
+from django.core.exceptions import ValidationError
 
 def _cash_duplicate(d, dept, amount, name=None):
     """True if a near-identical manual cash entry already exists. A duplicate must
@@ -837,10 +838,10 @@ class BulkAllocateView(AllocateRequiredMixin, View):
                 sf = splits.get(raw)
                 if not sf:
                     return False
-                parts = [(d, amt, None) for d, amt in sf.split(txn.amount)]
                 try:
-                    txn.split_into(parts, user=request.user)
-                except (ValueError, ArithmeticError):
+                    parts = [(d, amt, None) for d, amt in sf.allocation_parts(txn.amount)]
+                    txn.split_into(parts, user=request.user, allow_single=True)
+                except (ValueError, ArithmeticError, ValidationError):
                     return False
                 txn.claimed_by = request.user
                 txn.claimed_at = now
@@ -1059,8 +1060,12 @@ class ClaimResolveView(AllocateRequiredMixin, View):
                         row_amt = _Dec(str(amt))
                     except (ArithmeticError, ValueError):
                         continue
-                    for sub_d, sub_amt in sf.split(row_amt):
-                        parts.append((sub_d, sub_amt, None))
+                    try:
+                        for sub_d, sub_amt in sf.allocation_parts(row_amt):
+                            parts.append((sub_d, sub_amt, None))
+                    except ValidationError as e:
+                        messages.error(request, f"Could not split: {' '.join(e.messages)}")
+                        return redirect("queue")
                     continue
                 d = _D.objects.filter(pk=d_id, active=True).first()
                 if not d:
@@ -1090,10 +1095,10 @@ class ClaimResolveView(AllocateRequiredMixin, View):
             if not sf:
                 messages.error(request, "That split fund is no longer available.")
                 return redirect("queue")
-            parts = [(d, amt, None) for d, amt in sf.split(txn.amount)]
             try:
-                txn.split_into(parts, user=request.user)
-            except (ValueError, ArithmeticError) as e:
+                parts = [(d, amt, None) for d, amt in sf.allocation_parts(txn.amount)]
+                txn.split_into(parts, user=request.user, allow_single=True)
+            except (ValueError, ArithmeticError, ValidationError) as e:
                 messages.error(request, f"Could not split: {e}")
                 return redirect("queue")
             txn.claimed_by = request.user
@@ -1107,7 +1112,7 @@ class ClaimResolveView(AllocateRequiredMixin, View):
                               "source": AllocationRule.Source.LEARNED})
             messages.success(request,
                 f"Allocated to {sf.name} — split into " +
-                ", ".join(f"{d.name} {a}" for d, a in sf.split(txn.amount)) +
+                ", ".join(f"{d.name} {a}" for d, a, _ in parts) +
                 ". The trust portion is queued for receipting.")
             return redirect("queue")
 
@@ -1233,15 +1238,21 @@ class CashEntryCreate(DataEntryRequiredMixin, CreateView):
             base = form.save(commit=False)
             from core.utils import sabbath_of as _sof
             _svc = _sof(base.date) if base.date else None
-            for dept, amt in split.split(base.amount):
-                Transaction.objects.create(
-                    date=base.date, channel=base.channel,
-                    direction=Transaction.Direction.CREDIT,
-                    allocation_status=Transaction.Status.MANUAL,
-                    sabbath_week=sabbath_week_of(base.date),
-                    service_sabbath=_svc,
-                    amount=amt, department=dept, member=base.member,
-                    reference=base.reference, payer_name=base.payer_name)
+            try:
+                parts = split.allocation_parts(base.amount)
+            except ValidationError as e:
+                form.add_error(None, e)
+                return self.form_invalid(form)
+            with db_tx.atomic():
+                for dept, amt in parts:
+                    Transaction.objects.create(
+                        date=base.date, channel=base.channel,
+                        direction=Transaction.Direction.CREDIT,
+                        allocation_status=Transaction.Status.MANUAL,
+                        sabbath_week=sabbath_week_of(base.date),
+                        service_sabbath=_svc,
+                        amount=amt, department=dept, member=base.member,
+                        reference=base.reference, payer_name=base.payer_name)
             messages.success(self.request, f"Entry recorded and split across {split.name}.")
             return redirect(self.success_url)
         txn = form.save(commit=False)
@@ -1351,7 +1362,9 @@ class TransactionUpdateView(DataEntryRequiredMixin, UpdateView):
         if _block_if_locked(self.request, form.instance.date) or \
            (original and _block_if_locked(self.request, original)):
             return redirect("transaction_list")
-        refusal = _expense_refund_refusal(self.object)
+        from loans.services.corrections import transaction_edit_refusal
+        refusal = (_expense_refund_refusal(self.object)
+                   or transaction_edit_refusal(self.object, form.changed_data))
         if refusal:
             messages.error(self.request, refusal)
             return redirect("transaction_list")
@@ -2514,13 +2527,20 @@ class TransactionSendToReviewView(TreasurerRequiredMixin, View):
                                     "a reversal, and can't be sent back to review.")
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
 
-        refusal = _expense_refund_refusal(t)
+        from loans.services.corrections import transaction_reclassification_refusal
+        refusal = _expense_refund_refusal(t) or transaction_reclassification_refusal(t)
         if refusal:
             messages.error(request, refusal)
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
 
         reason = (request.POST.get("reason") or "").strip()
         group = [t] + list(t.strict_split_siblings())
+        # Never move a different, loan-linked sibling into ordinary giving.
+        for member in group:
+            refusal = transaction_reclassification_refusal(member)
+            if refusal:
+                messages.error(request, refusal)
+                return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
         total = Decimal(0)
         reversed_ids = []
         for member in group:
@@ -2588,6 +2608,7 @@ class TransactionReverseView(TreasurerRequiredMixin, View):
     """Reverse a ledger entry (treasury never deletes — it posts a contra entry).
     Blocked inside a locked period unless an admin overrides."""
     right = "reverse_transactions"
+    @db_tx.atomic
     def post(self, request, pk):
         from core.models import period_locked
         t = get_object_or_404(Transaction, pk=pk)
@@ -2596,7 +2617,8 @@ class TransactionReverseView(TreasurerRequiredMixin, View):
             messages.error(request, f"{lock} is locked. An administrator must unlock "
                                     "the period before this entry can be reversed.")
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
-        refusal = _expense_refund_refusal(t)
+        from loans.services.corrections import transaction_reverse_refusal
+        refusal = _expense_refund_refusal(t) or transaction_reverse_refusal(t)
         if refusal:
             messages.error(request, refusal)
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
@@ -2654,7 +2676,8 @@ class TransactionSplitView(TreasurerRequiredMixin, View):
             return "This entry has been reversed and can't be split."
         if t.processed_via_envelope or t.manual_receipt:
             return "This entry has already been receipted and can't be split."
-        return _expense_refund_refusal(t)
+        from loans.services.corrections import transaction_reclassification_refusal
+        return _expense_refund_refusal(t) or transaction_reclassification_refusal(t)
 
     def get(self, request, pk):
         from departments.models import Department, DevelopmentGroup
@@ -3043,6 +3066,12 @@ class CashEntryDeleteView(DataEntryRequiredMixin, View):
                            + " and ".join(blockers) + ". Reverse it at the ledger instead.")
             return redirect("cash_list")
         siblings = list(txn.split_siblings()) + [txn]
+        from loans.services.corrections import transaction_reclassification_refusal
+        for sibling in siblings:
+            refusal = transaction_reclassification_refusal(sibling)
+            if refusal:
+                messages.error(request, refusal)
+                return redirect("cash_list")
         n = len(siblings)
         with db_tx.atomic():
             for s in siblings:
@@ -3216,13 +3245,15 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
             return self._send_to_review(request, ids)
         return self._reverse(request, ids)
 
+    @db_tx.atomic
     def _reverse(self, request, ids):
         from core.models import period_locked
         reason = (request.POST.get("reason") or "").strip()
         done = skipped = 0
+        from loans.services.corrections import transaction_reverse_refusal
         for t in Transaction.objects.filter(pk__in=ids):
             if (t.is_reversed or t.is_reversal or period_locked(t.date)
-                    or _expense_refund_refusal(t)):
+                    or _expense_refund_refusal(t) or transaction_reverse_refusal(t)):
                 skipped += 1
                 continue
             try:
@@ -3234,7 +3265,7 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
             done += 1
         msg = f"{done} entr{'y' if done == 1 else 'ies'} reversed (contra postings kept for audit)."
         if skipped:
-            msg += f" {skipped} skipped (locked period, or already reversed)."
+            msg += f" {skipped} skipped (locked period, already reversed, or linked correction required)."
         (messages.success if done else messages.info)(request, msg)
         return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
 
@@ -3248,6 +3279,7 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
         seen_ids = set()
         groups_done = entries_done = skipped = 0
         total_combined = Decimal(0)
+        from loans.services.corrections import transaction_reclassification_refusal
         for t in Transaction.objects.filter(pk__in=ids).order_by("id"):
             if t.pk in seen_ids:
                 continue
@@ -3257,6 +3289,10 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
                 seen_ids.add(t.pk)
                 continue
             group = [t] + list(t.strict_split_siblings())
+            if any(transaction_reclassification_refusal(member) for member in group):
+                skipped += 1
+                seen_ids.update(m.pk for m in group)
+                continue
             reversible = [m for m in group if not m.is_reversed and not m.is_reversal
                          and not period_locked(m.date)]
             if not reversible:

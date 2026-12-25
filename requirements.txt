@@ -1,9 +1,9 @@
 # Core
-Django==5.2.17
+Django==5.2.20
 django-simple-history==3.11.0
 
 # Security: credential encryption at rest + login brute-force protection
-cryptography==48.0.0
+cryptography==50.0.0
 
 # Off-server backups to another server over SFTP (Settings -> Backups).
 # Wheels only; nothing is compiled on the server.
@@ -13,7 +13,7 @@ paramiko==5.1.0
 pyotp==2.9.0
 qrcode==8.2
 django-axes==8.3.1
-certifi==2026.5.20
+certifi==2026.10.18
 
 # Statement parsing (CSV / XLSX / legacy XLS)
 openpyxl==3.1.5
@@ -41,4 +41,4 @@ coverage==7.14.1
 # Supporting-documents PDF (Expense Register "Supporting documents" export).
 # Pure-Python wheels; safe to install on cPanel/AlmaLinux without build tools.
 reportlab==4.2.5
-pypdf==5.1.0
+pypdf==7.2.0

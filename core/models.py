@@ -751,10 +751,6 @@ class SiteConfig(models.Model):
         from core.modules import messaging_on
         return bool(self.telegram_enabled) and messaging_on(self)
 
-    def save(self, *args, **kwargs):
-        self.pk = 1  # enforce singleton
-        super().save(*args, **kwargs)
-
     @classmethod
     def get(cls):
         """The one settings row. Memoized PER REQUEST via a thread-local that
@@ -777,6 +773,7 @@ class SiteConfig(models.Model):
         return obj
 
     def save(self, *args, **kwargs):
+        self.pk = 1  # enforce singleton, including changes from the admin
         super().save(*args, **kwargs)
         # a settings change must be visible to the remainder of this request
         _siteconfig_local.obj = None

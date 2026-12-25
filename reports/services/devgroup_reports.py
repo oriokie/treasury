@@ -42,7 +42,7 @@ def detailed_workbook(start=None, end=None):
     summary.title = "Summary"
     summary.append(["Group", "Leader", "Email", "Collected", "Target",
                     "Balance", "% complete"])
-    progress = {p["group"].id: p for p in balances.dev_group_progress()}
+    progress = {p["group"].id: p for p in balances.dev_group_progress(start, end)}
     for g in DevelopmentGroup.objects.filter(active=True):
         pr = progress.get(g.id, {})
         summary.append([g.label, g.leader_name, g.leader_email,
@@ -58,6 +58,8 @@ def detailed_workbook(start=None, end=None):
             ws.append([r["name"], r["phone"], r["count"], float(r["total"])])
         ws.append(["TOTAL", "", "", float(data["total"])])
     buf = io.BytesIO()
+    from reports.exports import literalize_report_workbook
+    literalize_report_workbook(wb)
     wb.save(buf)
     return buf.getvalue()
 

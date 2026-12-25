@@ -1,9 +1,12 @@
 # JavaScript tests
 
-Run with a Node.js + jsdom environment:
+Run with Node.js 24 (at least 24.15.0) using the committed dependency lockfile:
 
-    npm install jsdom
-    node tests/js/member_search.test.js
+    cd tests/js
+    npm ci
+    npm test
+
+`npm test` discovers all `*.test.js` files; CI uses these same commands.
 
 ## member_search.test.js
 

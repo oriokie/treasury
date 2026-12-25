@@ -290,12 +290,12 @@ class EngineReportView(ReportAccessMixin, TemplateView):
         """Collect chart sections into a {section_key: chartjs_config} JSON blob
         the template feeds to Chart.js — components stay render-agnostic; the
         view marshals their specs for the HTML medium."""
-        import json
+        from core.utils import safe_json
         charts = {}
         for s in rendered.sections:
             if s.kind == "chart" and s.extra.get("chart"):
                 charts[s.key] = s.extra["chart"]
-        return json.dumps(charts) if charts else ""
+        return safe_json(charts) if charts else ""
 
 class ComponentCatalogueView(ReportAccessMixin, TemplateView):
     """The report component library catalogue — every reusable component the

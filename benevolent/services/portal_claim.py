@@ -158,7 +158,7 @@ def start_claim(phone_raw, name, request=None):
     church = SiteConfig.get().church_name or "the church"
     send_sms(phone, f"Your code to open your {church} member portal is {raw}. "
                     f"It expires in {PortalClaimCode.TTL_MINUTES} minutes. If you "
-                    "did not ask for this, ignore this message.", system=True)
+                    "did not ask for this, ignore this message.", system=True, sensitive=True)
     return member
 
 

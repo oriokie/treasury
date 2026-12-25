@@ -169,6 +169,32 @@ class DailyWeeklyTests(_Batch):
         self.assertTotal(ws, "TOTAL", ctx["total_income"])   # first table
         self.assertEqual(ctx["total_income"], Decimal("460"))  # incl. unconfirmed
 
+    def test_reversed_credit_does_not_inflate_daily_or_weekly_totals(self):
+        original = Transaction.objects.create(
+            date=dt.date(2026, 3, 9), amount=Decimal("25"),
+            direction="CREDIT", confirmed=True, channel="CASH",
+            department=self.lcb, allocation_status="MANUAL",
+            payer_name="Reversed contribution")
+        original.reverse(self.u, reason="Duplicate entry")
+        # Preserve the active, unconfirmed bank credit of 60 in this fixture.
+        # Both the reversed original and its contra must be excluded, not only
+        # the contra; the week's other active receipt is 400.
+        for key, legacy, date, total in (
+                ("daily_v2", "report_daily", "2026-03-09", Decimal("60")),
+                ("weekly_v2", "report_weekly", "2026-03-11", Decimal("460"))):
+            with self.subTest(report=key):
+                ctx = self.legacy(legacy, date=date)
+                self.assertEqual(ctx["total_income"], total)
+                self.assertEqual(ctx["net"], total)
+                response = self.assertPageRenders(key, date=date)
+                summary = next(s for s in response.context["sections"]
+                               if s.key == "income_expense_totals")
+                self.assertEqual(self.kv(summary)["Income"], total)
+                self.assertEqual(self.kv(summary)["Net"], total)
+                ws = self.workbook(key, date=date).active
+                self.assertTotal(ws, "TOTAL", total)
+                self.assertTotal(ws, "Net", total)
+
 
 class CashFlowMonthlyTests(_Batch):
     def test_figures_equal_legacy(self):

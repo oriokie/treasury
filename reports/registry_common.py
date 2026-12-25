@@ -340,7 +340,7 @@ component_registry.register(
 
 # column shorthands, so reports read as a list of what each column holds
 def text(key, label, drilldown=False):
-    return Column(key, label, drilldown=drilldown)
+    return Column(key, label, drilldown=drilldown, fmt="text")
 
 
 def money(key, label, places=2):

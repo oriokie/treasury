@@ -92,6 +92,36 @@ class RecoveryKeyTests(SimpleTestCase):
             call_command("decrypt_backup", sealed, out=target)
 
 
+class LocalBackupLockTests(SimpleTestCase):
+    def test_a_broken_lock_does_not_allow_an_unlocked_backup(self):
+        try:
+            import fcntl  # noqa: F401
+        except ImportError:
+            self.skipTest("POSIX file lock")
+        folder = tempfile.gettempdir()
+        with mock.patch("core.services.offsite.tempfile.gettempdir", return_value=folder), \
+                mock.patch("core.services.offsite.os.open", side_effect=PermissionError("no lock")):
+            with offsite._one_at_a_time() as mine:
+                self.assertFalse(mine)
+
+    def test_leftover_cleanup_stays_within_one_installation(self):
+        from pathlib import Path
+        import time
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder:
+            other_tag = hashlib.sha256(b"sibling").hexdigest()[:12]
+            own = Path(folder) / (offsite._work_prefix() + "abandoned")
+            other = Path(folder) / (offsite._WORK_PREFIX + other_tag + "-still-running")
+            for path in (own, other):
+                path.mkdir()
+                old = time.time() - 7 * 3600
+                os.utime(path, (old, old))
+            with mock.patch("core.services.offsite.tempfile.gettempdir", return_value=folder):
+                offsite._clear_leftovers()
+            self.assertFalse(own.exists())
+            self.assertTrue(other.exists())
+
+
 class _Shelf(store.Destination):
     """A destination in memory."""
     kind = "S3"

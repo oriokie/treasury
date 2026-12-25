@@ -10,11 +10,21 @@ directory off the web root, keeps the most recent N copies, and can email the
 backup to an off-site address. Run it nightly from cron.
 
 ## What it does
-- Dumps the database (mysqldump on the live server; the raw file on SQLite).
+- Dumps the database (mysqldump on the live server; a consistent snapshot on SQLite).
 - Encrypts the dump with the app's Fernet key (`TREASURY_ENCRYPTION_KEY`, or the
-  Django `SECRET_KEY` if that isn't set). The file is named `*.enc`.
-- Rotates: keeps the newest `--keep` files, deletes older ones.
+  Django `SECRET_KEY` if that isn't set). The file is named `*.enc`, even when
+  application-field encryption is disabled. The complete file is published
+  atomically with permissions 0600.
+- Rotates: keeps the newest `--keep` files (at least one), deletes older ones.
+  A dump failure exits nonzero; it must not let a deployment continue without
+  a safety backup.
 - Optionally emails the backup to `SiteConfig.backup_email` (Settings field).
+
+Without `--out`, each installation uses a separate sibling directory named
+`<app-directory>_backups`. The usual `treasury` installation retains its existing
+`treasury_backups` path; a sibling `treasury-test` app uses `treasury-test_backups`.
+If you configured explicit backup paths, keep those separate too. Do not copy
+or delete old paths until you have identified which installation owns them.
 
 ## Important: keep the encryption key safe
 The `.enc` backups can only be restored by a system that has the **same**
@@ -35,6 +45,13 @@ several). Email also requires the app's email settings to be configured.
 On the same server, choose the `.enc` file at **Settings → About & updates →
 Restore from backup**. It opens with the server's own key. On a server with a
 different key it cannot be opened: use an off-server copy there.
+
+For PostgreSQL, newly created dumps include the drop statements needed to restore
+existing objects. Restores stop at the first SQL error and run in a transaction;
+older create-only dumps may need to be restored into a fresh, empty database.
+MySQL DDL may commit before later failures, so retain the pre-restore safety
+dump and plan a maintenance window for recovery. Never test a restore on live
+books: use an isolated scratch database.
 
 ## Verify it's working
 After adding the cron line, run it once by hand and confirm a `*.enc` file

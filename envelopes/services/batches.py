@@ -35,6 +35,7 @@ import datetime as dt
 import re
 from decimal import Decimal, InvalidOperation
 
+from django.core.exceptions import ValidationError
 from django.db import transaction as db_tx
 
 from core.models import SiteConfig, entry_blocked
@@ -350,6 +351,7 @@ def validate_batch_for_post(batch):
 # Autosave — the mutation behind "Draft batches auto-save as you type"
 # ===========================================================================
 
+@db_tx.atomic
 def get_or_create_draft(user, batch_id, sabbath_date):
     """Resolve the batch an autosave call should write to: the given id if it
     is still editable and belongs to this user OR this user has data-entry
@@ -361,7 +363,7 @@ def get_or_create_draft(user, batch_id, sabbath_date):
     already sent for review."""
     if batch_id:
         from core import roles
-        batch = EnvelopeBatch.objects.filter(pk=batch_id).first()
+        batch = EnvelopeBatch.objects.select_for_update().filter(pk=batch_id).first()
         if (batch and (batch.created_by_id == user.id or roles.can_enter_data(user))
                 and batch.is_editable
                 and batch.source == EnvelopeBatch.Source.MANUAL):
@@ -406,6 +408,7 @@ def dev_group_hint_text(value):
     return text[:40]
 
 
+@db_tx.atomic
 def autosave_rows(batch, rows_payload):
     """Replace the batch's rows from the client's current grid state and
     re-validate. `rows_payload` is a list of dicts (line_no, receipt_no,
@@ -413,6 +416,12 @@ def autosave_rows(batch, rows_payload):
     dev_group_id, manual_total, amounts). Wholesale replace is simplest and
     entirely safe here — rows are pre-ledger staging data with no history
     worth diffing, and a Sabbath's batch is at most a few dozen rows."""
+    batch.refresh_from_db(from_queryset=EnvelopeBatch.objects.select_for_update())
+    initial_import = (batch.source == EnvelopeBatch.Source.IMPORT
+                      and batch.status == EnvelopeBatch.Status.REVIEW
+                      and not batch.rows.exists())
+    if not batch.is_editable and not initial_import:
+        raise ValidationError("This batch is no longer editable. Reload the page.")
     member_ids = {_as_id(r.get("member_id")) for r in rows_payload} - {None}
     members = {m.id: m for m in Member.objects.filter(pk__in=member_ids)}
     dg_ids = {_as_id(r.get("dev_group_id")) for r in rows_payload} - {None}
@@ -494,7 +503,14 @@ def drop_empty_rows(batch):
     return len(empty_ids)
 
 
+@db_tx.atomic
 def submit_batch(batch, user):
+    batch.refresh_from_db(from_queryset=EnvelopeBatch.objects.select_for_update())
+    if not batch.is_editable:
+        return ["This batch is no longer editable. Reload the page."]
+    why = entry_blocked(batch.sabbath_date)
+    if why:
+        return [why]
     problems = validate_batch_for_submit(batch)
     if problems:
         return problems
@@ -506,7 +522,11 @@ def submit_batch(batch, user):
     return []
 
 
+@db_tx.atomic
 def approve_batch(batch, user):
+    batch.refresh_from_db(from_queryset=EnvelopeBatch.objects.select_for_update())
+    if batch.status != EnvelopeBatch.Status.REVIEW:
+        return ["This batch is no longer awaiting review. Reload the page."]
     cfg = SiteConfig.get()
     if cfg.require_different_approver and batch.created_by_id == user.id:
         return ["You created this batch — a different treasurer must "
@@ -521,7 +541,11 @@ def approve_batch(batch, user):
     return []
 
 
+@db_tx.atomic
 def return_batch(batch, user, reason):
+    batch.refresh_from_db(from_queryset=EnvelopeBatch.objects.select_for_update())
+    if batch.status != EnvelopeBatch.Status.REVIEW:
+        return ["This batch is no longer awaiting review. Reload the page."]
     if not (reason or "").strip():
         return ["A reason is required so the batch's creator knows what to fix."]
     batch.status = EnvelopeBatch.Status.RETURNED
@@ -533,7 +557,11 @@ def return_batch(batch, user, reason):
     return []
 
 
+@db_tx.atomic
 def reject_batch(batch, user, reason):
+    batch.refresh_from_db(from_queryset=EnvelopeBatch.objects.select_for_update())
+    if batch.status != EnvelopeBatch.Status.REVIEW:
+        return ["This batch is no longer awaiting review. Reload the page."]
     if not (reason or "").strip():
         return ["A reason is required for the record."]
     batch.status = EnvelopeBatch.Status.REJECTED
@@ -573,33 +601,6 @@ def post_batch(batch, user):
     row via the canonical `_save_envelope`, exactly as the ledger form always
     has. Returns (problems, envelope_count); on any problem nothing is posted
     and the batch stays APPROVED."""
-    cfg = SiteConfig.get()
-    if cfg.require_different_approver and batch.created_by_id == user.id:
-        return (["You created this batch — a different treasurer must "
-                 "post it (Settings → require a different approver)."], 0)
-    blocked = separate_poster_refusal(batch, user, cfg)
-    if blocked:
-        return [blocked], 0
-    problems = validate_batch_for_post(batch)
-    if problems:
-        return problems, 0
-
-    # Deliberately NOT filtered to active=True — see docs/recommendations.md
-    # #63. Days can pass between a batch being drafted and posted, and a fund
-    # deactivated in that window used to make its line vanish at Post: the
-    # envelope saved short, or (if it was the row's only fund) as a zero-total
-    # envelope with the receipt number consumed and no ledger entry, for cash
-    # a treasurer had physically counted and reconciled. Deactivating a fund
-    # is meant to stop NEW money being entered against it, and it still does —
-    # that gate is `closed_or_unknown_columns`, run at Submit and Approve
-    # against `column_catalog()`, the same catalogue the entry grid builds its
-    # columns from. It was never meant to un-post an approved batch that
-    # already references the fund; that money was given to it before it
-    # closed, which is why the gate is not repeated here.
-    funds = {d.id: d for d in Department.objects.all()}
-    from giving.models import SplitFund
-    splits = {s.id: s for s in SplitFund.objects.all()}
-
     try:
         with db_tx.atomic():
             # lock the batch row to serialise concurrent post attempts on the
@@ -609,6 +610,34 @@ def post_batch(batch, user):
                 return (["This batch is no longer awaiting posting (someone "
                          "else may have just posted or returned it) — reload "
                          "the page."], 0)
+            batch = locked
+            cfg = SiteConfig.get()
+            if cfg.require_different_approver and batch.created_by_id == user.id:
+                return (["You created this batch — a different treasurer must "
+                         "post it (Settings → require a different approver)."], 0)
+            blocked = separate_poster_refusal(batch, user, cfg)
+            if blocked:
+                return [blocked], 0
+            problems = validate_batch_for_post(batch)
+            if problems:
+                return problems, 0
+
+            # Deliberately NOT filtered to active=True — see docs/recommendations.md
+            # #63. Days can pass between a batch being drafted and posted, and a fund
+            # deactivated in that window used to make its line vanish at Post: the
+            # envelope saved short, or (if it was the row's only fund) as a zero-total
+            # envelope with the receipt number consumed and no ledger entry, for cash
+            # a treasurer had physically counted and reconciled. Deactivating a fund
+            # is meant to stop NEW money being entered against it, and it still does —
+            # that gate is `closed_or_unknown_columns`, run at Submit and Approve
+            # against `column_catalog()`, the same catalogue the entry grid builds its
+            # columns from. It was never meant to un-post an approved batch that
+            # already references the fund; that money was given to it before it
+            # closed, which is why the gate is not repeated here.
+            funds = {d.id: d for d in Department.objects.all()}
+            from giving.models import SplitFund
+            splits = {s.id: s for s in SplitFund.objects.all()}
+
             count = 0
             for row in batch.rows.order_by("line_no", "id"):
                 if not row_is_active(row.contributor_name, row.amounts):
