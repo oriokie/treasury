@@ -13,15 +13,22 @@ from tenants.models import Church, Licence
 ZERO = Decimal("0")
 
 
+def matched_payments(start, today):
+    """Use the same local calendar cutoffs for charts and payment methods."""
+    first = timezone.make_aware(dt.datetime.combine(start, dt.time.min))
+    through = timezone.make_aware(dt.datetime.combine(today, dt.time.max))
+    return Payment.objects.using("control").filter(
+        invoice__isnull=False, received_at__range=(first, through))
+
+
 def income_by_month(months=12, today=None):
     today = today or timezone.localdate()
     # ``months`` calendar months, this one included
     index = today.year * 12 + (today.month - 1) - (max(1, months) - 1)
     start = dt.date(index // 12, index % 12 + 1, 1)
     totals = defaultdict(lambda: ZERO)
-    for p in Payment.objects.using("control").filter(received_at__date__gte=start,
-                                                      invoice__isnull=False):
-        totals[p.received_at.strftime("%Y-%m")] += p.amount
+    for stamp, amount in matched_payments(start, today).values_list("received_at", "amount"):
+        totals[timezone.localtime(stamp).strftime("%Y-%m")] += amount
     rows = []
     day = start
     while day <= today:
@@ -35,7 +42,8 @@ def outstanding(today=None):
     today = today or timezone.localdate()
     rows = []
     for inv in (Invoice.objects.using("control").select_related("church")
-                .filter(status__in=(Invoice.SENT, Invoice.PART_PAID)).order_by("due_date")):
+                .filter(status__in=(Invoice.SENT, Invoice.PART_PAID))
+                .exclude(issue_date__gt=today).order_by("due_date")):
         rows.append({"id": inv.pk, "invoice": inv.number, "church": inv.church.name,
                      "code": inv.church.code,
                      "issued": inv.issue_date, "due": inv.due_date, "total": inv.total,
@@ -46,7 +54,7 @@ def outstanding(today=None):
 
 def _licences():
     return (Licence.objects.using("control").select_related("church", "plan")
-            .filter(church__is_training=False))
+            .filter(church__is_training=False).exclude(church__status=Church.ARCHIVED))
 
 
 def ending(within=(30, 60, 90), today=None):

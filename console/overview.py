@@ -90,7 +90,7 @@ def todo(*, cases, held, jobs, last_jobs, signups, unmatched, overdue, lapsed, d
     return out
 
 
-def systems(ps, held, usage):
+def systems(ps, held, usage, church_count):
     """What keeps the platform running, as lights: dict(name, ok, detail).
     Quick to work out; the Health page checks each church in turn."""
     from console import ops
@@ -103,15 +103,25 @@ def systems(ps, held, usage):
                 "detail": f"Ran {timezone.localtime(stamp):%-d %b, %H:%M}"}
 
     lost = [u for u in usage if not u.reachable]
+    stale = sum(now - u.measured_at > dt.timedelta(hours=ops.USAGE_STALE_HOURS)
+                for u in usage if u.reachable)
+    missing = church_count - len(usage)
+    waiting = sum(bool(u.pending_migrations) for u in usage if u.reachable)
+    unknown = ", ".join(filter(None, [
+        f"{len(lost)} unreachable" if lost else "",
+        f"{missing} not checked" if missing else "",
+        f"{_count(stale, 'check')} out of date" if stale else ""]))
+    updates = ", ".join(filter(None, [
+        f"Failed for {_count(len(held), 'church', 'churches')}" if held else "",
+        f"{waiting} awaiting updates" if waiting else ""]))
+
     return [
         beat("Scheduled jobs", ps.last_jobs_run, dt.timedelta(minutes=ops.JOBS_STALE_MINUTES)),
         beat("Daily billing", ps.last_billing_daily, dt.timedelta(hours=ops.BILLING_STALE_HOURS)),
-        {"name": "Church databases", "ok": not lost,
-         "detail": f"{_count(len(lost), 'church', 'churches')} unreachable" if lost
-         else "All reachable"},
-        {"name": "Updates", "ok": not held,
-         "detail": f"Failed for {_count(len(held), 'church', 'churches')}" if held
-         else "All up to date"}]
+        {"name": "Church databases", "ok": not unknown,
+         "detail": unknown or ("All reachable" if church_count else "No churches yet")},
+        {"name": "Updates", "ok": not updates,
+         "detail": updates or ("Not fully checked" if unknown else "No known updates waiting")}]
 
 
 def yearly_value(licences, today):
@@ -139,7 +149,7 @@ def greeting(now=None):
 
 
 def context(today=None):
-    from console import onboarding
+    from console import onboarding, ops
     from billing.models import Invoice, Payment
     from billing.services import payments, reports
     from console import cases
@@ -166,11 +176,13 @@ def context(today=None):
     ps = PlatformSettings.get()
     currency = LicenceSettings.get().currency
     jobs = list(ProvisionJob.objects.using("control").filter(status__in=(
-        ProvisionJob.PENDING, ProvisionJob.RUNNING, ProvisionJob.FAILED))[:10])
+        ProvisionJob.PENDING, ProvisionJob.RUNNING, ProvisionJob.FAILED))
+        .only("church_name", "status", "host", "created_at", "error"))
     signups = list(Signup.objects.using("control").filter(status=Signup.PENDING))
     # an archived church's licence is history, not something to act on
     codes = {c.code for c in live}
-    held = list(Church.objects.using("control").filter(update_held=True))
+    held = list(Church.objects.using("control").filter(update_held=True)
+                .exclude(status=Church.ARCHIVED))
     usage = list(ChurchUsage.objects.using("control").filter(church__in=live)
                  .select_related("church"))
     ends = []
@@ -183,15 +195,21 @@ def context(today=None):
                          "state": state, "label": licensing.STATE_LABELS[state], "price": lic.price if lic.term in (
                              "monthly", "annual") else Decimal("0")})
     soon = [e for e in ends if 0 <= (e["end"] - today).days <= infographics.AHEAD]
-    start = income[0]["month"] + "-01"
-    billed = Invoice.objects.using("control").filter(issue_date__gte=start).exclude(
+    start = dt.date.fromisoformat(income[0]["month"] + "-01")
+    billed = Invoice.objects.using("control").filter(issue_date__range=(start, today)).exclude(
         status__in=(Invoice.DRAFT, Invoice.VOID))
-    paid_by = (Payment.objects.using("control")
-               .filter(invoice__isnull=False, received_at__date__gte=start)
+    paid_by = (reports.matched_payments(start, today)
                .values_list("method").annotate(Sum("amount"), Count("pk")).order_by())
+    lights = systems(ps, held, usage, len(live))
+    usage = [u for u in usage if u.has_snapshot]
     seats = [(u.office_users, licences[u.church_id].staff_user_limit) for u in usage
              if u.church_id in licences and licences[u.church_id].staff_user_limit]
-    lights = systems(ps, held, usage)
+    # Last-known membership and seat counts remain useful. Never present last
+    # month's receipts as activity for the new month.
+    this_month = [u for u in usage if timezone.localdate(u.measured_at).replace(day=1)
+                  == today.replace(day=1)]
+    gaps = [s["detail"] for s in lights[2:] if not s["ok"]]
+    backup_problems = [c for c in ops.backup_checks(ps, timezone.now()) if not c["ok"]]
     # whole months only: this one isn't over, so it would look like a fall
     done, done_before = (sum(r["received"] for r in rows[:-1]) for rows in (income, before))
     parts = [{"key": s, "label": licensing.STATE_LABELS[s], "n": states[s]}
@@ -222,14 +240,16 @@ def context(today=None):
         "outstanding_count": len(outstanding), "overdue_count": len(overdue),
         "runway": infographics.runway(ends, today),
         "members": sum(u.members for u in usage),
-        "gifts": sum(u.transactions_month for u in usage),
+        "usage_gaps": gaps, "backup_problems": backup_problems,
+        "measured_count": len(usage), "month_count": len(this_month),
+        "gifts": sum(u.transactions_month for u in this_month),
         "seats_used": sum(a for a, _ in seats) if seats else sum(u.office_users for u in usage),
         "seats": sum(b for _, b in seats),
         "work": infographics.at_work([
             {"name": u.church.name, "code": u.church.code, "gifts": u.transactions_month,
-             "last": u.last_activity} for u in usage],
+             "last": u.last_activity} for u in this_month],
             timezone.now()),
-        "measured": max((u.measured_at for u in usage), default=None),
+        "measured": min((u.measured_at for u in this_month), default=None),
         "audit": AuditEntry.objects.using("control").select_related("church")
         .exclude(action__in=("staff.login", "staff.logout"))[:7],
     }

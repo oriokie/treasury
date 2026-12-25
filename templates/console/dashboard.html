@@ -2,8 +2,15 @@
 {% block title %}Overview{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>{{ greeting }}, {{ staff|first_name }}</h1><p class="sub">{{ today|date:"l j F Y" }}</p></div>
-  <a class="lights{% if down %} down{% endif %}" href="/console/health/"><span class="lamp-row" aria-hidden="true">{% for s in systems %}<i class="lamp{% if not s.ok %} off{% endif %}"></i>{% endfor %}</span><span>{% if down %}{{ down.0.name }}: {{ down.0.detail|lower }}{% if down|length > 1 %}, and {{ down|length|add:"-1" }} more{% endif %}{% else %}Everything is running{% endif %}</span></a>
+  <a class="lights{% if down or backup_problems %} down{% endif %}" href="/console/health/"><span class="lamp-row" aria-hidden="true">{% for s in systems %}<i class="lamp{% if not s.ok %} off{% endif %}"></i>{% endfor %}</span><span>{% if down %}{{ down.0.name }}: {{ down.0.detail|lower }}{% if down|length > 1 %}, and {{ down|length|add:"-1" }} more{% endif %}{% elif backup_problems %}Backups need attention{% else %}Routine checks passed · Open Health{% endif %}</span></a>
 </header>
+
+{% if backup_problems or usage_gaps %}
+<section class="card" aria-label="Operational checks">
+  {% if backup_problems %}<p><a href="/console/health/"><b>{{ backup_problems|length }} backup check{{ backup_problems|length|pluralize }} need{{ backup_problems|length|pluralize:"s," }} attention</b></a> · {% for c in backup_problems %}{{ c.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {% if usage_gaps %}<p>Church checks · {{ usage_gaps|join:", " }}. Usage figures may be incomplete. <a href="/console/releases/">Check usage and updates</a></p>{% endif %}
+</section>
+{% endif %}
 
 <div class="board">
 
@@ -11,7 +18,7 @@
   <div class="hero-top">
     <div><h2 id="incomeHead">Received in 12 months</h2>
       <p class="hero-sum"><small>{{ currency }}</small>{{ income_year|money_plain:0 }}</p>
-      {% if growth is not None %}<p class="hero-note">{% if growth >= 0 %}<b class="up">Up {{ growth }}%</b> on the year before{% else %}<b class="dn">Down {{ growth|size_of }}%</b> on the year before{% endif %}</p>{% endif %}</div>
+      {% if growth is not None %}<p class="hero-note">{% if growth >= 0 %}<b class="up">Up {{ growth }}%</b> across 11 complete months compared with the same period a year earlier{% else %}<b class="dn">Down {{ growth|size_of }}%</b> across 11 complete months compared with the same period a year earlier{% endif %}</p>{% endif %}</div>
     {% if chart.any %}<ul class="hero-key"><li><i class="k-year"></i>Each month</li>{% if chart.ghosts %}<li><i class="k-ghost"></i>A year earlier</li>{% endif %}<li><i class="k-now"></i>{{ today|date:"F" }} so far</li></ul>{% endif %}
   </div>
   {% if chart.any %}<div class="bars">
@@ -27,7 +34,7 @@
 </section>
 
 <section class="card flush span-4 needs" aria-labelledby="todoHead">
-  <div class="card-head"><h2 id="todoHead">{% if todo %}Needs your attention{% else %}Nothing needs you{% endif %}</h2>{% if todo %}<span class="tally">{{ todo|length }}</span>{% endif %}</div>
+  <div class="card-head"><h2 id="todoHead">{% if todo %}Needs your attention{% else %}Nothing needs you in this queue{% endif %}</h2>{% if todo %}<span class="tally">{{ todo|length }}</span>{% endif %}</div>
   <ul class="todo">
     {% for t in todo %}<li><a href="{{ t.url }}" title="{{ t.go }}"><span class="ic{% if t.red %} red{% endif %}">{% icon t.icon %}</span><span class="tx"><b>{{ t.title }}</b><span>{{ t.detail|truncatechars:110 }}</span></span>{% icon "right" %}</a></li>
     {% empty %}<li><div class="all-good"><span class="ic green">{% icon "check" %}</span><span class="muted">No failed updates, support cases, signups, unmatched payments or overdue invoices.</span></div></li>{% endfor %}
@@ -40,9 +47,9 @@
 
 <div class="kpis span-12">
   <a class="kpi" href="/console/plans/"><div class="k">Yearly licence value</div><div class="v"><small>{{ currency }}</small> {{ value.total|money_plain:0 }}</div><div class="n">{% for name, n in value.plans|slice:":3" %}{{ n }} {{ name }}{% if not forloop.last %}, {% endif %}{% empty %}No paid licences yet{% endfor %}</div></a>
-  <a class="kpi" href="/console/churches/"><div class="k">Members looked after</div><div class="v">{{ members|intcomma }}</div><div class="n">In {{ churches }} church{{ churches|pluralize:"es" }}</div></a>
-  <a class="kpi" href="/console/churches/"><div class="k">Gifts recorded in {{ today|date:"F" }}</div><div class="v">{{ gifts|intcomma }}</div><div class="n">{% if measured %}Counted {{ measured|date:"j M, H:i" }}{% else %}Not counted yet{% endif %}</div></a>
-  <a class="kpi" href="/console/churches/"><div class="k">Office users</div><div class="v">{{ seats_used }}{% if seats %} <small>of {{ seats }}</small>{% endif %}</div>{% if seats %}<span class="meter" aria-hidden="true"><i style="width:{{ seats_used|percent_of:seats }}%"></i></span>{% endif %}<div class="n">{% if seats %}On plans with a limit{% else %}No plan limits them{% endif %}</div></a>
+  <a class="kpi" href="/console/churches/"><div class="k">Members looked after</div><div class="v">{% if measured_count %}{{ members|intcomma }}{% else %}—{% endif %}</div><div class="n">Last known across {{ measured_count }} of {{ churches }} church{{ churches|pluralize:"es" }}</div></a>
+  <a class="kpi" href="/console/churches/"><div class="k">Gifts recorded in {{ today|date:"F" }}</div><div class="v">{% if month_count %}{{ gifts|intcomma }}{% else %}—{% endif %}</div><div class="n">{% if measured %}{{ month_count }} of {{ churches }} measured since {{ measured|date:"j M, H:i" }}{% else %}Not counted yet{% endif %}</div></a>
+  <a class="kpi" href="/console/churches/"><div class="k">Office users</div><div class="v">{% if measured_count %}{{ seats_used }}{% else %}—{% endif %}{% if seats %} <small>of {{ seats }}</small>{% endif %}</div>{% if seats %}<span class="meter" aria-hidden="true"><i style="width:{{ seats_used|percent_of:seats }}%"></i></span>{% endif %}<div class="n">{% if seats %}On measured plans with a limit{% elif measured_count %}Across measured churches{% else %}Not counted yet{% endif %}</div></a>
 </div>
 
 <section class="card span-12" id="runway" aria-labelledby="runHead">

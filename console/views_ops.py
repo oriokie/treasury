@@ -23,8 +23,12 @@ def releases(request):
     if request.method == "POST":
         action = request.POST.get("action")
         if action == "check":
-            ops.measure_all()
-            return done("/console/releases/", "Checked every church.")
+            usage = ops.measure_all()
+            unreachable = sum(not u.reachable for u in usage)
+            waiting = sum(bool(u.pending_migrations) for u in usage if u.reachable)
+            return done("/console/releases/",
+                        f"Checked {len(usage)} churches. {unreachable} unreachable, "
+                        f"{waiting} awaiting updates.", "error" if unreachable else "ok")
         if action == "migrate_all":
             good, bad = ops.migrate_all(by=request.staff.username)
             kind = "error" if bad else "ok"
@@ -34,6 +38,8 @@ def releases(request):
             return done("/console/releases/", text, kind)
         if action == "migrate":
             church = church_or_404(request.POST.get("code", ""))
+            if church.status == church.ARCHIVED:
+                return done("/console/releases/", "Archived churches cannot be updated.", "error")
             run = ops.migrate_church(church, by=request.staff.username)
             return done("/console/releases/",
                         f"{church.code}: updated." if run.ok else
@@ -58,11 +64,20 @@ def migration_run(request, pk):
 def health(request):
     from console import ops
     if request.method == "POST":
-        bad = ops.alert_if_unhealthy(force=True)
-        return done("/console/health/", f"{len(bad)} problem(s); alert sent if an address "
-                                        f"is set." if bad else "Everything is fine.")
+        bad, outcome = ops.check_and_alert(force=True)
+        if not bad:
+            return done("/console/health/", "Everything is fine.")
+        count = f"Found {len(bad)} problem{'s' if len(bad) != 1 else ''}."
+        if outcome == "sent":
+            return done("/console/health/", f"{count} Alert sent.")
+        reason = {
+            "unconfigured": "No alert address is set. Add one in Settings.",
+            "no_mail": "Outgoing email is not configured. Ask the server operator to enable it.",
+        }.get(outcome, "The alert could not be sent. Check mail delivery and try again.")
+        return done("/console/health/", f"{count} {reason}", "error")
     return page(request, "console/health.html", {
-        "checks": ops.health(), "ps": PlatformSettings.get()}, "health")
+        "checks": ops.health(), "ps": PlatformSettings.get(),
+        "mail_ready": ops.alert_mail_available()}, "health")
 
 
 # ---------------------------------------------------------------- announcements
