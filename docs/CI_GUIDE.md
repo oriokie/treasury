@@ -11,7 +11,7 @@ ran it".*
 ## What CI does
 
 Every push and every pull request triggers `.github/workflows/ci.yml`, which runs
-three things:
+five groups of checks:
 
 1. **Checks** — a fast gate (under a minute) that:
    - runs `python manage.py check` (does the app boot? are settings/URLs sane?)
@@ -23,11 +23,15 @@ three things:
 2. **Tests** — the full test suite, split into parallel **shards** (see below)
    so it finishes in reasonable wall-clock time. Every shard must pass.
 
-3. **CI Passed** — a single summary status that is green only if *every* job
+3. **JavaScript tests** — all `tests/js/*.test.js` files, run using Node 24
+   and the checked-in `npm` lockfile (`npm ci && npm test`).
+4. **MariaDB ledger smoke test** — builds a fresh schema on a disposable
+   MariaDB 10.11 service and runs posting, fund-reconciliation and manual
+   journal tests with the PyMySQL driver used on cPanel.
+5. **CI Passed** — a single summary status that is green only if *every* job
    above succeeded. Branch protection can require just this one check.
 
-If all three are green, the change is safe to merge on the three things that
-matter most: it boots, models and migrations are in sync, and nothing is broken
+If all checks are green, the change has passed these automated gates: it boots, models and migrations are in sync, and nothing is broken
 that the tests cover.
 
 ---
@@ -92,20 +96,22 @@ serial run. `--noinput` (which CI uses) never stops to ask a question.
 
 ## How the shards work, and how to change them
 
-The suite is large, so a single job would be slow. The `tests` job uses a
+The suite is large, so a single job would be slow. The `test` job uses a
 **matrix** of shards — each shard is one parallel CI job that runs a named subset
 of apps:
 
 | Shard | Apps |
 |---|---|
-| `core-giving-envelopes` | giving envelopes core |
-| `cashbook` | cashbook |
-| `reports-statements` | reports statements |
 | `benevolent` | benevolent |
-| `the-rest` | accounts assets departments leaders ledger loans members pledges |
+| `core` | core tenants billing console |
+| `cashbook` | cashbook ledger |
+| `reports` | reports departments pledges |
+| `giving` | giving envelopes accounts |
+| `the-rest` | statements assets loans leaders members vendors |
+| `e2e` | e2e |
 
 They are balanced by rough test volume so they finish at about the same time. To
-add or rebalance a shard, edit the `matrix.shard` list in
+add or rebalance a shard, edit the `matrix.include` list in
 `.github/workflows/ci.yml` — it is a plain list of `{name, apps}` entries.
 
 ### The shards can't silently rot
@@ -130,12 +136,12 @@ being written.)
 ## Environment
 
 - **Python 3.12** — matches the development and production runtime.
-- **SQLite** for tests — the default when no `POSTGRES_DB`/`MYSQL_DB` env var is
-  set. Tests never touch the production database. (Production runs MariaDB; the
-  test suite does not need it, and the app's SQL is ORM-only so it behaves the
-  same on both.)
-- `DJANGO_DEBUG=1` in CI so the production-only start-up guards (which *raise* if
-  the real secret key is missing) don't fire against throwaway CI values.
+- **SQLite** for the full test shards, supplemented by the **MariaDB** smoke
+  job. Both use disposable test databases in CI. SQLite and MariaDB are not
+  interchangeable for concurrency and constraints; the smoke job is not a
+  substitute for a full production-backend run in staging.
+- `DJANGO_DEBUG=False` in CI exercises the production start-up guards with
+  throwaway, CI-only secret and encryption keys.
 - `DJANGO_SECRET_KEY` is a fixed CI-only string, never a real secret. **No
   production secret is ever needed by CI** — it neither deploys nor connects to
   any real service.
@@ -166,6 +172,6 @@ no extra setup. To make it *enforced* (so nothing merges red):
 1. Push the repository (including `.github/workflows/ci.yml`) to GitHub.
 2. In the repo: **Settings → Branches → Add branch protection rule** for `main`.
 3. Enable **"Require status checks to pass before merging"** and select
-   **"CI Passed"**.
+   **"CI Passed"** after that check has run.
 
 From then on, a pull request cannot be merged until the build is green.
