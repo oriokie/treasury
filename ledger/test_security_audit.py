@@ -50,3 +50,99 @@ class ManualJournalValidationTests(TestCase):
         je = JournalEntry.objects.filter(source_type="manual", memo="good entry").first()
         self.assertIsNotNone(je)
         self.assertIsNotNone(je.number)
+
+
+class ManualJournalIntegrityTests(TestCase):
+    """An invalid row must reject the entire journal, never just that row."""
+
+    def setUp(self):
+        from departments.models import Department
+        from ledger.models import JournalEntry
+        ensure_chart()
+        self.tr = _tr()
+        self.c = Client()
+        self.c.force_login(self.tr)
+        self.cash = _acct("CASH")
+        self.inc = _acct("INC_OFFERINGS")
+        self.fund = Department.objects.create(name="Journal fund", fund_type="LOCAL")
+        self.base = {
+            "date": "2026-06-01", "memo": "validation test",
+            "account": [str(self.cash.pk), str(self.inc.pk)],
+            "dept": [str(self.fund.pk), ""],
+            "debit": ["100", "0"], "credit": ["0", "100"],
+        }
+
+    def _reject(self, **changes):
+        from ledger.models import JournalEntry
+        r = self.c.post("/ledger/journal/new/", {**self.base, **changes})
+        self.assertRedirects(r, "/ledger/journal/new/", fetch_redirect_response=False)
+        self.assertFalse(JournalEntry.objects.filter(source_type="manual").exists())
+
+    def test_invalid_money_rejects_whole_journal(self):
+        for value in ("bogus", "NaN", "sNaN", "Infinity", "-100", "0.001",
+                      "1000000000000.00", "1e1000"):
+            with self.subTest(value=value):
+                self._reject(debit=[value, "0"], credit=["0", value])
+
+    def test_invalid_row_is_not_silently_discarded(self):
+        self._reject(account=[*self.base["account"], ""],
+                     dept=["", "", ""], debit=["100", "0", "10"],
+                     credit=["0", "100", "0"])
+        self._reject(account=[*self.base["account"], "999999"],
+                     dept=["", "", ""], debit=["100", "0", "10"],
+                     credit=["0", "100", "0"])
+        self._reject(account=[*self.base["account"], str(self.cash.pk)],
+                     dept=["", "", ""], debit=["100", "0", "malformed"],
+                     credit=["0", "100", "0"])
+
+    def test_malformed_foreign_keys_are_handled(self):
+        self._reject(account=["invalid", str(self.inc.pk)])
+        self._reject(dept=["invalid", ""])
+        self._reject(dept=["999999", ""])
+
+    def test_mismatched_rows_rejected(self):
+        self._reject(debit=["100", "0", "20"])
+        self._reject(dept=[""])
+
+    def test_balanced_entry_posts_exact_cents_and_fund(self):
+        from ledger.models import JournalEntry
+        r = self.c.post("/ledger/journal/new/", {
+            **self.base, "debit": ["100.01", ""], "credit": ["", "100.01"],
+        })
+        self.assertRedirects(r, "/ledger/journal/", fetch_redirect_response=False)
+        je = JournalEntry.objects.get(source_type="manual")
+        dr, cr = je.lines.all()
+        self.assertEqual(dr.debit, Decimal("100.01"))
+        self.assertEqual(cr.credit, Decimal("100.01"))
+        self.assertEqual(dr.department, self.fund)
+
+
+class PostingIntegrityTests(TestCase):
+    def setUp(self):
+        ensure_chart()
+        self.cash = _acct("CASH")
+        self.inc = _acct("INC_OFFERINGS")
+
+    def test_rejects_fractional_cents_before_rounding(self):
+        from ledger.services.posting import _entry, UnbalancedEntryError
+        from ledger.models import JournalEntry
+        with self.assertRaises(UnbalancedEntryError):
+            _entry(dt.date(2026, 6, 1), "fractional", "manual", None, [
+                (self.cash, Decimal("0.006"), Decimal(0)),
+                (self.cash, Decimal("0.006"), Decimal(0)),
+                (self.inc, Decimal(0), Decimal("0.012")),
+            ])
+        self.assertFalse(JournalEntry.objects.filter(source_type="manual").exists())
+
+    def test_line_insert_failure_rolls_back_header(self):
+        from unittest.mock import patch
+        from ledger.services.posting import _entry
+        from ledger.models import JournalEntry, JournalLine, JournalSequence
+        with patch.object(JournalLine.objects, "bulk_create", side_effect=RuntimeError("insert failed")):
+            with self.assertRaises(RuntimeError):
+                _entry(dt.date(2026, 6, 1), "header", "manual", None, [
+                    (self.cash, Decimal(1), Decimal(0)),
+                    (self.inc, Decimal(0), Decimal(1)),
+                ])
+        self.assertFalse(JournalEntry.objects.filter(source_type="manual").exists())
+        self.assertFalse(JournalSequence.objects.filter(year=2026).exists())

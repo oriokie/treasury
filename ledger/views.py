@@ -1,5 +1,8 @@
 import datetime as dt
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
+
+from django import forms
+from django.core.exceptions import ValidationError
 
 from django.contrib import messages
 from django.shortcuts import render, redirect, get_object_or_404
@@ -7,7 +10,7 @@ from django.views import View
 
 from core.permissions import ReadAccessMixin, TreasurerRequiredMixin
 from core.utils import parse_period
-from .models import Account, JournalEntry
+from .models import Account, JournalEntry, JournalLine
 from .services import posting
 
 
@@ -139,7 +142,9 @@ class LedgerHealthView(ReadAccessMixin, View):
                      and not r["unbalanced_journals"] and not r["orphan_journals"]
                      and not r["missing_source_documents"]["transactions"]
                      and not r["missing_source_documents"]["expenses"]
-                     and not r["duplicate_postings"] and not r["funds_out_of_balance"])
+                     and not r["duplicate_postings"] and not r["duplicate_references_concerning"]
+                     and not r["funds_out_of_balance"])
+        r["missing_posting_count"] = sum(len(rows) for rows in r["missing_source_documents"].values())
         r["all_clear"] = all_clear
         return render(request, self.template_name, r)
 
@@ -295,23 +300,37 @@ class ManualJournalCreate(TreasurerRequiredMixin, View):
         depts = request.POST.getlist("dept")
         debits = request.POST.getlist("debit")
         credits = request.POST.getlist("credit")
+        # These parallel arrays are the rows rendered by the form. Never
+        # discard a malformed or incomplete row: that can post a different
+        # journal than the one the treasurer intended.
+        if not len(accts) == len(debits) == len(credits) or (
+            depts and len(depts) != len(accts)
+        ):
+            messages.error(request, "Incomplete journal rows. Please enter the journal again.")
+            return redirect("manual_journal")
+
+        field = JournalLine._meta.get_field("debit")
+        amount_field = forms.DecimalField(required=False, min_value=Decimal(0),
+                                          max_digits=field.max_digits,
+                                          decimal_places=field.decimal_places)
+        account_field = forms.ModelChoiceField(queryset=self._accounts(), required=False)
+        fund_field = forms.ModelChoiceField(queryset=Department.objects.filter(active=True),
+                                           required=False)
         lines, tot_d, tot_c = [], Decimal(0), Decimal(0)
         for i, acc_id in enumerate(accts):
-            if not acc_id:
-                continue
-            acc = Account.objects.filter(pk=acc_id).first()
-            if not acc:
-                continue
             try:
-                d = Decimal(debits[i] or "0")
-                c = Decimal(credits[i] or "0")
-            except (InvalidOperation, IndexError):
-                d = c = Decimal(0)
+                d = amount_field.clean(debits[i]) or Decimal(0)
+                c = amount_field.clean(credits[i]) or Decimal(0)
+                acc = account_field.clean(acc_id)
+                dep = fund_field.clean(depts[i] if depts else "")
+            except ValidationError:
+                messages.error(request, f"Invalid account, fund or amount on line {i + 1}.")
+                return redirect("manual_journal")
             if d == 0 and c == 0:
                 continue
-            dep = None
-            if i < len(depts) and depts[i]:
-                dep = Department.objects.filter(pk=depts[i]).first()
+            if acc is None:
+                messages.error(request, f"Choose an account for line {i + 1}.")
+                return redirect("manual_journal")
             lines.append((acc, d, c, dep))
             tot_d += d
             tot_c += c
@@ -326,6 +345,10 @@ class ManualJournalCreate(TreasurerRequiredMixin, View):
             messages.error(request, f"Entry is not balanced: debits {tot_d:,.2f} ≠ "
                                     f"credits {tot_c:,.2f}.")
             return redirect("manual_journal")
-        posting._entry(date, memo, "manual", None, lines)
+        try:
+            posting._entry(date, memo, "manual", None, lines)
+        except posting.UnbalancedEntryError:
+            messages.error(request, "The journal contains invalid amounts.")
+            return redirect("manual_journal")
         messages.success(request, f"Manual journal entry posted ({tot_d:,.2f}).")
         return redirect("journal")

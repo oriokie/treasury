@@ -166,7 +166,7 @@ class UnbalancedEntryError(Exception):
     a mistake in one) silently corrupting the general ledger."""
 
 
-def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
+def _replace_entries(source_type, source_id=None, *, filter_kwargs=None, exclude_kwargs=None):
     """Delete the existing journal entry/entries for a source document so a
     fresh one can be posted — first archiving their current detail (if
     SiteConfig.archive_replaced_ledger_entries is on) so a correction never
@@ -174,6 +174,8 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
     ledger always reflects only the current, correct posting."""
     qs = (JournalEntry.objects.filter(**filter_kwargs) if filter_kwargs is not None
           else JournalEntry.objects.filter(source_type=source_type, source_id=source_id))
+    if exclude_kwargs is not None:
+        qs = qs.exclude(**exclude_kwargs)
     try:
         from core.models import SiteConfig
         archive_on = SiteConfig.get().archive_replaced_ledger_entries
@@ -203,21 +205,40 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None):
     qs.delete()
 
 
+@db_tx.atomic
 def _entry(date, memo, source_type, source_id, lines):
     """lines: list of (account, debit, credit[, department]). Balanced JournalEntry.
     Validates debits == credits before anything is written — see
     UnbalancedEntryError."""
+    # Validate the values as they will be persisted. Balancing fractional
+    # cents can become unbalanced once the database rounds individual lines;
+    # non-finite or over-limit values cannot be stored at all. Existing
+    # source postings may carry signed opening balances, so allow negative
+    # values here (the manual-entry form independently forbids them).
+    lines = list(lines)
+    field = JournalLine._meta.get_field("debit")
+    maximum = Decimal(10) ** (field.max_digits - field.decimal_places)
+    cent = Decimal(1).scaleb(-field.decimal_places)
+    for ln in lines:
+        for amount in ln[1:3]:
+            value = Decimal(amount)
+            if (not value.is_finite() or abs(value) >= maximum
+                    or value != value.quantize(cent)):
+                raise UnbalancedEntryError(
+                    f"Refusing an invalid journal amount ({source_type} #{source_id}): {value}")
+        if ln[1] and ln[2]:
+            raise UnbalancedEntryError(
+                f"Refusing to post a line with both a debit and a credit "
+                f"({source_type} #{source_id}): {ln!r}")
+    if len(lines) < 2:
+        raise UnbalancedEntryError(
+            f"Refusing a journal with fewer than two lines ({source_type} #{source_id})")
     total_debit = sum((ln[1] for ln in lines), Decimal(0))
     total_credit = sum((ln[2] for ln in lines), Decimal(0))
     if total_debit != total_credit:
         raise UnbalancedEntryError(
             f"Refusing to post an unbalanced entry ({source_type} #{source_id}): "
             f"debits {total_debit} != credits {total_credit}. memo={memo!r}")
-    for ln in lines:
-        if ln[1] and ln[2]:
-            raise UnbalancedEntryError(
-                f"Refusing to post a line with both a debit and a credit "
-                f"({source_type} #{source_id}): {ln!r}")
     je = JournalEntry.objects.create(date=date, memo=memo[:200],
                                      source_type=source_type, source_id=source_id)
     JournalLine.objects.bulk_create([
@@ -402,8 +423,15 @@ def post_opening():
         ob = d.opening_balance or Decimal(0)
         if not ob:
             continue
-        lines.append((cash, ob, Decimal(0), d))
-        lines.append((trust if _is_trust(d) else accum, Decimal(0), ob, d))
+        equity = trust if _is_trust(d) else accum
+        # A deficit is legitimate but debit and credit columns are magnitudes;
+        # reverse the posting sides instead of writing a negative amount.
+        if ob > 0:
+            lines.append((cash, ob, Decimal(0), d))
+            lines.append((equity, Decimal(0), ob, d))
+        else:
+            lines.append((cash, Decimal(0), -ob, d))
+            lines.append((equity, -ob, Decimal(0), d))
     if not lines:
         return
     from giving.models import Transaction
@@ -638,7 +666,9 @@ def rebuild():
     from giving.models import Transaction
     from cashbook.models import Expense, FundTransfer, ExpenseRefund
     ensure_chart()
-    JournalEntry.objects.exclude(source_type="manual").delete()  # keep manual adjustments
+    # A rebuild replaces postings just as a correction does. Keep manual
+    # adjustments and retain each superseded voucher when archiving is on.
+    _replace_entries(None, filter_kwargs={}, exclude_kwargs={"source_type": "manual"})
     post_opening()
     for t in Transaction.objects.filter(direction=Transaction.Direction.CREDIT, confirmed=True):
         post_transaction(t)
@@ -786,16 +816,26 @@ def trial_balance(start=None, end=None):
 
 
 def ledger_for(account, start=None, end=None):
-    from django.db.models import Q
+    """Account activity in the selected period, including brought-forward balance."""
+    from django.db.models import Q, Sum, Count
     f = Q(account=account)
+    rows, bal = [], Decimal(0)
+    sign = 1 if account.is_debit_normal else -1
     if start:
+        # The date filter limits displayed activity, not the running balance.
+        prior = JournalLine.objects.filter(f, entry__date__lt=start).aggregate(
+            d=Sum("debit"), c=Sum("credit"), n=Count("id"))
+        bal = sign * ((prior["d"] or Decimal(0)) - (prior["c"] or Decimal(0))).quantize(
+            Decimal("0.01"))
+        if prior["n"]:
+            rows.append({"date": start, "memo": "Opening balance brought forward",
+                         "number": None, "debit": Decimal(0), "credit": Decimal(0),
+                         "balance": bal})
         f &= Q(entry__date__gte=start)
     if end:
         f &= Q(entry__date__lte=end)
     lines = (JournalLine.objects.filter(f).select_related("entry")
-             .order_by("entry__date", "entry__id"))
-    rows, bal = [], Decimal(0)
-    sign = 1 if account.is_debit_normal else -1
+             .order_by("entry__date", "entry__id", "id"))
     for ln in lines:
         bal += sign * (ln.debit - ln.credit)
         rows.append({"date": ln.entry.date, "memo": ln.entry.memo,

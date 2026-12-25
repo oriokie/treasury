@@ -467,24 +467,39 @@ class Transaction(models.Model):
     def reverse(self, user, reason=""):
         """Create a contra posting that nets this entry to zero, keeping both for
         the audit trail. Never deletes. Returns the contra Transaction."""
+        from django.db import transaction
         from django.utils import timezone
-        if self.is_reversed:
-            raise ValueError("This entry has already been reversed.")
-        if self.is_reversal:
-            raise ValueError("A reversal entry cannot itself be reversed.")
-        contra = Transaction.objects.create(
-            date=self.date, sabbath_week=self.sabbath_week, channel=self.channel,
-            direction=self.direction, amount=self.amount, department=self.department,
-            dev_group=self.dev_group, member=self.member, reference=self.reference,
-            payer_name=self.payer_name, payer_phone=self.payer_phone,
-            confirmed=self.confirmed,
-            allocation_status=Transaction.Status.MANUAL, is_reversal=True,
-            raw_narration=f"[Reversal of #{self.pk}] {reason}".strip())
-        self.is_reversed = True
-        self.reversed_at = timezone.now()
-        self.save(update_fields=["is_reversed", "reversed_at"])
-        TransactionReversal.objects.create(
-            original=self, contra=contra, reason=reason, created_by=user)
+
+        reason_limit = TransactionReversal._meta.get_field("reason").max_length
+        if len(reason) > reason_limit:
+            raise ValueError(f"Reversal reason must be at most {reason_limit} characters.")
+
+        # A reversal is three coupled writes (contra, original and its audit
+        # record), plus ledger/history signals. Lock and re-read the original
+        # inside the transaction: another browser may have reversed it after
+        # this instance was fetched. Failure anywhere must restore the books.
+        with transaction.atomic():
+            current = Transaction.objects.select_for_update().get(pk=self.pk)
+            if current.is_reversed:
+                raise ValueError("This entry has already been reversed.")
+            if current.is_reversal:
+                raise ValueError("A reversal entry cannot itself be reversed.")
+            contra = Transaction.objects.create(
+                date=current.date, sabbath_week=current.sabbath_week,
+                channel=current.channel, direction=current.direction,
+                amount=current.amount, department=current.department,
+                dev_group=current.dev_group, member=current.member,
+                reference=current.reference, payer_name=current.payer_name,
+                payer_phone=current.payer_phone, confirmed=current.confirmed,
+                allocation_status=Transaction.Status.MANUAL, is_reversal=True,
+                raw_narration=f"[Reversal of #{current.pk}] {reason}".strip())
+            current.is_reversed = True
+            current.reversed_at = timezone.now()
+            current.save(update_fields=["is_reversed", "reversed_at"])
+            TransactionReversal.objects.create(
+                original=current, contra=contra, reason=reason, created_by=user)
+        self.is_reversed = current.is_reversed
+        self.reversed_at = current.reversed_at
         return contra
 
     def strict_split_siblings(self):
