@@ -10,9 +10,12 @@
     var links = Array.prototype.slice.call(box.querySelectorAll(".tabs a"));
     var panels = Array.prototype.slice.call(box.querySelectorAll(".tab-panel"));
     var show = function () {
-      var id = decodeURIComponent(location.hash.slice(1));
+      var id;
+      try { id = decodeURIComponent(location.hash.slice(1)); }
+      catch (_) { id = ""; } // A truncated bookmark still opens the first panel.
       var target = id && document.getElementById(id);
       var panel = (target && target.closest(".tab-panel")) || panels[0];
+      if (!panel) { return; }
       panels.forEach(function (p) { p.classList.toggle("on", p === panel); });
       links.forEach(function (a) {
         var on = a.getAttribute("href") === "#" + panel.id;
@@ -41,23 +44,41 @@
   var scrim = document.getElementById("navscrim");
   var toggle = document.getElementById("menuToggle");
   if (side && scrim && toggle) {
+    var narrow = window.matchMedia("(max-width: 900px)");
+    var main = document.querySelector(".main"), skip = document.querySelector(".skip-link");
+    var closeMenu = document.getElementById("menuClose");
     var menu = function (open) {
+      var wasOpen = side.classList.contains("open");
+      open = open && narrow.matches;
       side.classList.toggle("open", open);
       scrim.classList.toggle("show", open);
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      toggle.setAttribute("aria-expanded", String(open));
+      side.inert = narrow.matches && !open;
+      if (main) { main.inert = open; }
+      if (skip) { skip.inert = open; }
+      if (open) { (side.querySelector('a[aria-current]') || side.querySelector("a")).focus(); }
+      else if (wasOpen && narrow.matches) { toggle.focus(); }
     };
-    toggle.addEventListener("click", function () { menu(!side.classList.contains("open")); });
+    menu(false);
+    narrow.addEventListener("change", function () {
+      var moving = narrow.matches && side.contains(document.activeElement);
+      menu(false);
+      if (moving) { toggle.focus(); }
+    });
+    toggle.addEventListener("click", function () { menu(true); });
+    if (closeMenu) { closeMenu.addEventListener("click", function () { menu(false); }); }
     scrim.addEventListener("click", function () { menu(false); });
     document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && side.classList.contains("open")) { menu(false); toggle.focus(); }
+      if (e.key === "Escape" && side.classList.contains("open")) { menu(false); }
     });
+    window.addEventListener("pageshow", function () { menu(false); });
   }
 
   // ---- a sent form shows it is working, and can't be sent twice
   document.addEventListener("submit", function (e) {
     var form = e.target, b = e.submitter;
     // getAttribute: a field called "method" would hide form.method
-    if ((form.getAttribute("method") || "").toLowerCase() !== "post"
+    if (e.defaultPrevented || (form.getAttribute("method") || "").toLowerCase() !== "post"
         || form.getAttribute("target") === "_blank" || !b) { return; }
     if (form.dataset.sent) { e.preventDefault(); return; }
     form.dataset.sent = "1";
@@ -71,11 +92,21 @@
   // ---- copy buttons
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-copy]");
-    if (!b || !navigator.clipboard) { return; }
-    navigator.clipboard.writeText(b.parentNode.querySelector("code").textContent).then(function () {
+    if (!b) { return; }
+    var code = b.parentNode.querySelector("code");
+    var manual = function () {
+      var range = document.createRange(), selection = window.getSelection();
+      range.selectNodeContents(code);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      b.textContent = "Selected. Copy manually";
+      setTimeout(function () { b.textContent = "Copy"; }, 4000);
+    };
+    if (!navigator.clipboard) { manual(); return; }
+    navigator.clipboard.writeText(code.textContent).then(function () {
       b.textContent = "Copied";
       setTimeout(function () { b.textContent = "Copy"; }, 1800);
-    });
+    }, manual);
   });
 
   // ---- a new church's progress, redrawn when something on it changes

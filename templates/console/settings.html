@@ -3,11 +3,12 @@
 {% block content %}
 <header class="page-head"><div><h1>Platform settings</h1><p class="sub">{% if staff.is_owner %}Addresses, new church databases, signup and the terms.{% else %}Only an owner can change these.{% endif %}</p></div><div class="head-actions"><a class="btn btn-ghost" href="/console/settings/offsite/">Off-server copy</a></div></header>
 <form method="post">{% csrf_token %}
+<fieldset class="settings-fields"{% if not staff.is_owner %} disabled{% endif %}>
 <div class="flow">
 <section class="card"><div class="card-head"><h2>Addresses</h2></div><div class="fields one">
   <label class="cf"><span>Product domain</span><input type="text" name="product_domain" value="{{ ps.product_domain }}" placeholder="oriokie.com"><span class="hint">Churches get code.domain.</span></label>
-  <label class="cf"><span>This console's address</span><input type="text" name="console_url" value="{{ ps.console_url }}" placeholder="https://admin.oriokie.com"></label>
-  <label class="cf"><span>Alert email (signups, health, support cases)</span><input type="text" name="alert_email" value="{{ ps.alert_email }}"></label>
+  <label class="cf"><span>This console's address</span><input type="url" name="console_url" value="{{ ps.console_url }}" placeholder="https://admin.oriokie.com"></label>
+  <label class="cf"><span>Alert email (signups, health, support cases)</span><input type="email" name="alert_email" value="{{ ps.alert_email }}"></label>
   <label class="cf"><span>Support session length, hours</span><input type="number" name="support_hours" value="{{ ps.support_hours }}" min="1" max="24"></label>
   <label class="cf"><span>Support case is late after, hours</span><input type="number" name="case_hours_normal" value="{{ ps.case_hours_normal }}" min="1" max="720"></label>
   <label class="cf"><span>Urgent case is late after, hours</span><input type="number" name="case_hours_urgent" value="{{ ps.case_hours_urgent }}" min="1" max="720"></label>
@@ -41,8 +42,9 @@
   <label class="cf"><span>Data processing agreement</span><textarea name="dpa_text" rows="6">{{ ps.dpa_text }}</textarea></label>
 </div></section>
 </div>
+</fieldset>
 {% if staff.is_owner %}<div class="save-bar"><button class="btn">Save</button><span>Saves everything on this page.</span></div>{% endif %}
 </form>
-{% if staff.is_owner %}<section class="card u-mt-sm" id="connections"><div class="card-head"><h2>Test the connections</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="test"><button class="btn btn-ghost btn-sm">Test now</button></form></div>
-{% if tests %}<ul class="rows">{% for title, ok, words in tests %}<li><span class="grow"><b>{{ title }}</b><span class="sub-line">{{ words }}</span></span><span class="pill pill-{{ ok|yesno:'green,amber' }}">{{ ok|yesno:"Works,Not ready" }}</span></li>{% endfor %}</ul>{% else %}<p class="muted u-mb-0">Tries cPanel and Cloudflare with what is saved. Nothing is changed.</p>{% endif %}</section>{% endif %}
+{% if staff.is_owner %}<section class="card u-mt-sm" id="connections"><div class="card-head"><h2>Test the connections</h2><form method="post" action="#connections" target="_blank" rel="noopener">{% csrf_token %}<input type="hidden" name="action" value="test"><button class="btn btn-ghost btn-sm">Test saved settings in a new tab</button></form></div>
+{% if tests %}<ul class="rows">{% for title, ok, words in tests %}<li><span class="grow"><b>{{ title }}</b><span class="sub-line">{{ words }}</span></span><span class="pill pill-{{ ok|yesno:'green,amber' }}">{{ ok|yesno:"Works,Not ready" }}</span></li>{% endfor %}</ul>{% else %}<p class="muted u-mb-0">Uses saved settings only. Save first to test changes. The server database check creates and removes a temporary database.</p>{% endif %}</section>{% endif %}
 {% endblock %}

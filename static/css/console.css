@@ -609,3 +609,15 @@ body.console{background:var(--parchment);font-size:14.5px;letter-spacing:-.003em
 .console .rows .more>summary{cursor:pointer;color:var(--forest);font-weight:600;font-size:.84rem}
 .console .rows .more[open]>summary{margin-bottom:.7rem}
 .console .ck input:disabled+span{color:var(--muted)}
+
+/* Platform keyboard navigation and links within running text. */
+.console #menuClose{display:none}
+@media(max-width:900px){
+  .console #menuClose{display:block;margin-left:auto;width:40px;height:40px;
+    border:1px solid var(--night-line);border-radius:8px;background:transparent;color:white;
+    font-size:24px;cursor:pointer}
+}
+.console .settings-fields{margin:0;padding:0;border:0;min-width:0}
+.console .runway-note a,.console .flash a:not(.btn),.console .rows .grow>a:not(.btn),
+.console p a:not(.btn),.console .sub-line a:not(.btn){
+  text-decoration:underline;text-underline-offset:.16em}

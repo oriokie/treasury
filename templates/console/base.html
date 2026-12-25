@@ -17,7 +17,7 @@
 <a class="skip-link" href="#main">Skip to the page</a>
 <div class="shell">
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><div class="mark" aria-hidden="true">T</div><div><b>Treasury</b><span>Console</span></div></div>
+    <div class="brand"><div class="mark" aria-hidden="true">T</div><div><b>Treasury</b><span>Console</span></div><button id="menuClose" type="button" aria-label="Close menu">×</button></div>
     <nav class="nav" aria-label="Console">
       {% for group, items in nav %}{% if group %}<div class="group">{{ group }}</div>{% endif %}
       {% for item in items %}<a href="{{ item.url }}"{% if section == item.key %} class="active" aria-current="page"{% endif %}>{% icon item.icon %}{{ item.label }}{% if item.count %}<span class="badge" title="{{ item.count }} waiting">{{ item.count }}</span>{% endif %}</a>

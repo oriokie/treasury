@@ -2,6 +2,8 @@
 announcements, staff, settings; and the public signup and terms pages."""
 import datetime as dt
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
@@ -82,27 +84,39 @@ def announcements(request):
         title = (request.POST.get("title") or "").strip()
         if not title:
             return done("/console/announcements/", "Give a title.", "error")
-        starts = _when(request.POST.get("starts_at")) or timezone.now()
+        starts = _when(request.POST.get("starts_at"))
         ends = _when(request.POST.get("ends_at"))
+        if any((request.POST.get(k) or "").strip() and v is None
+               for k, v in (("starts_at", starts), ("ends_at", ends))):
+            return done("/console/announcements/", "Enter a valid date and time. "
+                        "Nothing was published.", "error")
+        starts = starts or timezone.now()
         if ends and ends <= starts:
             return done("/console/announcements/", "The end must be after the start.", "error")
-        codes = [c.strip() for c in (request.POST.get("churches") or "").split(",") if c.strip()]
-        a = Announcement.objects.using("control").create(
-            title=title[:120], body=(request.POST.get("body") or "").strip(),
-            level=request.POST.get("level") if request.POST.get("level") in ("info", "warn")
-            else "info", starts_at=starts, ends_at=ends, all_churches=not codes,
-            include_training=request.POST.get("include_training") == "1",
-            created_by=request.staff.username)
-        if codes:
-            found = list(Church.objects.using("control").filter(code__in=codes))
-            missing = set(codes) - {c.code for c in found}
-            if missing:
-                a.delete()
-                return done("/console/announcements/",
-                            f"No church with code {', '.join(sorted(missing))}.", "error")
-            a.churches.set(found)
+        audience = (request.POST.get("churches") or "").strip()
+        codes = {code.strip() for code in audience.split(",") if code.strip()}
+        if audience and not codes:
+            return done("/console/announcements/", "Enter church codes or leave the field "
+                        "blank for all churches. Nothing was published.", "error")
+        found = list(Church.objects.using("control").filter(code__in=codes)) if codes else []
+        missing = codes - {church.code for church in found}
+        if missing:
+            return done("/console/announcements/",
+                        f"No church with code {', '.join(sorted(missing))}.", "error")
+        with transaction.atomic(using="control"):
+            a = Announcement.objects.using("control").create(
+                title=title[:120], body=(request.POST.get("body") or "").strip(),
+                level=request.POST.get("level") if request.POST.get("level") in ("info", "warn")
+                else "info", starts_at=starts, ends_at=ends, all_churches=not codes,
+                include_training=request.POST.get("include_training") == "1",
+                created_by=request.staff.username)
+            if codes:
+                a.churches.set(found)
+            audit(request, "announcement.created", None, title)
         context_processors.clear()
-        audit(request, "announcement.created", None, title)
+        if starts > timezone.now():
+            when = timezone.localtime(starts).strftime("%d %b %Y %H:%M %Z")
+            return done("/console/announcements/", f"Scheduled for {when}.")
         return done("/console/announcements/", "Published. Churches see it within a minute.")
     now = timezone.now()
     return page(request, "console/announcements.html", {
@@ -134,7 +148,6 @@ def staff_list(request):
                     username=username).exists():
                 return done("/console/staff/", "Give a new username.", "error")
             from django.contrib.auth.password_validation import validate_password
-            from django.core.exceptions import ValidationError
             try:
                 validate_password(password)
             except ValidationError as exc:
@@ -144,15 +157,23 @@ def staff_list(request):
                           email=(request.POST.get("email") or "").strip(),
                           is_owner=request.POST.get("is_owner") == "1")
             s.set_password(password)
+            try:
+                s.full_clean(validate_unique=False)
+            except ValidationError as exc:
+                return done("/console/staff/", " ".join(exc.messages), "error")
             s.save(using="control")
             audit(request, "staff.added", None, username)
             return done("/console/staff/", f"Added {username}.")
         s = get_object_or_404(StaffUser.objects.using("control"), pk=request.POST.get("id"))
-        if s.pk == request.staff.pk and action in ("off", "demote", "password"):
+        if s.pk == request.staff.pk and action in ("off", "demote", "password", "reset_totp"):
             return done("/console/staff/", "You can't do that to yourself.", "error")
         if action == "edited":
             s.full_name = (request.POST.get("full_name") or "").strip()[:120] or s.full_name
             s.email = (request.POST.get("email") or "").strip()
+            try:
+                s.full_clean(validate_unique=False)
+            except ValidationError as exc:
+                return done("/console/staff/", " ".join(exc.messages), "error")
         elif action == "promote":
             s.is_owner = True
         elif action == "demote":
@@ -160,7 +181,6 @@ def staff_list(request):
             s.is_owner = False
         elif action == "password":
             from django.contrib.auth.password_validation import validate_password
-            from django.core.exceptions import ValidationError
             try:
                 validate_password(request.POST.get("password") or "")
             except ValidationError as exc:
@@ -179,13 +199,19 @@ def staff_list(request):
             s.locked_until, s.failed_logins = None, 0
         elif action == "reset_totp":
             s.totp_secret = ""
+            s.session_epoch += 1
         else:
             raise Http404
         s.save(using="control")
         audit(request, f"staff.{action}", None, s.username)
+        if action == "signout" and s.pk == request.staff.pk:
+            from console import auth
+            response = auth.logout(redirect("/console/login/"))
+            response._console_signed_out = True
+            return response
         return done("/console/staff/", "Done.")
     return page(request, "console/staff.html", {
-        "rows": StaffUser.objects.using("control").all()}, "staff")
+        "rows": StaffUser.objects.using("control").all(), "now": timezone.now()}, "staff")
 
 
 # ---------------------------------------------------------------- settings
@@ -208,7 +234,8 @@ def settings_view(request):
             if f in request.POST:
                 setattr(ps, f, (request.POST.get(f) or "").strip())
         if ps.provision_backend not in dict(ps.BACKENDS):
-            ps.provision_backend = ps.BACKEND_MANUAL
+            return done("/console/settings/", "Choose a valid database setup. "
+                        "Nothing was saved.", "error")
         for f in ("cpanel_token", "cloudflare_token"):
             if request.POST.get(f):
                 setattr(ps, f, request.POST[f].strip())
@@ -228,6 +255,10 @@ def settings_view(request):
         for f in ("case_hours_normal", "case_hours_urgent"):
             if (request.POST.get(f) or "").strip().isdecimal():
                 setattr(ps, f, max(1, min(720, int(request.POST[f]))))
+        try:
+            ps.full_clean(exclude=["offsite_config", "cpanel_token", "cloudflare_token"])
+        except ValidationError as exc:
+            return done("/console/settings/", " ".join(exc.messages) + " Nothing was saved.", "error")
         ps.save(using="control")
         audit(request, "platform.settings")
         return done("/console/settings/", "Saved.")
