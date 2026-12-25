@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.2
+
+Automated patch release covering: Compare old and new book snapshots by exact amount and preserve real differences; Fix PostgreSQL installs, legacy statement dates, reporting cutoffs and provisioning rollback; Validate journal entries in the browser and add read-only historical checks; Keep receipts, reversals and journal reports consistent across workflows; Protect backup recovery, deployment and release gates; Record CI follow-up fixes and final 161-test combined verification; Preserve unconfigured split utility contract without losing bank credits; Exclude reversed original receipts from daily and weekly summaries (+9 more).
+
 ## 3.67.1
 
 For servers that run more than one copy of Treasury: updating one copy restarts only that copy, the installer never replaces another copy's service, and adding a church's web address no longer restarts the web server for everyone. Nothing changes for your church.

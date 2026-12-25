@@ -79,5 +79,6 @@
   "3.56.65": "Automated patch release: Phase 2 review fixes.",
   "3.56.7": "Automated patch release: Show codes-page groups from stamped gifts and ship the 16:9 live board.",
   "3.56.8": "Automated patch release: Scale the live board and add review-queue inquiry SMS.",
-  "3.56.9": "Automated patch release: Show configurable Paybill and Account on the live Development board."
+  "3.56.9": "Automated patch release: Show configurable Paybill and Account on the live Development board.",
+  "3.67.2": "Automated patch release covering: Compare old and new book snapshots by exact amount and preserve real differences; Fix PostgreSQL installs, legacy statement dates, reporting cutoffs and provisioning rollback; Validate journal entries in the browser and add read-only historical checks; Keep receipts, reversals and journal reports consistent across workflows; Protect backup recovery, deployment and release gates; Record CI follow-up fixes and final 161-test combined verification; Preserve unconfigured split utility contract without losing bank credits; Exclude reversed original receipts from daily and weekly summaries (+9 more)."
 }
