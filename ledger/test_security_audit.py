@@ -165,3 +165,43 @@ class PostingIntegrityTests(TestCase):
         post_asset_opening()
         opening = JournalEntry.objects.get(source_type="asset_opening")
         self.assertEqual(opening.lines.get(account=asset).credit, Decimal("100"))
+
+    def test_failed_bulk_pair_repost_rolls_back_all_original_postings(self):
+        from unittest.mock import patch
+        from departments.models import Department
+        from giving.models import Transaction
+        from ledger.models import JournalEntry, JournalLine, JournalSequence
+        from ledger.services.posting import repost_transactions
+
+        fund = Department.objects.create(name="Pair rollback fund", fund_type="LOCAL")
+        receipts = [
+            Transaction.objects.create(
+                date=dt.date(2026, 6, 1), amount=Decimal("20"),
+                channel="CASH", direction="CREDIT", department=fund,
+                confirmed=True, allocation_status="MANUAL")
+            for _ in range(2)
+        ]
+        entries = JournalEntry.objects.filter(
+            source_type="transaction", source_id__in=[receipt.pk for receipt in receipts])
+        before = list(entries.order_by("pk").values_list("pk", "number"))
+        before_number = JournalSequence.objects.get(year=2026).last_number
+        original_insert = JournalLine.objects.bulk_create
+        inserts = 0
+
+        def fail_second_insert(lines, *args, **kwargs):
+            nonlocal inserts
+            inserts += 1
+            if inserts == 2:
+                raise RuntimeError("second pair insert failed")
+            return original_insert(lines, *args, **kwargs)
+
+        with patch.object(JournalLine.objects, "bulk_create", side_effect=fail_second_insert):
+            with self.assertRaisesRegex(RuntimeError, "second pair"):
+                repost_transactions(receipts)
+        self.assertEqual(inserts, 2)
+        # Batch-level rollback preserves every old entry, including the one
+        # already replaced before the failure. The outer transaction remains
+        # usable, and no voucher number is consumed by the partial repost.
+        self.assertEqual(list(entries.order_by("pk").values_list("pk", "number")), before)
+        self.assertEqual(JournalLine.objects.filter(entry__in=entries).count(), 4)
+        self.assertEqual(JournalSequence.objects.get(year=2026).last_number, before_number)

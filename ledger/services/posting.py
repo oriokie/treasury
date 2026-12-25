@@ -217,11 +217,20 @@ def _replace_entries(source_type, source_id=None, *, filter_kwargs=None, exclude
     qs.delete()
 
 
-@db_tx.atomic
-def _entry(date, memo, source_type, source_id, lines):
-    """lines: list of (account, debit, credit[, department]). Balanced JournalEntry.
-    Validates debits == credits before anything is written — see
-    UnbalancedEntryError."""
+def _entry(date, memo, source_type, source_id, lines, *, _savepoint=True):
+    """Write a balanced journal header, its number and all lines atomically.
+
+    Direct callers get an isolated savepoint even inside a wider transaction.
+    A posting helper that already owns a rollback boundary can omit the
+    redundant savepoint. Django still marks its enclosing transaction for
+    rollback if a write fails; it cannot commit only the header.
+    """
+    with db_tx.atomic(savepoint=_savepoint):
+        return _write_entry(date, memo, source_type, source_id, lines)
+
+
+def _write_entry(date, memo, source_type, source_id, lines):
+    """Validate and persist the entry inside _entry's transaction boundary."""
     # Validate the values as they will be persisted. Balancing fractional
     # cents can become unbalanced once the database rounds individual lines;
     # non-finite or over-limit values cannot be stored at all. Existing
@@ -270,7 +279,11 @@ def _post_pair(date, memo, stype, sid, debit_acct, credit_acct, amount, dept=Non
         lines = [(debit_acct, a, Decimal(0), dept), (credit_acct, Decimal(0), a, dept)]
     else:
         lines = [(credit_acct, a, Decimal(0), dept), (debit_acct, Decimal(0), a, dept)]
-    return _entry(date, memo, stype, sid, lines)
+    # Every pair posting is already enclosed by its document's @atomic
+    # boundary (including the deletion/archiving of the prior posting).
+    # Reuse that rollback boundary rather than issuing two more savepoint
+    # queries for every receipt in a bulk allocation.
+    return _entry(date, memo, stype, sid, lines, _savepoint=False)
 
 
 # ---- Posting individual documents ----------------------------------------
