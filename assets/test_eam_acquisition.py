@@ -267,7 +267,7 @@ class NonCashContributionsReportTests(AcquisitionBase):
         lines = report_lines(r.context["rendered"])
         self.assertEqual(lines["Donated assets"], Decimal("250000"))
         self.assertContains(r, "Non-cash items")
-        self.assertContains(r, "<h3>Donated assets</h3>")   # the detail section
+        self.assertContains(r, "<h2>Donated assets</h2>")   # the detail section
         # the cash income total and the net result must be untouched by a gift in kind
         self.assertEqual(lines["Income (local funds)"], Decimal("0"))
         self.assertEqual(lines["Surplus / (deficit)"], Decimal("0"))
@@ -276,4 +276,4 @@ class NonCashContributionsReportTests(AcquisitionBase):
         year = dt.date.today().year
         r = self.client.get(reverse("report_ie"), {"period": "ANNUAL", "year": year}, follow=True)
         self.assertNotContains(r, "Non-cash items")
-        self.assertNotContains(r, "<h3>Donated assets</h3>")
+        self.assertNotContains(r, "<h2>Donated assets</h2>")
