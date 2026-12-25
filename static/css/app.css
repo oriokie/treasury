@@ -886,11 +886,11 @@ a.ws-metric.is-active{border-color:var(--forest);box-shadow:inset 0 0 0 1.5px va
   border:1px solid var(--line);border-left:3px solid var(--forest);border-radius:var(--radius-sm);
   background:var(--paper);margin-bottom:1.4rem;font-size:.9rem}
 .alert .alert-title{font-family:Fraunces,Georgia,serif;font-weight:600}
-.alert-info{border-left-color:#3a6ea5;background:#f1f5fa}
+.alert-info{color:var(--ink);border-left-color:var(--blue);background:var(--blue-soft)}
 .alert-success{border-left-color:var(--forest);background:var(--forest-tint)}
-.alert-amber{border-left-color:var(--amber,#b7791f);background:#fbf5e9}
+.alert-amber{color:var(--ink);border-left-color:var(--amber);background:var(--amber-soft)}
 .alert-brass{border-left-color:var(--brass);background:var(--brass-soft)}
-.alert-danger{border-left-color:var(--danger);background:#fbeeee}
+.alert-danger{color:var(--ink);border-left-color:var(--danger);background:var(--danger-soft)}
 
 /* Quick tabs: the pill row used to switch a list's filter or sort. Defined here
    rather than inside one page's <style> block — it was local to
