@@ -8,9 +8,9 @@
 <form method="post" action="/signup/" novalidate class="wizard signup" data-wizard data-check="/signup/check/" data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}">{% csrf_token %}
 <div class="hp" aria-hidden="true"><label for="{{ form.website.id_for_label }}">{{ form.website.label }}</label>{{ form.website }}</div>
 <ol class="wiz-steps" aria-label="Steps">
-  <li><button type="button" data-go="plan"><i>1</i><span>Plan</span></button></li>
-  <li><button type="button" data-go="church"><i>2</i><span>Your church</span></button></li>
-  <li><button type="button" data-go="you"><i>3</i><span>You</span></button></li>
+  <li><button type="button" data-go="plan" aria-label="Plan"><i aria-hidden="true">1</i><span>Plan</span></button></li>
+  <li><button type="button" data-go="church" aria-label="Your church"><i aria-hidden="true">2</i><span>Your church</span></button></li>
+  <li><button type="button" data-go="you" aria-label="Contact"><i aria-hidden="true">3</i><span>Contact</span></button></li>
 </ol>
 <div class="wiz-body stack-y">
 
@@ -40,7 +40,7 @@
   {% include "console/_form_field.html" with field=form.field_name %}
   {% include "console/_form_field.html" with field=form.location %}</div></section>
 
-<section class="card" data-step="you"><h2 tabindex="-1">You</h2><p class="picked"><b data-sum="church_name"></b><span data-sum="host"></span><span data-sum="plan"></span></p>
+<section class="card" data-step="you"><h2 tabindex="-1">Your contact details</h2><p class="picked"><b data-sum="church_name"></b><span data-sum="host"></span><span data-sum="plan"></span></p>
   <div class="you"><div class="fields">
   {% include "console/_form_field.html" with field=form.contact_name span=True %}
   {% include "console/_form_field.html" with field=form.email %}

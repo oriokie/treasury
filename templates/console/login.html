@@ -1,12 +1,11 @@
 {% extends "console/base.html" %}
 {% block title %}Sign in{% endblock %}
 {% block signed_out %}
-<div class="gate">
-<div class="gate-side"><div class="gate-brand"><i aria-hidden="true">T</i>Treasury console</div><div><h2>Every church, in one place.</h2><p>Licences, billing, updates and support for all the churches on Treasury.</p></div></div>
-<main class="gate-main" id="main">
+<main class="gate" id="main">
   <div class="gate-form">
-    <h1>Sign in</h1>
-    <p class="muted">For the people who run Treasury. Church logins don't work here.</p>
+    <header class="gate-brand"><i aria-hidden="true">T</i>Treasury platform console</header>
+    <h1>Staff sign in</h1>
+    <p class="muted">Manage licences, billing and support across churches. For church accounts, use your church’s Treasury address.</p>
     {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
     <form method="post">{% csrf_token %}
       <input type="hidden" name="next" value="{{ next }}">
@@ -17,5 +16,4 @@
     </form>
   </div>
 </main>
-</div>
 {% endblock %}

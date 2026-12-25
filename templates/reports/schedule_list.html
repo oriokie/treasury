@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize %}
+{% extends 'reports/_base.html' %}{% load humanize %}
 {% block title %}Report schedules · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Report schedules</h1>
@@ -6,19 +6,25 @@
 <div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'snapshot_history' %}">Snapshots</a></div></div>
 
 <div class="card u-mb"><div class="hd">New schedule</div><div class="bd">
-<form method="post" class="filter-bar">{% csrf_token %}
-  <input type="text" name="name" class="field" placeholder="Schedule name" required>
-  <select name="report_key" class="field">
+<form method="post" class="filter-bar schedule-form">{% csrf_token %}
+  <div class="fb-field"><label for="schedule-name">Schedule name</label>
+    <input type="text" id="schedule-name" name="name" class="field" placeholder="Schedule name" required></div>
+  <div class="fb-field"><label for="schedule-report_key">Report</label>
+    <select id="schedule-report_key" name="report_key" class="field">
     {% for r in reports %}<option value="{{ r.key }}">{{ r.title }}</option>{% endfor %}
-  </select>
-  <select name="frequency" class="field">
+  </select></div>
+  <div class="fb-field"><label for="schedule-frequency">Frequency</label>
+    <select id="schedule-frequency" name="frequency" class="field">
     {% for val, label in frequencies %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
-  </select>
-  <select name="period_policy" class="field">
+  </select></div>
+  <div class="fb-field"><label for="schedule-period_policy">Reporting period</label>
+    <select id="schedule-period_policy" name="period_policy" class="field">
     {% for val, label in periods %}<option value="{{ val }}">{{ label }}</option>{% endfor %}
-  </select>
-  <select name="formats" class="field"><option value="csv">CSV</option><option value="xlsx">Excel</option></select>
-  <input type="text" name="recipients" class="field" placeholder="emails, comma-separated">
+  </select></div>
+  <div class="fb-field"><label for="schedule-formats">Format</label>
+    <select id="schedule-formats" name="formats" class="field"><option value="csv">CSV</option><option value="xlsx">Excel</option></select></div>
+  <div class="fb-field"><label for="schedule-recipients">Recipients</label>
+    <input type="text" id="schedule-recipients" name="recipients" class="field" placeholder="emails, comma-separated"></div>
   <button class="btn btn-sm">Create</button>
 </form>
 </div></div>
@@ -26,7 +32,7 @@
 <div class="card"><div class="bd">
 {% if schedules %}
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Frequency</th><th scope="col">Period</th><th scope="col">Next run</th><th scope="col">Last</th><th scope="col"></th></tr></thead>
+<thead><tr><th scope="col">Name</th><th scope="col">Report</th><th scope="col">Frequency</th><th scope="col">Period</th><th scope="col">Next run</th><th scope="col">Last</th><th scope="col">Actions</th></tr></thead>
 <tbody>{% for s in schedules %}<tr>
   <td><strong>{{ s.name }}</strong>{% if not s.enabled %} <span class="pill pill-grey u-xs">off</span>{% endif %}</td>
   <td class="mono u-xs">{{ s.report_key }}</td>

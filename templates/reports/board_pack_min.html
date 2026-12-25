@@ -1,13 +1,10 @@
-{% extends 'base.html' %}{% load humanize treasury_extras static %}
+{% extends 'reports/_base.html' %}{% load humanize treasury_extras static %}
 {% block title %}{{ report.title }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 
 {# ---- screen-only toolbar & period filter ---------------------------- #}
 <div class="bpm-toolbar no-print">
-  <button type="button" class="btn btn-sm" onclick="window.print()">🖶 Print / Save as PDF</button>
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=pdf">PDF</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=docx">Word</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=xlsx">Excel</a>
+  {% include 'reports/_exports.html' with compact=True %}
   <span class="sp"></span>
   <label class="u-inline bpm-show-notes" title="Commentary is optional — figures stand on their own">
     <input type="checkbox" id="bpmShowNotes"> Show commentary

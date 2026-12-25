@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize %}
+{% extends 'base.html' %}{% load humanize static %}
 {% block title %}{{ object.username }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -16,7 +16,8 @@
 
 {% if is_self %}<p class="help">You're viewing your own account. Sensitive actions (role, status, password, 2FA) can only be changed by another administrator.</p>{% endif %}
 
-<nav id="userTabs" class="usertabs u-mb">
+<div class="admin-sections">
+<nav id="userTabs" class="usertabs u-mb" data-admin-sections aria-label="User account sections">
   <button type="button" class="tab {% if active_tab == 'profile' %}active{% endif %}" data-tab="profile">Profile</button>
   <button type="button" class="tab {% if active_tab == 'security' %}active{% endif %}" data-tab="security">Security</button>
   <button type="button" class="tab {% if active_tab == 'roles' %}active{% endif %}" data-tab="roles">Roles &amp; Rights</button>
@@ -182,33 +183,18 @@
 .usertabs .tab{font:inherit;border:1px solid transparent;background:none;text-align:center;padding:.4rem .8rem;
   color:var(--ink-soft,#555);cursor:pointer;border-radius:7px;font-weight:600;font-size:.84rem;white-space:nowrap;
   transition:background .12s,color .12s}
-.usertabs .tab:hover{background:var(--accent-soft,#eef5f2);color:var(--forest,#1f5f4f)}
-.usertabs .tab.active{color:#fff;background:linear-gradient(180deg,var(--forest-2,#24705d),var(--forest,#1f5f4f));
-  border-color:var(--forest,#1f5f4f);box-shadow:0 1px 2px rgba(20,33,28,.15)}
-.tabpane{display:none}.tabpane.active{display:block}
-@media(max-width:760px){.usertabs{gap:.1rem;overflow-x:auto;flex-wrap:nowrap;justify-content:flex-start}
-  .usertabs .tab{font-size:.78rem;padding:.35rem .55rem}}
+.usertabs .tab:hover{background:var(--paper-2);color:var(--forest-ink)}
+.usertabs .tab.active{color:var(--forest-ink-2);background:var(--forest-soft)}
+.admin-sections.enhanced .tabpane:not(.active),.admin-sections:not(.enhanced) .usertabs{display:none}
+@media(max-width:760px){.usertabs{gap:.2rem}.usertabs .tab{flex:auto;min-height:2.6rem;padding:.45rem .55rem}}
 .action-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.9rem}
 .action-grid form{display:flex;flex-direction:column;gap:.3rem;align-items:flex-start}
 .lock-form{gap:.4rem}
 .chip-list{display:flex;flex-wrap:wrap;gap:.4rem}
-.chip{background:var(--forest-soft);color:var(--forest-deep);border-radius:999px;padding:.2rem .7rem;font-size:.78rem;font-weight:600}
+.chip{background:var(--forest-soft);color:var(--forest-ink-2);border-radius:999px;padding:.2rem .7rem;font-size:.78rem;font-weight:600}
 .plain-list{margin:0;padding-left:1.1rem}
 </style>
 
-<script>
-function activateUserTab(name){
-  var btn=document.querySelector('#userTabs .tab[data-tab="'+name+'"]');
-  if(!btn) return false;
-  document.querySelectorAll("#userTabs .tab").forEach(x=>x.classList.remove("active"));
-  document.querySelectorAll(".tabpane").forEach(x=>x.classList.remove("active"));
-  btn.classList.add("active");
-  document.querySelectorAll('.tabpane[data-pane="'+name+'"]').forEach(x=>x.classList.add("active"));
-  return true;
-}
-document.querySelectorAll("#userTabs .tab").forEach(b=>b.addEventListener("click",()=>{
-  activateUserTab(b.dataset.tab);
-  try{ history.replaceState(null,'', '?tab='+b.dataset.tab); }catch(e){}
-}));
-</script>
+</div>
+<script src="{% static 'js/admin-sections.js' %}"></script>
 {% endblock %}

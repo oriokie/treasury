@@ -1,0 +1,131 @@
+/* Report directory and library. Preserve hidden on cards that normally use flex. */
+.report-finder, .report-heading {
+  display:flex;
+  align-items:end;
+  gap:.8rem;
+  flex-wrap:wrap;
+}
+.report-finder {
+  background:var(--paper);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:1rem;
+}
+.report-finder label {
+  display:grid;
+  gap:.35rem;
+  font-weight:600;
+  font-size:.86rem;
+  flex:1 1 14rem;
+  min-width:0;
+}
+.report-finder label:first-child {flex:2 1 20rem}
+.report-finder .field {font-weight:400; font-size:.95rem; width:100%; min-width:0; margin:0}
+.report-finder .btn {min-height:2.6rem}
+.report-finder .muted, .report-finder .link {margin-block:auto .55rem; font-size:.85rem}
+.report-finder [hidden], .rx-group[hidden], .report-card[hidden], .lib-card[hidden], .lib-section[hidden], .rpt-empty[hidden] {display:none}
+.rx-group {scroll-margin-top:calc(var(--bar-size, 4rem) + var(--banner-height, 0px) + 1rem);margin:1.75rem 0}
+.rx-head {gap:.35rem 1rem}
+.rx-head .muted {font-size:.86rem}
+.rx-group .report-grid, .lib-section .lib-grid {
+  gap:.75rem;
+  grid-template-columns:repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+.rx-group .report-card, .lib-grid .lib-card {
+  box-shadow:none;
+  padding:1rem;
+  gap:.35rem;
+  transition:border-color var(--t);
+  overflow-wrap:anywhere;
+}
+.rx-group .report-card {padding-inline-end:2rem}
+.rx-group .report-card::after {
+  inset:1.4rem 1rem auto auto;
+  height:.44rem;
+  width:.44rem;
+  border-block-start:1.5px solid var(--forest-ink);
+  border-inline-end:1.5px solid var(--forest-ink);
+  background:none;
+  opacity:1;
+  transform:rotate(45deg);
+}
+.rx-group .report-card strong {font:600 .95rem/1.35 var(--font-body);color:var(--ink)}
+.rx-group .report-card span, .lib-grid .lib-card .d {font-size:.86rem}
+.rx-group .report-card:hover, .lib-grid .lib-card:is(:hover,:focus-within) {
+  transform:none;
+  border-color:var(--forest-ink);
+  background:var(--forest-tint);
+}
+.rx-group .rx-kind {color:var(--forest-ink-2);background:var(--forest-soft);border-radius:4px}
+.lib-cat {border-color:var(--line-strong);flex-wrap:wrap}
+.lib-card .ft .btn-icon {width:2.5rem;height:2.5rem;font-size:1.3rem;color:var(--amber);border-radius:var(--radius-sm)}
+.lib-card .ft .btn-icon:hover {background:var(--brass-soft)}
+.lib-card .ft a {font-size:.86rem;padding-block:.5rem}
+[data-library-shortcuts] .pill {white-space:normal;overflow-wrap:anywhere}
+
+/* Shared by statement pages and the printable packs. */
+@media screen {
+  .report-heading {align-items:start;justify-content:space-between}
+  .report-heading > :first-child {flex:1 1 22rem;min-width:0;overflow-wrap:anywhere}
+  .report-heading .period {font-family:var(--font-body);font-weight:600;font-size:.94rem;color:var(--forest-ink)}
+  .report-heading .rpt-actions {min-width:0}
+  .report-heading + .rule {height:1px;border:0;background:var(--line)}
+  .export-seg {flex-wrap:wrap;max-width:100%;border-radius:var(--radius-sm)}
+  .export-seg :is(button,a,.seg-lbl) {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    flex:auto;
+    min-height:2.5rem;
+    color:var(--forest-ink);
+    padding:.5rem .8rem;
+    font-size:.86rem;
+  }
+  .export-seg .seg-lbl {font-size:.74rem;color:var(--muted)}
+  .export-seg button[type=button] {background:var(--forest);color:white}
+  .export-seg button[type=button]:hover {background:var(--forest-deep);color:white}
+  .export-seg :focus-visible {outline:2px solid currentColor;outline-offset:-4px}
+  .filter-bar .fb-field {min-width:0;max-width:100%}
+  .filter-bar .fb-field label {font-size:.84rem;letter-spacing:0;text-transform:none;font-weight:600;color:var(--ink-soft)}
+  .filter-bar .fb-field :is(input.field, select.field), .filter-bar > select.field {max-width:100%;min-width:0;width:100%}
+  .filter-bar .fb-field select.field {max-width:min(100%,24rem)}
+  .filter-bar .btn, .filter-bar label.u-inline {display:inline-flex;align-items:center;min-height:2.5rem}
+  .filter-bar label.u-inline {font-size:.9rem;font-weight:500;cursor:pointer}
+  .filter-bar .period-presets button, #bpmPeriod .bpm-presets button {font-size:.8rem;min-height:2.4rem;padding:.45rem .6rem}
+  .filter-bar.schedule-form {border:0;box-shadow:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+  .filter-bar.schedule-form .fb-field select.field {max-width:100%}
+  .schedule-form .btn {justify-self:start}
+  .engine-cell {min-width:min(100%,18rem);max-width:100%}
+  .engine-cell .card {margin-bottom:0}
+  .engine-cell .hd {display:flex;flex-wrap:wrap;gap:.4rem;justify-content:space-between;align-items:center}
+  .engine-cell .hd h2 {font-size:1.02rem;margin:0}
+  .engine-cell .bd > :first-child {margin-top:0}
+  .engine-cell .bd > :last-child {margin-bottom:0}
+  .engine-cell .table-wrap:only-child {border:0;box-shadow:none;border-radius:0}
+  .engine-cell .bd:has(> .table-wrap:only-child) {padding:0}
+  .engine-cell .kpi-band .stat {min-width:min(100%,12rem)}
+  .engine-cell td.cell-blank {color:var(--muted)}
+}
+@media screen and (max-width:640px) {
+  .report-finder,.filter-bar {gap:.65rem;padding:.8rem}
+  .report-finder .muted {margin:0;align-self:center}
+  .report-finder .field {font-size:1rem}
+  .report-finder label {flex-basis:100%}
+  .rx-group {margin:1.3rem 0}
+  .rx-group .report-grid {gap:.55rem}
+  .rx-group .report-card {padding-block:.8rem}
+  .export-seg .seg-lbl {display:none}
+  .export-seg :is(a,button)[title] {min-height:2.75rem;padding:.55rem .7rem}
+  .filter-bar .fb-field {flex:1 1 9rem}
+  .filter-bar .fb-field :is(select.field,input.field) {padding-inline:.5rem;font-size:1rem;max-width:100%;min-height:2.75rem}
+  .filter-bar .fb-field:has(select,input[type=text]) {flex-basis:100%}
+  .filter-bar .fb-field select.field {padding-inline-end:2rem}
+  .filter-bar .period-presets {flex-basis:100%}
+  .filter-bar .period-presets .btn {flex:auto}
+}
+@media print {
+  .engine-cell .card .hd h2 {font-size:11pt;margin:0;color:#124537}
+  .engine-cell .card {overflow:visible}
+  .engine-cell .bd > table.ledger {display:table;overflow:visible}
+  .engine-cell .table-wrap {max-height:none}
+}

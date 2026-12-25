@@ -1,8 +1,8 @@
-{% extends 'base.html' %}{% load humanize %}
+{% extends 'reports/_base.html' %}{% load humanize static %}
 {% block title %}Report library · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Report library</h1>
-<div class="sub">Every report — code-defined and designed — in one place. {{ definition_count }} designed, {{ schedule_count }} active schedules, {{ snapshot_count }} snapshots.</div></div>
+<div class="sub">{{ definition_count }} designed, {{ schedule_count }} active schedules, {{ snapshot_count }} snapshots.</div></div>
 <div class="btn-row no-print">
   <a class="btn btn-ghost btn-sm" href="{% url 'adoption_dashboard' %}">Adoption dashboard</a>
   {% if mod.designer %}<a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>{% endif %}
@@ -10,12 +10,16 @@
   <a class="btn btn-ghost btn-sm" href="{% url 'snapshot_history' %}">Snapshots</a>
 </div></div>
 
-<form method="get" class="filter-bar no-print u-mb">
-  <input type="search" id="lib-q" name="q" value="{{ q }}" class="field" placeholder="Search reports…"
-         autocomplete="off" style="min-width:260px">
+<form method="get" class="report-finder no-print u-mb">
+  <label for="lib-q">Search the library
+    <input type="search" id="lib-q" name="q" value="{{ q }}" class="field" placeholder="Report name or description" autocomplete="off">
+  </label>
   <button class="btn btn-sm">Search</button>
+  {% if q %}<a class="link" href="{% url 'report_library' %}">Clear search</a>{% endif %}
+  <span role="status" class="muted" id="reportCount"></span>
 </form>
 
+<div data-library-shortcuts>
 {% if favourites %}
 <div class="card u-mb"><div class="hd"><h3>★ Favourites</h3></div><div class="bd">
   <div class="pill-row">{% for r in favourites %}
@@ -32,48 +36,31 @@
 </div></div>
 {% endif %}
 
+</div>
 {% for category, items in by_category.items %}
 <div class="lib-section" data-cat="{{ category|lower }}">
-  <div class="lib-cat">{{ category }} <span class="n">{{ items|length }} report{{ items|length|pluralize }}</span></div>
+  <h2 class="lib-cat">{{ category }} <span class="n">{{ items|length }} report{{ items|length|pluralize }}</span></h2>
   <div class="lib-grid">
     {% for r in items %}
-    <div class="lib-card" data-search="{{ r.title|lower }} {{ r.description|lower }}">
-      <div class="eyebrow">{{ category }}{% if r.designed %} · designed{% endif %}</div>
+    <div class="lib-card" data-search="{{ r.key|lower }} {{ r.title|lower }} {{ r.description|lower }}">
+      {% if r.designed %}<div class="eyebrow">Designed report</div>{% endif %}
       <div class="t"><a href="{% url 'engine_report' r.key %}">{{ r.title }}</a></div>
       <div class="d">{{ r.description|default:""|truncatewords:22 }}</div>
       <div class="ft">
         <form method="post" action="{% url 'toggle_favourite' r.key %}" style="display:inline">{% csrf_token %}
-          <button type="submit" class="btn-icon" title="{% if r.is_favourite %}Remove from favourites{% else %}Add to favourites{% endif %}">{% if r.is_favourite %}★{% else %}☆{% endif %}</button>
+          <button type="submit" class="btn-icon" aria-label="Favourite {{ r.title }}" aria-pressed="{{ r.is_favourite|yesno:'true,false' }}" title="{% if r.is_favourite %}Remove from favourites{% else %}Add to favourites{% endif %}">{% if r.is_favourite %}★{% else %}☆{% endif %}</button>
         </form>
-        <a class="link u-xs" href="{% url 'snapshot_history' %}?report_key={{ r.key }}">History</a>
+        <a class="link" aria-label="History of {{ r.title }}" href="{% url 'snapshot_history' %}?report_key={{ r.key }}">History</a>
       </div>
     </div>
     {% endfor %}
   </div>
 </div>
-{% empty %}
-<div class="rpt-empty">
-  <div class="big">No reports match “{{ q }}”</div>
-  <div>Try a shorter search, or clear it to browse every category.</div>
-</div>
 {% endfor %}
-
-<script>
-// Instant filter: narrows the card grid as you type, before the server round-trip.
-(function(){
-  var q = document.getElementById('lib-q');
-  if(!q) return;
-  q.addEventListener('input', function(){
-    var term = q.value.trim().toLowerCase();
-    document.querySelectorAll('.lib-card').forEach(function(card){
-      card.style.display = (!term || card.dataset.search.indexOf(term) !== -1) ? '' : 'none';
-    });
-    document.querySelectorAll('.lib-section').forEach(function(sec){
-      var any = Array.prototype.some.call(sec.querySelectorAll('.lib-card'),
-        function(c){ return c.style.display !== 'none'; });
-      sec.style.display = any ? '' : 'none';
-    });
-  });
-})();
-</script>
+<div class="rpt-empty" id="rxEmpty"{% if by_category %} hidden{% endif %}>
+  <div class="big">No matching reports</div>
+  <p>Try a shorter search or clear it to browse every category.</p>
+  <a class="btn btn-ghost" href="{% url 'report_library' %}">Show all reports</a>
+</div>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/report-search.js' %}"></script>{% endblock %}

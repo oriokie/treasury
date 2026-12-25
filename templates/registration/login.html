@@ -1,58 +1,45 @@
-{% extends 'base.html' %}
+{% extends 'registration/_auth.html' %}
 {% block title %}Sign in · {{ SITE_NAME }}{% endblock %}
-{% block auth %}
-<div class="signin">
-  <aside class="signin-brand">
-    <div class="sb-inner">
-      <div class="sb-mark">₳</div>
-      <div class="sb-name">{{ CHURCH_NAME }}</div>
-      <h2 class="sb-headline">Treasury, in good order.</h2>
-      <p class="sb-tagline">Tithes and offerings, funds and remittances, expenses and reports — one trustworthy place for the church's finances.</p>
-      <ul class="sb-points">
-        <li><span class="sb-ic">✓</span> Every shilling tracked by fund and member</li>
-        <li><span class="sb-ic">✓</span> Board-ready reports in a click</li>
-        <li><span class="sb-ic">✓</span> A full audit trail on every change</li>
-      </ul>
+{% block auth_card %}
+<h1>Welcome back</h1>
+<p class="sf-sub">Sign in with your church account.</p>
+
+{% if form.errors %}{% if "account_locked" in form.non_field_errors.as_data.0.code|default:"" %}<div class="sf-alert" role="alert">{{ form.non_field_errors.0 }}</div>{% else %}<div class="sf-alert" role="alert">The username or password you entered is incorrect.</div>{% endif %}{% endif %}
+{% if request.GET.locked %}<div class="sf-alert" role="alert">Your account has been suspended by an administrator. Contact your treasurer for details.</div>{% endif %}
+{% if request.GET.axeslocked %}<div class="sf-alert" role="alert">Too many failed sign-in attempts. Please wait about 15 minutes and try again.</div>{% endif %}
+{% if messages %}{% for m in messages %}<div class="sf-alert{% if m.tags == 'success' %} sf-alert-ok{% endif %}" role="status">{{ m }}</div>{% endfor %}{% endif %}
+
+<form method="post" id="signinForm" class="sf-fields">
+  {% csrf_token %}
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <label class="sf-label">
+    <span>Username</span>
+    <input name="username" class="sf-input" value="{{ form.username.value|default_if_none:'' }}" autocomplete="username" autofocus required>
+  </label>
+  <div class="sf-label">
+    <label for="pw">Password</label>
+    <div class="sf-pwrap">
+      <input name="password" id="pw" type="password" class="sf-input" autocomplete="current-password" required>
+      <button type="button" class="sf-eye" aria-controls="pw" aria-label="Show password" hidden>Show</button>
     </div>
-    <div class="sb-foot">{{ SITE_NAME }}</div>
-  </aside>
+  </div>
+  <button class="sf-btn" type="submit">Sign in</button>
+</form>
 
-  <main class="signin-form">
-    <div class="sf-card">
-      <div class="sf-mark">₳</div>
-      <h1>Welcome back</h1>
-      <p class="sf-sub">Sign in to continue to the treasury.</p>
-
-      {% if form.errors %}{% if "account_locked" in form.non_field_errors.as_data.0.code|default:"" %}<div class="sf-alert" role="alert">{{ form.non_field_errors.0 }}</div>{% else %}<div class="sf-alert" role="alert">The username or password you entered is incorrect.</div>{% endif %}{% endif %}
-      {% if request.GET.locked %}<div class="sf-alert" role="alert">Your account has been suspended by an administrator. Contact your treasurer for details.</div>{% endif %}
-      {% if request.GET.axeslocked %}<div class="sf-alert" role="alert">Too many failed sign-in attempts. Please wait about 15 minutes and try again.</div>{% endif %}
-      {% if messages %}{% for m in messages %}<div class="sf-alert{% if m.tags == 'success' %} sf-alert-ok{% endif %}" role="status">{{ m }}</div>{% endfor %}{% endif %}
-
-      <form method="post" id="signinForm" class="sf-fields">
-        {% csrf_token %}
-        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-        <label class="sf-label">
-          <span>Username</span>
-          <input name="username" class="sf-input" autocomplete="username" autofocus required>
-        </label>
-        <label class="sf-label">
-          <span>Password</span>
-          <span class="sf-pwrap">
-            <input name="password" id="pw" type="password" class="sf-input" autocomplete="current-password" required>
-            <button type="button" class="sf-eye" aria-label="Show password"
-              onclick="var p=document.getElementById('pw');var s=p.type==='password';p.type=s?'text':'password';this.textContent=s?'🙈':'👁';">👁</button>
-          </span>
-        </label>
-        <button class="sf-btn" type="submit">Sign in</button>
-      </form>
-
-      <p class="sf-help"><a href="{% url 'self_reset_request' %}">Forgot your password?</a> · Or contact your church treasurer.</p>
-      {% if HELP_SIGNIN %}<p class="sf-help">Still can't sign in? <a href="{% url 'support_signin' %}">Ask Treasury support</a></p>{% endif %}
-      {% load treasury_extras %}{% portal_claim_open as claim_open %}{% if claim_open %}<p class="sf-help" id="portalClaimLink">Church member without a login? <a href="{% url 'portal_claim_start' %}">Open your member portal</a></p>{% endif %}
-    </div>
-    <div class="sf-legal">Secured access · authorised users only</div>
-  </main>
-</div>
-
-{% include 'partials/auth_page_style.html' %}
+<p class="sf-help"><a href="{% url 'self_reset_request' %}">Forgot your password?</a> You can also contact your treasurer.</p>
+{% if HELP_SIGNIN %}<p class="sf-help">Still can't sign in? <a href="{% url 'support_signin' %}">Ask Treasury support</a></p>{% endif %}
+{% load treasury_extras %}{% portal_claim_open as claim_open %}{% if claim_open %}<p class="sf-help" id="portalClaimLink">Church member without a login? <a href="{% url 'portal_claim_start' %}">Open your member portal</a></p>{% endif %}
+<script>
+(function(){
+  const button = document.querySelector('.sf-eye');
+  const input = document.getElementById('pw');
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    const reveal = input.type === 'password';
+    input.type = reveal ? 'text' : 'password';
+    button.textContent = reveal ? 'Hide' : 'Show';
+    button.setAttribute('aria-label', button.textContent + ' password');
+  });
+})();
+</script>
 {% endblock %}

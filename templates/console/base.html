@@ -6,9 +6,6 @@
   <meta name="robots" content="noindex">
   <title>{% block title %}Console{% endblock %} · Treasury console</title>
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <link rel="stylesheet" href="{% static 'css/console.css' %}">
 </head>
@@ -17,7 +14,7 @@
 <a class="skip-link" href="#main">Skip to the page</a>
 <div class="shell">
   <aside class="sidebar" id="sidebar">
-    <div class="brand"><div class="mark" aria-hidden="true">T</div><div><b>Treasury</b><span>Console</span></div><button id="menuClose" type="button" aria-label="Close menu">×</button></div>
+    <div class="brand"><div class="mark" aria-hidden="true">T</div><div><b>Treasury</b><span>Platform console</span></div><button id="menuClose" type="button" aria-label="Close menu">×</button></div>
     <nav class="nav" aria-label="Console">
       {% for group, items in nav %}{% if group %}<div class="group">{{ group }}</div>{% endif %}
       {% for item in items %}<a href="{{ item.url }}"{% if section == item.key %} class="active" aria-current="page"{% endif %}>{% icon item.icon %}{{ item.label }}{% if item.count %}<span class="badge" title="{{ item.count }} waiting">{{ item.count }}</span>{% endif %}</a>
@@ -32,10 +29,11 @@
   <div class="main">
     <header class="topbar">
       <button class="menu-toggle" id="menuToggle" type="button" aria-label="Menu" aria-controls="sidebar" aria-expanded="false">{% icon "menu" %}</button>
+      <a class="platform-home" href="/console/" aria-label="Platform overview">Platform <span>console</span></a>
       <form class="find" method="get" action="/console/churches/" role="search">{% icon "search" %}<input type="search" name="q" value="{% if section == 'churches' %}{{ q }}{% endif %}" placeholder="Find a church" aria-label="Find a church by name, code or address"></form>
       <a class="btn btn-brass btn-sm new" href="/console/churches/new/" aria-label="New church">{% icon "plus" %}<span>New church</span></a>
     </header>
-    <main class="content" id="main">
+    <main class="content" id="main" tabindex="-1">
       {% if flash %}<div class="flash {% if flash.k == 'ok' %}success{% else %}error{% endif %}" role="status">{{ flash.t }}</div>{% endif %}
       {% block content %}{% endblock %}
     </main>

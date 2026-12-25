@@ -1,22 +1,22 @@
 {% extends 'base.html' %}
 {% block title %}Set up your church · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Set up your church</h1><p class="sub">Do these in any order. You can leave and come back, and nothing here stops you using Treasury.</p></div></div>
+<div class="page-head"><div><div class="eyebrow">{{ CHURCH_NAME }}</div><h1>Set up your church</h1><p class="sub">Complete these steps in any order. You can continue using Treasury and return at any time.</p></div></div>
 
-<div class="card setup-top"><div><b>{{ done }} of {{ needed }} done</b><span>{% if all_done %}Your church is ready to use.{% else %}The next step is marked below.{% endif %}</span></div>
-  <progress max="{{ needed }}" value="{{ done }}">{{ done }} of {{ needed }}</progress></div>
+<div class="card setup-top"><div><b>{{ done }} of {{ needed }} done</b><span>{% if all_done %}Your church is ready to use.{% else %}<a class="link" href="#setup-{{ next_key }}">Go to the next step</a>{% endif %}</span></div>
+  <progress aria-label="Church setup" max="{{ needed }}" value="{{ done }}">{{ done }} of {{ needed }}</progress></div>
 
 <ol class="setup">
 {% for s in steps %}<li class="card setup-step{% if s.done %} is-done{% elif s.key == next_key %} is-next{% endif %}" id="setup-{{ s.key }}"{% if s.key == next_key %} aria-current="step"{% endif %}>
   <span class="setup-n" aria-hidden="true">{% if s.done %}✓{% else %}{{ forloop.counter }}{% endif %}</span>
-  <div class="setup-m"><h2>{{ s.title }}{% if s.done %} <span class="pill pill-green">Done</span>{% elif s.optional %} <span class="pill pill-grey">Optional</span>{% endif %}</h2><p>{{ s.text }}</p>
+  <div class="setup-m"><h2>{{ s.title }}{% if s.key == next_key %} <span class="pill pill-amber">Next step</span>{% endif %}{% if s.done %} <span class="pill pill-green">Done</span>{% elif s.optional %} <span class="pill pill-grey">Optional</span>{% endif %}</h2><p>{{ s.text }}</p>
   {% if s.key == "details" %}<details id="setupDetails"{% if not s.done %} open{% endif %}><summary>{% if s.done %}Change them{% else %}Fill them in here{% endif %}</summary>
     <form method="post" class="setup-form">{% csrf_token %}
       <input type="hidden" name="action" value="details">
       <label class="case-field"><span>Church name</span><input class="field" name="church_name" value="{{ cfg.church_name }}" required maxlength="120"></label>
       <label class="case-field"><span>Field or conference</span><input class="field" name="field_name" value="{{ cfg.field_name }}" maxlength="120"></label>
       <label class="case-field"><span>Address, for report letterheads</span><textarea class="field" name="church_address" rows="3">{{ cfg.church_address }}</textarea></label>
-      <button class="btn" type="submit">Save</button>
+      <button class="btn" type="submit">Save church details</button>
     </form></details>{% endif %}</div>
   {% if s.url %}<a class="btn{% if s.key != next_key %} btn-ghost{% endif %}" href="{{ s.url }}" aria-label="Open {{ s.title }}">Open</a>{% endif %}
 </li>{% endfor %}

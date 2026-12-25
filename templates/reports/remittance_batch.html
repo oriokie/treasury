@@ -1,13 +1,13 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
-{% block title %}{{ batch.batch_number }} · {{ SITE_NAME }}{% include "ui/print_signatures.html" %}
-{% endblock %}
+{% block title %}{{ batch.batch_number }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-{% include "ui/print_header.html" with title="Conference Remittance Schedule" %}
+{% include "ui/print_header.html" with title="Conference Remittance Schedule" period=batch.batch_number %}
 <div class="page-head"><div><h1>Remittance {{ batch.batch_number }}</h1>
 <div class="sub">Created {{ batch.date|date:"d M Y" }} · to {{ field_name }}</div></div>
-<span class="pill {% if batch.status == 'REMITTED' %}pill-green{% elif batch.status == 'APPROVED' %}pill-blue{% elif batch.status == 'DRAFT' %}pill-amber{% else %}pill-grey{% endif %}" style="font-size:.9rem">{{ batch.get_status_display }}</span></div>
+<span class="pill {% if batch.status == 'REMITTED' %}pill-green{% elif batch.status == 'APPROVED' %}pill-blue{% elif batch.status == 'DRAFT' %}pill-amber{% else %}pill-grey{% endif %}" style="font-size:.9rem">{{ batch.get_status_display }}</span>
+<button type="button" class="btn btn-ghost btn-sm no-print" onclick="window.print()">Print schedule</button></div>
 
-<div class="wizard">
+<div class="wizard no-print">
   <div class="step {% if batch.status != 'CANCELLED' %}done{% endif %}">1 · Funds selected</div>
   <div class="step {% if batch.status == 'APPROVED' or batch.status == 'REMITTED' %}done{% endif %}">2 · Approved</div>
   <div class="step {% if batch.is_settled %}done{% endif %}">3 · Payment issued</div>
@@ -109,13 +109,13 @@
   const hasBank={{ bank_accounts|yesno:"true,false" }};
   function addRow(prefAmt){
     const tr=document.createElement("tr");
-    tr.innerHTML=`<td><select name="method" class="field field--select">
+    tr.innerHTML=`<td><select name="method" aria-label="Method" class="field field--select">
         <option value="CHEQUE">Cheque</option><option value="EFT">EFT (bank transfer)</option>
         <option value="RTGS">RTGS</option><option value="MPESA">M-Pesa</option><option value="OTHER">Other</option></select></td>
-      <td><input name="instrument_number" class="field mono" placeholder="Cheque no. / EFT ref"></td>
-      <td><input type="date" name="date_issued" class="field"></td>
-      ${hasBank?`<td><select name="bank_account" class="field field--select">${bankOpts}</select></td>`:``}
-      <td class="num"><input type="number" step="0.01" min="0.01" name="amount" class="field mono amt" value="${prefAmt!=null?prefAmt:''}"></td>
+      <td><input name="instrument_number" aria-label="Reference or number" class="field mono" placeholder="Cheque no. / EFT ref"></td>
+      <td><input type="date" name="date_issued" aria-label="Issue date" class="field"></td>
+      ${hasBank?`<td><select name="bank_account" aria-label="Bank account" class="field field--select">${bankOpts}</select></td>`:``}
+      <td class="num"><input type="number" step="0.01" min="0.01" name="amount" aria-label="Amount" class="field mono amt" value="${prefAmt!=null?prefAmt:''}"></td>
       <td><button type="button" class="btn btn-xs btn-ghost rm-inst" title="Remove row">✕</button></td>`;
     tr.querySelector(".rm-inst").addEventListener("click",()=>{
       if(document.querySelectorAll("#instRows tr").length<=1)return;
@@ -145,4 +145,5 @@
 })();
 </script>
 {% endif %}
+{% include "ui/print_signatures.html" %}
 {% endblock %}

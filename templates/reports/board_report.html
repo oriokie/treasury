@@ -1,11 +1,10 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
-{% block title %}Board report · {{ SITE_NAME }}{% if bvis.signatures %}{% include "ui/print_signatures.html" %}{% endif %}
-{% endblock %}
+{% block title %}Board report · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 {% include "ui/print_header.html" with title="Board financial report" %}
 <div class="page-head no-print"><div><h1>Board financial report</h1><div class="sub">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</div></div>
-<div class="btn-row">{% include 'partials/period_filter.html' %}{% if is_treasurer %}<a class="btn btn-ghost btn-sm" href="{% url 'board_settings' %}">⚙ Settings</a>{% endif %}<button class="btn btn-sm" onclick="window.print()">⎙ Print / PDF</button></div></div>
-<div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Board financial report</div><div class="ph-sub">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</div></div>
+<div class="btn-row">{% include 'partials/period_filter.html' %}{% if is_treasurer %}<a class="btn btn-ghost btn-sm" href="{% url 'board_settings' %}">Settings</a>{% endif %}<button class="btn btn-sm" onclick="window.print()">Print / PDF</button></div></div>
+
 
 {% for key in border_order %}
 {% if key == 'narrative' %}
@@ -135,10 +134,11 @@
 .two-col{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}@media(max-width:760px){.two-col{grid-template-columns:minmax(0,1fr)}}
 .section-row td{background:var(--card-head)}.total-row td{border-top:1.5px solid var(--line)}
 .grand-row td{border-top:2px solid var(--forest);background:var(--forest-soft)}
-.board-h{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:1.18rem;color:var(--ink);
+.board-h{font-family:var(--font-display);font-weight:600;font-size:1.18rem;color:var(--ink);
   margin:1.9rem 0 .7rem;padding-bottom:.35rem;border-bottom:2px solid var(--forest-soft)}
 .board-block{margin-bottom:1.6rem}.board-block .board-h{margin-top:0}
 .board-prose{white-space:pre-wrap;line-height:1.6;font-size:.95rem;color:var(--ink-soft,#3a3a3a)}
 @media print{.board-h{margin-top:1.3rem;border-color:#999}}
 </style>
+{% if bvis.signatures %}{% include "ui/print_signatures.html" %}{% endif %}
 {% endblock %}

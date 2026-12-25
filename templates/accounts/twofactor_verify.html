@@ -1,51 +1,37 @@
 {% load static %}<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en" data-theme="light" data-fontfamily="system"><head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Two-factor verification</title>
+<title>Two-factor verification · {{ SITE_NAME }}</title>
 <link rel="stylesheet" href="{% static 'css/app.css' %}">
-<style>
-  .tfa-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1.5rem;background:var(--paper,#f4f1e8)}
-  .tfa-card{width:100%;max-width:400px;background:#fff;border:1px solid var(--line,#e4dfd2);border-radius:14px;padding:1.8rem;box-shadow:0 8px 30px rgba(0,0,0,.06);text-align:center}
-  .tfa-mark{font-size:2rem;color:var(--forest,#1f5f4f)}
-  .tfa-card h1{font-size:1.3rem;margin:.4rem 0 .2rem}
-  .tfa-card p{color:var(--muted,#7a7568);font-size:.9rem;margin:.2rem 0 1rem}
-  .tfa-card input[name=token]{width:100%;font-size:1.2rem;letter-spacing:.12em;text-align:center;padding:.6rem;border:1px solid var(--line,#e4dfd2);border-radius:8px}
-  .tfa-card button.primary{width:100%;margin-top:.9rem;padding:.65rem;background:var(--forest,#1f5f4f);color:#fff;border:0;border-radius:8px;font-size:1rem;cursor:pointer}
-  .tfa-flash{padding:.55rem .7rem;border-radius:8px;margin-bottom:.8rem;font-size:.85rem;background:#fbeaea;color:#8a2b2b;border:1px solid #e7c3c3}
-  .tfa-flash.success{background:#e8f3ec;color:#1f5f4f;border-color:#bcd9c6}
-  .tfa-flash.info{background:#eef2f7;color:#3a4a5a;border-color:#cdd8e3}
-  .tfa-hint{font-size:.78rem;margin-top:1rem}
-  .tfa-resend{background:none;border:0;color:var(--forest,#1f5f4f);text-decoration:underline;cursor:pointer;font-size:.82rem;margin-top:.6rem}
-  .tfa-foot{text-align:center;margin-top:1rem}
-  .tfa-foot a{color:var(--muted,#7a7568);font-size:.8rem}
-</style>
+{% include 'partials/auth_page_style.html' %}
 </head><body>
-<div class="tfa-wrap">
-  <div class="tfa-card">
-    <div class="tfa-mark">₳</div>
+{# The mid-login challenge must work for both anonymous and unverified sessions. #}
+<main class="signin">
+  <div class="sf-card">
+    {% include 'registration/_identity.html' %}
     <h1>Enter your code</h1>
-    {% if method == "SMS" %}
-      <p>We sent a 6-digit code by text to <strong>{{ dest }}</strong>. Enter it below{% if secret_lost %}, or use a recovery code{% endif %}.</p>
-    {% elif method == "EMAIL" %}
-      <p>We emailed a 6-digit code to <strong>{{ dest }}</strong>. Enter it below{% if secret_lost %}, or use a recovery code{% endif %}.</p>
-    {% else %}
-      <p>Open your authenticator app and enter the current 6-digit code{% if secret_lost %}, or use a recovery code{% endif %}.</p>
-    {% endif %}
-    {% if messages %}{% for m in messages %}<div class="tfa-flash {{ m.tags }}">{{ m }}</div>{% endfor %}{% endif %}
-    <form method="post" action="{% url 'twofactor_verify' %}">{% csrf_token %}
-      <input name="token" inputmode="text" autocomplete="one-time-code"
-        placeholder="123456 or recovery code" autofocus>
-      <button type="submit" class="primary">Verify</button>
+    <p class="sf-sub">
+      {% if method == "SMS" %}We sent a 6-digit code by text to <strong>{{ dest }}</strong>.
+      {% elif method == "EMAIL" %}We emailed a 6-digit code to <strong>{{ dest }}</strong>.
+      {% else %}Enter the current 6-digit code from your authenticator app.{% endif %}
+      {% if secret_lost %}You can also use a recovery code.{% endif %}
+    </p>
+    {% for m in messages %}<div class="sf-alert{% if m.tags == 'success' or m.tags == 'info' %} sf-alert-ok{% endif %}" role="status">{{ m }}</div>{% endfor %}
+    <form method="post" class="sf-fields" action="{% url 'twofactor_verify' %}">{% csrf_token %}
+      <label class="sf-label">Verification or recovery code
+        <input name="token" class="sf-input" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" autofocus required>
+      </label>
+      <button type="submit" class="sf-btn">Verify</button>
     </form>
     {% if method == "SMS" or method == "EMAIL" %}
     <form method="post" action="{% url 'twofactor_verify' %}">{% csrf_token %}
       <input type="hidden" name="action" value="resend">
-      <button type="submit" class="tfa-resend">Didn't get it? Send a new code</button>
+      <button type="submit" class="sf-resend">Didn't get it? Send a new code</button>
     </form>
     {% endif %}
-    <p class="tfa-hint">Lost access? Enter one of the recovery codes you saved when
-      setting up two-factor — it works in the same box.{% if HELP_SIGNIN %} No codes left? <a href="{% url 'support_signin' %}">Ask Treasury support</a>.{% endif %}</p>
+    <p class="sf-help">Lost access? Enter one of your saved recovery codes above.{% if HELP_SIGNIN %} No codes left? <a href="{% url 'support_signin' %}">Ask Treasury support</a>.{% endif %}</p>
+    <p class="sf-help"><a href="{% url 'logout' %}">Sign in as a different user</a></p>
   </div>
-</div>
-<div class="tfa-foot"><a href="{% url 'logout' %}">Sign in as a different user</a></div>
+</main>
 </body></html>

@@ -8,8 +8,8 @@
 <div class="card u-narrow"><div class="bd">
   <p>We sent a 6-digit code to <strong>{{ dest }}</strong>. Enter it below to turn on two-factor by {{ method|lower }}.</p>
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm">
-    <div class="form-row"><label>6-digit code</label>
-      <input name="token" class="field" inputmode="numeric" autocomplete="one-time-code"
+    <div class="form-row"><label for="factor-token">6-digit code</label>
+      <input id="factor-token" name="token" class="field" inputmode="numeric" autocomplete="one-time-code"
              placeholder="123456" autofocus style="width:160px;font-size:1.2rem;letter-spacing:.2em"></div>
     <div class="btn-row u-mt-sm"><button class="btn">Confirm &amp; turn on</button>
       <a class="btn btn-ghost" href="{% url 'twofactor_setup' %}">Start over</a></div>
@@ -26,14 +26,14 @@
 <div class="card u-narrow"><div class="bd">
   <div class="section-title">Option 1 — Authenticator app <span class="muted u-subtle">(recommended)</span></div>
   <p class="help">Use Google Authenticator, Authy, or Microsoft Authenticator. Works without phone signal or network.</p>
-  {% if qr %}<div class="u-center u-my"><img src="{{ qr }}" alt="2FA QR code" style="width:180px;height:180px;border:1px solid var(--line);border-radius:8px"></div>{% endif %}
+  {% if qr %}<div class="u-center u-my"><img src="{{ qr }}" alt="2FA QR code" style="width:180px;height:180px;max-width:100%;background:white;border:1px solid var(--line);border-radius:8px"></div>{% endif %}
   <div class="u-center u-mb-sm">
     <div class="muted u-small">Manual key</div>
     <code style="font-size:.95rem;letter-spacing:.05em;word-break:break-all">{{ secret }}</code>
   </div>
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm">
-    <div class="form-row"><label>Code from the app</label>
-      <input name="token" class="field" inputmode="numeric" autocomplete="one-time-code"
+    <div class="form-row"><label for="factor-token">Code from the app</label>
+      <input id="factor-token" name="token" class="field" inputmode="numeric" autocomplete="one-time-code"
              placeholder="123456" style="width:160px;font-size:1.2rem;letter-spacing:.2em"></div>
     <div class="btn-row u-mt-sm"><button class="btn">Confirm &amp; turn on</button></div>
   </form>
@@ -44,8 +44,8 @@
   <p class="help">We'll text a fresh code to your phone each time you sign in.</p>
   <form method="post" class="btn-row" style="align-items:flex-end;gap:.6rem">{% csrf_token %}
     <input type="hidden" name="action" value="send_sms">
-    <div class="form-row u-m-0"><label>Phone number</label>
-      <input name="phone" class="field" placeholder="07XX XXX XXX" style="width:200px"></div>
+    <div class="form-row u-m-0"><label for="factor-phone">Phone number</label>
+      <input id="factor-phone" name="phone" autocomplete="tel" inputmode="tel" class="field" placeholder="07XX XXX XXX" style="width:200px"></div>
     <button class="btn btn-ghost">Send a test code →</button>
   </form>
   {% endif %}
@@ -56,8 +56,8 @@
   <p class="help">We'll email a fresh code to you each time you sign in.</p>
   <form method="post" class="btn-row" style="align-items:flex-end;gap:.6rem">{% csrf_token %}
     <input type="hidden" name="action" value="send_email">
-    <div class="form-row u-m-0"><label>Email address</label>
-      <input name="email" class="field" type="email" value="{{ default_email }}" style="width:220px"></div>
+    <div class="form-row u-m-0"><label for="factor-email">Email address</label>
+      <input id="factor-email" name="email" autocomplete="email" class="field" type="email" value="{{ default_email }}" style="width:220px"></div>
     <button class="btn btn-ghost">Send a test code →</button>
   </form>
   {% endif %}
