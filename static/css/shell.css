@@ -224,6 +224,7 @@ html:not([data-focus="off"]) .sidebar :focus-visible { outline-color: var(--rail
   padding: 0 9px;
 }
 .topbar .searchbox .sb-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .searchbox kbd::before { content: attr(data-shortcut); }
 .topbar .searchbox kbd {
   font: 500 .73rem/1.6 var(--font-body);
   background: var(--paper);
