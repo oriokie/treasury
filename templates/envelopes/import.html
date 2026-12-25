@@ -16,13 +16,13 @@
       <div style="display:flex;gap:.8rem;flex-wrap:wrap;align-items:center">
         <label class="u-row-sm"><input type="radio" name="col_{{ u.index }}" value="existing:" onclick="this.closest('div').querySelector('.exsel-{{ u.index }}').disabled=false;this.closest('div').querySelector('.newname-{{ u.index }}').disabled=true;" checked>
           Map to existing fund</label>
-        <select name="_ex_{{ u.index }}" class="field--select exsel-{{ u.index }}" style="max-width:240px" onchange="var r=this.closest('form').querySelector('[name=col_{{ u.index }}][value^=existing]'); r.value='existing:'+this.value;">
+        <select name="_ex_{{ u.index }}" aria-label="Existing fund for {{ u.name }}" class="field--select exsel-{{ u.index }}" style="max-width:240px" onchange="var r=this.closest('form').querySelector('[name=col_{{ u.index }}][value^=existing]'); r.value='existing:'+this.value;">
           <option value="">— choose —</option>
           {% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
         </select>
         <label class="u-row-sm"><input type="radio" name="col_{{ u.index }}" value="create" onclick="this.closest('div').querySelector('.newname-{{ u.index }}').disabled=false;this.closest('div').querySelector('.exsel-{{ u.index }}').disabled=true;">
           Create new fund</label>
-        <input type="text" name="name_{{ u.index }}" class="field newname-{{ u.index }}" value="{{ u.name }}" placeholder="New fund name" style="max-width:200px" disabled>
+        <input type="text" name="name_{{ u.index }}" aria-label="New fund name for {{ u.name }}" class="field newname-{{ u.index }}" value="{{ u.name }}" placeholder="New fund name" style="max-width:200px" disabled>
         <label class="u-row-sm"><input type="radio" name="col_{{ u.index }}" value="ignore" onclick="this.closest('div').querySelector('.exsel-{{ u.index }}').disabled=true;this.closest('div').querySelector('.newname-{{ u.index }}').disabled=true;">
           Ignore this column</label>
       </div>
@@ -56,7 +56,7 @@
   <!-- Step 2 -->
   <div class="card"><div class="hd"><span class="step-no">2</span> Upload the filled template</div><div class="bd">
     <form method="post" enctype="multipart/form-data">{% csrf_token %}
-      <div class="form-row"><label>Sabbath date</label><input type="date" name="date" value="{{ default_date }}" class="field"></div>
+      <div class="form-row"><label for="envelope-date">Sabbath date</label><input type="date" name="date" id="envelope-date" value="{{ default_date }}" class="field"></div>
       <label class="dropzone" id="dropzone">
         <input type="file" name="file" accept=".xlsx" class="dz-input" id="dzInput">
         <div class="dz-icon">⬆</div>

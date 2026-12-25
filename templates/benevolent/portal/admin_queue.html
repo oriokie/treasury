@@ -19,11 +19,11 @@
 </div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <select class="field" name="status">
+  <select class="field" name="status" aria-label="Request status">
     <option value="open" {% if status == 'open' %}selected{% endif %}>Open</option>
     <option value="" {% if not status %}selected{% endif %}>All</option>
     {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-  <select class="field" name="kind"><option value="">Any type</option>
+  <select class="field" name="kind" aria-label="Request type"><option value="">Any type</option>
     {% for value, label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
 </form>

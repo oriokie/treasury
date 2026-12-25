@@ -22,9 +22,9 @@
 <form method="get" class="filter-bar no-print u-mb">
   <input class="field" type="date" name="start" value="{{ filters.start }}" title="From">
   <input class="field" type="date" name="end" value="{{ filters.end }}" title="To">
-  <select class="field--select" name="fund"><option value="">Any fund (either side)</option>
+  <select class="field--select" name="fund" aria-label="Filter transfers by fund"><option value="">Any fund (either side)</option>
     {% for f in funds %}<option value="{{ f.id }}" {% if filters.fund == f.id|stringformat:"s" %}selected{% endif %}>{{ f.name }}</option>{% endfor %}</select>
-  <input class="field" type="text" name="q" value="{{ filters.q|default:'' }}" placeholder="Reason or fund name…">
+  <input class="field" type="text" name="q" aria-label="Search transfers by reason or fund name" value="{{ filters.q|default:'' }}" placeholder="Reason or fund name…">
   <button class="btn btn-sm">Filter</button>
   <span class="muted u-xs" style="margin-left:auto">{{ page_obj.paginator.count|default:transfers|length }} transfer{{ page_obj.paginator.count|pluralize }} · {{ CURRENCY }} {{ filtered_total|money }}</span>
 </form>

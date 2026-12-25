@@ -15,8 +15,8 @@
 </table>
 <form method="post" class="u-mt">{% csrf_token %}
   <div class="form-grid" style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:.6rem;align-items:end">
-    <div class="form-row u-m-0"><label>Code</label><input name="code" class="field mono" placeholder="e.g. MUSIC"></div>
-    <div class="form-row u-m-0"><label>Label</label><input name="label" class="field" placeholder="e.g. Music ministry"></div>
+    <div class="form-row u-m-0"><label for="category-code">Code</label><input name="code" id="category-code" class="field mono" placeholder="e.g. MUSIC"></div>
+    <div class="form-row u-m-0"><label for="category-label">Label</label><input name="label" id="category-label" class="field" placeholder="e.g. Music ministry"></div>
     <button name="action" value="add" class="btn">Add category</button>
   </div>
 </form>

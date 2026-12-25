@@ -364,8 +364,20 @@ function setPetty(li, on, touched){
   if(touched) li.dataset.pettyTouched="1";
 }
 
+let nextLineFieldId=0;
 function renumber(){
-  [...body.children].forEach((li,i)=>{ li.querySelector(".xb-num").textContent=i+1; });
+  [...body.children].forEach((li,i)=>{
+    const number=li.querySelector(".xb-num");
+    if(number.textContent===String(i+1)) return;
+    number.textContent=i+1;
+    li.querySelectorAll("label").forEach(label=>{
+      const field=label.parentElement.querySelector("input:not([type=hidden]),select");
+      if(!field) return;
+      if(!field.id) field.id="xb-line-field-"+(++nextLineFieldId);
+      label.htmlFor=field.id;
+      field.setAttribute("aria-label",label.textContent.trim()+", line "+(i+1));
+    });
+  });
 }
 
 const OVR_LABEL={line_category:"", line_charge:"charge", line_date:"dated", line_department_label:"fund",

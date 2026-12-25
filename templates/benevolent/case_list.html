@@ -14,10 +14,10 @@
 </div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input class="field" name="q" value="{{ q }}" placeholder="Case no, member, beneficiary…" style="max-width:240px">
-  <select class="field--select" name="scheme"><option value="">All schemes</option>
+  <input class="field" name="q" aria-label="Search by case number, member or beneficiary" value="{{ q }}" placeholder="Case no, member, beneficiary…" style="max-width:240px">
+  <select class="field--select" name="scheme" aria-label="Scheme"><option value="">All schemes</option>
     {% for s in schemes %}<option value="{{ s.id }}" {% if f_scheme == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
-  <select class="field--select" name="status"><option value="">All statuses</option>
+  <select class="field--select" name="status" aria-label="Case status"><option value="">All statuses</option>
     {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
 </form>

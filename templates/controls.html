@@ -2,7 +2,7 @@
 {% block title %}Treasury controls · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Treasury controls</h1><div class="sub">Period locking and duplicate review</div></div>
-<form method="get"><select name="year" class="field--select" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></form></div>
+<form method="get"><select name="year" class="field--select" aria-label="Financial year" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></form></div>
 
 <div class="card"><div class="hd">Accounting period locks — {{ year }}</div><div class="bd">
   <div class="info-panel">Locking a month prevents entries dated in it from being created, edited or reversed. Only an administrator can unlock a period.</div>

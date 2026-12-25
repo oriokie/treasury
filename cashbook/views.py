@@ -1786,7 +1786,7 @@ class PettyCashView(ReadAccessMixin, TemplateView):
             "float_target": cfg.petty_cash_float,
             "to_topup": max(cfg.petty_cash_float - balance_now, Decimal(0)) if cfg.petty_cash_float else Decimal(0),
             "topup_form": PettyCashTopUpForm(),
-            "bank_deposit_form": PettyCashBankDepositForm(),
+            "bank_deposit_form": PettyCashBankDepositForm(auto_id="bank_deposit_%s"),
         })
         return ctx
 

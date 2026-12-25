@@ -43,8 +43,8 @@
   amount. Say what it was:
   <form method="post" class="filter-bar u-mt">{% csrf_token %}
     <input type="hidden" name="account" value="{{ account.id }}">
-    <input class="field mono" type="text" name="register_opening_balance" placeholder="e.g. 50000.00" style="max-width:160px">
-    <input class="field" type="date" name="register_opening_date" title="…as at (usually the day before your first statement line)">
+    <input class="field mono" type="text" name="register_opening_balance" aria-label="Opening balance" placeholder="e.g. 50000.00" style="max-width:160px">
+    <input class="field" type="date" name="register_opening_date" aria-label="Opening balance date" title="…as at (usually the day before your first statement line)">
     <button class="btn btn-sm">Save opening balance</button>
   </form>
   <div class="help u-mt">Usually the closing balance on your last statement before the register begins.</div>
@@ -96,12 +96,12 @@
 {% endif %}
 
 <form method="get" class="filter-bar no-print u-mb">
-  {% if accounts|length > 1 %}<select class="field--select" name="account">
+  {% if accounts|length > 1 %}<select class="field--select" name="account" aria-label="Bank account">
     {% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>{% else %}
     <input type="hidden" name="account" value="{{ account.id }}">{% endif %}
   <input class="field" type="date" name="start" value="{{ start|date:'Y-m-d' }}" title="From">
   <input class="field" type="date" name="end" value="{{ end|date:'Y-m-d' }}" title="To">
-  <input class="field" type="text" name="q" value="{{ q }}" placeholder="Narration, payer or reference…">
+  <input class="field" type="text" name="q" aria-label="Search by narration, payer or reference" value="{{ q }}" placeholder="Narration, payer or reference…">
   <button class="btn btn-sm">Filter</button>
   <span class="muted u-xs" style="margin-left:auto">Opening {{ CURRENCY }} {{ opening|money }} · Closing {{ CURRENCY }} {{ closing|money }}</span>
 </form>

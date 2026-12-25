@@ -22,6 +22,17 @@ class PettyCashBankDepositUITests(TestCase):
             date=dt.date(2026, 6, 1), amount=Decimal("5000.00"),
             note="seed float", recorded_by=self.tr)
 
+    def test_top_up_and_bank_deposit_have_separate_label_targets(self):
+        page = self.client.get(reverse("petty_cash"))
+        for field in ("date", "amount", "note"):
+            top_up = page.context["topup_form"][field]
+            deposit = page.context["bank_deposit_form"][field]
+            self.assertNotEqual(top_up.id_for_label, deposit.id_for_label)
+            for control in (top_up, deposit):
+                self.assertEqual(control.html_name, field)
+                self.assertContains(page, f'id="{control.id_for_label}"', count=1)
+                self.assertContains(page, f'for="{control.id_for_label}"', count=1)
+
     def test_bank_deposit_reduces_float_without_a_fund(self):
         r = self.client.post(reverse("petty_cash_bank_deposit"), {
             "date": "2026-06-10", "amount": "1500.00", "note": "Excess banked",

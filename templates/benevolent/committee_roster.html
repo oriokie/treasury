@@ -26,13 +26,13 @@
       {% if s.removed_reason %}<div class="muted u-xs">{{ s.removed_reason }}</div>{% endif %}{% endif %}</td>
   <td>{% if s.active %}
     <form method="post" action="{% url 'benevolent_committee_seat_action' scheme.id s.id 'role' %}" class="u-inline-flex">{% csrf_token %}
-      <select name="role" class="field--select field-sm">
+      <select name="role" aria-label="Committee role for {{ s.user.get_full_name|default:s.user.username }}" class="field--select field-sm">
         {% for v,l in role_choices %}<option value="{{ v }}" {% if v == s.role %}selected{% endif %}>{{ l }}</option>{% endfor %}
       </select>
       <button class="btn btn-ghost btn-sm">Update</button>
     </form>
     <form method="post" action="{% url 'benevolent_committee_seat_action' scheme.id s.id 'remove' %}" class="u-inline-flex">{% csrf_token %}
-      <input class="field field-sm" type="text" name="reason" placeholder="Reason (optional)" style="max-width:140px">
+      <input class="field field-sm" type="text" name="reason" aria-label="Reason for removing {{ s.user.get_full_name|default:s.user.username }} from the committee (optional)" placeholder="Reason (optional)" style="max-width:140px">
       <button class="btn btn-ghost btn-sm" onclick="return confirm('Remove {{ s.user }} from the committee?')">Remove</button>
     </form>
   {% endif %}</td>

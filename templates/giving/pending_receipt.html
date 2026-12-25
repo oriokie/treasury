@@ -38,7 +38,7 @@ separate lines.{% endcomment %}
     <a href="?sort=fund" class="tx-qtab{% if sort == 'fund' %} active{% endif %}">Fund</a>
   </nav>
   <span class="grow"></span>
-  <input type="search" id="prvFilter" class="field" placeholder="Filter by name, phone, reference or fund…" autocomplete="off">
+  <input type="search" id="prvFilter" aria-label="Filter pending receipts by name, phone, reference or fund" class="field" placeholder="Filter by name, phone, reference or fund…" autocomplete="off">
   <span class="muted u-xs" id="prvCount">{{ count }} shown</span>
 </div>
 

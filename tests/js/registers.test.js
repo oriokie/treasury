@@ -82,3 +82,25 @@ test('member search keeps the visible label and ignores a stale response', async
   input.dispatchEvent(new win.KeyboardEvent('keydown', {key:'Escape'}));
   assert.equal(input.getAttribute('aria-expanded'), 'false');
 });
+
+test('admin split fields and added inline controls inherit their visible prompts', t => {
+  const {document, CustomEvent} = page(t, `
+    <div class="flex-container"><label>Posted:</label><p class="datetime">
+      Date: <input id="posted-date"><br>Time: <input id="posted-time">
+    </p></div>
+    <div class="tabular"><table><thead><tr><th>Fund</th><th>Value</th></tr></thead>
+      <tbody><tr class="empty-form"><td><select></select></td>
+      <td><input aria-label="Amount in KES"></td></tr></tbody>
+    </table></div>`, 'admin-fields');
+  const name = field => field.getAttribute('aria-label');
+  assert.equal(name(document.getElementById('posted-date')), 'Posted: Date');
+  assert.equal(name(document.getElementById('posted-time')), 'Posted: Time');
+  const template = document.querySelector('.empty-form');
+  const row = template.cloneNode(true);
+  row.className = 'form-row';
+  template.before(row);
+  row.dispatchEvent(new CustomEvent('formset:added', {bubbles:true}));
+  assert.equal(name(template.querySelector('select')), null);
+  assert.equal(name(row.querySelector('select')), 'Fund');
+  assert.equal(name(row.querySelector('input')), 'Amount in KES');
+});

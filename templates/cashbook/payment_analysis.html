@@ -10,9 +10,9 @@
   <a class="btn btn-ghost btn-sm" href="{% url 'payment_register' %}">← Register</a></div></div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field">
-  <input type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field">
-  <select name="group" class="field--select">
+  <input type="date" name="start" aria-label="Start date" value="{{ start|date:'Y-m-d' }}" class="field">
+  <input type="date" name="end" aria-label="End date" value="{{ end|date:'Y-m-d' }}" class="field">
+  <select name="group" aria-label="Group payments by" class="field--select">
     <option value="fund" {% if group == 'fund' %}selected{% endif %}>By fund / department</option>
     <option value="bank" {% if group == 'bank' %}selected{% endif %}>By bank account</option>
     <option value="method" {% if group == 'method' %}selected{% endif %}>By payment type</option>

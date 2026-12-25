@@ -59,7 +59,7 @@
 <div class="card u-narrow-md u-mt"><div class="hd">Accumulate cost from capital expenses</div><div class="bd">
   <form method="post" action="{% url 'asset_accumulate' asset.id %}">{% csrf_token %}
     <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
-      <div class="form-row"><label>Fund the work is paid from</label><select name="fund" class="field--select" required><option value="">—</option>{% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label for="capital-fund">Fund the work is paid from</label><select name="fund" id="capital-fund" class="field--select" required><option value="">—</option>{% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
       <div class="form-row"><label for="field-mode">Mode</label><select id="field-mode" name="mode" class="field--select"><option value="set">Set cost to total</option><option value="add">Add total to current cost</option></select></div>
       <div class="form-row"><label for="field-start">From date (incl. prior years)</label><input type="date" id="field-start" name="start" class="field"></div>
       <div class="form-row"><label for="field-end">To date</label><input type="date" id="field-end" name="end" value="{{ today|date:'Y-m-d' }}" class="field"></div>
@@ -77,7 +77,7 @@
       <div class="form-row"><label for="field-disposed-on">Date</label><input type="date" id="field-disposed-on" name="disposed_on" value="{{ today|date:'Y-m-d' }}" class="field"></div>
       <div class="form-row"><label for="field-method">Method</label><select id="field-method" name="method" class="field--select">{% for v,l in asset.DisposalMethod.choices %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
       <div class="form-row"><label for="field-proceeds">Proceeds (KES)</label><input id="field-proceeds" name="proceeds" value="0" class="field"></div>
-      <div class="form-row"><label>Fund <span class="req">*</span></label><select name="fund" class="field--select" required><option value="">Choose a fund…</option>{% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
+      <div class="form-row"><label for="disposal-fund">Fund <span class="req">*</span></label><select name="fund" id="disposal-fund" class="field--select" required><option value="">Choose a fund…</option>{% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></div>
     </div>
     <p class="help">Gain or loss is proceeds less net book value ({{ nbv|money }}). The fund is required: it receives any proceeds and carries the gain or loss.</p>
     <div class="btn-row"><button class="btn btn-danger" onclick="return confirm('Dispose of this asset?');">Record disposal</button></div>

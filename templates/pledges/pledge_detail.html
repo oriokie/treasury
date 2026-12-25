@@ -90,7 +90,7 @@
   {% if can_enter_data %}
   <form method="post" action="{% url 'pledge_match_alias_add' pledge.id %}" class="u-mt-sm" style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">{% csrf_token %}
     <div class="f grow" style="min-width:200px">
-      <label>Member (optional)</label>
+      <label for="id_alias_member">Member (optional)</label>
       <select name="member" id="id_alias_member" class="field">
         <option value="">— none —</option>
       </select>
@@ -144,7 +144,7 @@
   <table class="ledger compact"><thead><tr><th scope="col">Date</th><th scope="col">Fund</th><th scope="col">Reference</th><th scope="col" class="num">Available</th><th scope="col"></th></tr></thead><tbody>
   {% for s in suggestions %}
     <tr><td class="mono">{{ s.txn.date|date:"d/m/y" }}</td><td>{{ s.txn.department.name|default:"—" }}{% if s.match == 'fuzzy' %} <span class="pill pill-amber" title="Payer name is similar, not exact">fuzzy</span>{% endif %}</td><td class="mono muted">{{ s.txn.reference|default:"—"|truncatechars:20 }}</td><td class="num mono">{{ s.free|money }}</td>
-      <td><form method="post" action="{% url 'pledge_match' pledge.id %}" style="display:inline-flex;gap:.3rem;align-items:center">{% csrf_token %}<input type="hidden" name="action" value="match"><input type="hidden" name="transaction" value="{{ s.txn.id }}"><input type="number" step="0.01" name="amount" value="{{ s.free }}" class="field" style="width:100px"><button class="btn btn-xs">Match</button></form></td>
+      <td><form method="post" action="{% url 'pledge_match' pledge.id %}" style="display:inline-flex;gap:.3rem;align-items:center">{% csrf_token %}<input type="hidden" name="action" value="match"><input type="hidden" name="transaction" value="{{ s.txn.id }}"><input type="number" step="0.01" name="amount" aria-label="Amount to match for transaction {{ s.txn.id }}" value="{{ s.free }}" class="field" style="width:100px"><button class="btn btn-xs">Match</button></form></td>
     </tr>
   {% endfor %}
   </tbody></table>
@@ -154,7 +154,7 @@
   {% endif %}
   <form method="post" action="{% url 'pledge_match' pledge.id %}" style="margin-top:.8rem;border-top:1px solid var(--line);padding-top:.8rem;display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">{% csrf_token %}
     <input type="hidden" name="action" value="manual">
-    <div class="f"><label>Record a payment directly</label><input type="number" step="0.01" name="amount" class="field" placeholder="Amount" style="width:140px"></div>
+    <div class="f"><label for="direct-payment">Record a payment directly</label><input id="direct-payment" type="number" step="0.01" name="amount" class="field" placeholder="Amount" style="width:140px"></div>
     <div class="f grow"><label for="field-note">Note</label><input type="text" id="field-note" name="note" class="field" placeholder="e.g. cash received at service"></div>
     <button class="btn btn-sm">Record</button>
   </form>

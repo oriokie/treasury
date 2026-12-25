@@ -148,7 +148,7 @@
           (lines that already have pledges are kept inactive).</p>
         <form method="post" enctype="multipart/form-data" class="ci-import">{% csrf_token %}
           <input type="hidden" name="action" value="import">
-          <input class="field" type="file" name="file" accept=".csv,.xlsx,.xlsm,.xls" required>
+          <input class="field" type="file" name="file" aria-label="Campaign items spreadsheet" accept=".csv,.xlsx,.xlsm,.xls" required>
           <button class="btn btn-sm">Import</button>
         </form>
       </div>

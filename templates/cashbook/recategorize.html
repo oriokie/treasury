@@ -27,8 +27,8 @@
 
     <form method="post" enctype="multipart/form-data" class="u-section-top">
       {% csrf_token %}
-      <div class="form-row u-my-sm"><label>Edited spreadsheet</label>
-        <input type="file" name="file" class="field" accept=".xlsx" required></div>
+      <div class="form-row u-my-sm"><label for="recategorize-file">Edited spreadsheet</label>
+        <input type="file" name="file" id="recategorize-file" class="field" accept=".xlsx" required></div>
       <button class="btn">Upload &amp; update categories</button>
     </form>
   </div>

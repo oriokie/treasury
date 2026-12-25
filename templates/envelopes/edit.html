@@ -19,11 +19,11 @@
     <tr>
       <td>{{ l.department.name }}</td>
       <td>{% if l.department.category == 'DEVELOPMENT' %}
-        <select class="field--select" name="group_{{ l.id }}">
+        <select class="field--select" name="group_{{ l.id }}" aria-label="Development group for {{ l.department.name }}, line {{ forloop.counter }}">
           <option value="">— group —</option>
           {% for g in dev_groups %}<option value="{{ g.id }}" {% if l.dev_group_id == g.id %}selected{% endif %}>{{ g.name|default:g.number }}</option>{% endfor %}
         </select>{% else %}—{% endif %}</td>
-      <td class="num"><input class="field num mono" name="amount_{{ l.id }}" value="{{ l.amount }}" inputmode="decimal"></td>
+      <td class="num"><input class="field num mono" name="amount_{{ l.id }}" aria-label="Amount for {{ l.department.name }}, line {{ forloop.counter }}" value="{{ l.amount }}" inputmode="decimal"></td>
     </tr>
   {% endfor %}
   </tbody></table>

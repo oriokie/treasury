@@ -6,8 +6,8 @@
 
 <div class="card form-card u-mb" style="max-width:640px"><div class="hd">Attach to an existing loan</div><div class="bd">
 <form method="post">{% csrf_token %}
-  <div class="form-grid"><div class="form-row"><label>Loan</label>
-    <select name="loan_id" class="field--select" required>
+  <div class="form-grid"><div class="form-row"><label for="existing-loan">Loan</label>
+    <select name="loan_id" id="existing-loan" class="field--select" required>
       {% for l in loans %}<option value="{{ l.id }}">{{ l.number }} — {{ l.lender.name }} · {{ l.fund.name }} (outstanding {{ l.outstanding_principal|money:0 }})</option>{% endfor %}
     </select></div></div>
   <div class="btn-row u-mt"><button class="btn" {% if not loans %}disabled{% endif %}>Attach to loan</button></div>
@@ -16,13 +16,13 @@
 <div class="card form-card" style="max-width:640px"><div class="hd">…or create the loan now</div><div class="bd">
 <form method="post">{% csrf_token %}
   <div class="form-grid">
-    <div class="form-row"><label>Lender name</label>
-      <input class="field" name="lender_name" value="{{ txn.payer_name }}">
+    <div class="form-row"><label for="loan-lender-name">Lender name</label>
+      <input class="field" name="lender_name" id="loan-lender-name" value="{{ txn.payer_name }}">
       <div class="help">Matched to an existing lender by phone/name, or created — never as a church member.</div></div>
-    <div class="form-row"><label>Lender phone</label>
-      <input class="field mono" name="lender_phone" value="{{ txn.payer_phone }}"></div>
-    <div class="form-row"><label>Fund financed</label>
-      <select name="fund" class="field--select" required>
+    <div class="form-row"><label for="loan-lender-phone">Lender phone</label>
+      <input class="field mono" name="lender_phone" id="loan-lender-phone" value="{{ txn.payer_phone }}"></div>
+    <div class="form-row"><label for="loan-fund">Fund financed</label>
+      <select name="fund" id="loan-fund" class="field--select" required>
         {% for f in form.fields.fund.queryset %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
       </select></div>
   </div>

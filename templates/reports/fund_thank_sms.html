@@ -17,7 +17,7 @@
     <p class="help u-mt-0">Customise the message. Placeholders: <span class="mono">{name}</span>,
       <span class="mono">{amount}</span>, <span class="mono">{fund}</span>,
       <span class="mono">{period}</span>, <span class="mono">{church}</span> — each is filled in per contributor.</p>
-    <textarea name="template" rows="3" class="field" style="width:100%">{{ template }}</textarea>
+    <textarea name="template" aria-label="Thank-you message template" rows="3" class="field" style="width:100%">{{ template }}</textarea>
     {% if can_send %}<div class="btn-row u-mt-sm"><button class="btn btn-brass">✉ Send to {{ recipient_count }} contributor{{ recipient_count|pluralize }}</button></div>
     {% else %}<div class="help u-mt-sm">Sending is treasurer-only and requires SMS to be enabled.</div>{% endif %}
   </div></div>

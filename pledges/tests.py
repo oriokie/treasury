@@ -138,6 +138,13 @@ class PledgeWorkflowTests(TestCase):
         self.member = Member.objects.create(name="Member X")
         self.camp = PledgeCampaign.objects.create(name="Camp Fund")
 
+    def test_pledge_and_installment_amounts_have_distinct_inputs(self):
+        self.client.force_login(self.treas)
+        response = self.client.get("/pledges/new/")
+        for name in ("amount", "installment_amount"):
+            self.assertContains(response, f'name="{name}"', count=1)
+            self.assertContains(response, f'for="id_{name}"', count=1)
+
     def test_assistant_pledge_is_draft_treasurer_is_active(self):
         ca = Client(); ca.force_login(self.asst)
         ca.post("/pledges/new/", {"campaign": self.camp.id, "member": self.member.id,
