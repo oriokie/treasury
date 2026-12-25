@@ -274,6 +274,14 @@ class TwoFactorVerifyView(View):
             clear_pending_login(request)
             messages.error(request, "Too many incorrect codes. Please sign in again.")
             return redirect("login")
+        if tf and tf.method == TwoFactor.Method.TOTP and tf.otp_attempts >= tf.APP_ATTEMPTS:
+            if tf.otp_attempts >= tf.APP_ATTEMPTS + tf.RECOVERY_ATTEMPTS:
+                clear_pending_login(request)
+                messages.error(request, "Too many incorrect codes. Please wait ten minutes before signing in.")
+                return redirect("login")
+            messages.error(request, "Authenticator codes are temporarily paused. "
+                           "Use a saved recovery code or wait ten minutes before signing in again.")
+            return render(request, self.template_name, {"secret_lost": True})
         secret_lost = bool(tf and tf.method == TwoFactor.Method.TOTP
                            and not tf.secret_readable)
         messages.error(request, "Invalid code. You can use a recovery code if you "

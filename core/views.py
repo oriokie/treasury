@@ -427,8 +427,10 @@ class SettingsView(TreasurerRequiredMixin, View):
         from core.services import offsite
         offsite_level, offsite_health = offsite.health(OffsiteBackup.get())
         from core.services.email import platform_fallback
+        from core.services.backup import web_restore_allowed
         return render(request, self.template_name, {
             "form": form, "platform_email": platform_fallback(cfg),
+            "web_restore_allowed": web_restore_allowed(request.user),
             "offsite_level": offsite_level, "offsite_health": offsite_health,
             "unplaced_settings": _unplaced_setting_fields(form),
             "recent_sms": SmsLog.objects.all()[:10],
@@ -1513,7 +1515,10 @@ class RestoreView(TreasurerRequiredMixin, View):
     """Restore the database from an uploaded backup. Destructive — requires an
     explicit typed confirmation and takes a safety backup of current data first."""
     def post(self, request):
-        from core.services.backup import database_restore
+        from core.services.backup import database_restore, web_restore_allowed
+        if not web_restore_allowed(request.user):
+            messages.error(request, "Ask the server administrator to restore a trusted backup.")
+            return redirect("settings")
         f = request.FILES.get("backup_file")
         confirm = request.POST.get("confirm", "").strip().upper()
         if confirm != "RESTORE":

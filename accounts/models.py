@@ -25,6 +25,12 @@ def _gen_recovery_codes(n=10):
 
 
 class TwoFactor(models.Model):
+    # Keep the five-tries-per-session rule. Across fresh password sessions,
+    # allow two such batches, then reserve one batch for recovery codes.
+    APP_ATTEMPTS = 10
+    RECOVERY_ATTEMPTS = 5
+    APP_WINDOW_MINUTES = 10
+
     class Method(models.TextChoices):
         TOTP = "TOTP", "Authenticator app"
         SMS = "SMS", "Text message (SMS)"
@@ -256,12 +262,37 @@ class TwoFactor(models.Model):
         """Verify a login token by whatever method this user uses, falling back
         to a recovery code. The single entry point used by the verify view."""
         if self.is_code_method:
-            ok = self.verify_code(token)
-        else:
-            ok = self.verify(token)
-        if not ok:
-            ok = self.consume_recovery_code(token)
-        return ok
+            return self.verify_code(token) or self.consume_recovery_code(token)
+
+        # Authenticator accounts do not receive an OTP. Use their existing
+        # attempt and expiry fields for a fixed window across sessions. Lock
+        # the account before verification so concurrent requests share it.
+        from datetime import timedelta
+        from django.db import transaction
+        from django.utils import timezone
+        with transaction.atomic():
+            try:
+                self.refresh_from_db(from_queryset=type(self).objects.select_for_update())
+            except type(self).DoesNotExist:
+                return False
+            if not self.confirmed or self.method != self.Method.TOTP:
+                return False
+            now = timezone.now()
+            if not self.otp_expires_at or self.otp_expires_at <= now:
+                self.otp_attempts = 0
+                self.otp_expires_at = now + timedelta(minutes=self.APP_WINDOW_MINUTES)
+            if self.otp_attempts >= self.APP_ATTEMPTS + self.RECOVERY_ATTEMPTS:
+                return False
+            ok = self.otp_attempts < self.APP_ATTEMPTS and self.verify(token)
+            if not ok:
+                ok = self.consume_recovery_code(token)
+            if ok:
+                self.otp_attempts = 0
+                self.otp_expires_at = None
+            else:
+                self.otp_attempts += 1
+            self.save(update_fields=["otp_attempts", "otp_expires_at"])
+            return ok
 
 
 class PasswordResetCode(models.Model):

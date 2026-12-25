@@ -73,6 +73,8 @@ class Command(BaseCommand):
             name = f"treasury-control-{stamp}.sql"
         else:
             raise CommandError(f"Unsupported engine {engine}.")
+        if not data:
+            raise CommandError("Backup failed: the control database dump was empty.")
         token = secrets.encrypt(base64.b64encode(data).decode("ascii"))
         path = out / (name + ".enc")
         atomic_private_write(path, token.encode("ascii"))

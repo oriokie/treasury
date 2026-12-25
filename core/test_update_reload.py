@@ -163,6 +163,14 @@ class TheWholeRunTests(_Isolated):
             updates._do_update()
         return " ".join(updates._update_state["log"])
 
+    def test_backup_failure_prevents_code_changes_and_migrations(self):
+        with mock.patch.object(updates, "_run_step", side_effect=RuntimeError("dump failed")) as run:
+            updates._do_update()
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[1][1:], ["manage.py", "backup_db", "--pre-release"])
+        self.assertFalse(updates._update_state["ok"])
+        self.assertNotIn("backup is safe", " ".join(updates._update_state["log"]))
+
     def test_it_reports_that_the_app_is_still_on_the_old_code(self):
         said = self._run()
         self.assertTrue(updates._update_state["ok"])

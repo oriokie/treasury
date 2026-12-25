@@ -145,21 +145,22 @@ class PostgreSQLRestoreSafetyTests(SimpleTestCase):
 
     def test_restore_is_transactional_and_fails_on_sql_error(self):
         import tempfile
-        import uuid
-        import os
         from types import SimpleNamespace
         from unittest import mock
         from django.db import connection
-        stamp = "test-" + uuid.uuid4().hex
-        safety = f"/tmp/treasury-pre-restore-{stamp}.sql"
-        self.addCleanup(lambda: os.path.exists(safety) and os.unlink(safety))
+        stamp = "test-restore"
+        def simulate(cmd, **kwargs):
+            if cmd[0] == "pg_dump":
+                kwargs["stdout"].write(b"-- safety dump")
+                return SimpleNamespace(returncode=0)
+            return SimpleNamespace(returncode=3)
+
         db = {"ENGINE": "django.db.backends.postgresql", "USER": "dbuser", "NAME": "treasury"}
-        with tempfile.NamedTemporaryFile(suffix=".sql") as fh:
+        with tempfile.TemporaryDirectory() as folder, mock.patch("tempfile.tempdir", folder), \
+                tempfile.NamedTemporaryFile(suffix=".sql") as fh:
             fh.write(b"-- PostgreSQL database dump; test input")
             fh.flush()
-            with mock.patch("subprocess.run", side_effect=[
-                SimpleNamespace(returncode=0), SimpleNamespace(returncode=3)
-            ]) as run:
+            with mock.patch("subprocess.run", side_effect=simulate) as run:
                 ok, why = bk._restore_database_file(fh.name, db["ENGINE"], db, stamp, connection)
         self.assertFalse(ok)
         self.assertIn("Restore failed", why)

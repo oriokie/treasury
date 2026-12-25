@@ -26,6 +26,20 @@ Without `--out`, each installation uses a separate sibling directory named
 If you configured explicit backup paths, keep those separate too. Do not copy
 or delete old paths until you have identified which installation owns them.
 
+## Before a release
+The single-church updater and `update.sh` run `manage.py backup_db --pre-release`
+before fetching the new code. The command takes an encrypted local snapshot of
+the configured database without contacting external services. The deployment
+account needs write access to the backup directory and the matching database
+dump tool for MySQL, MariaDB or PostgreSQL. A failed or empty dump stops the
+update.
+
+For a multi-church release, use `deploy/release.sh`. Its pre-release backups
+include suspended churches because the migration also covers them. The separate
+control database backup is required too. On the first upgrade from an older
+version, verify your backups independently before starting because the scripts
+that run before the pull still belong to the installed version.
+
 ## Important: keep the encryption key safe
 The `.enc` backups can only be restored by a system that has the **same**
 `TREASURY_ENCRYPTION_KEY` / `SECRET_KEY`. Record that key somewhere safe and
@@ -53,7 +67,24 @@ MySQL DDL may commit before later failures, so retain the pre-restore safety
 dump and plan a maintenance window for recovery. Never test a restore on live
 books: use an isolated scratch database.
 
+Each restore reserves a unique private safety file. SQLite snapshots are kept
+beside the database and include committed writes from its WAL. Stop other
+workers and connections before replacing the database. SQL safety dumps are
+kept in the system temporary directory. These rollback files hold readable
+data. Secure them and remove them after recovery has been verified.
+
 ## Verify it's working
 After adding the cron line, run it once by hand and confirm a `*.enc` file
 appears in the backup directory and `backup.log` shows "Wrote …". Check again the
 next morning that the scheduled run produced a fresh file.
+
+### Restore permissions
+
+On shared installations, ask the platform operator to restore a trusted
+backup offline. The tenant settings page cannot submit database restores,
+including encrypted or zipped dumps. On a dedicated MySQL, MariaDB or
+PostgreSQL installation the operator must be a Django superuser to submit
+a restore through the web interface. Single-site SQLite keeps its existing
+treasurer permission. Confirm the source and destination before restoring,
+keep an independent rollback copy, and pause writers for the maintenance
+window. Test the recovery on a disposable installation first.

@@ -1,6 +1,7 @@
 name: Auto-release
 
-# Every push to main becomes a GitHub release the in-app updater can see.
+# Only a successful main push CI run may publish an update. The checkout and
+# the release plan must refer to the commit that actually completed CI.
 #
 # What went wrong before: VERSION was bumped to 3.48.0 on main and never tagged,
 # so hosted instances kept comparing themselves to v3.47.0 and reported "already
@@ -20,7 +21,9 @@ name: Auto-release
 # otherwise never create the Release the updater reads.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 permissions:
@@ -41,16 +44,27 @@ jobs:
   release:
     name: Bump, tag, and publish
     runs-on: ubuntu-latest
-    # The commit this job itself pushes carries [auto-release]; re-entering on
-    # that push would bump forever. Skip it — the tag and Release were created
-    # in the run that wrote the commit.
-    if: ${{ !contains(github.event.head_commit.message || '', '[auto-release]') }}
+    # Never grant the release job to a pull request or a manual CI run.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      !contains(github.event.workflow_run.head_commit.message || '', '[auto-release]')
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha }}
           # Default token can push tags/commits with contents:write.
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Refuse a superseded build
+        env:
+          TESTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$TESTED_SHA"
+          test "$(git ls-remote --exit-code origin refs/heads/main | cut -f1)" = "$TESTED_SHA"
 
       - uses: actions/setup-python@v5
         with:
@@ -127,8 +141,7 @@ jobs:
       - name: Push commit and tag
         if: steps.plan.outputs.action == 'bump' || steps.plan.outputs.action == 'tag'
         run: |
-          git push origin HEAD:main
-          git push origin "${{ steps.plan.outputs.tag }}"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/${{ steps.plan.outputs.tag }}"
 
       - name: Publish GitHub Release
         if: steps.plan.outputs.action == 'bump' || steps.plan.outputs.action == 'tag'

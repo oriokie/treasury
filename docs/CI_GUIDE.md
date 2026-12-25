@@ -10,11 +10,12 @@ ran it".*
 
 ## What CI does
 
-Every push and every pull request triggers `.github/workflows/ci.yml`, which runs
+Pushes to main and pull requests trigger `.github/workflows/ci.yml`, which runs
 five groups of checks:
 
 1. **Checks** — a fast gate (under a minute) that:
    - runs `python manage.py check` (does the app boot? are settings/URLs sane?)
+   - runs `python -m core.audit_test_discovery` to reject shadowed tests
    - runs `python manage.py makemigrations --check --dry-run` (do the models and
      the migrations agree? — this catches the single most common
      "worked-on-my-machine, broke-on-deploy" mistake: changing a model without
@@ -27,7 +28,7 @@ five groups of checks:
    and the checked-in `npm` lockfile (`npm ci && npm test`).
 4. **MariaDB ledger smoke test** — builds a fresh schema on a disposable
    MariaDB 10.11 service and runs posting, fund-reconciliation and manual
-   journal tests with the PyMySQL driver used on cPanel.
+   journal tests and manual split regressions with the PyMySQL driver used on cPanel.
 5. **CI Passed** — a single summary status that is green only if *every* job
    above succeeded. Branch protection can require just this one check.
 
@@ -175,3 +176,15 @@ no extra setup. To make it *enforced* (so nothing merges red):
    **"CI Passed"** after that check has run.
 
 From then on, a pull request cannot be merged until the build is green.
+
+## Publishing an update
+
+The Auto-release job accepts a successful CI run from a push to this
+repository's main branch. It checks out the SHA that CI tested and checks
+that main still points to it. The release commit and tag are pushed together.
+The generated version and changelog commit follows CI. An open pull request,
+a failed run or a manual CI rerun on another branch cannot publish an update.
+
+Review the combined candidate before merging any individual phase. The old
+workflow runs on a push to main and can publish an incomplete set of changes.
+Use one reviewed integration change to introduce the gate and all the fixes.

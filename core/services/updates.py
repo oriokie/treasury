@@ -420,24 +420,9 @@ def _run_step(label, args):
 
 
 def _backup_db():
-    from django.conf import settings
-    # the database this thread is using: the church's own in multi-church
-    # mode (settings.DATABASES holds only the deployment's home database)
-    from django.db import connection as _conn
-    db = _conn.settings_dict
-    if db["ENGINE"].endswith("sqlite3"):
-        path = db["NAME"]
-        if isinstance(path, (str, bytes)) and os.path.exists(path):
-            import shutil
-            stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-            dest = f"{path}.backup-{stamp}"
-            shutil.copy2(path, dest)
-            _log(f"✓ Database backed up to {os.path.basename(dest)}")
-    else:
-        # for MySQL/Postgres, code updates don't touch data; remind the user to
-        # take a dump from Settings → Backup before major upgrades
-        _log("• Using a managed database (MySQL/Postgres) — code update won't "
-             "alter your data. For a data snapshot, use Settings → Download backup.")
+    """Use the configured database and stop before pulling code if the dump fails."""
+    _run_step("Backing up the database",
+              [_python_executable(), "manage.py", "backup_db", "--pre-release"])
 
 
 def _pip_executable():
@@ -614,9 +599,8 @@ def _do_update():
     except Exception as e:  # noqa: BLE001
         target = None          # a run that failed must not restart anything
         _log(f"✗ Update failed: {e}")
-        _log("No partial changes were applied to your data; "
-             "your database backup is safe. You can retry or update from the "
-             "server with ./update.sh")
+        _log("Check the failed step and the database migration state before "
+             "retrying. A failed migration may have applied partial changes.")
         _finish(ok=False)
     finally:
         # Safety net for anything that is not an Exception (a SystemExit out of

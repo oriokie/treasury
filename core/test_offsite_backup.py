@@ -323,7 +323,9 @@ class RestoreElsewhereTests(_Base):
         cfg.save()
         tf = TwoFactor(user=self.treasurer)
         tf.set_secret("JBSWY3DPEHPK3PXP")
+        codes = tf.reset_recovery_codes()
         tf.save()
+        self.assertTrue(tf.consume_recovery_code(codes[0]))
         key = OffsiteBackup.get().recovery_key
         sent = _Shelf.files[self._run().remote_id]
         path = _write(sent)
@@ -339,7 +341,12 @@ class RestoreElsewhereTests(_Base):
             with zipfile.ZipFile(plain) as zf:
                 self.assertGreaterEqual(backup._restore_credentials(zf), 3)
             self.assertEqual(SiteConfig.objects.get().sms_api_key, "sms-secret")
-            self.assertEqual(TwoFactor.objects.get().secret, "JBSWY3DPEHPK3PXP")
+            restored = TwoFactor.objects.get()
+            self.assertEqual(restored.secret, "JBSWY3DPEHPK3PXP")
+            self.assertTrue(restored.recovery_codes.startswith("enc1:"))
+            self.assertEqual(restored.get_recovery_codes(), codes[1:])
+            self.assertFalse(restored.consume_recovery_code(codes[0]))
+            self.assertTrue(restored.consume_recovery_code(codes[1]))
             self.assertEqual(OffsiteBackup.objects.get().recovery_key, key)
 
     def test_the_plain_download_never_holds_credentials(self):

@@ -657,6 +657,7 @@
 </form>
 
 <div class="tabpane" data-pane="about" id="about-restore-pane">
+{% if web_restore_allowed %}
 <form method="post" id="restore-form" action="{% url 'backup_restore' %}" enctype="multipart/form-data" class="card" style="border-color:var(--danger)"
       onsubmit="return confirm('Restore the database from this backup? This REPLACES all current data. A safety copy of the current database is taken first. Continue?');">
   {% csrf_token %}
@@ -672,6 +673,9 @@
     <button class="btn" style="background:var(--danger);border-color:var(--danger)">Restore database</button>
   </div>
 </form>
+{% else %}
+<p class="help">Ask the server administrator to restore a trusted backup.</p>
+{% endif %}
 </div>
 
 {% if mod.messaging %}<form method="post" id="telegram-pin-form" action="{% url 'telegram_set_pin' %}">{% csrf_token %}</form>{% endif %}

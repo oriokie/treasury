@@ -14,8 +14,9 @@ Usage (typical cron line, 02:30 nightly):
         .venv/bin/python manage.py backup_db --out ~/treasury_backups --keep 30 --email
 
 Flags:
-    --out DIR     where to write backups (default: BASE_DIR/../treasury_backups)
+    --out DIR     where to write backups (default: sibling <app-name>_backups)
     --keep N      how many recent backups to retain (default 30)
+    --pre-release  make a local encrypted snapshot before changing a database
     --offsite     send an off-server copy now unless tonight's has already gone
     --email       also email the backup to SiteConfig.backup_email if set
     --no-encrypt  write the raw dump (NOT recommended; default is encrypted)
@@ -25,10 +26,8 @@ Flags:
                   Larger; mind mailbox limits if combined with --email.
 """
 import datetime as dt
-import os
 from pathlib import Path
 
-from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from core.services.backup import database_backup_bytes, default_backup_root, full_backup_bytes
@@ -43,6 +42,9 @@ class Command(BaseCommand):
                             help="Directory to write backups to.")
         parser.add_argument("--keep", type=int, default=30,
                             help="Number of recent backups to retain.")
+        parser.add_argument("--pre-release", action="store_true",
+                            help="Write an encrypted local snapshot without contacting "
+                                 "off-server services.")
         parser.add_argument("--email", action="store_true",
                             help="Also email the backup off-site if configured.")
         parser.add_argument("--offsite", action="store_true",
@@ -57,7 +59,12 @@ class Command(BaseCommand):
         if opts["keep"] < 1:
             raise CommandError("--keep must be at least 1.")
         out_dir = Path(opts["out"]) if opts["out"] else default_backup_root()
-        from tenants.context import current_code
+        from tenants.context import current_code, multi_church
+        if opts["pre_release"]:
+            if opts["no_encrypt"] or opts["email"] or opts["offsite"]:
+                raise CommandError("--pre-release requires an encrypted local backup.")
+            if multi_church() and not current_code():
+                raise CommandError("Use deploy/release.sh for a multi-church installation.")
         if current_code():
             # multi-church: a folder per church, so --keep rotates only this
             # church's backups and never deletes another church's
@@ -71,6 +78,8 @@ class Command(BaseCommand):
                 filename, data = database_backup_bytes()
         except RuntimeError as e:
             raise CommandError(f"Backup failed: {e}") from e
+        if not data:
+            raise CommandError("Backup failed: the database dump was empty.")
 
         encrypted = not opts["no_encrypt"]
         if encrypted:
@@ -90,7 +99,8 @@ class Command(BaseCommand):
         if opts["email"]:
             self._email(path, filename, encrypted=encrypted)
 
-        self._offsite(force=opts["offsite"])
+        if not opts["pre_release"]:
+            self._offsite(force=opts["offsite"])
 
     def _offsite(self, force):
         from core.models import OffsiteBackup, OffsiteRun

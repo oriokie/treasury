@@ -89,6 +89,36 @@ class SecondFactorBoundaryTests(TestCase):
         self.assertRedirects(response, reverse("login"), fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", c.session)
 
+    def test_new_password_sessions_share_one_app_limit_and_allow_recovery(self):
+        for _ in range(2):
+            client = self._start()
+            for _ in range(5):
+                client.post(reverse("twofactor_verify"), {"token": "invalid"})
+        client = self._start()
+        with patch.object(TwoFactor, "verify") as verify:
+            response = client.post(reverse("twofactor_verify"), {"token": "invalid"})
+            verify.assert_not_called()
+        self.assertContains(response, "temporarily paused")
+        self.assertNotIn("_auth_user_id", client.session)
+        client.post(reverse("twofactor_verify"), {"token": self.codes[0]})
+        self.assertTrue(client.session[VERIFIED])
+        self.tf.refresh_from_db()
+        self.assertEqual(self.tf.otp_attempts, 0)
+        self.assertNotIn(self.codes[0], self.tf.get_recovery_codes())
+
+    def test_stale_instances_respect_the_limit_and_expired_window(self):
+        stale = TwoFactor.objects.get(pk=self.tf.pk)
+        self.tf.otp_attempts = self.tf.APP_ATTEMPTS + self.tf.RECOVERY_ATTEMPTS
+        self.tf.otp_expires_at = timezone.now() + timezone.timedelta(minutes=1)
+        self.tf.save(update_fields=["otp_attempts", "otp_expires_at"])
+        self.assertFalse(stale.authenticate(self.codes[0]))
+        self.tf.otp_expires_at = timezone.now() - timezone.timedelta(seconds=1)
+        self.tf.save(update_fields=["otp_expires_at"])
+        self.assertTrue(stale.authenticate(pyotp.TOTP(self.secret).now()))
+        self.tf.refresh_from_db()
+        self.assertIsNone(self.tf.otp_expires_at)
+        self.assertIn(self.codes[0], self.tf.get_recovery_codes())
+
     def test_suspended_account_cannot_complete_pending_factor(self):
         c = self._start()
         profile = UserProfile.for_user(self.user)

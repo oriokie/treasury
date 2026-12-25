@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 PY=".venv/bin/python"; [[ -x "$PY" ]] || PY="python"
 
 echo "== 1/6 Backups"
-$PY manage.py each_church backup_db --keep 30
+$PY manage.py each_church backup_db --pre-release --keep 30
 $PY manage.py backup_control --keep 72
 
 echo "== 2/6 Code"
