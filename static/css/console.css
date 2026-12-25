@@ -618,5 +618,6 @@ body.console{background:var(--parchment);font-size:14.5px;letter-spacing:-.003em
     font-size:24px;cursor:pointer}
 }
 .console .settings-fields{margin:0;padding:0;border:0;min-width:0}
-.console .runway-note a,.console .flash a:not(.btn),.console .rows .grow>a:not(.btn){
+.console .runway-note a,.console .flash a:not(.btn),.console .rows .grow>a:not(.btn),
+.console p a:not(.btn),.console .sub-line a:not(.btn){
   text-decoration:underline;text-underline-offset:.16em}
