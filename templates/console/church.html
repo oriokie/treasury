@@ -15,7 +15,13 @@
   {% if church.status == "ACTIVE" %}<div class="head-actions"><a class="btn btn-ghost" href="#support">Log in as support</a></div>{% endif %}
 </header>
 
-{% if church.update_held %}<div class="flash error"><div>The last update failed here, so the church is read-only until it is retried.
+{% if erased %}
+<div class="card"><h2>Data deleted</h2>
+<p>The church database has been deleted. Invoices and activity history are retained.</p>
+<a href="/console/billing/?status=all&amp;q={{ church.code|urlencode }}">View invoices</a>
+ · <a href="/console/audit/?q={{ church.code|urlencode }}">View audit history</a></div>
+{% else %}
+{% if church.update_held and church.status != "ARCHIVED" %}<div class="flash error"><div>The last update failed here, so the church is read-only until it is retried.
   <form method="post" action="do/migrate/" class="u-mt-sm">{% csrf_token %}<button class="btn btn-sm">Retry the update</button></form></div></div>{% endif %}
 
 <div data-tabs>
@@ -29,8 +35,8 @@
   <div class="card" id="usage"><div class="card-head"><h2>Usage</h2>
     <form method="post" action="do/usage/">{% csrf_token %}<button class="btn btn-sm btn-ghost">Refresh</button></form></div>
     {% if usage %}<dl class="facts">
-      <div><dt>Office users</dt><dd>{{ usage.office_users }}{% if info.staff_user_limit %} <small>of {{ info.staff_user_limit }}</small>{% with p=usage.office_users|percent_of:info.staff_user_limit %}<span class="meter{% if p >= 90 %} full{% endif %}" aria-hidden="true"><i style="width:{{ p }}%"></i></span>{% endwith %}{% endif %}</dd></div>
-      <div><dt>Members</dt><dd>{{ usage.members|intcomma }}{% if info.member_limit %} <small>of {{ info.member_limit|intcomma }}</small>{% with p=usage.members|percent_of:info.member_limit %}<span class="meter{% if p >= 90 %} full{% endif %}" aria-hidden="true"><i style="width:{{ p }}%"></i></span>{% endwith %}{% endif %}</dd></div>
+      <div><dt>Office users</dt><dd>{{ usage.office_users }}{% if info.staff_user_limit is not None %} <small>of {{ info.staff_user_limit }}</small>{% with p=usage.office_users|percent_of:info.staff_user_limit %}<span class="meter{% if p >= 90 %} full{% endif %}" aria-hidden="true"><i style="width:{{ p }}%"></i></span>{% endwith %}{% endif %}</dd></div>
+      <div><dt>Members</dt><dd>{{ usage.members|intcomma }}{% if info.member_limit is not None %} <small>of {{ info.member_limit|intcomma }}</small>{% with p=usage.members|percent_of:info.member_limit %}<span class="meter{% if p >= 90 %} full{% endif %}" aria-hidden="true"><i style="width:{{ p }}%"></i></span>{% endwith %}{% endif %}</dd></div>
       <div><dt>Gifts this month</dt><dd>{{ usage.transactions_month|intcomma }}</dd></div>
       <div><dt>Storage</dt><dd>{{ usage.storage_bytes|filesizeformat }}</dd></div>
       <div><dt>Last sign-in</dt><dd>{{ usage.last_activity|date:"j M Y H:i"|default:"Never" }}</dd></div>
@@ -67,10 +73,10 @@
 {% if lic %}<section class="tab-panel stack-y" id="licence"><h2 class="panel-title">Licence</h2>
 <div class="card"><dl class="facts three">
     <div><dt>Plan</dt><dd>{{ info.plan_name|default:"Custom" }} <small>{{ lic.get_term_display|lower }}</small></dd></div>
-    <div><dt>Term</dt><dd>{{ lic.starts_on|date:"j M Y"|default:"—" }} to {{ info.end|date:"j M Y"|default:"no end date" }}{% if lic.extended_until %} <small>extended to {{ lic.extended_until|date:"j M Y" }}</small>{% endif %}</dd></div>
+    <div><dt>Term</dt><dd>{{ lic.starts_on|date:"j M Y"|default:"—" }} to {{ lic.ends_on|date:"j M Y"|default:"no end date" }}{% if lic.extended_until %} <small>extended to {{ lic.extended_until|date:"j M Y" }}</small>{% endif %}</dd></div>
     <div><dt>Price</dt><dd>{{ lic.currency }} {{ lic.price|money_plain }}</dd></div>
     <div><dt>Office users</dt><dd>{% if lic.staff_user_limit is None %}No limit{% else %}Up to {{ lic.staff_user_limit }}{% endif %}</dd></div>
-    <div><dt>Members</dt><dd>{% if lic.member_limit is None %}No limit{% else %}Up to {{ lic.member_limit|intcomma }}{% endif %}</dd></div>
+    <div><dt>Members</dt><dd>{% if lic.member_limit is None %}No limit{% else %}Warning above {{ lic.member_limit|intcomma }}{% endif %}</dd></div>
     <div><dt>Training copy</dt><dd>{{ lic.includes_training|yesno:"Included,Not included" }}</dd></div>
   </dl><hr>
   <h3>Modules</h3><div class="tags">{% for m in module_labels %}<span class="pill pill-green">{{ m }}</span>{% empty %}<span class="muted">Core only</span>{% endfor %}{% for m in readonly_labels %}<span class="pill pill-amber">{{ m }}: read-only</span>{% endfor %}</div>
@@ -87,8 +93,8 @@
 
   <details class="act"><summary><span class="grow">Add or remove modules<span class="sub-line">Added now; removed now or at the next renewal</span></span>{% icon "right" %}</summary><div class="in">
     <form method="post" action="do/modules/">{% csrf_token %}<div class="fields">
-      <fieldset class="cf"><legend>Add</legend>{% for m in modules %}{% if m.key not in lic.modules %}<label class="ck"><input type="checkbox" name="add" value="{{ m.key }}"><span>{{ m.label }}</span></label>{% endif %}{% endfor %}{% if module_labels|length == modules|length %}<span class="hint">It has every module.</span>{% endif %}</fieldset>
-      <fieldset class="cf"><legend>Remove</legend>{% for m in modules %}{% if m.key in lic.modules %}<label class="ck"><input type="checkbox" name="remove" value="{{ m.key }}"><span>{{ m.label }}</span></label>{% endif %}{% endfor %}{% if not module_labels %}<span class="hint">None to remove.</span>{% endif %}</fieldset>
+      <fieldset class="cf"><legend>Add</legend>{% for m in modules %}{% if m.key in lic.remove_at_renewal %}<label class="ck"><input type="checkbox" name="add" value="{{ m.key }}"><span>Keep at renewal · {{ m.label }}</span></label>{% elif m.key not in lic.modules %}<label class="ck"><input type="checkbox" name="add" value="{{ m.key }}"><span>{{ m.label }}</span></label>{% endif %}{% endfor %}{% if module_labels|length == modules|length and not leaving_labels %}<span class="hint">It has every module.</span>{% endif %}</fieldset>
+      <fieldset class="cf"><legend>Remove</legend>{% for m in modules %}{% if m.key in lic.modules and m.key not in lic.remove_at_renewal %}<label class="ck"><input type="checkbox" name="remove" value="{{ m.key }}"><span>{{ m.label }}</span></label>{% endif %}{% endfor %}{% if not module_labels %}<span class="hint">None to remove.</span>{% endif %}</fieldset>
       <fieldset class="cf span"><legend>When to remove</legend><label class="ck"><input type="radio" name="when" value="renewal" checked><span>At the next renewal</span></label><label class="ck"><input type="radio" name="when" value="now"><span>Now: they go read-only</span></label></fieldset>
       <label class="ck span"><input type="checkbox" name="invoice" value="1" checked><span>Invoice added modules for the rest of the term</span></label>
       {% include "console/_reason.html" %}</div>
@@ -97,7 +103,7 @@
   <details class="act"><summary><span class="grow">Limits, price and overrides<span class="sub-line">Users, members, grace days and a price of its own</span></span>{% icon "right" %}</summary><div class="in">
     <form method="post" action="do/limits/">{% csrf_token %}<div class="fields">
       <label class="cf"><span>Office users</span><input type="number" name="staff_user_limit" value="{{ lic.staff_user_limit|default_if_none:'' }}" min="0"><span class="hint">Blank: no limit.</span></label>
-      <label class="cf"><span>Members</span><input type="number" name="member_limit" value="{{ lic.member_limit|default_if_none:'' }}" min="0"><span class="hint">Blank: no limit.</span></label>
+      <label class="cf"><span>Member warning threshold</span><input type="number" name="member_limit" value="{{ lic.member_limit|default_if_none:'' }}" min="0"><span class="hint">Blank: no limit.</span></label>
       <label class="cf"><span>Grace days</span><input type="number" name="grace_days" value="{{ lic.grace_days|default_if_none:'' }}" min="0"><span class="hint">Blank: the platform setting.</span></label>
       <label class="cf"><span>Read-only until day</span><input type="number" name="readonly_until_day" value="{{ lic.readonly_until_day|default_if_none:'' }}" min="0"><span class="hint">Blank: the platform setting.</span></label>
       <label class="cf"><span>Price</span><input type="text" name="price" value="{{ lic.price }}" inputmode="decimal"></label>
@@ -131,16 +137,16 @@
 <div class="cols">
 <div class="card"><div class="card-head"><h2>Who gets the invoices</h2></div>
   <form method="post" action="do/contact/">{% csrf_token %}<div class="fields">
-      <label class="cf span"><span>Church name</span><input type="text" name="name" value="{{ church.name }}"></label>
+      <label class="cf span"><span>Church name</span><input type="text" name="name" value="{{ church.name }}" required maxlength="200"></label>
       <label class="cf"><span>Billing contact</span><input type="text" name="contact_name" value="{{ billing.contact_name }}"></label>
-      <label class="cf"><span>Email</span><input type="email" name="email" value="{{ billing.email }}"></label>
+      <label class="cf"><span>Email</span><input type="email" multiple name="email" value="{{ billing.email }}"><span class="hint">Separate multiple addresses with commas.</span></label>
       <label class="cf"><span>Phone</span><input type="text" name="phone" value="{{ billing.phone }}"></label>
       <label class="cf"><span>KRA PIN</span><input type="text" name="kra_pin" value="{{ billing.kra_pin }}"></label>
       <label class="cf span"><span>Address</span><textarea name="address" rows="2">{{ billing.address }}</textarea></label>
     </div><div class="submit"><button class="btn">Save contact</button></div></form></div>
-<div class="card"><div class="card-head"><h2>Reminders</h2>{% if billing.reminders_paused_until %}<span class="pill pill-amber">Paused</span>{% endif %}</div>
+<div class="card"><div class="card-head"><h2>Reminders</h2>{% if billing.paused %}<span class="pill pill-amber">Paused</span>{% endif %}</div>
   <ul class="rows">{% for r in reminders %}<li><span class="grow">{{ r.recipient }}<span class="sub-line">Day {{ r.day }}, by {{ r.channel }}</span></span><time>{{ r.sent_at|date:"j M Y H:i" }}</time></li>{% empty %}<li class="muted">No reminders sent.</li>{% endfor %}</ul><hr>
-  {% if billing.reminders_paused_until %}<p>Paused until {{ billing.reminders_paused_until|date:"j M Y" }}: {{ billing.pause_reason }}</p>
+  {% if billing.paused %}<p>Paused until {{ billing.reminders_paused_until|date:"j M Y" }}: {{ billing.pause_reason }}</p>
     <form method="post" action="do/resume/">{% csrf_token %}<button class="btn btn-sm">Turn reminders back on</button></form>
   {% else %}<h3>Pause reminders</h3><form method="post" action="do/pause/">{% csrf_token %}<div class="fields one">
     <label class="cf"><span>Until</span><input type="date" name="until" required></label>{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-ghost">Pause</button></div></form>{% endif %}
@@ -178,10 +184,11 @@
     <label class="cf"><span>Database user</span><input type="text" name="db_user" autocomplete="off"></label>
     <label class="cf"><span>Database password</span><input type="password" name="db_password" autocomplete="new-password"></label>
     <label class="ck span"><input type="checkbox" name="not_in_licence" value="1"><span>Create it even though the licence doesn't include it</span></label></div>
+    <p class="hint">Allow at least a minute while the data is copied and scrambled.</p>
     <div class="submit"><button class="btn">Create and fill it</button></div></form>{% endfor %}
 </div>
 {% else %}<div class="card"><div class="card-head"><h2>Reset it</h2></div>
-  <form method="post" action="do/training_reset/">{% csrf_token %}<p>Copy the real church's data in again and scramble it. What was practised here is lost.</p><button class="btn">Reset</button></form></div>
+  <form method="post" action="do/training_reset/">{% csrf_token %}<p>Copy the real church's data in again and scramble it. What was practised here is lost. Allow at least a minute. The copy stays closed while this runs.</p><button class="btn">Reset</button></form></div>
   {% if staff.is_owner %}<div class="card danger-zone"><div class="card-head"><h2>Delete it</h2></div><form method="post" action="do/training_delete/">{% csrf_token %}<p>Deletes this copy and its database. The real church is not touched.</p>
     <label class="cf"><span>Type {{ church.code }} to confirm</span><input type="text" name="confirm" required autocomplete="off"></label><div class="submit"><button class="btn btn-danger">Delete the copy</button></div></form></div>{% endif %}
 {% endif %}</section>
@@ -204,11 +211,14 @@
   <form method="post" action="do/platform_email/">{% csrf_token %}<input type="hidden" name="on" value="1"><button class="btn btn-ghost">Use Treasury's email until then</button></form>{% endif %}</div>{% endif %}
 </div>
 <div class="card flush danger-zone"><div class="card-head"><h2>Closing the church</h2></div>
-  {% if church.status == "ACTIVE" %}<details class="act danger"><summary><span class="grow"><b>Close for now</b><span class="sub-line">Its address stops working until you open it again. Nothing is lost</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/suspend/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Close</button></div></form></div></details>
+  {% if church.status == "ACTIVE" %}<details class="act danger"><summary><span class="grow"><b>Close for now</b><span class="sub-line">{% if church.is_training %}Reopening requires a reset that replaces the practice data.{% else %}Its address stops working until you open it again. Nothing is lost{% endif %}</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/suspend/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Close</button></div></form></div></details>
+  {% elif church.is_training %}<p>Closed. {% if church.status == "ARCHIVED" %}This copy has been archived.{% else %}Wait for any current reset to finish. If it failed, <a href="#training">reset the training copy</a> before using it.{% endif %}</p>
+  {% elif unfinished_setup %}<p>Closed until you <a href="/console/jobs/{{ unfinished_setup.pk }}/">finish setting up the church</a>.</p>
   {% else %}<details class="act" open><summary><span class="grow">Open again<span class="sub-line">Everyone can sign in as before</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/reactivate/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn">Open</button></div></form></div></details>{% endif %}
-  {% if church.status != "ARCHIVED" %}<details class="act danger"><summary><span class="grow"><b>Archive</b><span class="sub-line">Takes a last backup, then closes the church for good. Its data stays until deleted</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/archive/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Archive</button></div></form></div></details>
+  {% if church.status != "ARCHIVED" %}<details class="act danger"><summary><span class="grow"><b>Archive</b><span class="sub-line">{% if church.is_training %}Archives the practice copy without a final backup.{% else %}Takes a last backup, then closes the church. Its data stays until deleted.{% endif %}</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/archive/">{% csrf_token %}<div class="fields">{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Archive</button></div></form></div></details>
   {% elif staff.is_owner %}<details class="act danger"><summary><span class="grow"><b>Delete the church's data</b><span class="sub-line">Deletes its database for good (a church that asked to leave, after its export). Its support cases go too. Invoices and history stay</span></span>{% icon "right" %}</summary><div class="in"><form method="post" action="do/erase/">{% csrf_token %}<div class="fields">
       <label class="cf span"><span>Type {{ church.code }} to confirm</span><input type="text" name="confirm" required autocomplete="off"></label>{% include "console/_reason.html" %}</div><div class="submit"><button class="btn btn-danger">Delete the data</button></div></form></div></details>{% endif %}
 </div></section>
 </div>
+{% endif %}
 {% endblock %}

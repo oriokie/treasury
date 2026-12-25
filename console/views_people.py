@@ -112,8 +112,8 @@ def case_new(request):
         church = church_or_404(data.get("church", ""))
         who = (data.get("raised_by") or "").strip()
         user_id = int(data["user"]) if data.get("user", "").isdecimal() else None
-        contact = people.contact(church, user_id) if user_id else None
         try:
+            contact = people.contact(church, user_id) if user_id else None
             case = cases.open_case(
                 church, subject=data.get("subject"), body=data.get("body"),
                 category=data.get("category"), priority=data.get("priority"),
@@ -121,7 +121,7 @@ def case_new(request):
                 church_user_id=user_id if contact else None,
                 email=contact[1] if contact else "",
                 files=request.FILES.getlist("files"), staff=request.staff)
-        except cases.CaseError as exc:
+        except (cases.CaseError, people.PeopleError) as exc:
             error, status = str(exc), 400
         else:
             audit(request, "case.logged", church, str(case))

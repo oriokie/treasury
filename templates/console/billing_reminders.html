@@ -9,4 +9,5 @@
 {% for r in rows %}<tr><td class="lead"><a href="/console/churches/{{ r.church.code }}/#billing">{{ r.church.name }}</a></td><td data-l="Sent" class="u-nowrap">{{ r.sent_at|date:"j M Y H:i" }}</td><td data-l="Day">{{ r.day }}</td><td data-l="How">{{ r.channel }}</td><td data-l="To">{{ r.recipient }}</td><td data-l="Status">{{ r.status }}</td></tr>{% endfor %}
 </tbody></table>{% else %}<div class="empty">None sent yet.</div>{% endif %}</div>
 </div>
+{% include "console/_billing_pager.html" with label="Reminders" %}
 {% endblock %}

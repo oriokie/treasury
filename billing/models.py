@@ -278,6 +278,8 @@ class Invoice(models.Model):
     def status_label(self):
         if self.is_overdue():
             return "Overdue"
+        if self.status == self.SENT and self.sent_at is None:
+            return "Issued"
         return self.get_status_display()
 
 

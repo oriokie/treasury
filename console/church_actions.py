@@ -3,11 +3,14 @@
 with a message for staff. Licence changes go through tenants.licensing, so
 each is in the licence history with its reason; all are in the audit log."""
 import datetime as dt
-from decimal import Decimal, InvalidOperation
-
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import DomainNameValidator, validate_email
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 from django.utils import timezone
 
+from console import inputs
 from console.auth import audit
 
 
@@ -45,32 +48,37 @@ def _date(text, label):
         raise ActionError(f"Give {label} as a date.") from exc
 
 
-def _money(text, label, blank_ok=True):
-    text = (text or "").strip().replace(",", "")
-    if not text:
-        if blank_ok:
-            return None
-        raise ActionError(f"Give {label}.")
-    try:
-        value = Decimal(text)
-    except InvalidOperation as exc:
-        raise ActionError(f"{label.capitalize()} must be a number.") from exc
-    if value < 0:
-        raise ActionError(f"{label.capitalize()} can't be negative.")
-    return value
+def _price(request):
+    text = request.POST.get("price", "").strip()
+    return inputs.amount(text) if text else None
 
 
 def _int_or_none(text, label):
-    text = (text or "").strip()
-    if not text:
+    if not (text or "").strip():
         return None
+    return inputs.count(text, label.capitalize(), maximum=32767 if "days" in label else 2147483647)
+
+
+def _active_plan(request):
+    from tenants.models import Plan
+    pk = request.POST.get("plan")
+    if pk and pk.isascii() and pk.isdigit() and len(pk) <= 18:
+        plan = Plan.objects.using("control").filter(pk=pk, active=True).first()
+        if plan:
+            return plan
+    raise ActionError("Choose a plan currently offered to churches.")
+
+
+def _domain(host):
+    from tenants.models import normalise_host
+    host = normalise_host(host)
     try:
-        value = int(text)
-    except ValueError as exc:
-        raise ActionError(f"{label.capitalize()} must be a whole number.") from exc
-    if value < 0:
-        raise ActionError(f"{label.capitalize()} can't be negative.")
-    return value
+        DomainNameValidator()(host)
+    except ValidationError as exc:
+        raise ActionError("Give a full address, such as kws.example.org.") from exc
+    if host in {normalise_host(h) for h in settings.TREASURY_PLATFORM_HOSTS}:
+        raise ActionError("That address belongs to the platform.")
+    return host
 
 
 def _by(request):
@@ -89,14 +97,24 @@ def _done(fn):
 @handler("contact")
 def contact(request, church):
     from billing.models import ChurchBilling
+    name = request.POST.get("name", church.name).strip()
+    if not name or len(name) > 200:
+        raise ActionError("Enter a church name of up to 200 characters. Nothing was saved.")
     b = ChurchBilling.for_church(church)
     for field in ("contact_name", "email", "phone", "address", "kra_pin"):
         if field in request.POST:
             setattr(b, field, request.POST.get(field, "").strip())
+    b.email = ",".join(e.strip() for e in b.email.replace(";", ",").split(",") if e.strip())
+    try:
+        for email in b.email.split(","):
+            if email:
+                validate_email(email)
+        b.full_clean(validate_unique=False, exclude=["church"])
+    except ValidationError as exc:
+        raise ActionError(" ".join(exc.messages)) from exc
     b.save(using="control")
-    name = (request.POST.get("name") or "").strip()
-    if name and name != church.name:
-        church.name = name[:200]
+    if name != church.name:
+        church.name = name
         church.save(using="control", update_fields=["name"])
     audit(request, "church.contact", church, "Billing contact updated.")
     return "Saved."
@@ -104,17 +122,18 @@ def contact(request, church):
 
 @handler("domain_add")
 def domain_add(request, church):
-    from tenants.models import ChurchDomain, normalise_host
-    host = normalise_host(request.POST.get("host", ""))
-    if not host or "." not in host:
-        raise ActionError("Give a full address, such as kws.example.org.")
+    from tenants.models import ChurchDomain
+    host = _domain(request.POST.get("host", ""))
     if ChurchDomain.objects.using("control").filter(host=host).exists():
         raise ActionError("That address is in use.")
     primary = request.POST.get("primary") == "1"
     if primary:
         church.domains.using("control").update(is_primary=False)
-    ChurchDomain(church=church, host=host, is_primary=primary
-                 or not church.domains.using("control").exists()).save(using="control")
+    try:
+        ChurchDomain(church=church, host=host, is_primary=primary
+                     or not church.domains.using("control").exists()).save(using="control")
+    except IntegrityError as exc:
+        raise ActionError("That address is in use.") from exc
     audit(request, "church.domain_add", church, host)
     _done(None)
     return f"Added {host}. It needs its subdomain and Apache include on the server."
@@ -141,22 +160,32 @@ def domain_remove(request, church):
 
 # ---------------------------------------------------------------- licence
 
+def _send_after_commit(invoice):
+    """An audit failure must never leave a church with a cancelled invoice in its inbox."""
+    if invoice is not None:
+        from billing.services import invoices
+        transaction.on_commit(lambda: invoices.send_issued(invoice), using="control", robust=True)
+
+
 @handler("plan")
 def plan(request, church):
     from tenants import licensing
-    from tenants.models import Plan
-    p = Plan.objects.using("control").filter(pk=request.POST.get("plan")).first()
-    if p is None:
-        raise ActionError("Choose a plan.")
+    p = _active_plan(request)
     term = request.POST.get("term") or None
-    price = _money(request.POST.get("price"), "the price")
+    if term not in (None, "monthly", "annual"):
+        raise ActionError("Choose a monthly or annual term.")
+    price = _price(request)
     licensing.change_plan(_licence(church), p, by=_by(request), reason=_reason(request),
                           term=term, price=price)
     _done(None)
     msg = f"Moved to {p.name}."
     if request.POST.get("invoice") == "1":
         from billing.services import invoices
-        inv = invoices.raise_renewal(_licence(church), by=_by(request))
+        lic = _licence(church)
+        inv = invoices.open_renewal(lic)
+        if inv is None:
+            inv = invoices.raise_renewal(lic, by=_by(request), send=False)
+            _send_after_commit(inv)
         msg += f" Invoice {inv.number} raised." if inv else " Nothing to invoice."
     return msg
 
@@ -177,7 +206,9 @@ def modules(request, church):
     msg = "Modules changed."
     if new and request.POST.get("invoice") == "1":
         from billing.services import invoices
-        inv = invoices.raise_change(lic, modules=new, by=_by(request), reason=_reason(request))
+        inv = invoices.raise_change(lic, modules=new, by=_by(request), reason=_reason(request),
+                                    send=False)
+        _send_after_commit(inv)
         msg += f" Invoice {inv.number} raised for the rest of the term." if inv \
             else " Nothing to invoice (no price, or no end date)."
     return msg
@@ -194,10 +225,13 @@ def limits(request, church):
         "readonly_until_day": _int_or_none(request.POST.get("readonly_until_day"),
                                            "the read-only days"),
     }
-    price = _money(request.POST.get("price"), "the price")
+    price = _price(request)
     if price is not None:
         fields["price"] = price
     lic = _licence(church)
+    if fields["grace_days"] is not None and fields["readonly_until_day"] is not None \
+            and fields["grace_days"] > fields["readonly_until_day"]:
+        raise ActionError("The read-only cutoff must be on or after the last grace day.")
     # taken before the update changes them
     extra_before = (lic.staff_user_limit or 0)
     had_training = bool(lic.includes_training)
@@ -210,7 +244,8 @@ def limits(request, church):
         from billing.services import invoices
         inv = invoices.raise_change(lic, staff=max(extra, 0), by=_by(request),
                                     training=training_added,
-                                    reason=_reason(request))
+                                    reason=_reason(request), send=False)
+        _send_after_commit(inv)
         if inv:
             msg += f" Invoice {inv.number} raised for the rest of the term."
     return msg
@@ -222,7 +257,13 @@ def extend(request, church):
     until = _date(request.POST.get("until"), "the new date")
     if until <= timezone.localdate():
         raise ActionError("Extend to a date in the future.")
-    licensing.extend(_licence(church), until, by=_by(request), reason=_reason(request))
+    lic = _licence(church)
+    end = licensing.info_from_licence(lic).end
+    if end is None:
+        raise ActionError("This licence has no end date to extend.")
+    if until <= end:
+        raise ActionError(f"Choose a date after the current end date of {end:%-d %b %Y}.")
+    licensing.extend(lic, until, by=_by(request), reason=_reason(request))
     _done(None)
     return f"Extended to {until:%-d %b %Y}."
 
@@ -241,10 +282,7 @@ def renew(request, church):
 @handler("trial")
 def trial(request, church):
     from tenants import licensing
-    from tenants.models import Plan
-    p = Plan.objects.using("control").filter(pk=request.POST.get("plan")).first()
-    if p is None:
-        raise ActionError("Choose a plan.")
+    p = _active_plan(request)
     licensing.start_trial(church, p, by=_by(request), reason=_reason(request))
     _done(None)
     return f"Trial of {p.name} started."
@@ -263,11 +301,21 @@ def unlimited(request, church):
 @handler("invoice_renewal")
 def invoice_renewal(request, church):
     from billing.services import invoices
-    inv = invoices.raise_renewal(_licence(church), by=_by(request),
-                                 send=request.POST.get("send") == "1")
+    send = request.POST.get("send") == "1"
+    lic = _licence(church)
+    existing = invoices.open_renewal(lic)
+    if existing:
+        raise ActionError(f"Renewal invoice {existing.number} already exists. "
+                          "Open it from Billing to email it.")
+    inv = invoices.raise_renewal(lic, by=_by(request), send=send)
     if inv is None:
         raise ActionError("Nothing to invoice: no end date, or the total is 0.")
     audit(request, "billing.invoice_renewal", church, inv.number or "")
+    if send and not inv.sent_at:
+        from console.views import done
+        return done(f"/console/billing/invoices/{inv.pk}/",
+                    f"Issued {inv.number}. Email was not sent. Check the billing contact and mail settings.",
+                    "error")
     return f"Renewal invoice {inv.number}."
 
 
@@ -275,6 +323,8 @@ def invoice_renewal(request, church):
 def pause(request, church):
     from billing.models import ChurchBilling
     until = _date(request.POST.get("until"), "the date")
+    if until < timezone.localdate():
+        raise ActionError("Choose today or a later date to pause reminders.")
     b = ChurchBilling.for_church(church)
     b.reminders_paused_until = until
     b.pause_reason = _reason(request)
@@ -335,17 +385,23 @@ def support_end(request, church):
 def usage(request, church):
     from console import ops
     u = ops.measure(church)
-    return "Figures refreshed." if u.reachable else f"Could not measure: {u.error}"
+    if not u.reachable:
+        raise ActionError("Could not refresh usage. Check the church on Health.")
+    if u.pending_migrations:
+        raise ActionError("Update this church on Releases before refreshing usage.")
+    return "Figures refreshed."
 
 
 @handler("migrate")
 def migrate(request, church):
     from console import ops
+    if church.status == church.ARCHIVED:
+        raise ActionError("Archived churches cannot be updated.")
     run = ops.migrate_church(church, by=_by(request))
     if not run.ok:
         raise ActionError("The update failed again: see Releases for the output. The "
                           "church stays read-only.")
-    return f"Updated ({run.applied} migration(s)). The church is open again."
+    return f"Updated ({run.applied} migration(s)). The update hold is cleared."
 
 
 @handler("resend_setup")
@@ -378,11 +434,18 @@ def suspend(request, church):
     from tenants.models import Church
     if church.status != Church.ACTIVE:
         raise ActionError("The church is not active.")
+    reason = _reason(request)
     church.status = Church.SUSPENDED
     church.save(using="control", update_fields=["status"])
-    audit(request, "church.suspended", church, _reason(request))
+    audit(request, "church.suspended", church, reason)
     _done(None)
     return "Closed: the church's address now says the account is not active."
+
+
+def unfinished_setup(church):
+    from console.models import ProvisionJob
+    return (ProvisionJob.objects.using("control").filter(church=church)
+            .exclude(status=ProvisionJob.DONE).order_by("-pk").first())
 
 
 @handler("reactivate")
@@ -392,9 +455,16 @@ def reactivate(request, church):
         raise ActionError("The church is active already.")
     if church.db_name.startswith("erased:"):
         raise ActionError("This church's data was deleted.")
+    # A suspended copy may have stopped between loading and anonymising
+    # the data. Only a successful reset can establish that it is ready.
+    if church.is_training:
+        raise ActionError("Use Training copy to reset the copy before opening it.")
+    if unfinished_setup(church):
+        raise ActionError("Finish the church's setup before opening it.")
+    reason = _reason(request)
     church.status = Church.ACTIVE
     church.save(using="control", update_fields=["status"])
-    audit(request, "church.reactivated", church, _reason(request))
+    audit(request, "church.reactivated", church, reason)
     _done(None)
     return "The church is open again."
 
@@ -432,11 +502,15 @@ def archive(request, church):
     from tenants.models import Church
     reason = _reason(request)
     if church.status != Church.ARCHIVED and not church.is_training:
+        if context.database_missing(church):
+            raise ActionError("The church database is missing. Restore it before archiving.")
         _final_backup(church)
     church.status = Church.ARCHIVED
     church.save(using="control", update_fields=["status"])
     audit(request, "church.archived", church, reason)
     _done(None)
+    if church.is_training:
+        return "Training copy archived. No final backup was taken."
     return "Archived after a last backup. Its data stays until you delete it."
 
 
@@ -488,7 +562,7 @@ def training_create(request, church):
     if Church.objects.using("control").filter(code=code).exists():
         raise ActionError("This church has a training copy already.")
     ps = PlatformSettings.get()
-    host = (request.POST.get("host") or "").strip() or ps.host_for(code)
+    host = _domain((request.POST.get("host") or "").strip() or ps.host_for(code))
     if not host or ChurchDomain.objects.using("control").filter(host=host).exists():
         raise ActionError("Give a free address for the training copy.")
 
@@ -503,7 +577,7 @@ def training_create(request, church):
         db = provision.create_database(ps, spec, lambda m: None)
     except provision.ProvisionError as exc:
         raise ActionError(str(exc)) from exc
-    copy = Church(code=code, name=f"{church.name} (training)", is_training=True,
+    copy = Church(code=code, name=f"{church.name[:189]} (training)", is_training=True,
                   status=Church.SUSPENDED, parent=church, db_name=db["name"],
                   db_user=db["user"], db_password=db["password"], db_host=db["host"] or "")
     if training.shares_database(copy, church):
@@ -518,9 +592,9 @@ def training_create(request, church):
             call_command("migrate", interactive=False, verbosity=0)
         training.reset(copy)
     except Exception as exc:  # noqa: BLE001
-        audit(request, "training.create_failed", church, str(exc)[:500])
-        raise ActionError(f"The copy was registered but filling it failed: {exc}. "
-                          f"Reset it from its page.") from exc
+        audit(request, "training.create_failed", church, type(exc).__name__)
+        raise ActionError("The copy was registered but filling it failed. "
+                          "Check its database and reset it from the training page.") from exc
     audit(request, "training.created", church, host)
     return f"Training copy ready at {host}."
 
@@ -530,7 +604,11 @@ def training_reset(request, church):
     from tenants import training
     if not church.is_training:
         raise ActionError("This is not a training copy.")
-    counts = training.reset(church)
+    try:
+        counts = training.reset(church)
+    except Exception as exc:
+        audit(request, "training.reset_failed", church, type(exc).__name__)
+        raise ActionError("Reset failed. Check the source and training databases before retrying.") from exc
     audit(request, "training.reset", church, f"{sum(counts.values())} rows scrambled.")
     return "Reset from the real church and scrambled."
 

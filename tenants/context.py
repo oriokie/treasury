@@ -12,6 +12,7 @@ In single-church mode (the default) none of this runs and nothing changes.
 import functools
 import threading
 from contextlib import contextmanager
+from pathlib import Path
 
 from django.conf import settings
 from django.db import connections
@@ -46,6 +47,14 @@ def is_training():
 def current_code():
     church = current()
     return church.code if church is not None else ""
+
+
+def database_missing(church):
+    """A lookup must never create an empty SQLite file."""
+    db = church.database_settings()
+    name = str(db["NAME"])
+    return (db["ENGINE"].endswith("sqlite3") and name != ":memory:"
+            and not name.startswith("file:") and not Path(name).is_file())
 
 
 def _same_database(a, b):

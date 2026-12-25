@@ -9,5 +9,6 @@
 <div class="card flush scroll">{% if rows %}<table class="ledger blocks">
 <thead><tr><th scope="col">Invoice</th><th scope="col">Church</th><th scope="col">Issued</th><th scope="col">Due</th><th scope="col" class="num">Total</th><th scope="col" class="num">Balance</th><th scope="col">Status</th></tr></thead>
 <tbody>{% for inv in rows %}<tr><td data-l="Invoice"><a href="/console/billing/invoices/{{ inv.pk }}/"><b>{{ inv.number|default:"Draft" }}</b></a></td><td data-l="Church"><a href="/console/churches/{{ inv.church.code }}/#billing">{{ inv.church.name }}</a></td><td data-l="Issued" class="u-nowrap">{{ inv.issue_date|date:"j M Y"|default:"—" }}</td><td data-l="Due" class="u-nowrap">{{ inv.due_date|date:"j M Y"|default:"—" }}</td><td data-l="Total" class="num">{{ inv.currency }} {{ inv.total|money_plain }}</td><td data-l="Balance" class="num">{{ inv.balance|money_plain }}</td><td data-l="Status"><span class="pill pill-{% if inv.is_overdue %}red{% else %}{{ inv.status|tone }}{% endif %}">{{ inv.status_label }}</span></td></tr>{% endfor %}</tbody></table>
-{% else %}<div class="empty">No invoices here.{% if status != "all" %} <a href="?status=all">Show them all</a>{% endif %}</div>{% endif %}</div>
+{% else %}<div class="empty">No invoices here.{% if status != "all" %} <a href="{% querystring query status='all' page=None %}">Show them all</a>{% endif %}</div>{% endif %}</div>
+{% include "console/_billing_pager.html" with label="Invoices" %}
 {% endblock %}
