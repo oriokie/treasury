@@ -31,4 +31,6 @@
   {% empty %}<tr><td colspan="5" class="empty">No replaced entries in this period{% if not archiving_on %} — and archiving is off{% endif %}.</td></tr>{% endfor %}
   </tbody>
 </table></div>
+{% if page_obj.paginator.count %}<p class="help">Showing archived entries {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}.</p>{% endif %}
+{% include 'partials/pagination.html' %}
 {% endblock %}

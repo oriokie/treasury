@@ -67,26 +67,32 @@ class JournalView(ReadAccessMixin, View):
     def get(self, request):
         start, end = parse_period(request)
         entries = (JournalEntry.objects.filter(date__gte=start, date__lte=end)
-                   .prefetch_related("lines__account").order_by("-date", "-id")[:2000])
+                   .prefetch_related("lines__account").order_by("-date", "-id"))
         if request.GET.get("export") in ("csv", "xlsx"):
             from reports.exports import csv_response, xlsx_response
             from core.models import SiteConfig
             header = ["JV #", "Date", "Source", "Account", "Memo", "Debit", "Credit"]
-            rows = []
-            for en in entries:
-                for ln in en.lines.all():
-                    rows.append([en.number or "", en.date.isoformat(),
-                                 f"{en.source_type}#{en.source_id}" if en.source_id else en.source_type,
-                                 ln.account.name if ln.account else "",
-                                 en.memo or "", ln.debit or 0, ln.credit or 0])
+            def export_rows():
+                # Export the whole selected period, not just the first 2,000
+                # entries. Prefetch in bounded batches instead of retaining
+                # every entry and its associated lines in memory.
+                for en in entries.iterator(chunk_size=500):
+                    for ln in en.lines.all():
+                        yield [en.number or "", en.date.isoformat(),
+                               f"{en.source_type}#{en.source_id}" if en.source_id else en.source_type,
+                               ln.account.name if ln.account else "",
+                               en.memo or "", ln.debit or 0, ln.credit or 0]
             fn = f"general_journal_{start}_{end}"
             if request.GET.get("export") == "xlsx":
-                return xlsx_response(fn + ".xlsx", header, rows,
+                return xlsx_response(fn + ".xlsx", header, export_rows(),
                     title=f"General journal {start} to {end}",
                     church=SiteConfig.get().church_name)
-            return csv_response(fn + ".csv", header, rows)
+            return csv_response(fn + ".csv", header, export_rows())
+        from django.core.paginator import Paginator
+        page_obj = Paginator(entries, 200).get_page(request.GET.get("page"))
         return render(request, self.template_name,
-                      {"entries": entries[:200], "start": start, "end": end})
+                      {"entries": page_obj.object_list, "page_obj": page_obj,
+                       "start": start, "end": end})
 
 
 class JournalArchiveView(ReadAccessMixin, View):
@@ -101,9 +107,12 @@ class JournalArchiveView(ReadAccessMixin, View):
         from core.models import SiteConfig
         start, end = parse_period(request)
         archives = (JournalEntryArchive.objects.filter(date__gte=start, date__lte=end)
-                    .order_by("-replaced_at")[:500])
+                    .order_by("-replaced_at", "-id"))
+        from django.core.paginator import Paginator
+        page_obj = Paginator(archives, 200).get_page(request.GET.get("page"))
         return render(request, self.template_name, {
-            "archives": archives, "start": start, "end": end,
+            "archives": page_obj.object_list, "page_obj": page_obj,
+            "start": start, "end": end,
             "archiving_on": SiteConfig.get().archive_replaced_ledger_entries})
 
 

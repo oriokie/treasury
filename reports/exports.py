@@ -30,13 +30,30 @@ XLSX_CONTENT_TYPE = ("application/vnd.openxmlformats-officedocument."
                      "spreadsheetml.sheet")
 
 
+def _csv_literal(value):
+    """Keep untrusted text from being interpreted as a spreadsheet formula.
+
+    CSV has no cell type. Prefix formula-like *strings* with an apostrophe,
+    including prefixes hidden behind whitespace, but retain real numeric
+    amounts (in particular negative Decimal debits/credits) as numbers.
+    The csv writer separately takes care of delimiters and quotes.
+    """
+    if value is None or isinstance(value, (int, float, Decimal)):
+        return value
+    text = str(value)
+    if (text.lstrip(" ").startswith(("\t", "\r", "\n")) or
+            text.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))):
+        return "'" + text
+    return text
+
+
 def csv_response(filename, header, rows):
     resp = HttpResponse(content_type="text/csv")
     resp["Content-Disposition"] = f'attachment; filename="{filename}"'
     writer = csv.writer(resp)
-    writer.writerow(header)
+    writer.writerow(_csv_literal(v) for v in header)
     for r in rows:
-        writer.writerow(r)
+        writer.writerow(_csv_literal(v) for v in r)
     return resp
 
 
@@ -94,7 +111,7 @@ def _is_number(v):
     return isinstance(v, (int, float, Decimal)) and not isinstance(v, bool)
 
 
-def excel_value(v):
+def excel_value(v, kind="auto"):
     """A cell value Excel understands: Decimal kept numeric, ISO date strings
     and dates as real dates, aware datetimes made local and naive."""
     if isinstance(v, _dt.datetime):
@@ -102,7 +119,7 @@ def excel_value(v):
             from django.utils import timezone
             v = timezone.localtime(v).replace(tzinfo=None)
         return v
-    if isinstance(v, str) and _ISO_DATE.match(v):
+    if isinstance(v, str) and kind not in ("text", "id") and _ISO_DATE.match(v):
         try:
             return _dt.date.fromisoformat(v)
         except ValueError:
@@ -193,21 +210,47 @@ def _safe_sheet_title(text, taken):
 # Writer
 # ===========================================================================
 
+def _literal_cell(ws, row, column, value):
+    """Write report text as text, even if openpyxl recognizes a formula/error.
+
+    The exported figures are computed by Treasury; report data is never an
+    instruction for Excel to execute. Preserve the exact displayed string.
+    """
+    cell = ws.cell(row, column, value=value)
+    if isinstance(value, str):
+        cell.data_type = "s"
+    return cell
+
+
+def literalize_report_workbook(wb):
+    """Protect the bespoke report workbooks written with Worksheet.append.
+
+    These workbooks, like the shared builder, contain precomputed figures and
+    no intentional formulas. Convert auto-detected formulas/errors to plain
+    strings before writing; leave numeric values and presentation intact.
+    """
+    for ws in wb.worksheets:
+        for row in ws.iter_rows():
+            for cell in row:
+                if cell.data_type in ("f", "e"):
+                    cell.data_type = "s"
+
+
 def _write_heading(ws, church, title, period, filters):
     from openpyxl.styles import Font
     r = 1
     if church:
-        ws.cell(row=r, column=1, value=church).font = Font(bold=True, size=14)
+        _literal_cell(ws, r, 1, church).font = Font(bold=True, size=14)
         r += 1
     if title:
-        ws.cell(row=r, column=1, value=title).font = Font(bold=True, size=12,
-                                                          color=GREEN)
+        _literal_cell(ws, r, 1, title).font = Font(bold=True, size=12,
+                                                 color=GREEN)
         r += 1
     if period:
-        ws.cell(row=r, column=1, value=period).font = Font(italic=True)
+        _literal_cell(ws, r, 1, period).font = Font(italic=True)
         r += 1
     for label, value in filters or ():
-        ws.cell(row=r, column=1, value=f"{label}: {value}").font = \
+        _literal_cell(ws, r, 1, f"{label}: {value}").font = \
             Font(italic=True, color="555555")
         r += 1
     if r > 1:
@@ -222,7 +265,7 @@ def _write_table(ws, table, r, widths, show_title=True):
     double = Side(style="double", color="1F2A26")
     head_fill = PatternFill("solid", fgColor=GREEN)
     if show_title and table.title:
-        cell = ws.cell(row=r, column=1, value=table.title)
+        cell = _literal_cell(ws, r, 1, table.title)
         cell.font = Font(bold=True, size=11, color=GREEN)
         for c in range(1, max(len(table.columns), 1) + 1):
             ws.cell(row=r, column=c).border = Border(bottom=Side(style="medium",
@@ -239,7 +282,7 @@ def _write_table(ws, table, r, widths, show_title=True):
         if c == 1 and kind in ("money", "count", "whole"):
             kind = "id" if kind == "count" else kind
         kinds.append(kind)
-        cell = ws.cell(row=r, column=c, value=col.label)
+        cell = _literal_cell(ws, r, c, col.label)
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = head_fill
         cell.alignment = Alignment(horizontal="center", vertical="center",
@@ -251,8 +294,11 @@ def _write_table(ws, table, r, widths, show_title=True):
         flagged = bool(table.highlight and i < len(table.highlight)
                        and table.highlight[i])
         for c, raw in enumerate(row, start=1):
-            v = excel_value(raw)
-            cell = ws.cell(row=r, column=c, value=v)
+            declared_kind = table.cell_kinds.get(
+                (i, c - 1), table.columns[c - 1].kind if c - 1 < len(table.columns)
+                else "auto")
+            v = excel_value(raw, kind=declared_kind)
+            cell = _literal_cell(ws, r, c, v)
             kind = table.cell_kinds.get(
                 (i, c - 1), kinds[c - 1] if c - 1 < len(kinds) else "auto")
             fmt = _number_format(kind, v)
@@ -283,7 +329,7 @@ def _write_table(ws, table, r, widths, show_title=True):
                     cell.fill = PatternFill("solid", fgColor=HEADING_TINT)
     if table.note:
         r += 1
-        ws.cell(row=r, column=1, value=table.note).font = Font(
+        _literal_cell(ws, r, 1, table.note).font = Font(
             italic=True, size=9, color="555555")
     return r + 1, header_row
 

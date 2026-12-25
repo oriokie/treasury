@@ -472,8 +472,7 @@ def _trust_summary_impl(start=None, end=None):
     cum_receipted = receipts_by_department(None, end, receipted=True)
     cum_unreceipted = receipts_by_department(None, end, receipted=False)
     period_unreceipted = receipts_by_department(start, end, receipted=False)
-    for dept in Department.objects.filter(
-            fund_type=Department.FundType.TRUST, active=True):
+    for dept in Department.objects.filter(fund_type=Department.FundType.TRUST):
         collected = receipts.get(dept.id, Decimal(0))
         remitted = remitted_map.get(dept.id, Decimal(0))
         # outstanding-to-remit = opening liability + RECEIPTED collected to date
@@ -482,10 +481,17 @@ def _trust_summary_impl(start=None, end=None):
                     + cum_receipted.get(dept.id, Decimal(0))
                     - cum_remitted_map.get(dept.id, Decimal(0)))
         unreceipted = cum_unreceipted.get(dept.id, Decimal(0))
+        pending_period = period_unreceipted.get(dept.id, Decimal(0))
+        # A closed account does not accept new money, but it can still have
+        # historical movements or an outstanding liability. Only hide a closed
+        # trust fund if it truly has nothing to report on the selected dates.
+        if not dept.active and not any((collected, remitted, to_remit,
+                                        unreceipted, pending_period)):
+            continue
         rows.append({"department": dept, "collected": collected,
                      "remitted": remitted, "to_remit": to_remit,
                      "unreceipted": unreceipted,
-                     "unreceipted_period": period_unreceipted.get(dept.id, Decimal(0)),
+                     "unreceipted_period": pending_period,
                      "total_liability": to_remit + unreceipted})
     return rows
 
@@ -502,7 +508,7 @@ def dev_group_members(group, start=None, end=None):
     from collections import defaultdict
     qs = _txn().filter(
         dev_group=group, direction=Transaction.Direction.CREDIT, confirmed=True,
-        is_reversed=False, is_reversal=False)
+        is_reversed=False, is_reversal=False, excluded_from_income=False)
     if start:
         qs = qs.filter(date__gte=start)
     if end:

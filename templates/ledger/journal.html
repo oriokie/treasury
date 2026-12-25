@@ -20,4 +20,6 @@
   {% endfor %}{% empty %}<tr><td colspan="6" class="empty">No journal entries in this period.</td></tr>{% endfor %}
   </tbody>
 </table></div>
+{% if page_obj.paginator.count %}<p class="help">Showing entries {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}. Excel exports the entire selected period.</p>{% endif %}
+{% include 'partials/pagination.html' %}
 {% endblock %}
