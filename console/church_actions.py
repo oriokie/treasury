@@ -97,6 +97,9 @@ def _done(fn):
 @handler("contact")
 def contact(request, church):
     from billing.models import ChurchBilling
+    name = request.POST.get("name", church.name).strip()
+    if not name or len(name) > 200:
+        raise ActionError("Enter a church name of up to 200 characters. Nothing was saved.")
     b = ChurchBilling.for_church(church)
     for field in ("contact_name", "email", "phone", "address", "kra_pin"):
         if field in request.POST:
@@ -110,9 +113,8 @@ def contact(request, church):
     except ValidationError as exc:
         raise ActionError(" ".join(exc.messages)) from exc
     b.save(using="control")
-    name = (request.POST.get("name") or "").strip()
-    if name and name != church.name:
-        church.name = name[:200]
+    if name != church.name:
+        church.name = name
         church.save(using="control", update_fields=["name"])
     audit(request, "church.contact", church, "Billing contact updated.")
     return "Saved."
@@ -393,11 +395,13 @@ def usage(request, church):
 @handler("migrate")
 def migrate(request, church):
     from console import ops
+    if church.status == church.ARCHIVED:
+        raise ActionError("Archived churches cannot be updated.")
     run = ops.migrate_church(church, by=_by(request))
     if not run.ok:
         raise ActionError("The update failed again: see Releases for the output. The "
                           "church stays read-only.")
-    return f"Updated ({run.applied} migration(s)). The church is open again."
+    return f"Updated ({run.applied} migration(s)). The update hold is cleared."
 
 
 @handler("resend_setup")
@@ -573,7 +577,7 @@ def training_create(request, church):
         db = provision.create_database(ps, spec, lambda m: None)
     except provision.ProvisionError as exc:
         raise ActionError(str(exc)) from exc
-    copy = Church(code=code, name=f"{church.name} (training)", is_training=True,
+    copy = Church(code=code, name=f"{church.name[:189]} (training)", is_training=True,
                   status=Church.SUSPENDED, parent=church, db_name=db["name"],
                   db_user=db["user"], db_password=db["password"], db_host=db["host"] or "")
     if training.shares_database(copy, church):

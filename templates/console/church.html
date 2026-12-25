@@ -21,7 +21,7 @@
 <a href="/console/billing/?status=all&amp;q={{ church.code|urlencode }}">View invoices</a>
  · <a href="/console/audit/?q={{ church.code|urlencode }}">View audit history</a></div>
 {% else %}
-{% if church.update_held %}<div class="flash error"><div>The last update failed here, so the church is read-only until it is retried.
+{% if church.update_held and church.status != "ARCHIVED" %}<div class="flash error"><div>The last update failed here, so the church is read-only until it is retried.
   <form method="post" action="do/migrate/" class="u-mt-sm">{% csrf_token %}<button class="btn btn-sm">Retry the update</button></form></div></div>{% endif %}
 
 <div data-tabs>
@@ -128,7 +128,7 @@
 <div class="cols">
 <div class="card"><div class="card-head"><h2>Who gets the invoices</h2></div>
   <form method="post" action="do/contact/">{% csrf_token %}<div class="fields">
-      <label class="cf span"><span>Church name</span><input type="text" name="name" value="{{ church.name }}"></label>
+      <label class="cf span"><span>Church name</span><input type="text" name="name" value="{{ church.name }}" required maxlength="200"></label>
       <label class="cf"><span>Billing contact</span><input type="text" name="contact_name" value="{{ billing.contact_name }}"></label>
       <label class="cf"><span>Email</span><input type="email" multiple name="email" value="{{ billing.email }}"><span class="hint">Separate multiple addresses with commas.</span></label>
       <label class="cf"><span>Phone</span><input type="text" name="phone" value="{{ billing.phone }}"></label>

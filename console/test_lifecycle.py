@@ -384,3 +384,24 @@ class ConsoleLifecycleTests(TestCase):
         self.assertContains(result, "No final backup was taken")
         practice.refresh_from_db()
         self.assertEqual(practice.status, Church.ARCHIVED)
+
+    def test_detail_retry_does_not_migrate_an_archived_database(self):
+        self.church.status = Church.ARCHIVED
+        self.church.update_held = True
+        self.church.save(using="control")
+        with mock.patch("console.ops.migrate_church") as migrate:
+            page = self.client.get(self.base)
+            reply = self.client.post(self.base + "do/migrate/", follow=True)
+            migrate.assert_not_called()
+        self.assertNotContains(page, 'action="do/migrate/"')
+        self.assertContains(reply, "Archived churches cannot be updated")
+
+    def test_invalid_registration_name_changes_neither_name_nor_contact(self):
+        from billing.models import ChurchBilling
+        self.action("contact", email="before@example.test")
+        for name in ("  ", "X" * 201):
+            with self.subTest(name=name):
+                self.action("contact", email="after@example.test", name=name)
+                self.church.refresh_from_db()
+                self.assertEqual(self.church.name, "Valley Community")
+                self.assertEqual(ChurchBilling.for_church(self.church).email, "before@example.test")
