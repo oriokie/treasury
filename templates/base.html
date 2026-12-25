@@ -14,6 +14,10 @@
   {# Installing the app on a phone (G1) #}
   <link rel="manifest" href="{% url 'pwa_manifest' %}">
   <meta name="theme-color" content="#1f5f4f">
+  {% if user.is_authenticated %}
+  <link rel="stylesheet" href="{% static 'css/shell.css' %}">
+  <script src="{% static 'js/shell.js' %}" defer></script>
+  {% endif %}
   <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
   <script src="{% static 'js/camera.js' %}" defer></script>
 </head>
@@ -28,12 +32,13 @@
 {% if user.is_authenticated %}
 <a href="#main" class="skip-link">Skip to main content</a>
 <div class="shell">
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Treasury">
     <div class="brand">
-      <div class="mark">₳</div>
-      <div><b>{{ CHURCH_NAME }}</b><span>Treasury</span></div>
+      <img src="{% static 'favicon.svg' %}" width="34" height="34" alt="">
+      <div class="brand-name"><b>Treasury</b><span title="{{ CHURCH_NAME }}">{{ CHURCH_NAME }}</span></div>
+      <button type="button" class="drawer-close" aria-label="Close navigation menu"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12 M18 6 6 18"/></svg></button>
     </div>
-    <nav class="nav" id="mainnav">
+    <nav class="nav" id="mainnav" aria-label="Main navigation" data-scroll-key="sidebar-scroll">
       {% if is_portal_member and not mod.portal %}
       {% comment %}Settings -> Modules: the Member portal is switched off, so
          every portal page answers "switched off". Say so once, here.{% endcomment %}
@@ -42,57 +47,57 @@
       {% comment %} The member self-service portal. A member sees their own record and
          nothing else, so this branch is short by design — every other link in
          this file leads somewhere the confinement middleware would refuse. {% endcomment %}
-      <a href="{% url 'portal_home' %}" class="{% if portal_nav == 'home' %}active{% endif %}"><span class="ic">▦</span> My scheme</a>
-      <a href="{% url 'portal_contributions' %}" class="{% if portal_nav == 'contributions' %}active{% endif %}"><span class="ic">💰</span> My contributions</a>
-      <a href="{% url 'portal_giving' %}" id="navPortalGiving" class="{% if portal_nav == 'giving' %}active{% endif %}"><span class="ic">🙏</span> My giving</a>
-      {% if mod.pledges %}<a href="{% url 'portal_pledges' %}" id="navPortalPledges" class="{% if portal_nav == 'pledges' %}active{% endif %}"><span class="ic">🎯</span> My pledges</a>{% endif %}
-      <a href="{% url 'portal_standing' %}" class="{% if portal_nav == 'standing' %}active{% endif %}"><span class="ic">📋</span> My standing</a>
-      <a href="{% url 'portal_household' %}" class="{% if portal_nav == 'household' %}active{% endif %}"><span class="ic">👪</span> My household</a>
-      <a href="{% url 'portal_cases' %}" class="{% if portal_nav == 'cases' %}active{% endif %}"><span class="ic">🤝</span> My cases</a>
-      <a href="{% url 'portal_requests' %}" class="{% if portal_nav == 'requests' %}active{% endif %}"><span class="ic">✉️</span> My requests{% if portal_action_needed %} <span class="pill warn">{{ portal_action_needed }}</span>{% endif %}</a>
-      <a href="{% url 'portal_documents' %}" class="{% if portal_nav == 'documents' %}active{% endif %}"><span class="ic">📎</span> My documents</a>
-      <a href="{% url 'portal_notifications' %}" class="{% if portal_nav == 'notifications' %}active{% endif %}"><span class="ic">🔔</span> Messages</a>
-      <a href="{% url 'portal_profile' %}" class="{% if portal_nav == 'profile' %}active{% endif %}"><span class="ic">⚙️</span> My details</a>
+      <a href="{% url 'portal_home' %}" class="{% if portal_nav == 'home' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg> My scheme</a>
+      <a href="{% url 'portal_contributions' %}" class="{% if portal_nav == 'contributions' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8H5a2 2 0 0 1 0-4h13v4 M3 6v12a2 2 0 0 0 2 2h15z M20 12h-5v4h5"/></svg> My contributions</a>
+      <a href="{% url 'portal_giving' %}" id="navPortalGiving" class="{% if portal_nav == 'giving' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20L4 12C-2 5 8 0 12 7c4-7 14-2 8 5z"/></svg> My giving</a>
+      {% if mod.pledges %}<a href="{% url 'portal_pledges' %}" id="navPortalPledges" class="{% if portal_nav == 'pledges' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21V4h11v17l-5.5-4z"/></svg> My pledges</a>{% endif %}
+      <a href="{% url 'portal_standing' %}" class="{% if portal_nav == 'standing' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5H4v16h16V5h-2 M9 3h6v4H9z M8 14l3 3 5-6"/></svg> My standing</a>
+      <a href="{% url 'portal_household' %}" class="{% if portal_nav == 'household' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20H3v-1a5 5 0 0 1 10 0v1h-1 M8 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7 M15 4a3.5 3.5 0 0 1 0 7 M16 14a5 5 0 0 1 5 5v1h-4"/></svg> My household</a>
+      <a href="{% url 'portal_cases' %}" class="{% if portal_nav == 'cases' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v12H3z M3 11h18"/></svg> My cases</a>
+      <a href="{% url 'portal_requests' %}" class="{% if portal_nav == 'requests' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg> My requests{% if portal_action_needed %} <span class="badge">{{ portal_action_needed }}</span>{% endif %}</a>
+      <a href="{% url 'portal_documents' %}" class="{% if portal_nav == 'documents' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8z M14 3v5h5 M9 12h6 M9 16h4"/></svg> My documents</a>
+      <a href="{% url 'portal_notifications' %}" class="{% if portal_nav == 'notifications' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 4 1 5 2 7H3c1-2 2-3 2-7 M10 20a2.5 2.5 0 0 0 4 0"/></svg> Messages</a>
+      <a href="{% url 'portal_profile' %}" class="{% if portal_nav == 'profile' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8 M4 21a8 7 0 0 1 16 0"/></svg> My details</a>
       {% elif is_leader and not mod.leaders %}
       {% comment %}Departmental leaders is switched off (or Budget, which it
          needs): a leader's pages all answer "switched off".{% endcomment %}
       <p class="nav-off-note" id="navModuleOff">Departmental leader pages are switched off for now. Please ask the treasurer.</p>
       {% elif is_leader %}
       {% include 'partials/nav_favourites.html' %}
-      <a href="{% url 'leader_dashboard' %}" class="{% if 'leader' in request.resolver_match.url_name and 'advance' not in request.resolver_match.url_name and 'collection' not in request.resolver_match.url_name and 'expense' not in request.resolver_match.url_name %}active{% endif %}"><span class="ic">▦</span> {% if leader_single_dept %}My department{% else %}My departments{% endif %}</a>
+      <a href="{% url 'leader_dashboard' %}" class="{% if request.resolver_match.url_name == 'leader_dashboard' or request.resolver_match.url_name == 'leader_department_detail' or request.resolver_match.url_name == 'leader_group_detail' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg> {% if leader_single_dept %}My department{% else %}My departments{% endif %}</a>
       {% if leader_primary_dept %}
-      <a href="{% url 'leader_collections' leader_primary_dept.id %}" class="{% if 'collection' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📥</span> Collections</a>
-      <a href="{% url 'leader_expenses' leader_primary_dept.id %}" class="{% if 'expense' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🧾</span> Expenses</a>
+      <a href="{% url 'leader_collections' leader_primary_dept.id %}" class="{% if 'collection' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l4-9h10l4 9v7H3z M3 13h5l1.5 3h5l1.5-3h5"/></svg> Collections</a>
+      <a href="{% url 'leader_expenses' leader_primary_dept.id %}" class="{% if 'expense' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21z M9 8h6 M9 12h4"/></svg> Expenses</a>
       {% endif %}
-      <a href="{% url 'leader_budget_proposals' %}" id="navLeaderBudget" class="{% if 'leader_budget' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">📝</span> Budget proposals</a>
-      <a href="{% url 'leader_requests' %}" id="navLeaderRequests" class="{% if 'leader_request' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">✋</span> My requests</a>
-      <a href="{% url 'leader_advances' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">💵</span> Staff advances</a>
-      {% if leader_has_loans and mod.loans %}<a href="{% url 'leader_loans' %}" class="{% if 'loan' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🤝</span> Loans</a>{% endif %}
+      <a href="{% url 'leader_budget_proposals' %}" id="navLeaderBudget" class="{% if 'leader_budget' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z M9 16v-3 M12 16V9 M15 16v-5"/></svg> Budget proposals</a>
+      <a href="{% url 'leader_requests' %}" id="navLeaderRequests" class="{% if 'leader_request' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 6l9 7 9-7"/></svg> My requests</a>
+      <a href="{% url 'leader_advances' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 8H5a2 2 0 0 1 0-4h13v4 M3 6v12a2 2 0 0 0 2 2h15z M20 12h-5v4h5"/></svg> Staff advances</a>
+      {% if leader_has_loans and mod.loans %}<a href="{% url 'leader_loans' %}" class="{% if 'loan' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4 M21 17H4l4 4 M20 7l-4 4 M4 17l4-4"/></svg> Loans</a>{% endif %}
       {% if leader_has_pledges and leader_primary_dept and mod.pledges %}
-      <a href="{% url 'leader_pledges' leader_primary_dept.id %}" class="{% if request.resolver_match.url_name == 'leader_pledges' or request.resolver_match.url_name == 'leader_pledge_import' %}active{% endif %}"><span class="ic">🤲</span> Pledges</a>
-      <a href="{% url 'leader_pledge_approvals' %}" class="{% if request.resolver_match.url_name == 'leader_pledge_approvals' %}active{% endif %}"><span class="ic">✅</span> Approve pledges{% if leader_pledge_approvals %}<span class="badge">{{ leader_pledge_approvals }}</span>{% endif %}</a>
+      <a href="{% url 'leader_pledges' leader_primary_dept.id %}" class="{% if request.resolver_match.url_name == 'leader_pledges' or request.resolver_match.url_name == 'leader_pledge_import' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21V4h11v17l-5.5-4z"/></svg> Pledges</a>
+      <a href="{% url 'leader_pledge_approvals' %}" class="{% if request.resolver_match.url_name == 'leader_pledge_approvals' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5H4v16h16V5h-2 M9 3h6v4H9z M8 14l3 3 5-6"/></svg> Approve pledges{% if leader_pledge_approvals %}<span class="badge">{{ leader_pledge_approvals }}</span>{% endif %}</a>
       {% endif %}
-      <a href="{% url 'receipt_archive' %}" class="{% if request.resolver_match.url_name == 'receipt_archive' %}active{% endif %}"><span class="ic">🧾</span> Receipts</a>
-      <a href="{% url 'missing_receipts' %}" class="{% if request.resolver_match.url_name == 'missing_receipts' %}active{% endif %}"><span class="ic">📌</span> Awaiting receipts</a>
-      {% if can.allocate_dev_offering %}<a href="{% url 'dev_unassigned' %}" class="{% if request.resolver_match.url_name == 'dev_unassigned' %}active{% endif %}"><span class="ic">🎯</span> Allocate dev offering</a>{% endif %}
+      <a href="{% url 'receipt_archive' %}" class="{% if request.resolver_match.url_name == 'receipt_archive' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H5v18h14V8z M14 3v5h5 M9 12h6 M9 16h4"/></svg> Receipts</a>
+      <a href="{% url 'missing_receipts' %}" class="{% if request.resolver_match.url_name == 'missing_receipts' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 7 3 3v1H6v-1l3-3z M12 14v7"/></svg> Awaiting receipts</a>
+      {% if can.allocate_dev_offering %}<a href="{% url 'dev_unassigned' %}" class="{% if request.resolver_match.url_name == 'dev_unassigned' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20L4 12C-2 5 8 0 12 7c4-7 14-2 8 5z"/></svg> Allocate dev offering</a>{% endif %}
       {% elif is_elder %}
       {% include 'partials/nav_favourites.html' %}
-      <a href="{% url 'elder_dashboard' %}" class="{% if request.resolver_match.url_name == 'elder_dashboard' %}active{% endif %}"><span class="ic">▦</span> Home</a>
-      <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><span class="ic">📊</span> Executive overview</a>
-      <a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>
-      {% if can.view_reports %}<a href="{% url 'report_index' %}" class="{% if 'report' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">▤</span> Reports</a>{% endif %}
+      <a href="{% url 'elder_dashboard' %}" class="{% if request.resolver_match.url_name == 'elder_dashboard' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg> Home</a>
+      <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18 M6 14l5-5 4 3 6-7 M16 5h5v5"/></svg> Executive overview</a>
+      <a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3z M9 7V4h6v3 M3 12h18 M10 12v2h4v-2"/></svg> Treasurer workspace</a>
+      {% if can.view_reports %}<a href="{% url 'report_index' %}" class="{% if 'report' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z M9 16v-3 M12 16V9 M15 16v-5"/></svg> Reports</a>{% endif %}
       {% else %}
-      <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><span class="ic">▦</span> Home</a>
-      {% if cfg.inbox_enabled %}<a href="{% url 'inbox' %}" id="navInbox" data-count-url="{% url 'inbox_count' %}" class="{% if request.resolver_match.url_name == 'inbox' %}active{% endif %}"><span class="ic">📥</span> Inbox<span class="badge" id="navInboxBadge" hidden></span></a>{% endif %}
-      <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><span class="ic">📊</span> Executive overview</a>
-      {% if is_treasurer %}<a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><span class="ic">🧭</span> Treasurer workspace</a>{% endif %}
-      {% if mod.assistant %}<a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><span class="ic">💬</span> Assistant</a>{% endif %}
+      <a href="{% url 'dashboard' %}" class="{% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-7 9 7v10H3z M9 20v-7h6v7"/></svg> Home</a>
+      {% if cfg.inbox_enabled %}<a href="{% url 'inbox' %}" id="navInbox" data-count-url="{% url 'inbox_count' %}" class="{% if request.resolver_match.url_name == 'inbox' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13l4-9h10l4 9v7H3z M3 13h5l1.5 3h5l1.5-3h5"/></svg> Inbox<span class="badge" id="navInboxBadge" hidden></span></a>{% endif %}
+      <a href="{% url 'executive' %}" class="{% if request.resolver_match.url_name == 'executive' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v16h18 M6 14l5-5 4 3 6-7 M16 5h5v5"/></svg> Executive overview</a>
+      {% if is_treasurer %}<a href="{% url 'treasurer_workspace' %}" class="{% if request.resolver_match.url_name == 'treasurer_workspace' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3z M9 7V4h6v3 M3 12h18 M10 12v2h4v-2"/></svg> Treasurer workspace</a>{% endif %}
+      {% if mod.assistant %}<a href="{% url 'assistant' %}" class="{% if request.resolver_match.url_name == 'assistant' %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4z M8 9h8 M8 13h5"/></svg> Assistant</a>{% endif %}
 
       {% comment %} B4: what this role reaches for most, then the user's own
          favourite reports, above the full menu. The same pages stay in their
          groups below; these are shortcuts, so nothing moves out of reach. {% endcomment %}
-      <div class="navsec" id="navMostUsed" data-role="{{ nav_role }}">
-        <div class="navsec-h">Most used</div>
+      <details open class="navsec" id="navMostUsed" data-grp="shortcuts" data-role="{{ nav_role }}">
+        <summary class="navsec-h">Most used <span class="chev" aria-hidden="true"></span></summary>
         {% if nav_role == 'treasurer' %}
         <a href="{% url 'expense_list' %}" data-short>Expenses{% if expense_badge %}<span class="badge">{{ expense_badge }}</span>{% endif %}</a>
         <a href="{% url 'queue' %}" data-short>Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
@@ -112,25 +117,26 @@
         <a href="{% url 'expense_batch' %}" data-short>Batch entry</a>
         <a href="{% url 'queue' %}" data-short>Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
         {% endif %}
-      </div>
+      </details>
       {% include 'partials/nav_favourites.html' %}
 
+      <div class="navsec-h">Modules</div>
       <details class="navgrp" data-grp="giving">
-        <summary><span class="ic">♥</span> Giving <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20L4 12C-2 5 8 0 12 7c4-7 14-2 8 5z"/></svg> Giving <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
-          <a href="{% url 'transaction_list' %}" class="{% if request.resolver_match.url_name == 'transaction_list' %}active{% endif %}">Transactions</a>
-          <a href="{% url 'envelope_list' %}" class="{% if request.resolver_match.url_name == 'envelope_list' or request.resolver_match.url_name == 'envelope_detail' %}active{% endif %}">Envelopes</a>
-          <a href="{% url 'count_list' %}" class="{% if 'count' in request.resolver_match.url_name %}active{% endif %}">Cash counts</a>
-          <a href="{% url 'queue' %}" class="{% if request.resolver_match.url_name == 'queue' %}active{% endif %}">Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
+          <a href="{% url 'transaction_list' %}" class="{% if request.resolver_match.url_name|slice:":12" == 'transaction_' or request.resolver_match.url_name|slice:":5" == 'cash_' %}active{% endif %}">Transactions</a>
+          <a href="{% url 'envelope_list' %}" class="{% if request.resolver_match.url_name|slice:":9" == 'envelope_' %}active{% endif %}">Envelopes</a>
+          <a href="{% url 'count_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'count_' %}active{% endif %}">Cash counts</a>
+          <a href="{% url 'queue' %}" class="{% if request.resolver_match.url_name == 'queue' or request.resolver_match.url_name|slice:":6" == 'queue_' %}active{% endif %}">Review queue{% if queue_badge %}<span class="badge">{{ queue_badge }}</span>{% endif %}</a>
           <a href="{% url 'sabbath_queue' %}" class="{% if request.resolver_match.url_name == 'sabbath_queue' %}active{% endif %}">Sabbath confirmations{% if sabbath_badge %}<span class="badge">{{ sabbath_badge }}</span>{% endif %}</a>
           {% if is_treasurer %}<a href="{% url 'contrib_attempts' %}" class="{% if request.resolver_match.url_name == 'contrib_attempts' %}active{% endif %}">Contribution attempts{% if contrib_attempt_badge %}<span class="badge">{{ contrib_attempt_badge }}</span>{% endif %}</a>{% endif %}
         </div>
       </details>
 
       <details class="navgrp" data-grp="banking">
-        <summary><span class="ic">⛁</span> Banking <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9l10-6 10 6H2z M5 12v6 M12 12v6 M19 12v6 M3 21h18"/></svg> Banking <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
-          <a href="{% url 'statement_list' %}" class="{% if request.resolver_match.url_name == 'statement_list' %}active{% endif %}">Statement imports</a>
+          <a href="{% url 'statement_list' %}" class="{% if request.resolver_match.url_name|slice:":10" == 'statement_' %}active{% endif %}">Statement imports</a>
           {% comment %}Feed gifts held by import confirmation have no statement
              import, so this queue is the only door that can release them.
              Leaving it out of the sidebar made "confirm under Statements" a
@@ -139,15 +145,15 @@
           <a href="{% url 'nameless_queue' %}" class="{% if request.resolver_match.url_name == 'nameless_queue' %}active{% endif %}">Gifts without a name{% if nameless_badge %}<span class="badge">{{ nameless_badge }}</span>{% endif %}</a>
           <a href="{% url 'bank_register' %}" class="{% if 'bank_register' in request.resolver_match.url_name %}active{% endif %}">Bank register</a>
           <a href="{% url 'debit_queue' %}" class="{% if request.resolver_match.url_name == 'debit_queue' %}active{% endif %}">Bank debits{% if debit_badge %}<span class="badge">{{ debit_badge }}</span>{% endif %}</a>
-          <a href="{% url 'reconciliation_list' %}" class="{% if 'reconciliation' in request.resolver_match.url_name %}active{% endif %}">Bank reconciliation</a>
-          {% if mod.payables %}<a href="{% url 'payment_register' %}" class="{% if 'payment' in request.resolver_match.url_name %}active{% endif %}">Payment register</a>{% endif %}
-          <a href="{% url 'remittance_dashboard' %}" class="{% if request.resolver_match.url_name == 'remittance_dashboard' %}active{% endif %}">Trust remittance</a>
+          <a href="{% url 'reconciliation_list' %}" class="{% if request.resolver_match.url_name|slice:":15" == 'reconciliation_' or request.resolver_match.url_name == 'auto_reconcile' or request.resolver_match.url_name|slice:":15" == 'auto_reconcile_' %}active{% endif %}">Bank reconciliation</a>
+          {% if mod.payables %}<a href="{% url 'payment_register' %}" class="{% if request.resolver_match.url_name|slice:":8" == 'payment_' or request.resolver_match.url_name|slice:":7" == 'cheque_' %}active{% endif %}">Payment register</a>{% endif %}
+          <a href="{% url 'remittance_dashboard' %}" class="{% if request.resolver_match.url_name == 'remittance_dashboard' or request.resolver_match.url_name|slice:":17" == 'remittance_batch_' %}active{% endif %}">Trust remittance</a>
         </div>
       </details>
 
       {% if can.view_loans %}
       <details class="navgrp" data-grp="loans">
-        <summary><span class="ic">🤝</span> Loans <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h17l-4-4 M21 17H4l4 4 M20 7l-4 4 M4 17l4-4"/></svg> Loans <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
           <a href="{% url 'loan_dashboard' %}" class="{% if request.resolver_match.url_name == 'loan_dashboard' %}active{% endif %}">Overview</a>
           <a href="{% url 'loan_register' %}" class="{% if request.resolver_match.url_name == 'loan_register' or request.resolver_match.url_name == 'loan_detail' %}active{% endif %}">Loan register</a>
@@ -160,7 +166,7 @@
 
       {% if can.view_benevolent %}
       <details class="navgrp" data-grp="benevolent">
-        <summary><span class="ic">🫱</span> Benevolent <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C5 17 4 14 4 5l8-3 8 3c0 9-1 12-8 16z M12 8v6 M9 11h6"/></svg> Benevolent <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
           <a href="{% url 'benevolent_dashboard' %}" class="{% if request.resolver_match.url_name == 'benevolent_dashboard' %}active{% endif %}">Overview</a>
           <a href="{% url 'benevolent_case_list' %}" class="{% if 'benevolent_case' in request.resolver_match.url_name %}active{% endif %}">Cases</a>
@@ -187,16 +193,16 @@
       {% endif %}
 
       <details class="navgrp" data-grp="expenses">
-        <summary><span class="ic">⊟</span> Expenses <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21z M9 8h6 M9 12h4"/></svg> Expenses <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
           <a href="{% url 'expense_batch' %}" class="{% if request.resolver_match.url_name == 'expense_batch' %}active{% endif %}">Batch entry</a>
-          <a href="{% url 'expense_list' %}" class="{% if request.resolver_match.url_name == 'expense_list' %}active{% endif %}">Expenses{% if expense_badge %}<span class="badge">{{ expense_badge }}</span>{% endif %}</a>
+          <a href="{% url 'expense_list' %}" class="{% if request.resolver_match.url_name == 'expense_list' or request.resolver_match.url_name == 'expense_detail' or request.resolver_match.url_name == 'expense_create' or request.resolver_match.url_name == 'expense_edit' or request.resolver_match.url_name == 'expense_import' or request.resolver_match.url_name == 'expense_raise_payable' %}active{% endif %}">Expenses{% if expense_badge %}<span class="badge">{{ expense_badge }}</span>{% endif %}</a>
           {% if can.view_liabilities %}<a href="{% url 'liability_register' %}" class="{% if request.resolver_match.url_name == 'liability_register' %}active{% endif %}">Liability transactions{% if liability_badge %}<span class="badge">{{ liability_badge }}</span>{% endif %}</a>{% endif %}
-          <a href="{% url 'refund_list' %}" id="navRefunds" class="{% if 'refund' in request.resolver_match.url_name %}active{% endif %}">Refunds</a>
+          <a href="{% url 'refund_list' %}" id="navRefunds" class="{% if request.resolver_match.url_name|slice:":7" == 'refund_' or request.resolver_match.url_name == 'expense_refund' or request.resolver_match.url_name|slice:":15" == 'expense_refund_' %}active{% endif %}">Refunds</a>
           <a href="{% url 'recurring_list' %}" class="{% if 'recurring' in request.resolver_match.url_name %}active{% endif %}">Recurring</a>
           <a href="{% url 'petty_cash' %}" class="{% if request.resolver_match.url_name == 'petty_cash' %}active{% endif %}">Petty cash</a>
-          {% if mod.payables %}<a href="{% url 'accruals' %}" class="{% if request.resolver_match.url_name == 'accruals' %}active{% endif %}">Payables &amp; accruals</a>
-      <a href="{% url 'vendor_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'vendor' %}active{% endif %}"><span class="ic">🏪</span> Suppliers</a>{% endif %}
+          {% if mod.payables %}<a href="{% url 'accruals' %}" class="{% if request.resolver_match.url_name == 'accruals' or request.resolver_match.url_name|slice:":8" == 'accrual_' or request.resolver_match.url_name|slice:":8" == 'payable_' or request.resolver_match.url_name|slice:":11" == 'prepayment_' %}active{% endif %}">Payables &amp; accruals</a>
+          <a href="{% url 'vendor_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'vendor' %}active{% endif %}">Suppliers</a>{% endif %}
           {% if mod.leaders %}<a href="{% url 'fund_request_list' %}" id="navFundRequests" class="{% if 'fund_request' in request.resolver_match.url_name %}active{% endif %}">Leader requests</a>{% endif %}
           <a href="{% url 'claimant_list' %}" id="navClaimants" class="{% if 'claimant' in request.resolver_match.url_name %}active{% endif %}">Claimants</a>
           <a href="{% url 'advance_list' %}" class="{% if 'advance' in request.resolver_match.url_name %}active{% endif %}">Staff advances</a>
@@ -206,9 +212,9 @@
       </details>
 
       <details class="navgrp" data-grp="people">
-        <summary><span class="ic">◉</span> People <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20H3v-1a5 5 0 0 1 10 0v1h-1 M8 4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7 M15 4a3.5 3.5 0 0 1 0 7 M16 14a5 5 0 0 1 5 5v1h-4"/></svg> People <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
-          <a href="{% url 'member_list' %}" class="{% if 'member' in request.resolver_match.url_name %}active{% endif %}">Members</a>
+          <a href="{% url 'member_list' %}" class="{% if request.resolver_match.url_name|slice:":7" == 'member_' or request.resolver_match.url_name|slice:":10" == 'household_' %}active{% endif %}">Members</a>
           {% if mod.pledges %}<a href="{% url 'pledge_dashboard' %}" class="{% if 'pledge' in request.resolver_match.url_name and request.resolver_match.url_name|slice:":15" != 'pledge_campaign' %}active{% endif %}">Pledges</a>
           {% comment %} Two unrelated things are called a campaign in this app and both
              belong in this group. `campaign_list` (giving.Campaign) is the allocation
@@ -235,31 +241,31 @@
       </details>
 
       <details class="navgrp" data-grp="funds">
-        <summary><span class="ic">🏦</span> Funds &amp; setup <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h3v9H3z M10.5 4h3v16h-3z M18 8h3v12h-3z"/></svg> Funds &amp; setup <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
           <a href="{% url 'department_list' %}" class="{% if 'department' in request.resolver_match.url_name %}active{% endif %}">Funds &amp; departments</a>
           {% if mod.leaders %}<a href="{% url 'fund_leader_list' %}" class="{% if 'fund_leader' in request.resolver_match.url_name %}active{% endif %}">Leaders</a>{% endif %}
-          <a href="{% url 'transfer_list' %}" class="{% if 'transfer' in request.resolver_match.url_name %}active{% endif %}">Fund transfers</a>
-          {% if mod.budget %}<a href="{% url 'budget' %}" class="{% if request.resolver_match.url_name == 'budget' %}active{% endif %}">Budgeting</a>{% endif %}
-          {% if mod.assets %}<a href="{% url 'asset_list' %}" class="{% if request.resolver_match.url_name == 'asset_list' %}active{% endif %}">Fixed assets</a>{% endif %}
-          <a href="{% url 'rule_list' %}" class="{% if 'rule' in request.resolver_match.url_name %}active{% endif %}">Allocation rules</a>
+          <a href="{% url 'transfer_list' %}" class="{% if request.resolver_match.url_name|slice:":9" == 'transfer_' %}active{% endif %}">Fund transfers</a>
+          {% if mod.budget %}<a href="{% url 'budget' %}" class="{% if request.resolver_match.url_name == 'budget' or request.resolver_match.url_name|slice:":7" == 'budget_' or request.resolver_match.url_name == 'fund_budget' %}active{% endif %}">Budgeting</a>{% endif %}
+          {% if mod.assets %}<a href="{% url 'asset_list' %}" class="{% if request.resolver_match.url_name|slice:":6" == 'asset_' or request.resolver_match.url_name|slice:":13" == 'depreciation_' %}active{% endif %}">Fixed assets</a>{% endif %}
+          <a href="{% url 'rule_list' %}" class="{% if request.resolver_match.url_name|slice:":5" == 'rule_' or request.resolver_match.url_name == 'dev_patterns' or request.resolver_match.url_name == 'allocation_settings' %}active{% endif %}">Allocation rules</a>
         </div>
       </details>
 
       <details class="navgrp" data-grp="accounting">
-        <summary><span class="ic">⚖</span> Accounting <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M5 17h14 M9 7h6 M9 11h4"/></svg> Accounting <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
-          <a href="{% url 'chart_of_accounts' %}" class="{% if request.resolver_match.url_name == 'chart_of_accounts' %}active{% endif %}">Chart of accounts</a>
+          <a href="{% url 'chart_of_accounts' %}" class="{% if request.resolver_match.url_name == 'chart_of_accounts' or request.resolver_match.url_name|slice:":8" == 'account_' %}active{% endif %}">Chart of accounts</a>
           <a href="{% url 'general_ledger' %}" class="{% if request.resolver_match.url_name == 'general_ledger' %}active{% endif %}">General ledger</a>
           <a href="{% url 'trial_balance' %}" class="{% if request.resolver_match.url_name == 'trial_balance' %}active{% endif %}">Trial balance</a>
-          <a href="{% url 'journal' %}" class="{% if request.resolver_match.url_name == 'journal' %}active{% endif %}">Journal</a>
+          <a href="{% url 'journal' %}" class="{% if request.resolver_match.url_name == 'journal' or request.resolver_match.url_name == 'journal_archive' or request.resolver_match.url_name == 'manual_journal' %}active{% endif %}">Journal</a>
           <a href="{% url 'ledger_reconciliation' %}" class="{% if request.resolver_match.url_name == 'ledger_reconciliation' %}active{% endif %}">Ledger integrity</a>
           <a href="{% url 'ledger_health' %}" class="{% if request.resolver_match.url_name == 'ledger_health' %}active{% endif %}">Health check</a>
         </div>
       </details>
 
       <details class="navgrp" data-grp="reports">
-        <summary><span class="ic">▤</span> Reports <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5z M9 16v-3 M12 16V9 M15 16v-5"/></svg> Reports <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
           <a href="{% url 'report_index' %}" class="{% if request.resolver_match.url_name == 'report_index' %}active{% endif %}">All reports</a>
           {% for item in report_nav %}<a href="{{ item.href }}" class="{% if item.engine and request.resolver_match.url_name == 'engine_report' and request.resolver_match.kwargs.key == item.engine %}active{% elif item.url and request.resolver_match.url_name == item.url %}active{% endif %}">{{ item.label }}</a>
@@ -269,11 +275,11 @@
 
       {% if is_treasurer %}
       <details class="navgrp" data-grp="admin">
-        <summary><span class="ic">⚙</span> Administration <span class="chev">▾</span></summary>
+        <summary><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4m4 0h8 M4 12h10m4 0h2 M4 19h4m4 0h8 M8 3h4v4H8z M14 10h4v4h-4z M8 17h4v4H8z"/></svg> Administration <span class="chev" aria-hidden="true"></span></summary>
         <div class="grp-links">
-          <a href="{% url 'user_list' %}" class="{% if 'user' in request.resolver_match.url_name %}active{% endif %}">Users &amp; roles</a>
-          <a href="{% url 'profile_list' %}" class="{% if 'profile' in request.resolver_match.url_name %}active{% endif %}">Profiles &amp; rights</a>
-          <a href="{% url 'controls' %}" class="{% if request.resolver_match.url_name == 'controls' %}active{% endif %}">Period locks &amp; controls</a>
+          <a href="{% url 'user_list' %}" class="{% if request.resolver_match.url_name|slice:":5" == 'user_' %}active{% endif %}">Users &amp; roles</a>
+          <a href="{% url 'profile_list' %}" class="{% if request.resolver_match.url_name|slice:":8" == 'profile_' %}active{% endif %}">Profiles &amp; rights</a>
+          <a href="{% url 'controls' %}" class="{% if request.resolver_match.url_name == 'controls' or request.resolver_match.url_name == 'controls_duplicates' %}active{% endif %}">Period locks &amp; controls</a>
           {% if LICENCE_LIMITED %}<a href="{% url 'licence_billing' %}" id="navLicence" class="{% if request.resolver_match.url_name == 'licence_billing' %}active{% endif %}">Plan and billing</a>{% endif %}
           {% if LICENCE_LIMITED %}<a href="{% url 'support_access' %}" id="navSupport" class="{% if request.resolver_match.url_name == 'support_access' %}active{% endif %}">Support access</a>{% endif %}
           {% if LICENCE_LIMITED or SETUP_PENDING %}<a href="{% url 'church_setup' %}" id="navSetup" class="{% if request.resolver_match.url_name == 'church_setup' %}active{% endif %}">Church setup</a>{% endif %}
@@ -284,27 +290,46 @@
       </details>
       {% endif %}
       {% endif %}{# end is_leader / staff nav #}
-      {% if HELP_CASES %}<a href="{% url 'support_cases' %}" id="navHelp" class="{% if 'support_case' in request.resolver_match.url_name %}active{% endif %}"><span class="ic">🛟</span> Help &amp; support{% if HELP_CASES.unread %}<span class="badge">{{ HELP_CASES.unread }}</span>{% endif %}</a>{% endif %}
+      {% if HELP_CASES %}<a href="{% url 'support_cases' %}" id="navHelp" class="{% if 'support_case' in request.resolver_match.url_name %}active{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 1 0 0-19 M9 9a3 3 0 1 1 4 3l-1 1v1 M12 17h.01"/></svg> Help &amp; support{% if HELP_CASES.unread %}<span class="badge">{{ HELP_CASES.unread }}</span>{% endif %}</a>{% endif %}
     </nav>
     <div class="nav-foot">
-      <span><kbd>Ctrl</kbd>+<kbd>K</kbd> to search</span>
+      <span>Treasury</span>
       <span class="ver-badge" title="App version">{{ APP_VERSION }}</span>
     </div>
   </aside>
-  <div id="navscrim" class="sidebar-scrim" onclick="document.getElementById('sidebar').classList.remove('open');this.classList.remove('show')"></div>
+  <dialog id="navscrim" class="nav-drawer no-print" aria-label="Navigation"></dialog>
 
   <div class="main">
     <header class="topbar">
-      <button class="menu-toggle" aria-label="Open navigation menu" aria-controls="sidebar" onclick="document.getElementById('sidebar').classList.toggle('open');document.getElementById('navscrim').classList.toggle('show')">☰</button>
-
-      <button class="searchbox" type="button" onclick="openPalette()" title="Search pages (Ctrl+K)" aria-label="Search pages" aria-keyshortcuts="Control+K">
-        <span class="sb-ic">⌕</span><span class="sb-text">Search…</span><span class="sb-kbd"><kbd>Ctrl</kbd><kbd>K</kbd></span>
+      <button class="menu-toggle" type="button" aria-label="Open navigation menu" aria-controls="navscrim" aria-haspopup="dialog" aria-expanded="false"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18 M3 12h18 M3 18h18"/></svg></button>
+      <button class="nav-toggle" type="button" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3z M9 4v16"/></svg></button>
+      <div class="workspace-context">
+        <span class="workspace-name">{{ CHURCH_NAME }}</span>
+        <nav class="breadcrumb no-print" aria-label="Breadcrumb">
+          {% if is_portal_member %}<a href="{% url 'portal_home' %}">Home</a>
+          {% elif is_leader %}<a href="{% url 'leader_dashboard' %}">Home</a>
+          {% elif is_elder %}<a href="{% url 'elder_dashboard' %}">Home</a>
+          {% else %}<a href="{% url 'dashboard' %}">Home</a>{% endif %}
+          {% if crumb_section and crumb_section != "Home" and crumb_section != crumb_page %}<span class="bc-section">{{ crumb_section }}</span>{% endif %}
+          <span class="bc-current" aria-current="page">{{ crumb_page|default:"" }}</span>
+        </nav>
+      </div>
+      {% if not is_portal_member and request.method == 'GET' %}
+      <form method="post" action="{% url 'favourite_toggle' %}" class="fav-star no-print" id="favStar">{% csrf_token %}
+        <input type="hidden" name="path" value="{{ request.get_full_path }}">
+        <input type="hidden" name="title" value="{{ crumb_page|default:'' }}">
+        <button type="submit" aria-pressed="{% if fav_here %}true{% else %}false{% endif %}"
+                title="{% if fav_here %}Remove from favourites{% else %}Add this page to your favourites{% endif %}"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l3 6.1 6.7 1-4.9 4.7 1.2 6.6-6-3.1-6 3.1 1.2-6.6-4.9-4.7 6.7-1z"/></svg><span class="sr-only">{% if fav_here %}Remove from favourites{% else %}Add to favourites{% endif %}</span></button>
+      </form>
+      {% endif %}
+      <button class="searchbox" type="button" title="Search pages (Ctrl+K)" aria-label="Search pages" aria-keyshortcuts="Control+K Meta+K /" aria-haspopup="dialog" aria-controls="palette">
+        <svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14 M15 15l6 6"/></svg><span class="sb-text">Search pages</span><span class="sb-kbd" aria-hidden="true"><kbd>Ctrl K</kbd></span>
       </button>
 
       {% if can_enter_data %}
       <details class="dd dd-new">
-        <summary class="btn btn-brass btn-sm">＋ New</summary>
-        <div class="dd-menu">
+        <summary class="btn btn-sm" aria-label="＋ New">＋ New</summary>
+        <div class="dd-menu dd-right">
           <div class="dd-sec">Record</div>
           <a href="{% url 'cash_new' %}">Cash entry</a>
           <a href="{% url 'envelope_ledger' %}">Envelopes (Sabbath sheet)</a>
@@ -328,14 +353,15 @@
         them to complete.
         {% endcomment %}
         {% if is_portal_member %}
-        <a href="{% url 'portal_notifications' %}" class="iconbtn" title="Messages" aria-label="Messages{% if portal_action_needed %} ({{ portal_action_needed }} needing your reply){% endif %}">🔔{% if portal_action_needed %}<span class="dot">{{ portal_action_needed }}</span>{% endif %}</a>
+        <a href="{% url 'portal_notifications' %}" class="iconbtn" title="Messages"><span class="sr-only">Messages </span><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 4 1 5 2 7H3c1-2 2-3 2-7 M10 20a2.5 2.5 0 0 0 4 0"/></svg>{% if portal_action_needed %}<span class="dot">{{ portal_action_needed }}</span><span class="sr-only"> needing your reply</span>{% endif %}</a>
         {% else %}
-        <a href="{% url 'notifications' %}" class="iconbtn" title="Notifications" aria-label="Notifications{% if notif_badge %} ({{ notif_badge }} unread){% endif %}">🔔{% if notif_badge %}<span class="dot">{{ notif_badge }}</span>{% endif %}</a>
+        <a href="{% url 'notifications' %}" class="iconbtn" title="Notifications"><span class="sr-only">Notifications </span><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 4 1 5 2 7H3c1-2 2-3 2-7 M10 20a2.5 2.5 0 0 0 4 0"/></svg>{% if notif_badge %}<span class="dot">{{ notif_badge }}</span><span class="sr-only"> unread</span>{% endif %}</a>
         {% endif %}
         <details class="dd dd-user">
-          <summary>
-            <span class="avatar">{{ user.get_full_name|default:user.username|first|upper }}</span>
-            <span class="who-meta">
+          <summary aria-labelledby="account-label account-details">
+            <span class="sr-only" id="account-label">Account menu</span>
+            <span class="avatar" aria-hidden="true" data-initial="{{ user.get_full_name|default:user.username|first|upper }}"></span>
+            <span class="who-meta" id="account-details">
               <strong>{{ user.get_full_name|default:user.username }}</strong>
               {% comment %}A member of the congregation is none of the office
               roles, so without this branch they fell through to the catch-all
@@ -343,10 +369,10 @@
               {% endcomment %}
               <span class="role">{% if user.is_superuser %}Administrator{% elif is_treasurer %}Treasurer{% elif can_enter_data %}Assistant treasurer{% elif is_leader %}Department leader{% elif is_elder %}Elder{% elif is_portal_member %}Member{% else %}Read-only · Auditor / Board{% endif %}</span>
             </span>
-            <span class="chev">▾</span>
+            <svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </summary>
           <div class="dd-menu dd-right">
-            <div class="dd-sec">{{ CHURCH_NAME }}</div>
+            <div class="account-context"><strong>{{ user.get_full_name|default:user.username }}</strong>{{ CHURCH_NAME }}</div>
             {% if is_treasurer %}<a href="{% url 'settings' %}">Settings</a>
             <a href="{% url 'controls' %}">Period locks</a>{% endif %}
             {% comment %}Both of these are office pages the confinement
@@ -365,23 +391,6 @@
       </div>
     </header>
     <main class="content" id="main" tabindex="-1">
-      {% if user.is_authenticated and not is_portal_member and request.method == 'GET' %}
-      <form method="post" action="{% url 'favourite_toggle' %}" class="fav-star no-print" id="favStar">{% csrf_token %}
-        <input type="hidden" name="path" value="{{ request.get_full_path }}">
-        <input type="hidden" name="title" value="{{ crumb_page|default:'' }}">
-        <button type="submit" aria-pressed="{% if fav_here %}true{% else %}false{% endif %}"
-                title="{% if fav_here %}Remove from favourites{% else %}Add this page to your favourites{% endif %}">{% if fav_here %}★{% else %}☆{% endif %}<span class="fav-lbl">{% if fav_here %} In favourites{% else %} Add to favourites{% endif %}</span></button>
-      </form>
-      {% endif %}
-      {% if crumb_section and crumb_page %}
-      <nav class="breadcrumb no-print" aria-label="Breadcrumb">
-        <a href="{% url 'dashboard' %}">Home</a>
-        <span class="bc-sep" aria-hidden="true">›</span>
-        <span class="bc-section">{{ crumb_section }}</span>
-        <span class="bc-sep" aria-hidden="true">›</span>
-        <span class="bc-current" aria-current="page">{{ crumb_page }}</span>
-      </nav>
-      {% endif %}
       {% if update_available %}<div class="flash" style="background:#e8f3ee;border:1px solid var(--forest);display:flex;align-items:center;gap:.6rem">
         <strong>Update available:</strong> version {{ update_available }} is ready. <a href="{% url 'update_run' %}" style="font-weight:600">Install it →</a></div>{% endif %}
       {% if messages %}
@@ -394,68 +403,20 @@
   </div>
 </div>
 
-<div class="palette" id="palette" hidden>
+<dialog class="palette no-print" id="palette" aria-label="Search Treasury"{% if is_staff_role %} data-url="{% url 'global_search' %}"{% endif %}>
   <div class="palette-card">
-    <input id="paletteInput" class="palette-input" type="text" placeholder="Search members, funds, advances, expenses, pages…" autocomplete="off">
-    <div class="palette-list" id="paletteList"></div>
+    <div class="palette-bar">
+      <svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 1 0 0 14 7 7 0 1 0 0-14 M15 15l6 6"/></svg>
+      <input id="paletteInput" class="palette-input" type="text" role="combobox" aria-label="Search Treasury" aria-expanded="true" aria-autocomplete="list" aria-controls="paletteList" placeholder="{% if is_staff_role %}Search pages and records{% else %}Search pages{% endif %}" autocomplete="off" autofocus>
+      <button type="button" class="palette-close" aria-label="Close search"><svg class="shell-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12 M18 6 6 18"/></svg></button>
+    </div>
+    <div class="palette-list" id="paletteList" role="listbox" aria-label="Search results"></div>
+    <div id="paletteStatus" role="status"></div>
   </div>
-</div>
+</dialog>
 
 <script>
 (function(){
-  var sb=document.getElementById("sidebar"), SKEY="sidebar-scroll";
-
-  // --- collapsible nav groups: open the active group, remember the rest ---
-  // Done BEFORE restoring scroll: opening a group changes the sidebar's
-  // content height, so if we restored scroll first the newly-opened active
-  // group would shift everything and the restored position would be wrong
-  // (this was the "jumps back to top" bug).
-  var KEY="nav-open";
-  var open={};
-  try{ open=JSON.parse(localStorage.getItem(KEY)||"{}"); }catch(e){}
-  document.querySelectorAll(".navgrp").forEach(function(g){
-    var k=g.dataset.grp;
-    if(g.querySelector("a.active")){ g.open=true; }
-    else if(open[k]){ g.open=true; }
-    g.addEventListener("toggle",function(){
-      open[k]=g.open;
-      try{ localStorage.setItem(KEY,JSON.stringify(open)); }catch(e){}
-    });
-  });
-
-  // --- remember sidebar scroll position across page loads ---
-  // Restore only AFTER the group state above has changed the layout, on the
-  // next animation frame so the browser has finished laying the sidebar out
-  // (scrollTop set against a not-yet-tall-enough element clamps to 0).
-  if(sb){
-    var restore=function(){
-      try{
-        var y=sessionStorage.getItem(SKEY);
-        if(y!==null){
-          var target=parseInt(y,10)||0;
-          // clamp to the real scrollable range so a shorter page can't
-          // leave us stuck, but otherwise honour exactly where the user was
-          sb.scrollTop=Math.min(target, sb.scrollHeight - sb.clientHeight);
-        }
-      }catch(e){}
-    };
-    // rAF twice: first frame applies the <details> open state's height, the
-    // second frame lets the browser settle it before we set scrollTop.
-    requestAnimationFrame(function(){ requestAnimationFrame(restore); });
-
-    var saveT;
-    sb.addEventListener("scroll",function(){
-      clearTimeout(saveT);
-      saveT=setTimeout(function(){ try{ sessionStorage.setItem(SKEY, sb.scrollTop); }catch(e){} },120);
-    });
-    window.addEventListener("beforeunload",function(){ try{ sessionStorage.setItem(SKEY, sb.scrollTop); }catch(e){} });
-    // A click on a nav link should persist the CURRENT position immediately,
-    // before navigation starts, so the debounced save above can't miss it.
-    sb.querySelectorAll("a[href]").forEach(function(a){
-      a.addEventListener("click",function(){ try{ sessionStorage.setItem(SKEY, sb.scrollTop); }catch(e){} });
-    });
-  }
-
   // --- dropdowns: close when clicking elsewhere ---
   document.addEventListener("click",function(e){
     document.querySelectorAll("details.dd[open]").forEach(function(d){
@@ -523,59 +484,6 @@
   }
   window.addEventListener("scroll",ddReplaceOpen,true);
   window.addEventListener("resize",function(){ ddReplaceOpen(null); });
-
-  // --- command palette ---
-  var pal=document.getElementById("palette"), inp=document.getElementById("paletteInput"),
-      list=document.getElementById("paletteList"), items=[], sel=0;
-  var seenHref={};
-  document.querySelectorAll("#mainnav a").forEach(function(a){
-    if(a.hasAttribute("data-short")||seenHref[a.getAttribute("href")]) return;
-    seenHref[a.getAttribute("href")]=1;
-    var grp=a.closest(".navgrp"), gname=grp?grp.querySelector("summary").textContent.replace("▾","").trim():"";
-    items.push({label:a.textContent.replace(/\d+$/,"").trim(), href:a.getAttribute("href"), group:gname});
-  });
-  function render(q){
-    q=(q||"").toLowerCase();
-    var hits=items.filter(function(i){return (i.label+" "+i.group).toLowerCase().indexOf(q)>-1}).slice(0,8);
-    sel=Math.min(sel,Math.max(0,hits.length-1));
-    var html=hits.map(function(i,n){
-      return '<a class="pi'+(n===sel?" sel":"")+'" href="'+i.href+'"><span class="pg-ic">↪</span>'+i.label+
-             (i.group?'<span class="pg">'+i.group+'</span>':"")+'</a>';
-    }).join("");
-    html += (window.__searchData||[]).map(function(i){
-      return '<a class="pi" href="'+i.href+'"><span class="pg-ic">'+(i.icon||"•")+'</span>'+i.label+
-             (i.sublabel?' <span class="ps">'+i.sublabel+'</span>':"")+
-             '<span class="pg">'+i.group+'</span></a>';
-    }).join("");
-    list.innerHTML = html || '<div class="pi-empty">No matches</div>';
-  }
-  var searchTimer=null;
-  function fetchData(q){
-    if(q.length<2){ window.__searchData=[]; render(q); return; }
-    clearTimeout(searchTimer);
-    searchTimer=setTimeout(function(){
-      fetch("{% url 'global_search' %}?q="+encodeURIComponent(q),{headers:{"X-Requested-With":"fetch"}})
-        .then(function(r){return r.ok?r.json():{results:[]};})
-        .then(function(d){ window.__searchData=d.results||[]; render(inp.value); })
-        .catch(function(){ window.__searchData=[]; });
-    },180);
-  }
-  window.openPalette=function(){ pal.hidden=false; inp.value=""; sel=0; window.__searchData=[]; render(""); inp.focus(); };
-  function closePalette(){ pal.hidden=true; }
-  pal.addEventListener("click",function(e){ if(e.target===pal) closePalette(); });
-  inp.addEventListener("input",function(){ sel=0; render(inp.value); fetchData(inp.value.trim()); });
-  inp.addEventListener("keydown",function(e){
-    var hits=list.querySelectorAll(".pi");
-    if(e.key==="ArrowDown"){ sel=Math.min(sel+1,hits.length-1); render(inp.value); e.preventDefault(); }
-    else if(e.key==="ArrowUp"){ sel=Math.max(sel-1,0); render(inp.value); e.preventDefault(); }
-    else if(e.key==="Enter"){ var h=list.querySelector(".pi.sel")||hits[0]; if(h) location.href=h.getAttribute("href"); }
-    else if(e.key==="Escape"){ closePalette(); }
-  });
-  document.addEventListener("keydown",function(e){
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){ e.preventDefault(); openPalette(); }
-    else if(e.key==="/"&&!/(INPUT|TEXTAREA|SELECT)/.test(document.activeElement.tagName)){ e.preventDefault(); openPalette(); }
-    else if(e.key==="Escape"&&!pal.hidden){ closePalette(); }
-  });
 
   // --- global HTMX loading bar ---
   var bar=document.getElementById("htmx-progress"), timer=null;
