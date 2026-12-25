@@ -14,6 +14,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from console.models import CaseFile, CaseMessage, PlatformSettings, StaffUser, SupportCase
+from tenants.letter import Button, Letter, Quote
 
 logger = logging.getLogger(__name__)
 
@@ -221,20 +222,26 @@ def _tell_church(case, staff, body):
     host = case.church.domains.using("control").order_by("-is_primary", "host").first()
     link = f"https://{host.host}/support/cases/{case.pk}/" if host else ""
     solved = case.status == SupportCase.SOLVED
+    blocks = [f"{staff} from Treasury support replied:", Quote(body)]
     if case.from_signin:
         # they can't open the case, and the address is only what was typed:
         # don't say whether the login they named exists
-        again = f"https://{host.host}/support/cant-sign-in/" if host else ""
-        ending = (f"Please don't reply to this email. If you still can't sign in, write "
-                  f"again here, giving the number {case.number}:\n{again}\n" if again else "")
+        if host:
+            blocks += [f"If you still can't sign in, write again and give the number "
+                       f"{case.number}.",
+                       Button("Write again", f"https://{host.host}/support/cant-sign-in/",
+                              "please don't reply to this email")]
     elif link and case.church_user_id:
-        ending = f"See the case or reply here (please don't reply to this email):\n{link}\n"
-    else:
-        ending = ""
-    return _send(
-        f"{'Solved' if solved else 'Reply'}: {case.subject} ({case.number})",
-        f"Dear {case.raised_by},\n\n{staff} from Treasury support replied:\n\n{body}\n\n"
-        + ending, [case.raised_by_email])
+        blocks.append(Button("See the case or reply", link, "please don't reply to this email"))
+    letter = Letter(case.subject, f"Dear {case.raised_by}", blocks,
+                    footer=f"Case {case.number}, {case.church.name}")
+    try:
+        return bool(letter.send(
+            f"{'Solved' if solved else 'Reply'}: {case.subject} ({case.number})",
+            [case.raised_by_email]))
+    except Exception:  # noqa: BLE001 - the reply is saved either way
+        logger.exception("Case email failed")
+        return False
 
 
 # ---------------------------------------------------------------- reading: staff

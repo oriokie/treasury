@@ -1,11 +1,16 @@
 {% load static %}<!doctype html>
 <html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Treasury{% endblock %}</title>
+<meta name="theme-color" content="#0b1914">
 <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/app.css' %}"><link rel="stylesheet" href="{% static 'css/console.css' %}"></head>
-<body class="console public-page"><main class="public" id="main">
-<div class="public-brand"><div class="mark" aria-hidden="true">T</div><div><b>Treasury</b><span>Church treasury, for Seventh-day Adventist churches</span></div></div>
-{% block content %}{% endblock %}
-<p class="u-small muted u-mt"><a href="/terms/">Terms</a> · <a href="/privacy/">Privacy</a> · <a href="/dpa/">Data processing</a></p></main></body></html>
+<body class="console public-page">
+<header class="public-top"><div class="public-in">
+  <a class="public-brand" href="/"><i aria-hidden="true">T</i><span><b>Treasury</b><small>For Seventh-day Adventist churches</small></span></a>
+  {% block hero %}{% endblock %}
+</div></header>
+<main class="public-in public" id="main">{% block content %}{% endblock %}</main>
+<footer class="public-in public-foot"><nav aria-label="Legal"><a href="/terms/">Terms</a><a href="/privacy/">Privacy</a><a href="/dpa/">Data processing</a></nav>{% if support_contact %}<span>Questions? {{ support_contact }}</span>{% endif %}</footer>
+{% block script %}{% endblock %}</body></html>

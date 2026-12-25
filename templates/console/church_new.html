@@ -5,7 +5,7 @@
 <header class="page-head"><div><h1>Add a church</h1><p class="sub">Answer a few questions. Treasury then builds the church's own database, opens its address and emails the treasurer.</p></div></header>
 {% if form.non_field_errors %}<div class="flash error" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
 {% if same_server %}<div class="flash info"><div><b>Keeping every church on this server?</b> Run this once in the Treasury folder on the server, as root. After that a new church needs only this form.{% include "console/_copy.html" with text=same_server %}</div></div>{% endif %}
-<form method="post" class="wizard" data-wizard data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}" data-prefix="{{ db_prefix }}" novalidate>{% csrf_token %}
+<form method="post" class="wizard" data-wizard data-check="/console/churches/new/check/" data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}" data-prefix="{{ db_prefix }}" novalidate>{% csrf_token %}
 <ol class="wiz-steps" aria-label="Steps">
   <li><button type="button" data-go="church"><i>1</i><span>Church</span></button></li>
   <li><button type="button" data-go="licence"><i>2</i><span>Licence</span></button></li>

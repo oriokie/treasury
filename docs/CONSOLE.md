@@ -175,12 +175,13 @@ The banner goes when they press "I've finished setting up".
 ## Self-service signup
 
 Turn it on under Settings, "Signup". The public page is
-`https://admin.oriokie.com/signup/`. A church gives:
-- its name and the address it wants
-- its field or conference
-- the treasurer's name, email and phone
-- a plan
-- its acceptance of the terms, privacy policy and data processing agreement
+`https://admin.oriokie.com/signup/`. It has three short steps, each checked
+before the next:
+1. **Plan.** The plans side by side, with the price, the office-user limit and what each adds to the one before. Prices, modules and VAT come from Plans and the billing settings. A link such as `/signup/?plan=standard` opens with that plan chosen.
+2. **Your church.** Its name, the address it wants (suggested from the name, and checked straight away), its field or conference, and its town.
+3. **You.** The treasurer's name, email and phone, and acceptance of the terms, privacy policy and data processing agreement.
+
+Signup shows as closed while no active plan is offered.
 
 The terms version is recorded with each signup.
 
@@ -313,10 +314,10 @@ view only**. A new tab signs you in to the church as "Treasury support (your
 name)":
 - The church's own users see a banner while you are in.
 - View only: nothing can be changed, and the full data download and backup are closed.
-- **With edit rights** appears only when the church's treasurer has allowed it under **Settings, Support access** (1, 4, 8, 24 or 72 hours). The treasurer can withdraw it any time, which signs you out on your next page.
+- **With edit rights** appears only when the church's treasurer has allowed it under **Administration, Support access** (1, 4, 8, 24 or 72 hours). The treasurer can withdraw it any time, which signs you out on your next page.
 - A session lasts 2 hours (a setting), or until the treasurer's permission ends, whichever comes first.
 - The entry link works once, within 5 minutes.
-- Every visit is in the console's audit log and in the church's own user log (Support access page, and the user admin log).
+- Every visit is in the console's audit log and in the church's own user log (Support access page, and the user admin log). The church's Support access page lists visits, sign-in help and permissions together, newest first.
 
 Support users never count against the office-user limit, have no password,
 and are switched off when their session ends.

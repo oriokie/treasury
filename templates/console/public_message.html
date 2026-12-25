@@ -1,2 +1,5 @@
-{% extends "console/public_base.html" %}
-{% block content %}<div class="card"><h2>{{ title }}</h2><p>{{ text }}</p></div>{% endblock %}
+{% extends "console/public_base.html" %}{% load console_ui %}
+{% block title %}{{ title }} · Treasury{% endblock %}
+{% block hero %}<h1>{{ title }}</h1>{% endblock %}
+{% block content %}<div class="card slim says">{% if done %}<span class="says-mark">{% icon "check" %}</span>{% endif %}<div><p class="u-mb-0">{{ text }}</p>
+{% if again and ps.signup_open %}<p class="says-act"><a class="btn" href="/signup/">Sign up again</a></p>{% endif %}</div></div>{% endblock %}

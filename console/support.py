@@ -74,7 +74,7 @@ def start(staff, church, mode, reason):
         grant = church_grant(church)
         if grant is None:
             raise SupportError("The church's treasurer hasn't allowed support to make "
-                               "changes. They can under Settings, Support access.")
+                               "changes. They can under Administration, Support access.")
         expires = min(expires, grant["expires_at"])
     token, digest = SupportSession.new_token()
     session = SupportSession.objects.using("control").create(

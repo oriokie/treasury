@@ -32,18 +32,23 @@ def _d(day):
     return day.strftime("%-d %b %Y")
 
 
+def _pay_words(invoice, settings):
+    """The open invoice and its Pay Bill number, for the end of a reminder."""
+    if invoice is None or invoice.balance <= 0:
+        return ""
+    pay = f" Invoice {invoice.number} for {invoice.currency} {invoice.balance:,.2f} is due."
+    if settings.mpesa_shortcode:
+        pay += (f" Pay by M-Pesa Pay Bill {settings.mpesa_shortcode}, account "
+                f"{invoice.payment_reference}.")
+    return pay
+
+
 def message(info, day, invoice, settings, church=None):
     """(subject, text, to every office user?) for a reminder ``day`` days from
     the licence end date."""
     end = info.end
     ms = info.milestones()
-    pay = ""
-    if invoice is not None and invoice.balance > 0:
-        pay = (f" Invoice {invoice.number} for {invoice.currency} {invoice.balance:,.2f}"
-               f" is due.")
-        if settings.mpesa_shortcode:
-            pay += (f" Pay by M-Pesa Pay Bill {settings.mpesa_shortcode}, account "
-                    f"{invoice.payment_reference}.")
+    pay = _pay_words(invoice, settings)
     if day < 0:
         n = -day
         return (f"Treasury licence ends on {_d(end)}",
@@ -98,6 +103,23 @@ def full_schedule(schedule, info):
     return sorted(set(schedule) | {info.readonly_until_day + 1})
 
 
+def letter(church, subject, text, invoice, settings, office):
+    """A reminder as an email: the same words, with every way to pay and a
+    button to renew."""
+    pay = _pay_words(invoice, settings)
+    blocks = [text.removesuffix(pay)]
+    if pay:
+        blocks += [f"Invoice {invoice.number} for {invoice.currency} "
+                   f"{invoice.balance:,.2f} is due.",
+                   notify.Facts(notify.pay_facts(invoice, settings))]
+    url = notify.church_url(church, "/settings/plan/")
+    if url:
+        # office users who aren't treasurers get the later notices too
+        blocks.append(notify.Button("Renew the licence", url,
+                                    "for treasurers" if office else ""))
+    return notify.letter(church, subject, blocks)
+
+
 def _deliver(church, lic_end, day, invoice, subject, text, office, settings, today,
              dry_run=False):
     emails, phones = notify.recipients(church, office=office)
@@ -123,10 +145,8 @@ def _deliver(church, lic_end, day, invoice, subject, text, office, settings, tod
             continue                    # already sent to this person
         try:
             if channel == "email":
-                body = f"Dear {church.name},\n\n{text}\n"
-                if settings.business_name:
-                    body += f"\n{settings.business_name}\n"
-                notify.email([to], subject, body)
+                notify.email([to], subject,
+                             letter(church, subject, text, invoice, settings, office))
             else:
                 notify.sms(to, f"{church.name}: {text}"[:480])
             sent += 1

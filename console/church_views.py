@@ -15,6 +15,12 @@ from console import support
 GRANT_HOURS = (1, 4, 8, 24, 72)
 
 
+def _sentence(text):
+    """What someone typed, ending as a sentence so more can follow it."""
+    text = (text or "").strip()
+    return text + "." if text and text[-1] not in ".!?" else text
+
+
 @method_decorator(login_not_required, name="dispatch")
 class SupportEnterView(View):
     def get(self, request):
@@ -33,22 +39,57 @@ class SupportExitView(View):
 
 
 class SupportAccessView(TreasurerRequiredMixin, View):
-    """Settings, Support access: let Treasury support make changes for a few
+    """Administration, Support access: let Treasury support make changes for a few
     hours, withdraw it, and see every support visit."""
 
     template_name = "console/church_support_access.html"
 
     def get(self, request):
+        from accounts.models import SupportGrant
+        return render(request, self.template_name, {
+            "grant": SupportGrant.live(), "hours": GRANT_HOURS,
+            "history": self._history(), "most": self.MOST,
+        })
+
+    #: how much of the history the page lists
+    MOST = 60
+
+    def _history(self):
+        """Everything support did here and every permission given, newest
+        first: dict(at, kind, title, detail)."""
         from accounts.models import SupportGrant, SupportVisit, UserAdminLogEntry
         from console.people import LOG_PREFIX
-        return render(request, self.template_name, {
-            "grant": SupportGrant.live(),
-            "grants": SupportGrant.objects.select_related("granted_by", "revoked_by")[:20],
-            "visits": SupportVisit.objects.all()[:50],
-            "hours": GRANT_HOURS,
-            "resets": UserAdminLogEntry.objects.select_related("target_user").filter(
-                actor__isnull=True, detail__startswith=LOG_PREFIX)[:50],
-        })
+
+        def name(user):
+            return user.get_full_name() or user.get_username()
+
+        def clock(at):
+            return timezone.localtime(at).strftime("%H:%M")
+
+        rows = []
+        for v in SupportVisit.objects.all()[:self.MOST]:
+            left = f"Left at {clock(v.ended_at)}." if v.ended_at else ""
+            rows.append({"at": v.started_at, "kind": "edit" if v.mode == "edit" else "view",
+                         "title": f"{v.staff_name} visited, "
+                                  + ("able to make changes" if v.mode == "edit"
+                                     else "view only"),
+                         "detail": " ".join(x for x in (_sentence(v.reason), left) if x)})
+        for r in (UserAdminLogEntry.objects.select_related("target_user")
+                  .filter(actor__isnull=True, detail__startswith=LOG_PREFIX)[:self.MOST]):
+            rows.append({"at": r.created_at, "kind": "reset",
+                         "title": f"Support helped {name(r.target_user)} sign in",
+                         "detail": r.detail})
+        for g in SupportGrant.objects.select_related("granted_by", "revoked_by")[:self.MOST]:
+            rows.append({"at": g.granted_at, "kind": "allow",
+                         "title": f"{name(g.granted_by)} allowed changes for {g.hours} "
+                                  f"hour{'' if g.hours == 1 else 's'}",
+                         "detail": _sentence(g.note)})
+            if g.revoked_at:
+                by = name(g.revoked_by) if g.revoked_by_id else "A treasurer"
+                rows.append({"at": g.revoked_at, "kind": "stop",
+                             "title": f"{by} stopped changes", "detail": ""})
+        rows.sort(key=lambda r: r["at"], reverse=True)
+        return rows[:self.MOST]
 
     def post(self, request):
         from accounts.models import SupportGrant, log_user_admin_action
@@ -124,13 +165,19 @@ class ChurchSetupView(TreasurerRequiredMixin, View):
              "done": others > 1, "url": reverse("user_list")},
             {"key": "settings", "title": "Messages and receipts",
              "text": "Set up SMS receipts, email and the other options under Settings.",
-             "done": False, "url": reverse("settings")},
+             "done": bool(cfg.sms_enabled or cfg.email_enabled), "optional": True,
+             "url": reverse("settings")},
         ]
 
     def get(self, request):
         cfg, steps = self._steps()
-        return render(request, self.template_name, {"cfg": cfg, "steps": steps,
-                                                    "pending": cfg.setup_pending})
+        needed = [s for s in steps if not s.get("optional")]
+        done = sum(s["done"] for s in needed)
+        first = next((s for s in steps if not s["done"]), None)
+        return render(request, self.template_name, {
+            "cfg": cfg, "steps": steps, "next_key": first["key"] if first else "",
+            "done": done, "needed": len(needed), "all_done": done == len(needed),
+            "pending": cfg.setup_pending})
 
     def post(self, request):
         from core.models import SiteConfig
@@ -148,7 +195,6 @@ class ChurchSetupView(TreasurerRequiredMixin, View):
         elif request.POST.get("action") == "finish":
             cfg.setup_pending = False
             cfg.save()
-            messages.success(request, "Setup finished. You can come back to this page "
-                                      "from Settings any time.")
+            messages.success(request, "Setup finished. Welcome to Treasury.")
             return redirect("/")
         return redirect("church_setup")

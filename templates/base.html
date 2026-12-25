@@ -19,7 +19,6 @@
 </head>
 <body>
 {% include "tenants/_training_banner.html" %}
-{% include "tenants/_licence_banner.html" %}
 {% include "console/_platform_banners.html" %}
 <div id="htmx-progress" aria-hidden="true"></div>
 {% if user.is_authenticated %}
@@ -277,6 +276,7 @@
           <a href="{% url 'controls' %}" class="{% if request.resolver_match.url_name == 'controls' %}active{% endif %}">Period locks &amp; controls</a>
           {% if LICENCE_LIMITED %}<a href="{% url 'licence_billing' %}" id="navLicence" class="{% if request.resolver_match.url_name == 'licence_billing' %}active{% endif %}">Plan and billing</a>{% endif %}
           {% if LICENCE_LIMITED %}<a href="{% url 'support_access' %}" id="navSupport" class="{% if request.resolver_match.url_name == 'support_access' %}active{% endif %}">Support access</a>{% endif %}
+          {% if LICENCE_LIMITED or SETUP_PENDING %}<a href="{% url 'church_setup' %}" id="navSetup" class="{% if request.resolver_match.url_name == 'church_setup' %}active{% endif %}">Church setup</a>{% endif %}
           <a href="{% url 'module_settings' %}" id="navModules" class="{% if request.resolver_match.url_name == 'module_settings' %}active{% endif %}">Modules</a>
           <a href="{% url 'settings' %}" id="navSettings" class="{% if request.resolver_match.url_name == 'settings' or request.resolver_match.url_name == 'allocation_priority' or request.resolver_match.url_name == 'envelope_columns' or request.resolver_match.url_name == 'offsite_backups' %}active{% endif %}">Settings &amp; setup</a>
           <a href="/admin/">Django admin</a>

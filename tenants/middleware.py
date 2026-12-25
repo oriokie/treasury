@@ -139,7 +139,7 @@ class LicenceMiddleware:
                     "can be added or changed. Please try again later.")
     SUPPORT_MESSAGE = ("This is a view-only support session: nothing can be "
                        "changed. The church's treasurer can allow edits under "
-                       "Settings, Support access.")
+                       "Administration, Support access.")
     #: closed to a view-only support session even though they only read
     SUPPORT_CLOSED = {"data_export", "backup_database"}
     SUPPORT_OPEN = {"support_exit", "logout"}

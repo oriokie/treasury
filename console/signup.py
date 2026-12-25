@@ -9,6 +9,9 @@ from django.core import signing
 from django.core.mail import send_mail
 from django.utils import timezone
 
+from tenants.letter import Button, Letter, Quote
+from tenants.models import LicenceSettings
+
 logger = logging.getLogger(__name__)
 
 SALT = "console.signup"
@@ -19,6 +22,48 @@ PER_IP_PER_DAY = 5
 
 class SignupError(Exception):
     pass
+
+
+def _money(plan, value):
+    return f"{plan.currency} {value:,.0f}" if value == value.to_integral_value() \
+        else f"{plan.currency} {value:,.2f}"
+
+
+def offers(plans, trial_days):
+    """Each plan as the signup page shows it: its price, who it is for, and
+    what it adds to the plan before it."""
+    from core.modules import OPTIONAL
+    out, before = [], None
+    for plan in plans:
+        mine = set(plan.modules or ())
+        builds_on = before if before and before.modules and set(before.modules) < mine else None
+        added = mine - set(builds_on.modules) if builds_on else mine
+        price, per, other = "", "", ""
+        if plan.annual_price > 0:
+            price, per = _money(plan, plan.annual_price), "a year"
+            if plan.monthly_price > 0:
+                other = f"or {_money(plan, plan.monthly_price)} a month"
+        elif plan.monthly_price > 0:
+            price, per = _money(plan, plan.monthly_price), "a month"
+        then = f"{price} {per}" if price else ""
+        free = f"Free for {trial_days} days" if trial_days else ""
+        out.append({
+            "plan": plan, "price": price, "per": per, "other": other,
+            "builds_on": builds_on, "adds": [m for m in OPTIONAL if m.key in added],
+            "terms": f"{free}, then {then}." if free and then else f"{free or then}."
+            if free or then else ""})
+        before = plan
+    return out
+
+
+def vat_note():
+    """How the prices shown treat VAT, or "" when none is charged."""
+    from billing.models import BillingSettings
+    s = BillingSettings.get()
+    if not s.vat_enabled or not s.vat_rate:
+        return ""
+    rate = f"{s.vat_rate.normalize():f}% {s.vat_label or 'VAT'}"
+    return f"Prices include {rate}." if s.prices_include_vat else f"{rate} is added to these prices."
 
 
 def too_many(ip):
@@ -35,13 +80,13 @@ def confirm_token(signup):
 
 def send_confirmation(signup, base_url):
     link = f"{base_url.rstrip('/')}/signup/confirm/{confirm_token(signup)}/"
-    body = (f"Dear {signup.contact_name},\n\n"
-            f"Thank you for signing {signup.church_name} up for Treasury. Please "
-            f"confirm your email address (the link works for {CONFIRM_DAYS} days):\n"
-            f"{link}\n\nIf you didn't ask for this, ignore this email.\n")
+    letter = Letter("Confirm your email", f"Dear {signup.contact_name}", [
+        f"Thank you for signing {signup.church_name} up for Treasury. Confirm your email "
+        f"address, and we set your church up.",
+        Button("Confirm my email", link, f"the link works for {CONFIRM_DAYS} days"),
+        "If you didn't ask for this, ignore this email."])
     try:
-        send_mail("Confirm your email for Treasury", body,
-                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [signup.email])
+        letter.send("Confirm your email for Treasury", [signup.email])
         return True
     except Exception:  # noqa: BLE001
         logger.exception("Signup confirmation to %s failed", signup.email)
@@ -150,9 +195,10 @@ def reject(s, staff, reason):
     s.save(using="control", update_fields=["status", "reason", "decided_by", "decided_at"])
     audit(staff, "signup.rejected", None, f"{s.church_name} ({s.code}): {reason}")
     try:
-        send_mail("Your Treasury signup",
-                  f"Dear {s.contact_name},\n\nWe could not set Treasury up for "
-                  f"{s.church_name}: {reason}\n",
-                  getattr(settings, "DEFAULT_FROM_EMAIL", None), [s.email])
+        support = LicenceSettings.get().support_contact
+        Letter("About your signup", f"Dear {s.contact_name}", [
+            f"We could not set Treasury up for {s.church_name}.", Quote(reason)],
+            footer=f"Questions? {support}" if support else "",
+        ).send("Your Treasury signup", [s.email])
     except Exception:  # noqa: BLE001
         logger.exception("Rejection email failed")

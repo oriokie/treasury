@@ -1,2 +1,5 @@
 {% extends "console/public_base.html" %}
-{% block content %}<div class="card"><h2>Check your email</h2><p>We sent a link to <b>{{ signup.email }}</b>. Open it to confirm your address, and we'll set {{ signup.church_name }} up.</p></div>{% endblock %}
+{% block title %}Check your email · Treasury{% endblock %}
+{% block hero %}<h1>Check your email</h1><p>We sent a link to <b>{{ signup.email }}</b>.</p>{% endblock %}
+{% block content %}<div class="card slim"><h2>{{ signup.church_name }}</h2>{% include "console/_signup_next.html" %}
+<p class="hint">No email after a few minutes? Look in your spam folder. If it isn't there, <a href="/signup/">sign up again</a> with the same address.</p></div>{% endblock %}

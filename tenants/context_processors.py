@@ -44,13 +44,13 @@ def licence(request):
         text += (f" Invoice {number} is ready." if number else " Renew it on Plan and billing.")
     elif state == licensing.GRACE:
         grace_end = info.milestones()["grace_ends"].strftime("%-d %b %Y")
-        text, tone = (f"This church's licence ended on {when}. Everything works "
-                      f"until {grace_end}; after that Treasury becomes read-only "
-                      f"until it is renewed."), "warn"
+        text, tone = (f"Your church's licence ended on {when}. Everything works "
+                      f"until {grace_end}, then Treasury is read-only until it is "
+                      f"renewed."), "warn"
     elif state == licensing.READONLY:
-        text, tone = (f"This church's licence ended on {when}, so Treasury is "
-                      f"read-only: every page and report opens, but nothing can be "
-                      f"added or changed until it is renewed."), "danger"
+        text, tone = (f"Your church's licence ended on {when}, so Treasury is "
+                      f"read-only. Nothing can be added or changed until it is "
+                      f"renewed."), "danger"
     if not text:
         return {"LICENCE_BANNER": None, "LICENCE_LIMITED": True}
     return {"LICENCE_BANNER": {"text": text, "tone": tone, "state": state,

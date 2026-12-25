@@ -1,58 +1,29 @@
 {% extends 'base.html' %}
 {% block title %}Support access · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Support access</h1></div>
+<div class="page-head"><div><h1>Support access</h1><p class="sub">Treasury support can look at your church's pages to help you. They can only change something while you allow it here.</p></div></div>
 
-<div class="card" id="supportGrant" style="padding:1rem 1.2rem">
-  <p>Treasury support can look at your church's pages to help you, and every visit is listed below.
-  They can only make changes while you allow it here.</p>
-  {% if grant %}
-    <p><span class="pill pill-amber">Allowed</span> Support may make changes until
-      <b>{{ grant.expires_at|date:"j M Y H:i" }}</b> (allowed by {{ grant.granted_by.get_full_name|default:grant.granted_by.username }}).</p>
-    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="revoke">
-      <button class="btn" type="submit">Stop it now</button></form>
-  {% else %}
-    <p><span class="pill">Not allowed</span> Support can look, but not change anything.</p>
-    <form method="post" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:end">{% csrf_token %}
-      <input type="hidden" name="action" value="grant">
-      <label>Allow changes for<br><select name="hours">{% for h in hours %}<option value="{{ h }}">{{ h }} hour{{ h|pluralize }}</option>{% endfor %}</select></label>
-      <label>What for (optional)<br><input name="note" maxlength="300" style="width:20rem"></label>
-      <button class="btn" type="submit">Allow</button>
-    </form>
-  {% endif %}
-</div>
+<section class="card access{% if grant %} is-open{% endif %}" id="supportGrant" aria-labelledby="accHead">
+  <div class="access-top"><span class="access-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="{% if grant %}M8.5 10.5V7.8a3.5 3.5 0 0 1 6.7-1.4{% else %}M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7{% endif %}"/></svg></span>
+  <div>{% if grant %}<h2 id="accHead">Support can make changes</h2>
+    <p>Until <b>{{ grant.expires_at|date:"j M Y H:i" }}</b>. Allowed by {{ grant.granted_by.get_full_name|default:grant.granted_by.username }}{% if grant.note %}, for: {{ grant.note }}{% endif %}.</p>
+    {% else %}<h2 id="accHead">Support can look, but not change anything</h2>
+    <p>If they ask to fix something for you, allow it for a few hours. It ends by itself.</p>{% endif %}</div></div>
+  {% if grant %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="revoke">
+    <button class="btn btn-danger" type="submit">Stop it now</button></form>
+  {% else %}<form method="post" class="access-form">{% csrf_token %}
+    <input type="hidden" name="action" value="grant">
+    <label class="case-field"><span>Allow changes for</span><select class="field" name="hours">{% for h in hours %}<option value="{{ h }}"{% if h == 4 %} selected{% endif %}>{% if h == 72 %}3 days{% else %}{{ h }} hour{{ h|pluralize }}{% endif %}</option>{% endfor %}</select></label>
+    <label class="case-field access-why"><span>What for (optional)</span><input class="field" name="note" maxlength="300" placeholder="Fix the June bank statement"></label>
+    <button class="btn" type="submit">Allow</button>
+  </form>{% endif %}
+</section>
 
-<div class="card u-mt" style="padding:0" id="supportVisits">
-  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Support visits</h2></div>
-  <table class="ledger">
-    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Access</th><th scope="col">Why</th><th scope="col">Left</th></tr></thead>
-    <tbody>
-    {% for v in visits %}
-      <tr><td>{{ v.started_at|date:"j M Y H:i" }}</td><td>{{ v.staff_name }}</td>
-        <td>{% if v.mode == "edit" %}Could make changes{% else %}View only{% endif %}</td>
-        <td>{{ v.reason }}</td><td>{{ v.ended_at|date:"H:i"|default:"—" }}</td></tr>
-    {% empty %}<tr><td colspan="5" class="muted">No visits yet.</td></tr>{% endfor %}
-    </tbody>
-  </table>
-</div>
-
-<div class="card u-mt" style="padding:0" id="supportResets">
-  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Sign-ins support has reset</h2></div>
-  <table class="ledger">
-    <thead><tr><th scope="col">When</th><th scope="col">User</th><th scope="col">What was done</th></tr></thead>
-    <tbody>
-    {% for r in resets %}
-      <tr><td>{{ r.created_at|date:"j M Y H:i" }}</td><td>{{ r.target_user.get_full_name|default:r.target_user.username }}</td><td>{{ r.detail }}</td></tr>
-    {% empty %}<tr><td colspan="3" class="muted">None. Support can email a user a link to choose a new password, turn off two-factor or clear a lock-out, but never sees or sets a password.</td></tr>{% endfor %}
-    </tbody>
-  </table>
-</div>
-
-{% if grants %}
-<div class="card u-mt" style="padding:0">
-  <div class="hd" style="padding:.8rem 1rem"><h2 style="margin:0">Permission history</h2></div>
-  <table class="ledger"><thead><tr><th scope="col">Allowed</th><th scope="col">By</th><th scope="col">For</th><th scope="col">Until</th><th scope="col">Stopped</th></tr></thead>
-  <tbody>{% for g in grants %}<tr><td>{{ g.granted_at|date:"j M Y H:i" }}</td><td>{{ g.granted_by.get_full_name|default:g.granted_by.username }}</td><td>{{ g.hours }} h{% if g.note %}: {{ g.note }}{% endif %}</td><td>{{ g.expires_at|date:"j M H:i" }}</td><td>{% if g.revoked_at %}{{ g.revoked_at|date:"j M H:i" }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table>
-</div>
-{% endif %}
+<section class="card plan-card" id="supportVisits" aria-labelledby="histHead">
+  <h2 id="histHead">History</h2>
+  <ol class="history">{% for h in history %}<li class="h-{{ h.kind }}"><i aria-hidden="true"></i><div><b>{{ h.title }}</b>{% if h.detail %}<span>{{ h.detail }}</span>{% endif %}</div><time datetime="{{ h.at|date:'c' }}">{{ h.at|date:"j M Y H:i" }}</time></li>
+  {% empty %}<li class="muted">Support has not visited yet. Every visit, and every sign-in they help with, is listed here.</li>{% endfor %}</ol>
+  {% if history|length == most %}<p class="u-xs muted">The latest {{ most }} are shown.</p>{% endif %}
+</section>
+<p class="u-small muted u-mt">Support can email someone a link to choose a new password, turn off two-factor or clear a lock-out. They never see or set a password.</p>
 {% endblock %}

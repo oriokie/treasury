@@ -1,13 +1,18 @@
 {% extends 'base.html' %}
 {% block title %}Reset training data · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="card" style="max-width:640px">
-  <h1>Reset training data</h1>
-  <p>This replaces everything in this training copy with a fresh copy of <strong>{{ church.parent.name }}</strong>'s books as they are now. Names, phone numbers and ID numbers are then made up again, stored passwords and keys are removed, and no messages can be sent.</p>
-  <p>Everything typed into the training copy since the last reset is lost, and everyone here is signed out. The real books are only read, never changed.</p>
-  <form method="post">{% csrf_token %}
-    <label>Type RESET to confirm <input name="confirm" autocomplete="off" required></label>
-    <button class="btn btn-danger" type="submit">Reset training data</button>
+<div class="page-head"><div><h1>Reset training data</h1><p class="sub">Start this training copy again from {{ church.parent.name }}'s books as they are now.</p></div></div>
+<section class="card plan-card reset" aria-labelledby="resetHead">
+  <h2 id="resetHead">What happens</h2>
+  <ul class="ticks">
+    <li class="t-no">Everything typed into the training copy since the last reset is lost.</li>
+    <li class="t-no">Everyone here is signed out for a few minutes while it is copied.</li>
+    <li class="t-yes">Names, phone numbers and ID numbers are made up again, stored passwords and keys are removed, and no messages can be sent.</li>
+    <li class="t-yes">The real books are only read, never changed.</li>
+  </ul>
+  <form method="post" class="reset-form">{% csrf_token %}
+    <label class="case-field"><span>Type RESET to confirm</span><input class="field" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" pattern="RESET" title="Type RESET in capitals" required></label>
+    <button class="btn btn-danger" type="submit">Reset training data</button> <a class="btn btn-ghost" href="/">Cancel</a>
   </form>
-</div>
+</section>
 {% endblock %}

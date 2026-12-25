@@ -1,20 +1,54 @@
-{% extends "console/public_base.html" %}
+{% extends "console/public_base.html" %}{% load static console_ui %}
 {% block title %}Sign up · Treasury{% endblock %}
+{% block hero %}<h1>{% if trial_days %}Try Treasury free for {{ trial_days }} days{% else %}Sign your church up{% endif %}</h1>
+<p>Your church gets its own address and its own books. {% if trial_days %}You pay nothing to start.{% endif %}</p>{% endblock %}
 {% block content %}
-<div class="card">
-<h2>Sign your church up</h2>
-<p>Start with a free trial. We set your church up and email you a link to sign in.</p>
 {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
 {% if form.non_field_errors %}<div class="flash error" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
-<form method="post" novalidate class="fields one">{% csrf_token %}
-{% for field in form %}
-  {% if field.name == "website" %}<div class="hp" aria-hidden="true"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}</div>
-  {% elif field.name == "accept" %}<div class="cf"><label class="ck">{{ field }}<span>I accept the <a href="/terms/" target="_blank">terms of service</a>, <a href="/privacy/" target="_blank">privacy policy</a> and <a href="/dpa/" target="_blank">data processing agreement</a>.</span></label>{% for e in field.errors %}<span class="err">{{ e }}</span>{% endfor %}</div>
-  {% else %}<div class="cf"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
-    {% if field.help_text %}<span class="hint">{{ field.help_text }}{% if field.name == "code" and ps.product_domain %} Your address will be <b>yourcode.{{ ps.product_domain }}</b>.{% endif %}</span>{% endif %}
-    {% for e in field.errors %}<span class="err">{{ e }}</span>{% endfor %}</div>{% endif %}
-{% endfor %}
-<div><button class="btn btn-brass" type="submit">Sign up</button></div>
-</form>
-</div>
+<form method="post" action="/signup/" novalidate class="wizard signup" data-wizard data-check="/signup/check/" data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}">{% csrf_token %}
+<div class="hp" aria-hidden="true"><label for="{{ form.website.id_for_label }}">{{ form.website.label }}</label>{{ form.website }}</div>
+<ol class="wiz-steps" aria-label="Steps">
+  <li><button type="button" data-go="plan"><i>1</i><span>Plan</span></button></li>
+  <li><button type="button" data-go="church"><i>2</i><span>Your church</span></button></li>
+  <li><button type="button" data-go="you"><i>3</i><span>You</span></button></li>
+</ol>
+<div class="wiz-body stack-y">
+
+<section data-step="plan"><h2 tabindex="-1">Choose a plan</h2>
+  <p class="muted">Every plan includes giving, bank and M-Pesa statements, expenses, funds, reconciliation, reports and backups.{% if trial_days %} You can change plan later.{% endif %}</p>
+  <div class="cf"><div class="offers n{{ offers|length }}" role="radiogroup" aria-label="Plan">
+  {% for o in offers %}<label class="offer"><input type="radio" name="plan" value="{{ o.plan.pk }}" data-label="{{ o.plan.name }}. {{ o.terms }}"{% if o.plan.pk|stringformat:"s" == picked %} checked{% endif %}>
+    <span class="box"><b class="offer-name">{{ o.plan.name }}</b>
+    {% if o.price %}<span class="offer-price"><strong>{{ o.price }}</strong> {{ o.per }}</span><span class="offer-or">{{ o.other|default:" " }}</span>
+    {% else %}<span class="offer-price"><strong>Ask us</strong></span><span class="offer-or">for the price of this plan</span>{% endif %}
+    <span class="offer-list">
+      <span>{% icon "users" %}{% if o.plan.staff_user_limit %}{{ o.plan.staff_user_limit }} office user{{ o.plan.staff_user_limit|pluralize }}{% else %}Any number of office users{% endif %}</span>
+      {% if o.plan.member_limit %}<span>{% icon "church" %}Up to {{ o.plan.member_limit|floatformat:"0g" }} members</span>{% endif %}
+      {% if o.builds_on %}<span class="offer-plus">Everything in {{ o.builds_on.name }}, and:</span>{% endif %}
+      {% for m in o.adds %}<span>{% icon "check" %}{{ m.label }}</span>{% endfor %}
+      {% if o.plan.includes_training %}<span>{% icon "check" %}A training copy to practise on</span>{% endif %}
+    </span></span></label>{% endfor %}
+  </div>{% for e in form.plan.errors %}<span class="err" role="alert">{{ e }}</span>{% endfor %}</div>
+  {% if vat_note %}<p class="hint">{{ vat_note }}</p>{% endif %}</section>
+
+<section class="card" data-step="church"><h2 tabindex="-1">Your church</h2><p class="picked" data-sum="plan"></p><div class="fields">
+  {% include "console/_form_field.html" with field=form.church_name span=True %}
+  <div class="cf span"><label for="id_code">{{ form.code.label }}</label>
+    <div class="addr">{{ form.code }}{% if ps.product_domain %}<span>.{{ ps.product_domain }}</span>{% endif %}</div>
+    <span class="hint">{{ form.code.help_text }}</span>
+    {% for e in form.code.errors %}<span class="err" role="alert">{{ e }}</span>{% endfor %}</div>
+  {% include "console/_form_field.html" with field=form.field_name %}
+  {% include "console/_form_field.html" with field=form.location %}</div></section>
+
+<section class="card" data-step="you"><h2 tabindex="-1">You</h2><p class="picked"><b data-sum="church_name"></b><span data-sum="host"></span><span data-sum="plan"></span></p>
+  <div class="you"><div class="fields">
+  {% include "console/_form_field.html" with field=form.contact_name span=True %}
+  {% include "console/_form_field.html" with field=form.email %}
+  {% include "console/_form_field.html" with field=form.phone %}
+  <div class="cf span"><label class="ck">{{ form.accept }}<span>I accept the <a href="/terms/" target="_blank">terms of service</a>, <a href="/privacy/" target="_blank">privacy policy</a> and <a href="/dpa/" target="_blank">data processing agreement</a>.</span></label>{% for e in form.accept.errors %}<span class="err" role="alert">{{ e }}</span>{% endfor %}</div></div>
+  <aside class="next-up"><h3>What happens next</h3>{% include "console/_signup_next.html" %}</aside></div></section>
+
+<div class="wiz-nav"><button type="button" class="btn btn-ghost" data-back>Back</button><button type="button" class="btn" data-next>Continue</button><button type="submit" class="btn" data-finish>{% if trial_days %}Start the free trial{% else %}Sign up{% endif %}</button></div>
+</div></form>
 {% endblock %}
+{% block script %}<script src="{% static 'js/console.js' %}"></script>{% endblock %}
