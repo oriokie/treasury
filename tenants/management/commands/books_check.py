@@ -10,6 +10,7 @@ error if any figure differs.
 """
 import datetime as dt
 import json
+from decimal import Decimal, InvalidOperation
 
 
 from django.core.management.base import BaseCommand, CommandError
@@ -51,11 +52,32 @@ def snapshot(as_of):
 def differences(before, after):
     out = []
 
+    def same_amount(path, a, b):
+        # Older snapshots stored SQLite sums with extra trailing zeros.
+        # Compare monetary strings exactly, without rounding away any drift.
+        if not isinstance(a, str) or not isinstance(b, str):
+            return False
+        if not (path.startswith(("/trial_balance/", "/funds/")) or path in {
+                "/reconciliation/bank_balance", "/reconciliation/book_balance",
+                "/reconciliation/difference"}):
+            return False
+        try:
+            left, right = Decimal(a), Decimal(b)
+            return left.is_finite() and right.is_finite() and left == right
+        except InvalidOperation:
+            return False
+
     def cmp(path, a, b):
         if isinstance(a, dict) and isinstance(b, dict):
             for k in sorted(set(a) | set(b)):
-                cmp(f"{path}/{k}", a.get(k), b.get(k))
-        elif a != b:
+                if k not in a or k not in b:
+                    out.append((f"{path}/{k}", a.get(k), b.get(k)))
+                else:
+                    cmp(f"{path}/{k}", a[k], b[k])
+        elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+            for i, (old, new) in enumerate(zip(a, b)):
+                cmp(f"{path}/{i}", old, new)
+        elif a != b and not same_amount(path, a, b):
             out.append((path, a, b))
     cmp("", before, after)
     return out

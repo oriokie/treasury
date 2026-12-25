@@ -35,7 +35,7 @@ python manage.py audit_financial_history --sample 20
 python manage.py books_check --compare before.json
 ```
 
-The first command runs before upgrading the copy. The remaining commands run after upgrading it. Protect the snapshot as financial data. The history command reads only. By default it prints counts. The optional sample shows record IDs within that church.
+The first command runs before upgrading the copy. The remaining commands run after upgrading it. Protect the snapshot as financial data. The comparison accepts extra trailing zeros in older snapshots and flags any actual amount change without rounding. The history command reads only. By default it prints counts. The optional sample shows record IDs within that church.
 
 - Review loan events with missing or mismatched source amounts or dates, or only one effective retirement leg. Resolve paired corrections together.
 - Check any historical bank-only rows with journal postings and posted depreciation runs missing their journal links. Verify any proposed rebuild on a copy before approving a change to the books.

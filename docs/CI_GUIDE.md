@@ -11,7 +11,7 @@ ran it".*
 ## What CI does
 
 Pushes to main and pull requests trigger `.github/workflows/ci.yml`, which runs
-five groups of checks:
+six groups of checks.
 
 1. **Checks** — a fast gate (under a minute) that:
    - runs `python manage.py check` (does the app boot? are settings/URLs sane?)
@@ -29,7 +29,10 @@ five groups of checks:
 4. **MariaDB ledger smoke test** — builds a fresh schema on a disposable
    MariaDB 10.11 service and runs posting, fund-reconciliation and manual
    journal tests and manual split regressions with the PyMySQL driver used on cPanel.
-5. **CI Passed** — a single summary status that is green only if *every* job
+5. **PostgreSQL schema and ledger smoke test** — builds an empty PostgreSQL 16
+   database from the complete migration history. Both database jobs run the
+   same financial checks, including a split with two concurrent writers.
+6. **CI Passed** — a single summary status that is green only if *every* job
    above succeeded. Branch protection can require just this one check.
 
 If all checks are green, the change has passed these automated gates: it boots, models and migrations are in sync, and nothing is broken
@@ -137,10 +140,9 @@ being written.)
 ## Environment
 
 - **Python 3.12** — matches the development and production runtime.
-- **SQLite** for the full test shards, supplemented by the **MariaDB** smoke
-  job. Both use disposable test databases in CI. SQLite and MariaDB are not
-  interchangeable for concurrency and constraints; the smoke job is not a
-  substitute for a full production-backend run in staging.
+- **SQLite** runs the full test shards. **MariaDB** and **PostgreSQL** run
+  focused checks on disposable databases. Verify the full production
+  configuration, workload and recovery process separately in staging.
 - `DJANGO_DEBUG=False` in CI exercises the production start-up guards with
   throwaway, CI-only secret and encryption keys.
 - `DJANGO_SECRET_KEY` is a fixed CI-only string, never a real secret. **No

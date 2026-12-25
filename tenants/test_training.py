@@ -302,6 +302,31 @@ class TrainingTests(TransactionTestCase):
 
 
 class BooksCheckTests(TestCase):
+    def test_old_snapshot_compares_exact_values_across_decimal_formats(self):
+        from tenants.management.commands.books_check import differences
+        old = {"trial_balance": {"debit": "200", "credit": "200.00000000",
+                                 "rows": {"1000 Cash": ["200.00000000", "0"]}},
+               "funds": {"1 A": "200"}, "reconciliation": {"bank_balance": "200.0"}}
+        new = {"trial_balance": {"debit": "200.00", "credit": "200.00",
+                                 "rows": {"1000 Cash": ["200.00", "0.00"]}},
+               "funds": {"1 A": "200.00"}, "reconciliation": {"bank_balance": "200.00"}}
+        self.assertEqual(differences(old, new), [])
+        for changed in ("200.01", "200.001", "invalid"):
+            new["trial_balance"]["rows"]["1000 Cash"][0] = changed
+            self.assertEqual(differences(old, new), [
+                ("/trial_balance/rows/1000 Cash/0", "200.00000000", changed)])
+
+    def test_comparison_preserves_dates_missing_fields_and_row_shape(self):
+        from tenants.management.commands.books_check import differences
+        for old, new in [
+            ({"as_of": "2026"}, {"as_of": "2026.0"}),
+            ({"reconciliation": None}, {}),
+            ({"funds": {"1 A": "0.00"}}, {"funds": {}}),
+            ({"trial_balance": {"rows": {"A": ["1", "0"]}}},
+             {"trial_balance": {"rows": {"A": ["1"]}}}),
+        ]:
+            self.assertTrue(differences(old, new))
+
     def test_save_then_compare_matches_and_catches_a_change(self):
         from departments.models import Department
         tmp = tempfile.mkdtemp()
