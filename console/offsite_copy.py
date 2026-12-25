@@ -97,13 +97,19 @@ def save(ps, kind, typed):
     if kind == Kind.SFTP and all(saved.get(n, "") == values.get(n, "")
                                  for n in ("host", "port")):
         values = {**saved, **values}
+    previous = place_key(ps)
     every = _all(ps)
     every[kind] = values
     ps.offsite_config = platform_secrets.encrypt(json.dumps(every))
     ps.offsite_kind = kind
     ps.offsite_tested_at = None
-    ps.save(using="control", update_fields=["offsite_config", "offsite_kind",
-                                            "offsite_tested_at", "updated_at"])
+    changed = ["offsite_config", "offsite_kind", "offsite_tested_at", "updated_at"]
+    if previous != place_key(ps):
+        # Connecting to a new destination does not put the backups there.
+        ps.last_offsite_copy = ps.last_offsite_ok = None
+        ps.last_offsite_detail = ""
+        changed.extend(["last_offsite_copy", "last_offsite_ok", "last_offsite_detail"])
+    ps.save(using="control", update_fields=changed)
 
 
 def _remember(ps, dest):

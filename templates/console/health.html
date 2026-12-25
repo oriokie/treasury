@@ -1,10 +1,10 @@
 {% extends "console/base.html" %}
 {% block title %}Health{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Health</h1><p class="sub">Checked again each time you open this page, and once a day. {% if ps.alert_email %}Problems are emailed to {{ ps.alert_email }}.{% else %}No alert address is set, so nobody is emailed: add one in <a href="/console/settings/">Settings</a>.{% endif %}</p></div>
+<header class="page-head"><div><h1>Health</h1><p class="sub">Checked again each time you open this page, and once a day. {% if ps.alert_email and not mail_ready %}Outgoing email is not configured. Alerts cannot reach {{ ps.alert_email }}.{% elif ps.alert_email %}Problems are emailed to {{ ps.alert_email }}.{% else %}No alert address is set, so nobody is emailed: add one in <a href="/console/settings/">Settings</a>.{% endif %}</p></div>
 <div class="head-actions"><form method="post">{% csrf_token %}<button class="btn btn-ghost">Check and email problems now</button></form></div></header>
 <div class="card"><ul class="rows">
-{% for c in checks %}<li>{% if c.ok %}<span class="pill pill-green">OK</span>{% else %}<span class="pill pill-red">Problem</span>{% endif %}<span class="grow"><b>{{ c.name }}</b>{% if c.detail %}<span class="sub-line">{{ c.detail }}</span>{% endif %}</span></li>{% endfor %}
+{% for c in checks %}<li>{% if c.ok %}<span class="pill pill-green">OK</span>{% else %}<span class="pill pill-red">Problem</span>{% endif %}<span class="grow"><b>{% if c.url %}<a href="{{ c.url }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</b>{% if c.detail %}<span class="sub-line">{{ c.detail }}</span>{% endif %}</span></li>{% endfor %}
 </ul></div>
 <p class="u-small muted u-mt">An outside uptime check should watch <code>/healthz/</code> on this address.</p>
 {% endblock %}
