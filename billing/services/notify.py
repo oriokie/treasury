@@ -26,6 +26,8 @@ def recipients(church, office=False):
         from django.contrib.auth.models import User
         from core.roles import OFFICE_ROLES, TREASURER
         from tenants import context
+        if context.database_missing(church):
+            raise FileNotFoundError("Church database file missing.")
         with context.use(church):
             roles = list(OFFICE_ROLES) if office else [TREASURER]
             users = list(User.objects.filter(is_active=True, groups__name__in=roles)
@@ -161,6 +163,7 @@ def send_receipt(payment):
                  letter(inv.church, f"We received {amount}", blocks),
                  [(f"{payment.receipt_number}.pdf", pdf.receipt_pdf(payment),
                    "application/pdf")])
-    payment.receipt_sent_at = timezone.now()
-    payment.save(using="control", update_fields=["receipt_sent_at"])
+    if sent:
+        payment.receipt_sent_at = timezone.now()
+        payment.save(using="control", update_fields=["receipt_sent_at"])
     return sent

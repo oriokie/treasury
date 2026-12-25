@@ -57,10 +57,12 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
     if key:
         seen = Payment.objects.using("control").filter(dedupe_key=key).first()
         if seen is not None:
-            return _seen_again(seen, invoice, account_text)
+            return _seen_again(seen, invoice, account_text, by_hand=by_hand)
     if invoice is None and account_text:
         invoice = find_invoice(account_text)
     if invoice is not None and invoice.status in (Invoice.DRAFT, Invoice.VOID):
+        if by_hand:
+            raise ValueError("This invoice cannot take a payment. Check its current status.")
         # money for an invoice that cannot take it is kept for staff to sort out
         note = (note + f" For {invoice}, which is {invoice.get_status_display().lower()}.").strip()
         church = church or invoice.church
@@ -84,7 +86,7 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
         seen = Payment.objects.using("control").filter(dedupe_key=key).first() if key else None
         if seen is None:
             raise
-        return _seen_again(seen, invoice, account_text)
+        return _seen_again(seen, invoice, account_text, by_hand=by_hand)
     if invoice is None:
         logger.warning("Unmatched %s payment %s of %s (account '%s')",
                        method, reference, amount, account_text)
@@ -93,11 +95,15 @@ def record(*, method, amount, reference="", account_text="", invoice=None, churc
     return finish(pay)
 
 
-def _seen_again(seen, invoice, account_text):
+def _seen_again(seen, invoice, account_text, *, by_hand=False):
     """A payment arriving a second time (the other M-Pesa callback, or a
     retry). If the first arrival could not be matched but this one names
     the invoice (a prompt result after the paybill confirmation), it is
-    matched now."""
+    matched now. A staff entry is never a callback or a matching request."""
+    if by_hand:
+        if seen.invoice_id is None:
+            raise ValueError("That payment is already recorded. Match it from Payments.")
+        raise ValueError("That payment is already recorded. Check its reference in Payments.")
     if seen.invoice_id is None:
         if invoice is None and account_text:
             invoice = find_invoice(account_text)

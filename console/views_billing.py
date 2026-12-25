@@ -2,20 +2,20 @@
 log, billing settings, plans and the reports (on screen and in Excel)."""
 import datetime as dt
 import secrets
-from decimal import Decimal, InvalidOperation
 
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
+from console import inputs
 from console.auth import audit, staff_required
 from console.views import done, page, post_only
 
 
 def _money(text):
     try:
-        value = Decimal((text or "").replace(",", "").strip())
-    except InvalidOperation:
+        value = inputs.amount(text)
+    except ValueError:
         return None
     return value if value > 0 else None
 
@@ -64,24 +64,32 @@ def invoice_action(request, pk, action):
     if bad:
         return bad
     from billing.models import Invoice, Payment
-    from billing.services import invoices as inv_service, notify, payments
+    from billing.services import invoices as inv_service, payments
     inv = get_object_or_404(Invoice.objects.using("control").select_related("church"), pk=pk)
     back = f"/console/billing/invoices/{inv.pk}/"
     by = request.staff.username
     reason = (request.POST.get("reason") or "").strip()
     try:
         if action == "issue":
-            inv_service.issue(inv, by=by, send=request.POST.get("send") == "1")
+            send = request.POST.get("send") == "1"
+            inv_service.issue(inv, by=by, send=send)
             msg = f"Issued {inv.number}."
+            if send and not inv.sent_at:
+                msg += " Email was not sent. Check the contact and mail settings, then retry."
+                audit(request, "billing.invoice_issue", inv.church, msg)
+                return done(back, msg, "error")
         elif action == "send":
             if inv.status in (Invoice.DRAFT, Invoice.VOID):
                 raise ValueError("Issue the invoice first.")
-            notify.send_invoice(inv)
-            msg = "Sent again."
+            if not inv_service.email_issued(inv):
+                audit(request, "billing.invoice_send_failed", inv.church, inv.number)
+                return done(back, "Email was not sent. Check the billing contact and mail settings.",
+                            "error")
+            msg = "Invoice emailed."
         elif action == "pay":
             amount = _money(request.POST.get("amount"))
             if amount is None:
-                raise ValueError("Give the amount received.")
+                raise ValueError("Give a positive amount with up to two decimal places.")
             reference = (request.POST.get("reference") or "").strip()
             method = request.POST.get("method") or Payment.BANK
             if method not in dict(Payment.METHOD_CHOICES):
@@ -91,13 +99,14 @@ def invoice_action(request, pk, action):
                 if not received_by:
                     raise ValueError("Give the name of whoever took the cash.")
                 token = "".join(c for c in request.POST.get("pay_token", "") if c.isalnum())[:16]
-                if not reference and token:
+                if not reference and not token:
+                    if inv.balance <= 0:
+                        raise ValueError("This invoice is already paid in full.")
+                    raise ValueError("Reopen the invoice to record the cash payment.")
+                if not reference:
                     # a cash payment has no bank reference: the form's own
                     # token stands in, so the same submission counts once
                     reference = f"CASH-{token}"
-                    if Payment.objects.using("control").filter(
-                            dedupe_key=Payment.key_for(method, reference)).exists():
-                        return done(back, "That cash payment is already recorded.")
             elif not reference:
                 raise ValueError("Give the bank or M-Pesa reference.")
             day = request.POST.get("date") or ""
@@ -230,16 +239,15 @@ def billing_settings(request):
         for f in BOOL_FIELDS:
             setattr(s, f, request.POST.get(f) == "1")
         for f in MONEY_FIELDS:
-            text = (request.POST.get(f) or "0").replace(",", "").strip()
+            text = (request.POST.get(f) or "0").strip()
             try:
-                value = Decimal(text)
-                if value < 0:
-                    raise InvalidOperation
-                setattr(s, f, value)
-            except InvalidOperation:
-                errors.append(f"{f.replace('_', ' ')} must be a number")
+                setattr(s, f, inputs.amount(text, digits=5 if f == "vat_rate" else 12))
+            except ValueError as exc:
+                errors.append(f"{f.replace('_', ' ')}. {exc}")
         try:
-            s.invoice_days_before = int(request.POST.get("invoice_days_before") or 30)
+            s.invoice_days_before = inputs.count(
+                request.POST.get("invoice_days_before") or "30", "Days before invoice",
+                maximum=32767)
             days = [int(x) for x in (request.POST.get("reminder_days") or "")
                     .replace(" ", "").split(",") if x]
             s.reminder_days = sorted(set(days))
@@ -248,12 +256,12 @@ def billing_settings(request):
         prices = {}
         for m in OPTIONAL:
             for term in ("monthly", "annual"):
-                text = (request.POST.get(f"module_{m.key}_{term}") or "").replace(",", "").strip()
+                text = (request.POST.get(f"module_{m.key}_{term}") or "").strip()
                 if text:
                     try:
-                        prices.setdefault(m.key, {})[term] = str(Decimal(text))
-                    except InvalidOperation:
-                        errors.append(f"the {m.label} {term} price must be a number")
+                        prices.setdefault(m.key, {})[term] = str(inputs.amount(text))
+                    except ValueError as exc:
+                        errors.append(f"{m.label} {term} price. {exc}")
         s.module_prices = prices
         if request.POST.get("new_callback_token") == "1" or not s.callback_token:
             import secrets
@@ -305,10 +313,13 @@ def _save_plan(request):
         try:
             for f in ("trial_days", "expiring_days", "grace_days", "readonly_until_day",
                       "archive_after_days"):
-                setattr(ls, f, int(request.POST.get(f)))
-        except (TypeError, ValueError):
-            return done("/console/plans/", "Each length must be a whole number of days.",
-                        "error")
+                setattr(ls, f, inputs.count(
+                    request.POST.get(f), f.replace("_", " ").capitalize(),
+                    minimum=1 if f in ("trial_days", "expiring_days") else 0, maximum=32767))
+            if ls.grace_days > ls.readonly_until_day:
+                raise ValueError("The read-only cutoff must be on or after the last grace day.")
+        except ValueError as exc:
+            return done("/console/plans/", str(exc), "error")
         ls.currency = (request.POST.get("currency") or "KES").strip()[:3].upper()
         ls.support_contact = (request.POST.get("support_contact") or "").strip()
         ls.save(using="control")
@@ -317,6 +328,8 @@ def _save_plan(request):
         licensing.clear()
         return done("/console/plans/", "Saved.")
     pk = request.POST.get("plan")
+    if pk and not (pk.isascii() and pk.isdecimal() and len(pk) <= 18):
+        return done("/console/plans/", "Choose an existing plan.", "error")
     p = Plan.objects.using("control").filter(pk=pk).first() if pk else Plan()
     if p is None:
         raise Http404
@@ -332,21 +345,20 @@ def _save_plan(request):
         p.code = code
     p.name = (request.POST.get("name") or p.code).strip()[:80]
     p.modules = [k for k in request.POST.getlist("modules") if k in BY_KEY]
-    for f in ("monthly_price", "annual_price"):
-        try:
-            setattr(p, f, Decimal((request.POST.get(f) or "0").replace(",", "")))
-        except InvalidOperation:
-            return done("/console/plans/", "Prices must be numbers.", "error")
-    for f in ("staff_user_limit", "member_limit"):
-        text = (request.POST.get(f) or "").strip()
-        setattr(p, f, int(text) if text.isdigit() else None)
+    try:
+        for f in ("monthly_price", "annual_price"):
+            setattr(p, f, inputs.amount(request.POST.get(f) or "0"))
+        for f in ("staff_user_limit", "member_limit"):
+            text = (request.POST.get(f) or "").strip()
+            setattr(p, f, inputs.count(text, f.replace("_", " ").capitalize()) if text else None)
+        p.sort_order = inputs.count(request.POST.get("sort_order") or "0", "Order", maximum=32767)
+    except ValueError as exc:
+        return done("/console/plans/", str(exc), "error")
     p.includes_training = request.POST.get("includes_training") == "1"
     p.active = request.POST.get("active") == "1"
-    text = (request.POST.get("sort_order") or "0").strip()
-    p.sort_order = int(text) if text.isdigit() else 0
     from django.core.exceptions import ValidationError
     try:
-        p.clean()                       # each module comes with what it needs
+        p.full_clean(validate_unique=False)
     except ValidationError as exc:
         return done("/console/plans/", " ".join(exc.messages), "error")
     p.save(using="control")

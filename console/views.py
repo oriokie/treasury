@@ -4,6 +4,7 @@ releases, health, announcements, staff and settings in views_ops."""
 import datetime as dt
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -245,6 +246,10 @@ def church_detail(request, code):
     church = church_or_404(code)
     lic = Licence.objects.using("control").select_related("plan").filter(church=church).first()
     info = licensing.for_church(church)
+    billing = None
+    if not church.is_training:
+        billing = ChurchBilling.objects.using("control").filter(church=church).first() or \
+            ChurchBilling(church=church, contact_name=church.name)
     grant = None
     if church.status == Church.ACTIVE:
         try:
@@ -263,11 +268,12 @@ def church_detail(request, code):
     state = info.state(today)
     return page(request, "console/church.html", {
         "church": church, "lic": lic, "info": info, "state": state,
+        "erased": church.db_name.startswith("erased:"),
         "platform_email_ready": getattr(settings, "PLATFORM_EMAIL_READY", False),
         "state_label": licensing.STATE_LABELS.get(state, state),
         "days": (info.end - today).days if info.end else None,
         "domains": church.domains.using("control").all(),
-        "billing": ChurchBilling.for_church(church) if not church.is_training else None,
+        "billing": billing,
         "usage": ChurchUsage.objects.using("control").filter(church=church).first(),
         "plans": Plan.objects.using("control").filter(active=True).order_by("sort_order"),
         "modules": OPTIONAL,
@@ -319,8 +325,25 @@ def church_action(request, code, action):
     back = f"/console/churches/{code}/#{ACTION_TAB.get(action, 'setup')}"
     if handler.owner_only and not request.staff.is_owner:
         return done(back, "Only an owner can do this.", "error")
+    if church.db_name.startswith("erased:"):
+        return done(back, "This church's data was deleted. Its history is read-only.", "error")
+    licence_actions = {"plan", "modules", "limits", "extend", "renew", "trial", "unlimited"}
     try:
-        result = handler(request, church)
+        if action in licence_actions | {"contact", "suspend", "reactivate", "domain_add", "domain_remove"}:
+            # The registration, its address selection and the corresponding
+            # audit entry must agree, even after a stale form or a failed save.
+            from tenants.models import Church
+            with transaction.atomic(using="control"):
+                church = Church.objects.using("control").select_for_update().get(pk=church.pk)
+                if church.db_name.startswith("erased:"):
+                    raise church_actions.ActionError("This church's data was deleted.")
+                if action in licence_actions:
+                    reason = church_actions._reason(request)
+                result = handler(request, church)
+                if action in licence_actions:
+                    audit(request, f"licence.{action}", church, reason)
+        else:
+            result = handler(request, church)
     except (church_actions.ActionError, ValueError) as exc:
         # licensing refuses with a ValueError in plain words (a module
         # without the module it needs, say)

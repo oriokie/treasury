@@ -97,12 +97,18 @@ def _label(row):
     return row
 
 
+def _use(church):
+    from tenants import context
+    if context.database_missing(church):
+        raise PeopleError("The church database is missing. Check its location or restore it.")
+    return context.use(church)
+
+
 def office_users(church, limit=200):
     """The church's office users (not member portal logins), for its page."""
     from django.db.models import Q
     from core.roles import OFFICE_ROLES
-    from tenants import context
-    with context.use(church):
+    with _use(church):
         locked = _locked_out()
         qs = (_users().filter(Q(is_superuser=True) | Q(groups__name__in=OFFICE_ROLES))
               .distinct().order_by("-is_active", "username"))
@@ -148,11 +154,10 @@ def search(churches, text="", locked_only=False, limit=30):
     """Matches in each church's own database, one church at a time. An email
     or phone number matches only when it is complete, so a search can't be
     used to work one out. Returns (rows, names of churches not reached)."""
-    from tenants import context
     rows, missed = [], []
     for church in churches:
         try:
-            with context.use(church):
+            with _use(church):
                 found = _search(text, locked_only, limit)
         except Exception:  # noqa: BLE001 - one church's database being down
             logger.exception("User search in %s failed", church.code)
@@ -166,8 +171,7 @@ def detail(church, pk):
     """One user, with what the church's own log says about them, or None."""
     from accounts.models import UserAdminLogEntry
     from axes.models import AccessAttempt
-    from tenants import context
-    with context.use(church):
+    with _use(church):
         u = _users().filter(pk=pk).first()
         if u is None:
             return None
@@ -198,8 +202,7 @@ def find_login(username, email, pk=None):
 
 def contact(church, pk):
     """(name, email) of one user, for a case staff log on their behalf."""
-    from tenants import context
-    with context.use(church):
+    with _use(church):
         u = _users().filter(pk=pk).first()
         return (u.get_full_name() or u.username, u.email) if u else None
 
@@ -212,7 +215,6 @@ def reset(church, pk, staff, steps, reason, request=None):
     from accounts.models import TwoFactor, log_user_admin_action
     from accounts.sessions import end_all
     from console.auth import audit
-    from tenants import context
     steps = [k for k, _ in STEPS if k in steps]
     reason = (reason or "").strip()
     if not steps:
@@ -226,7 +228,7 @@ def reset(church, pk, staff, steps, reason, request=None):
                           "real church, then reset the copy.")
     host = church.domains.using("control").order_by("-is_primary", "host").first()
     done = []
-    with context.use(church):
+    with _use(church):
         u = _users().filter(pk=pk).first()
         if u is None:
             raise PeopleError("No such user.")

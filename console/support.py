@@ -21,6 +21,8 @@ import time
 
 from django.utils import timezone
 
+from tenants.context import database_missing
+
 SESSION_KEY = "treasury_support_session"
 USER_PREFIX = "treasury-support-"
 ENTRY_MINUTES = 5
@@ -47,6 +49,8 @@ def church_grant(church):
     """The church's live grant for edits, or None (read in its database)."""
     from accounts.models import SupportGrant
     from tenants import context
+    if database_missing(church):
+        raise SupportError("The church database is missing. Check its location or restore it.")
     with context.use(church):
         grant = SupportGrant.live()
         if grant is None:
@@ -68,6 +72,8 @@ def start(staff, church, mode, reason):
     host = church.domains.using("control").order_by("-is_primary", "host").first()
     if host is None:
         raise SupportError("The church has no address.")
+    if database_missing(church):
+        raise SupportError("The church database is missing. Check its location or restore it.")
     hours = PlatformSettings.get().support_hours or 2
     expires = timezone.now() + dt.timedelta(hours=hours)
     if mode != SupportSession.VIEW:

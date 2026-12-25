@@ -4,11 +4,12 @@
 <p class="crumb"><a href="/console/billing/">Billing</a></p>
 <header class="page-head"><div><h1>{{ inv.number|default:"Draft invoice" }}</h1>
   <p class="sub"><span class="pill pill-{% if inv.is_overdue %}red{% else %}{{ inv.status|tone }}{% endif %}">{{ inv.status_label }}</span> <a href="/console/churches/{{ inv.church.code }}/#billing">{{ inv.church.name }}</a></p></div>
-  <div class="head-actions">{% if inv.status == "sent" or inv.status == "part_paid" %}<form method="post" action="send/">{% csrf_token %}<button class="btn btn-ghost">Email it again</button></form>{% endif %}<a class="btn btn-ghost" href="pdf/" target="_blank">Open the PDF</a></div></header>
+  <div class="head-actions">{% if inv.status == "sent" or inv.status == "part_paid" %}<form method="post" action="send/">{% csrf_token %}<button class="btn btn-ghost">{% if inv.sent_at %}Email it again{% else %}Email invoice{% endif %}</button></form>{% endif %}<a class="btn btn-ghost" href="pdf/" target="_blank">Open the PDF</a></div></header>
 <div class="cols wide-left">
 <div class="stack-y">
 <div class="card"><dl class="facts">
   <div><dt>Issued</dt><dd>{{ inv.issue_date|date:"j M Y"|default:"—" }}</dd></div><div><dt>Due</dt><dd>{{ inv.due_date|date:"j M Y"|default:"—" }}</dd></div>
+  {% if inv.status != "draft" %}<div><dt>Last email sent</dt><dd>{{ inv.sent_at|date:"j M Y H:i"|default:"No email recorded" }}</dd></div>{% endif %}
   <div><dt>Payment reference</dt><dd>{{ inv.payment_reference|default:"—" }}</dd></div><div><dt>Balance</dt><dd>{{ inv.currency }} {{ inv.balance|money_plain }}</dd></div></dl></div>
 <div class="card flush scroll"><table class="ledger"><thead><tr><th scope="col">Line</th><th scope="col" class="num">{{ inv.currency }}</th></tr></thead><tbody>
 {% for l in lines %}<tr><td>{{ l.description }}</td><td class="num">{{ l.amount|money_plain }}</td></tr>{% endfor %}
@@ -19,7 +20,7 @@
 {% if inv.amount_credited %}<tr><th scope="row">Credited</th><td class="num">{{ inv.amount_credited|money_plain }}</td></tr>{% endif %}
 <tr class="total-row"><td>Balance</td><td class="num">{{ inv.balance|money_plain }}</td></tr>
 </tbody></table></div>
-{% if payments %}<section class="card"><div class="card-head"><h2>Payments</h2></div><ul class="rows">{% for p in payments %}<li><span class="grow">{{ p.get_method_display }} {{ p.reference }}<span class="sub-line">{{ p.received_at|date:"j M Y" }}{% if p.received_by %} · taken by {{ p.received_by }}{% endif %}{% if p.banked_on %} · banked {{ p.banked_on|date:"j M Y" }}{% endif %}{% if p.receipt_number %} · <a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">Receipt {{ p.receipt_number }}</a>{% endif %}</span></span><span class="end">{{ p.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
+{% if payments %}<section class="card"><div class="card-head"><h2>Payments</h2></div><ul class="rows">{% for p in payments %}<li><span class="grow">{{ p.get_method_display }} {{ p.reference }}<span class="sub-line">{{ p.received_at|date:"j M Y" }}{% if p.received_by %} · taken by {{ p.received_by }}{% endif %}{% if p.banked_on %} · banked {{ p.banked_on|date:"j M Y" }}{% endif %}{% if p.receipt_number %} · <a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">Receipt {{ p.receipt_number }}</a> · {% if p.receipt_sent_at %}Emailed {{ p.receipt_sent_at|date:"j M Y H:i" }}{% else %}No email recorded{% endif %}{% endif %}</span></span><span class="end">{{ p.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
 {% if notes %}<section class="card"><div class="card-head"><h2>Credit notes</h2></div><ul class="rows">{% for n in notes %}<li><span class="grow"><a href="/console/billing/credit-notes/{{ n.pk }}/pdf/" target="_blank">{{ n.number }}</a><span class="sub-line">{{ n.reason }}</span></span><span class="end">{{ n.amount|money_plain }}</span></li>{% endfor %}</ul></section>{% endif %}
 </div>
 <div class="stack-y">

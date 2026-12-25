@@ -100,13 +100,10 @@ def issue(invoice, by="", send=True, today=None):
         inv.issue_date = today
         inv.due_date = inv.due_date or today + dt.timedelta(days=14)
         inv.status = Invoice.SENT
-        if send:
-            inv.sent_at = timezone.now()
         inv.save(using="control")
     invoice.refresh_from_db(using="control")
     if send:
-        from billing.services import notify
-        notify.send_invoice(invoice)
+        email_issued(invoice)
     logger.info("Issued %s to %s for %s %s", invoice.number, invoice.church.code,
                 invoice.currency, invoice.total)
     return invoice
@@ -178,12 +175,18 @@ def renewal_key(lic, start):
     return f"{lic.pk}:{start.isoformat()}"
 
 
-def send_issued(invoice):
-    """Email an issued invoice and note when it went."""
+def email_issued(invoice):
+    """Keep the last successful handoff, including after a failed retry."""
     from billing.services import notify
-    notify.send_invoice(invoice)
+    if not notify.send_invoice(invoice):
+        return False
     Invoice.objects.using("control").filter(pk=invoice.pk).update(sent_at=timezone.now())
     invoice.refresh_from_db(using="control")
+    return True
+
+
+def send_issued(invoice):
+    email_issued(invoice)
     return invoice
 
 
