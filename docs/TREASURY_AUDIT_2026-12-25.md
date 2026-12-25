@@ -1,0 +1,62 @@
+# Treasury engineering audit — 25 December 2026
+
+## Scope and method
+
+Baseline: [`6deed2f`](https://github.com/oriokie/treasury/commit/6deed2faa9ce5ee9f309377c25e3abcbab38f518), v3.67.1. The review is a risk-based engineering audit of the Django application, including multi-church routing, platform billing/support, accounting and giving workflows, the reporting/export layer and deployment/backup/worker operations. It combines source inspection, defect reproduction, focused regression tests, dependency-advisory scanning, CI and an isolated combined checkout. It is **not** a certification that every possible defect is absent; no live church, production database, secrets, backup destination or external messaging provider was accessed.
+
+Each phase is a separate pull request against `main`. The combined checkout is for verification only, not a deployment branch. Review and merge in phase order, recheck CI after each merge and resolving any conflicts introduced by new changes on `main`. Do not cut a release until review and validation are complete.
+
+## Phase register
+
+| Phase | Pull request | Confirmed fixes | Verification |
+| --- | --- | --- | --- |
+| 1 — Baseline/CI | [#134](https://github.com/oriokie/treasury/pull/134) | Pinned browser dependencies and Node version, discover all JS tests, MariaDB smoke tests and an aggregate CI gate. | Django/migration checks, dependency consistency, 55 ledger tests, 4 shard tests, 16 JS assertions; hosted MariaDB schema plus 13 ledger tests passed; all seven full SQLite CI shards and CI summary passed. |
+| 2 — Security | [#138](https://github.com/oriokie/treasury/pull/138) | Second-factor authentication lifecycle, single-use codes and throttling, safe reset responses and logging, tenant file boundaries, role/configuration cleanup and dependency advisory remediation. | 22 new tests passed on migrated SQLite; 157 broader hermetic targeted tests passed with upgraded dependencies. |
+| 3 — Financial integrity | [#136](https://github.com/oriokie/treasury/pull/136) | Exact-cent journal validation and atomic posting; stale-safe receipt/fund-transfer reversals; voucher archival; historical and closed-fund reconciliation; tenant-scoped financial caches. | 198 targeted tests passed; 28 new regressions; Django/migration checks passed. |
+| 4 — Business workflows | [#139](https://github.com/oriokie/treasury/pull/139) | Invoice/credit note/payment concurrency, loan-linked source safeguards and expense workflow correctness, depreciation atomicity, cent-conserving giving splits, pledge imports/quantities, benevolent contributions, envelope review state and member merging. | 220 targeted tests passed, including loan source and bulk expense safeguards. |
+| 5 — Reports and interfaces | [#137](https://github.com/oriokie/treasury/pull/137) | Closed trust-fund liabilities; dev-group report period and financing reconciliation; complete journal exports and journal/archive pagination; spreadsheet output and chart JSON safety; validation of report filters. | 793 report/ledger tests passed on current-model SQLite (migration-free, fast-hasher settings); 8 earlier focused tests passed on normally migrated SQLite. |
+| 6 — Operational resilience | [#135](https://github.com/oriokie/treasury/pull/135) | Encrypted atomic backups; isolated installation paths, retention and cleanup; incomplete/corrupt restore safeguards; truthful PostgreSQL/MySQL failure handling; offsite copy guards; background worker cancellation and recovery. | 121 tests passed on normally migrated SQLite, one intentional skip; additional targeted smoke tests and Django checks passed. |
+| 7 — Combined verification | This PR | Static test-shadowing checker and consolidated audit record. | All six phase branches cherry-picked without conflicts into an isolated combined checkout. 113 targeted tests passed on current-model SQLite with fast hashers; Django checks, migration drift, dependency check, diff check and the test-shadowing scan passed. A separate expanded run completed: 123 tests passed on normally migrated SQLite (control database uses the project’s ordinary test setup), with fast test hashers and local-memory email. |
+
+Test counts are per run, with overlap. Do not add them to infer a unique coverage count.
+
+## Combined checkout
+
+All six fixes were combined from the verified PR trees, without merge conflicts. The checkout passed Django system checks, migration drift checks, dependency consistency, `git diff --check`, and the shadowed-test scan. The final 123-test migrated run exercised selected authentication, tenant storage, ledger, reconciliation, exports, billing, loan/expense, asset, pledge, member, envelope, split-allocation and local backup/recovery regressions. These were explicitly selected to avoid contacting external providers.
+
+## Test reliability
+
+The original code contained four silently shadowed Python test definitions (two duplicate methods in asset coverage, and two repeated test classes in benevolent and background job tests). Python imports the last definition, so the original suite could report success while omitting distinct tests. Phases 4 and 6 restore distinct hidden tests and remove exact duplicates; this phase introduces an explicit, import-free scan with its own regression tests:
+
+```sh
+python -m core.audit_test_discovery
+python manage.py test core.test_audit_test_discovery core.test_ci_coverage
+```
+
+The scan should be clean after phases 4 and 6 have been merged. It intentionally remains an explicit check until those PRs land, so this final documentation/tool PR does not fail standalone CI against the unchanged baseline solely because the previous fixes have not yet been merged. It can then be added to required CI.
+
+Phase 1's hosted [verification run](https://github.com/oriokie/treasury/actions/runs/51767358479) exercises the real MariaDB schema and selected financial workflows; SQLite does not substitute for dedicated production-backend concurrency or load testing. Local full-suite verification was stopped because an existing legacy test could contact an external SMS service. No live provider requests are authorized by this audit. Select explicitly hermetic suites; Phase 2 fixes identified provider-mocking gaps. The Phase 1 hosted full workflow passed all jobs; independent PR workflows are tracked separately, not represented as local test success.
+
+## Parked decisions and checks
+
+These are not silently written off as fixed. They must be resolved with an authorized owner or staging environment, separately from source-level fixes:
+
+| Priority | Remaining item | Next safe action |
+| --- | --- | --- |
+| High | Historically exposed credentials and sensitive tracked records, documented in [recommendations #138](recommendations.md#138-residuals-from-the-full-application-audit-remediation). Current rotation/removal status is not verified. | Confirm credential rotation and stable encryption-key continuity; assess approved history remediation and copies. Never print or recover secret values for this audit. |
+| High | Raw SQL uploaded restore has an unresolved trust-boundary question. Backup hardening does not make arbitrary uploaded SQL trustworthy. | Decide whether online tenant uploads should be disabled/restricted to operators, or use application-generated authenticated backups and a restricted restore worker. Test on disposable infrastructure, not production. |
+| High | Existing bank memo/envelope counterpart linkage (#138) can cause historical pending-receipt double counting. | Design explicit verified links, handling split/multiple receipts and imported history. Do not infer counterpart rows from amounts/names/dates alone. |
+| High | Historical loan source-document snapshots and corrections may diverge. | Run read-only reconciliation and resolve ambiguous historical links/paired conversion or writeoff rules before any financial restatement. |
+| Medium | Historical recurring petty-cash PENDING rows may reflect disbursed money (#138). | Review actual evidence before adjusting individual rows; no automatic blanket migration. |
+| Medium | Durable TOTP cross-session throttling and production media object authorization need further design. | Assess a persistent cross-session limit with recovery safeguards; verify production media delivery boundaries in staging. |
+| Medium | Actual multiwriter locking, recovery-time objective, load/performance, production-only cron and off-host backup/recovery-key retention. | Test in a separate MariaDB/PostgreSQL staging environment with synthetic data, exercise simultaneous reversals/postings and restore drills, then confirm cron and destinations with operator. |
+| Medium | Transitive Pillow 13.0.0 advisory CVE-2026-137940 with no available fix at review time. No ImageMath use identified in Treasury. | Monitor upstream for a compatible safe release; confirm the affected API is not called by Treasury and update/test when available. |
+
+The broader feature/refactor backlog in `docs/recommendations.md` remains distinct from proven defects. Examples include mobile/usability sweeps, structural view decomposition, future report-engine migration, and production query profiling. Do not undertake policy-changing financial migrations or feature rewrites under a generic bug-fix request.
+
+## Release gate
+
+- Merge only reviewed audit PRs, in dependency order, after required CI passes; verify the latest head rather than an outdated check for a previous commit.
+- Build fresh migrated staging databases on the production database engines and run the accounting equation, ledger/source, closed-fund, balance, billing, tenant-isolation and backup/restore checks against synthetic or properly authorized data.
+- Configure a rollback/backup plan with a tested restore and stable encryption key. Confirm live/test deployment isolation before any release.
+- Resolve or accept each parked risk explicitly. No code was merged, deployed or applied to production as part of this audit.
