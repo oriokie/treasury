@@ -1,6 +1,7 @@
 """The new-church wizard and what follows it: DNS, the web server helper, the
 address check, the first backup and the treasurer's email."""
 import os
+import shutil
 import sqlite3
 import subprocess
 import time
@@ -424,10 +425,11 @@ class ServerScriptTests(SimpleTestCase):
         self.script = self.dir / "add_church_site.sh"
         self.script.write_text(text)
         for name in ("scripts/ensure_vhost_includes", "scripts/rebuildhttpdconf",
-                     "scripts/ea-nginx", "bin/autossl_check", "bin/uapi"):
+                     "scripts/restartsrv_httpd", "scripts/ea-nginx",
+                     "bin/autossl_check", "bin/uapi"):
             path = self.dir / "cpanel" / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("#!/bin/bash\n")
+            path.write_text(f'#!/bin/bash\necho "{path.name} $*" >> {self.log}\n')
             path.chmod(0o755)
 
     def fake(self, name, body="true"):
@@ -452,8 +454,12 @@ class ServerScriptTests(SimpleTestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("http://127.0.0.1:8001/", self.conf("hope").read_text())
         self.assertTrue(self.conf("hope", "std").exists())
-        self.assertIn("systemctl reload httpd", self.log.read_text())
-        self.assertNotIn("restart httpd", self.log.read_text())
+        log = self.log.read_text()
+        self.assertIn("restartsrv_httpd --graceful\n", log)
+        # on cPanel, "systemctl reload httpd" is a full restart of every site
+        self.assertNotRegex(log, r"systemctl \w+ httpd")
+        self.assertNotIn("ensure_vhost_includes", log)
+        self.assertLess(log.index("httpd -t"), log.index("restartsrv_httpd"))
         self.assertEqual(self.run_script("hope").returncode, 0)     # safe to run again
 
     def test_an_address_of_the_live_site_is_refused(self):
@@ -464,7 +470,7 @@ class ServerScriptTests(SimpleTestCase):
         self.assertEqual(r.returncode, 3)
         self.assertIn("already goes to http://127.0.0.1:8000/", r.stderr)
         self.assertFalse(self.conf("kws").exists())
-        self.assertNotIn("systemctl", self.log.read_text())
+        self.assertNotRegex(self.log.read_text(), "systemctl|restartsrv")
 
     def test_another_website_is_refused(self):
         page = self.home / "public_html" / "blog" / "index.php"
@@ -479,7 +485,7 @@ class ServerScriptTests(SimpleTestCase):
         r = self.run_script("hope")
         self.assertEqual(r.returncode, 4)
         self.assertFalse(self.conf("hope").exists())
-        self.assertNotIn("systemctl", self.log.read_text())
+        self.assertNotRegex(self.log.read_text(), "systemctl|restartsrv")
 
     def helper(self, requests):
         queue = self.dir / "queue"
@@ -513,3 +519,58 @@ class ServerScriptTests(SimpleTestCase):
         for i in range(1, len(bad) + 1):
             self.assertIn("only adds addresses", (queue / f"{i}.err").read_text())
         self.assertFalse((self.dir / "userdata").exists())
+
+
+class AppServiceTests(SimpleTestCase):
+    """A release restarts the service of its own folder. Two copies of Treasury
+    can share a server, and "treasury" may be the live one."""
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(prefix="svc-")
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+        self.bin = self.dir / "bin"
+        self.log = self.dir / "log"
+        self.log.touch()
+        for copy in ("live", "test", "spare"):
+            (self.dir / copy / "deploy").mkdir(parents=True)
+            for name in ("release.sh", "app_service.sh"):
+                shutil.copy(Path(settings.BASE_DIR) / "deploy" / name, self.dir / copy / "deploy")
+            (self.dir / copy / "VERSION").write_text("1.0.0")
+        (self.dir / "link").symlink_to(self.dir / "test")
+        units = "\n".join(
+            f"Id={name}.service\nWorkingDirectory={folder}\nExecStart={{ path=x ; argv[]={run} ; }}\n"
+            for name, folder, run in [
+                ("treasury", self.dir / "live", "gunicorn config.wsgi"),
+                ("mailer", self.dir / "test", "/usr/bin/mailer"),
+                ("treasury-test", f"!{self.dir / 'link'}", "gunicorn config.wsgi"),
+                ("other", "", "/usr/bin/other")])
+        (self.dir / "units").write_text(units)
+        self.bin.mkdir()
+        for name, body in {
+                "systemctl": f'if [[ $1 == show ]]; then cat {self.dir}/units; '
+                             f'else echo "systemctl $*" >> {self.log}; fi',
+                "sudo": 'exec "$@"', "git": "true", "python": "true"}.items():
+            (self.bin / name).write_text(f"#!/bin/bash\n{body}\n")
+            (self.bin / name).chmod(0o755)
+
+    def release(self, copy):
+        r = subprocess.run(["bash", str(self.dir / copy / "deploy" / "release.sh")],
+                           env=dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin"),
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout, self.log.read_text()
+
+    def test_the_test_copy_never_restarts_the_live_one(self):
+        out, log = self.release("test")
+        self.assertEqual(log, "systemctl restart treasury-test.service\n")
+        self.assertIn("restarted treasury-test.service", out)
+
+    def test_the_live_copy_restarts_itself(self):
+        self.assertEqual(self.release("live")[1], "systemctl restart treasury.service\n")
+
+    def test_a_copy_without_a_service_restarts_nothing(self):
+        out, log = self.release("spare")
+        self.assertEqual(log, "")
+        self.assertIn("nothing was restarted", out)

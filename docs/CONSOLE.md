@@ -113,8 +113,8 @@ user can't change what root runs. After a release that changes
 It only adds addresses directly under the domain it was installed for. It
 refuses an address that already goes to another port (such as the live site,
 asked for from a test copy) or that has a website of its own. Apache's
-settings are tested before a graceful reload, so other sites aren't
-interrupted.
+settings are tested before a graceful reload (`restartsrv_httpd --graceful`),
+so other sites aren't interrupted.
 
 To remove it: `sudo rm /etc/cron.d/treasury-site-helper-<port>`.
 
@@ -328,7 +328,9 @@ and are switched off when their session ends.
 1. Backs up every church and the control database.
 2. Pulls the code and installs packages.
 3. Updates the control database, then each church's database **one at a time**.
-4. Collects static files and restarts the app.
+4. Collects static files and restarts the app: the systemd service that runs
+   from this folder, whatever its name. Another copy on the same server isn't
+   touched. `bash deploy/app_service.sh` shows which service that is.
 
 A church whose update fails is **held read-only**: every page opens, but
 nothing can be changed, and its queued imports, texts and scheduled

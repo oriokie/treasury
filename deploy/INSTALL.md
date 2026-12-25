@@ -45,7 +45,8 @@ existing logins/sessions aren't invalidated).
 4. **Python** — creates `.venv`, installs `requirements.txt`, ensures PyMySQL,
    runs `migrate`, `collectstatic`, and optionally `createsuperuser`.
 5. **systemd** — installs and enables a `treasury` gunicorn service (boot + auto
-   restart), reading the `.env` via `EnvironmentFile`.
+   restart), reading the `.env` via `EnvironmentFile`. If `treasury` already
+   runs another copy on the server, this one is named `treasury-<port>`.
 6. **Apache** — writes the proxy include under the **domain-owning cPanel user**
    (the `tutoress` gotcha), excludes `/.well-known` for ACME, rebuilds httpd and
    verifies the proxy compiled in.

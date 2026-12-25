@@ -136,9 +136,9 @@ ProxyPassReverse / http://127.0.0.1:8000/
 EOF
 
 # register the includes for the user, then rebuild + restart
-/usr/local/cpanel/scripts/ensure_vhost_includes --user=tutoress --verbose
+/usr/local/cpanel/scripts/ensure_vhost_includes --user=tutoress --no-restart
 /usr/local/cpanel/scripts/rebuildhttpdconf
-systemctl restart httpd
+httpd -t && /usr/local/cpanel/scripts/restartsrv_httpd --graceful
 
 # verify the proxy actually compiled in (MUST print the ProxyPass lines)
 grep -n "127.0.0.1:8000" /etc/apache2/conf/httpd.conf
@@ -194,7 +194,7 @@ cd /home/oriokie/apps/treasury && ./update.sh && systemctl restart treasury
 
 | Symptom | Check |
 |---|---|
-| 404 from public URL, `Server: Apache` | proxy include not loaded → step 5 `grep`, re-run `ensure_vhost_includes --user=tutoress` |
+| 404 from public URL, `Server: Apache` | proxy include not loaded → step 5 `grep`, re-run `ensure_vhost_includes --user=tutoress --no-restart`, then `restartsrv_httpd --graceful` |
 | 404, `Server: nginx` | nginx not forwarding → `ea-nginx config --all` + reload |
 | 502 Bad Gateway | gunicorn down → `systemctl status treasury` / `ss -tlnp \| grep 8000` |
 | 400 Bad Request locally | normal — curl sent wrong Host; add `-H "Host: kws.oriokie.com"` |

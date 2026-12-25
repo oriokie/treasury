@@ -71,7 +71,8 @@ bash "${APP}/deploy/install_site_helper.sh" "$DOMAIN" "$CPUSER" "$PORT"
 
 echo
 echo "Done. What is left, once:"
-[[ $RESTART == 0 ]] || echo "- Restart this copy of the app, so it reads .env again."
+SERVICE="$(bash "${APP}/deploy/app_service.sh" "$APP" | paste -sd' ')"
+[[ $RESTART == 0 ]] || echo "- Restart this copy of the app, so it reads .env again: systemctl restart ${SERVICE:-<its service>}"
 echo "- In Cloudflare, under ${DOMAIN}, DNS, Records, add:"
 echo "    Type A   Name *   IPv4 ${IP:-<this server>}   Proxy on"
 echo "  It covers every new church. Addresses that have their own record keep it."

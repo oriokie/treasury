@@ -7,7 +7,7 @@
 # 2. pulls the code and installs packages
 # 3. updates the control database, then each church's database one at a time
 #    (a church whose update fails is held read-only; see the console's Releases)
-# 4. collects static files and restarts the app
+# 4. collects static files and restarts this copy of the app, and no other
 #
 # Safe to run again. Stops before touching any database if the pull fails.
 set -euo pipefail
@@ -35,9 +35,15 @@ $PY manage.py platform migrate-all || FAILED=1
 
 echo "== 6/6 Static files and restart"
 $PY manage.py collectstatic --noinput >/dev/null
-if systemctl list-unit-files 2>/dev/null | grep -q '^treasury\.service'; then
-  sudo systemctl restart treasury && echo "   restarted treasury.service"
+# only the service that runs from this folder: another copy of Treasury on the
+# same server (the live site, seen from a test copy) must not be touched
+SERVICES="$(bash deploy/app_service.sh)"
+if [[ -n "$SERVICES" ]]; then
+  while read -r unit; do
+    sudo systemctl restart "$unit" </dev/null && echo "   restarted ${unit}"
+  done <<<"$SERVICES"
 else
+  echo "   No systemd service runs from $(pwd), so nothing was restarted."
   echo "   Restart the app now (gunicorn: kill -HUP <master PID>; Passenger: touch tmp/restart.txt)."
 fi
 

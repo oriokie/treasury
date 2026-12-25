@@ -147,7 +147,7 @@ EOF
 
 # rebuild Apache config and restart
 /usr/local/cpanel/scripts/rebuildhttpdconf
-systemctl restart httpd
+httpd -t && /usr/local/cpanel/scripts/restartsrv_httpd --graceful
 ```
 
 (Path uses your cPanel username `oriokie` and the subdomain. The `2_4` is for

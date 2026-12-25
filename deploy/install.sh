@@ -315,11 +315,28 @@ fi
 # ===========================================================================
 step "5/8  Gunicorn systemd service"
 # ===========================================================================
+# "treasury" may be another copy on this server, such as the live site. Its
+# service must not be replaced, so this copy then gets a name of its own.
+SERVICE="$(bash "$APP_DIR/deploy/app_service.sh" | head -n 1)"
+SERVICE="${SERVICE%.service}"
+if [[ -z "$SERVICE" ]]; then
+  SERVICE=treasury
+  if [[ -e /etc/systemd/system/treasury.service ]] \
+     && ! grep -qxF "WorkingDirectory=$APP_DIR" /etc/systemd/system/treasury.service; then
+    SERVICE="treasury-${GUNI_BIND##*:}"
+    warn "treasury.service runs another copy, so this one will be ${SERVICE}.service."
+    if [[ -e "/etc/systemd/system/$SERVICE.service" ]] \
+       && ! grep -qxF "WorkingDirectory=$APP_DIR" "/etc/systemd/system/$SERVICE.service"; then
+      err "$SERVICE.service runs another copy too. Give this copy its own port in GUNICORN_BIND, then run this again."
+      exit 1
+    fi
+  fi
+fi
 if (( ROOT_OK )); then
-  if ask_yesno "Install a systemd service 'treasury' so the app runs on boot & restarts on crash?"; then
+  if ask_yesno "Install a systemd service '$SERVICE' so the app runs on boot & restarts on crash?"; then
     GUNI_BIN="$APP_DIR/.venv/bin/gunicorn"
     [[ -x "$GUNI_BIN" ]] || pip install gunicorn -q 2>/dev/null
-    cat > /etc/systemd/system/treasury.service <<UNIT
+    cat > "/etc/systemd/system/$SERVICE.service" <<UNIT
 [Unit]
 Description=Treasury (gunicorn) — $DOMAIN
 After=network.target mysql.service
@@ -337,9 +354,9 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
     systemctl daemon-reload
-    systemctl enable --now treasury \
-      && ok "treasury.service enabled and started." \
-      || warn "systemd start failed — check: journalctl -u treasury -n 50"
+    systemctl enable --now "$SERVICE" \
+      && ok "$SERVICE.service enabled and started." \
+      || warn "systemd start failed — check: journalctl -u $SERVICE -n 50"
   fi
 else
   warn "Not root — skipping systemd. To run manually:"
@@ -364,9 +381,15 @@ ProxyPassReverse / http://$GUNI_BIND/
 APACHE
     done
     ok "Apache includes written (ssl + std) under $CPANEL_USER."
-    /usr/local/cpanel/scripts/ensure_vhost_includes --user="$CPANEL_USER" --verbose >/dev/null 2>&1 || true
     /usr/local/cpanel/scripts/rebuildhttpdconf >/dev/null 2>&1 || true
-    systemctl restart httpd 2>/dev/null || systemctl restart apache2 2>/dev/null || true
+    # graceful, and only if the settings are right: other sites share this Apache
+    if ! httpd -t 2>/dev/null; then
+      err "Apache refuses the new settings (see: httpd -t), so it was not reloaded."
+    elif [[ -x /usr/local/cpanel/scripts/restartsrv_httpd ]]; then
+      /usr/local/cpanel/scripts/restartsrv_httpd --graceful >/dev/null 2>&1 || warn "Apache did not reload."
+    else
+      systemctl reload httpd 2>/dev/null || systemctl reload apache2 2>/dev/null || true
+    fi
     if grep -q "$GUNI_BIND" /etc/apache2/conf/httpd.conf 2>/dev/null; then
       ok "Verified: the proxy compiled into Apache's config."
     else
@@ -431,10 +454,10 @@ say ""
 say "${BOLD}Next steps / quick reference${RST}"
 say "  • App URL ........ https://$DOMAIN/"
 say "  • Health check ... https://$DOMAIN/healthz/"
-say "  • Restart app .... systemctl restart treasury"
-say "  • App logs ....... journalctl -u treasury -n 100 --no-pager"
+say "  • Restart app .... systemctl restart $SERVICE"
+say "  • App logs ....... journalctl -u $SERVICE -n 100 --no-pager"
 say "  • Import data .... python manage.py import_legacy --phase all   (with files in data/)"
-say "  • Update later ... ./update.sh && systemctl restart treasury"
+say "  • Update later ... ./update.sh && systemctl restart $SERVICE"
 say ""
 say "If anything didn't go green above, deploy/RUNBOOK_kws.oriokie.com.md has the"
 say "manual steps and a troubleshooting cheat-sheet for each component."

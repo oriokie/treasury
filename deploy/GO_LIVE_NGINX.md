@@ -18,7 +18,7 @@ If grep shows nothing, rebuild and restart:
 
 ```bash
 /usr/local/cpanel/scripts/rebuildhttpdconf
-systemctl restart httpd
+httpd -t && /usr/local/cpanel/scripts/restartsrv_httpd --graceful
 grep -n "127.0.0.1:8000" /etc/apache2/conf/httpd.conf   # now should appear
 ```
 
