@@ -3,6 +3,7 @@ log, billing settings, plans and the reports (on screen and in Excel)."""
 import datetime as dt
 import secrets
 
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -10,6 +11,10 @@ from django.utils import timezone
 from console import inputs
 from console.auth import audit, staff_required
 from console.views import done, page, post_only
+
+
+def _rows(request, qs, key="page"):
+    return Paginator(qs, 50).get_page(request.GET.get(key))
 
 
 def _money(text):
@@ -39,7 +44,8 @@ def invoices(request):
                        | Q(church__code__icontains=q))
     from billing.services import payments
     return page(request, "console/billing_invoices.html", {
-        "rows": qs[:300], "status": status, "q": q,
+        "query": request.GET,
+        "rows": _rows(request, qs), "status": status, "q": q,
         "statuses": [("open", "Open"), ("overdue", "Overdue"), ("draft", "Draft"),
                      ("paid", "Paid"), ("void", "Void"), ("all", "All")],
         "unmatched": payments.unmatched().count()}, "billing")
@@ -164,20 +170,22 @@ def payments_list(request):
     from billing.models import Invoice, Payment
     from billing.services import payments
     if request.method == "POST":
+        back = request.get_full_path()
         pay = get_object_or_404(Payment.objects.using("control"), pk=request.POST.get("payment"))
         inv = Invoice.objects.using("control").filter(
             number__iexact=(request.POST.get("invoice") or "").strip()).first()
         if inv is None:
-            return done("/console/billing/payments/", "No invoice with that number.", "error")
+            return done(back, "No invoice with that number.", "error")
         try:
             payments.allocate(pay, inv, by=request.staff.username)
         except ValueError as exc:
-            return done("/console/billing/payments/", str(exc), "error")
+            return done(back, str(exc), "error")
         audit(request, "billing.payment_matched", inv.church, f"{pay.reference} to {inv.number}")
-        return done("/console/billing/payments/", f"Matched to {inv.number}.")
+        return done(back, f"Matched to {inv.number}.")
     return page(request, "console/billing_payments.html", {
-        "unmatched": payments.unmatched(),
-        "rows": Payment.objects.using("control").select_related("church", "invoice")[:200]},
+        "unmatched": _rows(request, payments.unmatched(), "queue"),
+        "query": request.GET,
+        "rows": _rows(request, Payment.objects.using("control").select_related("church", "invoice"))},
         "billing")
 
 
@@ -185,7 +193,9 @@ def payments_list(request):
 def reminders(request):
     from billing.models import ChurchBilling, ReminderLog
     return page(request, "console/billing_reminders.html", {
-        "rows": ReminderLog.objects.using("control").select_related("church")[:300],
+        "query": request.GET,
+        "rows": _rows(request, ReminderLog.objects.using("control").select_related("church")
+                      .order_by("-sent_at", "-pk")),
         "paused": ChurchBilling.objects.using("control").select_related("church")
         .filter(reminders_paused_until__gte=timezone.localdate())}, "billing")
 

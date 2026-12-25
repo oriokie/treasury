@@ -4,11 +4,14 @@
 <header class="page-head"><div><h1>Payments</h1><p class="sub">Money received from churches. A payment is matched to its invoice by the account number typed.</p></div></header>
 {% include "console/_billing_tabs.html" with tab="payments" %}
 <div class="stack-y">
-{% if unmatched %}<section class="card"><div class="card-head"><h2>To match</h2><span class="pill pill-amber">{{ unmatched|length }}</span></div><p class="muted">The account number typed matched no invoice.</p>
+{% if unmatched %}<section class="card"><div class="card-head"><h2>To match</h2><span class="pill pill-amber">{{ unmatched.paginator.count }}</span></div><p class="muted">The account number typed matched no invoice.</p>
 <ul class="rows">{% for p in unmatched %}<li class="wrap"><span class="grow"><b>{{ p.currency }} {{ p.amount|money_plain }}</b> from {{ p.payer_name|default:"unknown" }} {{ p.payer_phone }}<span class="sub-line">{{ p.get_method_display }} {{ p.reference }} · {{ p.received_at|date:"j M Y H:i" }} · typed “{{ p.account_text }}”</span></span>
-<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="payment" value="{{ p.pk }}"><input type="text" name="invoice" placeholder="INV-2027-0001" aria-label="Invoice number" required><button class="btn">Match</button></form></li>{% endfor %}</ul></section>{% endif %}
+<form method="post" class="inline">{% csrf_token %}<input type="hidden" name="payment" value="{{ p.pk }}"><input type="text" name="invoice" placeholder="INV-2027-0001" aria-label="Invoice number" required><button class="btn">Match</button></form></li>{% endfor %}</ul>
+{% include "console/_billing_pager.html" with rows=unmatched queue=True label="Unmatched payments" %}
+</section>{% endif %}
 <div class="card flush scroll">{% if rows %}<table class="ledger blocks"><thead><tr><th scope="col">Received</th><th scope="col">How</th><th scope="col">Church</th><th scope="col">Invoice</th><th scope="col" class="num">Amount</th><th scope="col">Receipt</th></tr></thead><tbody>
 {% for p in rows %}<tr><td data-l="Received" class="u-nowrap">{{ p.received_at|date:"j M Y" }}</td><td data-l="How">{{ p.get_method_display }}<span class="sub-line">{{ p.reference }}</span></td><td data-l="Church">{% if p.church %}<a href="/console/churches/{{ p.church.code }}/#billing">{{ p.church.name }}</a>{% else %}—{% endif %}</td><td data-l="Invoice">{% if p.invoice %}<a href="/console/billing/invoices/{{ p.invoice.pk }}/">{{ p.invoice.number }}</a>{% else %}<span class="pill pill-amber">Not matched</span>{% endif %}</td><td data-l="Amount" class="num">{{ p.amount|money_plain }}</td><td data-l="Receipt">{% if p.receipt_number %}<a href="/console/billing/receipts/{{ p.pk }}/pdf/" target="_blank">{{ p.receipt_number }}</a>{% else %}—{% endif %}</td></tr>{% endfor %}
 </tbody></table>{% else %}<div class="empty">No payments yet.</div>{% endif %}</div>
 </div>
+{% include "console/_billing_pager.html" with label="Payments" %}
 {% endblock %}

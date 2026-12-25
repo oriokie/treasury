@@ -1,0 +1,11 @@
+{% if rows.has_other_pages %}
+<nav class="inline u-mt" aria-label="{{ label }}">
+  {% if rows.has_previous %}
+    <a class="btn btn-sm btn-ghost" href="{% if queue %}{% querystring query queue=rows.previous_page_number %}{% else %}{% querystring query page=rows.previous_page_number %}{% endif %}">Previous</a>
+  {% endif %}
+  <span class="muted">{{ rows.start_index }}–{{ rows.end_index }} of {{ rows.paginator.count }}</span>
+  {% if rows.has_next %}
+    <a class="btn btn-sm btn-ghost" href="{% if queue %}{% querystring query queue=rows.next_page_number %}{% else %}{% querystring query page=rows.next_page_number %}{% endif %}">Next</a>
+  {% endif %}
+</nav>
+{% endif %}

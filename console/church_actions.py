@@ -383,7 +383,11 @@ def support_end(request, church):
 def usage(request, church):
     from console import ops
     u = ops.measure(church)
-    return "Figures refreshed." if u.reachable else f"Could not measure: {u.error}"
+    if not u.reachable:
+        raise ActionError("Could not refresh usage. Check the church on Health.")
+    if u.pending_migrations:
+        raise ActionError("Update this church on Releases before refreshing usage.")
+    return "Figures refreshed."
 
 
 @handler("migrate")

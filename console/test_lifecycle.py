@@ -260,3 +260,69 @@ class ConsoleLifecycleTests(TestCase):
         pay.refresh_from_db()
         self.assertTrue(pay.receipt_number)
         self.assertIsNone(pay.receipt_sent_at)
+
+    def test_invoice_pages_reach_oldest_result_and_keep_filters_and_totals(self):
+        self.church.name = "Valley & Chapel"
+        self.church.save(using="control")
+        day = timezone.localdate()
+        Invoice.objects.using("control").bulk_create([
+            Invoice(church=self.church, status=Invoice.SENT, issue_date=day, due_date=day,
+                    number=f"INV-DEMO-{i}", total=Decimal("2.50")) for i in range(301)])
+        Invoice.objects.using("control").create(church=self.church, status=Invoice.VOID)
+        other = Church.objects.using("control").create(
+            code="hill", name="Hill Parish", db_name="unused-hill")
+        self.invoice(other, "INV-OTHER")
+        url = "/console/billing/?status=open&q=Valley+%26+Chapel"
+        first = self.client.get(url)
+        self.assertContains(first, "1–50 of 301")
+        self.assertContains(first, "status=open&amp;q=Valley+%26+Chapel&amp;page=2")
+        last = self.client.get(url + "&page=7")
+        self.assertContains(last, "301–301 of 301")
+        self.assertContains(last, "INV-DEMO-0")
+        self.assertNotContains(last, "INV-OTHER")
+        self.assertEqual(payments.outstanding_total(self.church), Decimal("752.50"))
+
+    def test_payment_queue_and_history_have_independent_pages_and_full_counts(self):
+        now = timezone.now()
+        Payment.objects.using("control").bulk_create([
+            Payment(method="bank", reference=f"FT-{i:03}", received_at=now, amount=2)
+            for i in range(201)])
+        url = "/console/billing/payments/?page=2&queue=5"
+        response = self.client.get(url)
+        self.assertContains(response, "201–201 of 201")
+        self.assertContains(response, "51–100 of 201")
+        self.assertContains(response, "FT-000", count=1)
+        self.assertContains(response, "page=2&amp;queue=4")
+        self.assertContains(response, "page=3&amp;queue=5")
+        self.assertContains(self.client.get("/console/billing/"), "201 payments matched no invoice")
+        pay = payments.unmatched().first()
+        retry = self.client.post(url, {"payment": pay.pk, "invoice": "MISSING"})
+        self.assertEqual(retry["Location"], url)
+        self.assertEqual(payments.unmatched().count(), 201)
+
+    def test_reminder_log_reaches_older_entries_in_stable_order(self):
+        from billing.models import ReminderLog
+        ReminderLog.objects.using("control").bulk_create([
+            ReminderLog(church=self.church, licence_end=self.lic.ends_on, day=1,
+                        channel="email", recipient=f"test{i}@example.test") for i in range(301)])
+        ReminderLog.objects.using("control").update(sent_at=timezone.now())
+        response = self.client.get("/console/billing/reminders/?page=7")
+        self.assertContains(response, "301–301 of 301")
+        self.assertContains(response, "test0@example.test")
+        self.assertNotContains(response, "test1@example.test")
+
+    def test_usage_reports_failures_and_pending_migrations_without_exposing_errors(self):
+        from console.models import ChurchUsage
+        for reachable, pending, message in [
+                (True, 2, "Update this church on Releases"),
+                (False, 0, "Could not refresh usage. Check the church on Health."),
+                (True, 0, "Figures refreshed.")]:
+            usage = ChurchUsage(church=self.church, reachable=reachable,
+                                pending_migrations=pending, error="private diagnostics")
+            with self.subTest(reachable=reachable, pending=pending), \
+                    mock.patch("console.ops.measure", return_value=usage):
+                response = self.client.post(self.base + "do/usage/", follow=True)
+                self.assertContains(response, message)
+                self.assertNotContains(response, "private diagnostics")
+                if pending or not reachable:
+                    self.assertNotContains(response, "Figures refreshed.")
