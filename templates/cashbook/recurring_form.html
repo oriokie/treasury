@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load treasury_extras %}
+{% extends 'finance/base.html' %}{% load treasury_extras %}
 {% block title %}{% if object %}Edit{% else %}New{% endif %} recurring expense · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 {% comment %} Laid out in the same numbered sections as the expense form
@@ -14,9 +14,10 @@
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
-<form method="post" class="xf-shell">{% csrf_token %}
+<form method="post" class="xf-shell fin-entry">{% csrf_token %}
 <div class="card form-card xf-main"><div class="bd">
-    {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>
+    {% include "finance/errors.html" %}
+    {% if form.non_field_errors %}
       {% if form.duplicate_of %}<div class="check-row u-mt-sm rc-dup"><input type="checkbox" name="confirm_duplicate" value="on" id="id_confirm_duplicate"> <label for="id_confirm_duplicate" class="u-m-0">Save it anyway — this is a separate payment</label>
         · <a class="link" href="{% url 'recurring_detail' form.duplicate_of.pk %}" target="_blank" rel="noopener">see “{{ form.duplicate_of.description }}”</a></div>{% endif %}
     {% endif %}

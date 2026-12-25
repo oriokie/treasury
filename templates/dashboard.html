@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize static treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize static treasury_extras %}
 {% block title %}Dashboard · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -8,27 +8,20 @@
       <h1>Dashboard</h1>
       <div class="period">{{ start|date:"d M Y" }} — {{ end|date:"d M Y" }}</div>
     </div>
-    <form method="get" class="mast-actions no-print">
-      <div class="fb-field"><label for="d_start">From</label>
-        <input id="d_start" type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
-      <div class="fb-field"><label for="d_end">To</label>
-        <input id="d_end" type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
-      <button class="btn btn-sm">Apply</button>
-    </form>
+    {% include "finance/period.html" %}
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="dash-widgets">
+<div class="dash-widgets finance-dash">
 {% if attention and "attention" in widget_visible %}
 <div class="attention-card" data-w="attention" style="order:{{ widget_order.attention }}">
-  <div class="att-head"><span class="att-title">Needs attention</span><span class="att-count">{{ attention|length }}</span></div>
+  <div class="att-head"><h2 class="att-title">Needs attention</h2><span class="att-count">{{ attention|length }}</span></div>
   <div class="att-grid">
     {% for a in attention %}
     <a class="att-item att-{{ a.tone }}" href="{{ a.url }}">
-      <span class="att-ic">{{ a.icon }}</span>
       <span class="att-n">{{ a.count }}</span>
-      <span class="att-l">{{ a.label }}</span>
+      <span class="att-l">{{ a.label }}</span><span aria-hidden="true">→</span>
     </a>
     {% endfor %}
   </div>
@@ -36,17 +29,17 @@
 {% endif %}
 
 {% if can_enter_data %}
-<div class="quick-actions">
-  <a class="qa" href="{% url 'envelope_ledger' %}"><span class="qa-ic">✉</span><span>Record envelopes</span></a>
-  <a class="qa" href="{% url 'cash_new' %}"><span class="qa-ic">＋</span><span>Cash entry</span></a>
-  <a class="qa" href="{% url 'expense_create' %}"><span class="qa-ic">⊟</span><span>New expense</span></a>
-  <a class="qa" href="{% url 'statement_upload' %}"><span class="qa-ic">⬆</span><span>Import statement</span></a>
-  <a class="qa" href="{% report_url 'report_collections_summary' %}"><span class="qa-ic">∑</span><span>Collections summary</span></a>
-</div>
+<nav class="quick-actions" aria-label="Quick actions">
+  <a class="qa" href="{% url 'envelope_ledger' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2z M2 6l10 8 10-8"/></svg><span>Record envelopes</span></a>
+  <a class="qa" href="{% url 'cash_new' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2z M6 12h.5 M18 12h.5 M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0"/></svg><span>Cash entry</span></a>
+  <a class="qa" href="{% url 'expense_create' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V3l3 2 4-2 4 2 3-2v18l-3-2-4 2-4-2z M9 10h6 M9 14h4"/></svg><span>New expense</span></a>
+  <a class="qa" href="{% url 'statement_upload' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3 M7 8l5-5 5 5 M4 14v6h16v-6"/></svg><span>Import statement</span></a>
+  <a class="qa" href="{% report_url 'report_collections_summary' %}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17 M9 15v-4 M14 15V6 M19 15V9"/></svg><span>Collections summary</span></a>
+</nav>
 {% endif %}
 
 {% url 'remittance_dashboard' as remit_url %}
-{% if "kpis" in widget_visible %}<div class="kpi-grid" data-w="kpis" style="order:{{ widget_order.kpis }}">
+{% if "kpis" in widget_visible %}<div class="kpi-grid" role="group" aria-label="Key figures" data-w="kpis" style="order:{{ widget_order.kpis }}">
   {% include "ui/stat.html" with label="Total receipts" prefix=CURRENCY value=totals.receipts|money accent="accent" foot="Across active funds" %}
   {% include "ui/stat.html" with label="Expenses" prefix=CURRENCY value=totals.expenses_operating|money accent="warn" foot="Approved & paid · excl. trust remittances" %}
   {% include "ui/stat.html" with label="Trust to remit" prefix=CURRENCY value=trust_to_remit|money accent="brass" foot="All trust funds (incl. tithe) → conference" href=remit_url %}
@@ -68,7 +61,7 @@
   </div>
   <div class="ss-meta">
     {{ sabbath.gifts }} contribution{{ sabbath.gifts|pluralize }}{% if sabbath.envelopes %} · {{ sabbath.envelopes }} envelope{{ sabbath.envelopes|pluralize }} recorded{% endif %}
-    · vs previous Sabbath {{ CURRENCY }} {{ sabbath.prev_total|money:0 }}
+    · vs {{ sabbath.prev_date|date:"j M Y" }} {{ CURRENCY }} {{ sabbath.prev_total|money:0 }}
   </div>
   {% if sabbath.funds %}
   <div class="ss-funds">
@@ -87,14 +80,14 @@
 </div>
 {% endif %}{% endif %}
 
-{% if "charts" in widget_visible %}<div class="grid cols-3 u-mb-lg" data-w="charts" style="order:{{ widget_order.charts }}">
-  <div class="card"><div class="hd">Income by channel</div><div class="bd chart-center">
-    <div class="chart-box"><canvas id="channelChart"></canvas></div></div></div>
-  <div class="card"><div class="hd">Local vs trust ({{ start|date:"M Y" }})</div><div class="bd">
-    {% if has_local_trust %}<div class="chart-box"><canvas id="localTrustChart"></canvas></div>
+{% if "charts" in widget_visible %}<div class="fin-charts" data-w="charts" style="order:{{ widget_order.charts }}">
+  <div class="card"><div class="hd">Income by channel</div><div class="bd">
+    <div class="chart-box"><canvas id="channelChart" role="img" aria-label="Income by channel"></canvas></div></div></div>
+  <div class="card"><div class="hd">Local vs trust</div><div class="bd">
+    {% if has_local_trust %}<div class="chart-box"><canvas id="localTrustChart" role="img" aria-label="Local and trust receipts"></canvas></div>
     {% else %}<div class="chart-empty">No receipts in this period</div>{% endif %}</div></div>
-  <div class="card"><div class="hd">Top funds by receipts</div><div class="bd">
-    {% if has_topfunds %}<div class="chart-box"><canvas id="topFundsChart"></canvas></div>
+  <div class="card"><div class="hd">Top local funds by receipts</div><div class="bd">
+    {% if has_topfunds %}<div class="chart-box"><canvas id="topFundsChart" role="img" aria-label="Receipts by local fund"></canvas></div>
     {% else %}<div class="chart-empty">No fund receipts in range</div>{% endif %}</div></div>
 </div>{% endif %}
 
@@ -194,7 +187,7 @@ function downloadLocalFundsPng(){
 }
 </script>
 
-<div class="split">
+<div class="split fin-split">
   <div>
     <div class="sec-h">Trust funds (remit to {{ field_name|default:"conference" }})</div>
     <div class="table-wrap">
@@ -237,7 +230,7 @@ function downloadLocalFundsPng(){
 <div data-w="trend" style="order:{{ widget_order.trend }}">
 <div class="sec-h">Multi-year trend <span class="muted">— January–{{ trend_through }}, each year</span></div>
 <div class="card u-mb-lg"><div class="bd">
-  <div class="chart-box chart-box-lg"><canvas id="trendChart"></canvas></div>
+  <div class="chart-box chart-box-lg"><canvas id="trendChart" role="img" aria-label="Collection, trust fund and expenditure by year"></canvas></div>
   <p class="help u-mt-sm">Collection, trust fund, and expenditure for January–{{ trend_through }} of each year, so the year in progress is compared like-for-like. The current year updates from the live ledger.{% if trend_approx %} Years held only as an annual total are pro-rated to this point.{% endif %}</p>
 </div></div>
 </div>{% endif %}
@@ -246,62 +239,33 @@ function downloadLocalFundsPng(){
 {% endblock %}
 
 {% block scripts %}
+{% if "charts" in widget_visible or has_trend and "trend" in widget_visible %}
 <script src="{% static 'vendor/chart.umd.js' %}"></script>
+<script src="{% static 'js/finance-charts.js' %}"></script>
 <script>
 (function(){
-  var css = getComputedStyle(document.documentElement);
-  var forest = (css.getPropertyValue('--forest')||'#1f5f4f').trim();
-  var brass = (css.getPropertyValue('--brass')||'#b07d2c').trim();
-  var danger = '#9a3b3b';
-  function money(v){ return (v/1000000).toFixed(2)+'M'; }
-
-  var ch = {{ channel_json|safe }};
-  if (document.getElementById('channelChart')) {
-    new Chart(document.getElementById('channelChart'), {
-      type: 'doughnut',
-      data: { labels: ch.map(function(d){return d.label;}),
-        datasets: [{ data: ch.map(function(d){return d.value;}),
-          backgroundColor: [forest, brass, '#6b8f7e'] }]},
-      options: { responsive: true, maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom' } } }
-    });
-  }
-
+  const charts = financeCharts("{{ CURRENCY|escapejs }}");
+  {% if "charts" in widget_visible %}
+  const channels = {{ channel_json|safe }};
+  charts.ring("channelChart", channels.map(c => c.label), channels.map(c => c.value));
   {% if has_local_trust %}
-  var lt = {{ local_trust_json|safe }};
-  new Chart(document.getElementById('localTrustChart'), {
-    type: 'doughnut',
-    data: { labels: ['Local funds', 'Trust funds'], datasets: [
-      { data: [lt.local, lt.trust], backgroundColor: [forest, brass] } ]},
-    options: { responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { position: 'bottom' } } }
-  });
+  const split = {{ local_trust_json|safe }};
+  charts.ring("localTrustChart", ["Local funds", "Trust funds"], [split.local, split.trust]);
   {% endif %}
-
   {% if has_topfunds %}
-  var tf = {{ topfunds_json|safe }};
-  new Chart(document.getElementById('topFundsChart'), {
-    type: 'bar',
-    data: { labels: tf.labels, datasets: [{ label: 'Receipts', data: tf.values, backgroundColor: brass }]},
-    options: { responsive: true, maintainAspectRatio: false,
-      indexAxis: 'y', plugins: { legend: { display: false } },
-      scales: { x: { ticks: { callback: money } } } }
-  });
+  const topFunds = {{ topfunds_json|safe }};
+  charts.plot("topFundsChart", topFunds.labels, [{label:"Receipts", data:topFunds.values}], "horizontal");
   {% endif %}
-
-  {% if has_trend %}
-  var data = {{ trend_json|safe }};
-  new Chart(document.getElementById('trendChart'), {
-    type: 'bar',
-    data: { labels: data.map(function(d){ return d.year; }), datasets: [
-      { label: 'Collection', data: data.map(function(d){return d.collection;}), backgroundColor: forest },
-      { label: 'Trust fund', data: data.map(function(d){return d.trust;}), backgroundColor: brass },
-      { label: 'Expenditure', data: data.map(function(d){return d.expenditure;}), backgroundColor: danger }
-    ]},
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } },
-      scales: { y: { ticks: { callback: function(v){ return (v/1000000).toFixed(1)+'M'; } } } } }
-  });
+  {% endif %}
+  {% if has_trend and "trend" in widget_visible %}
+  const years = {{ trend_json|safe }};
+  charts.plot("trendChart", years.map(d => d.year), [
+    {label:"Collection", data:years.map(d => d.collection)},
+    {label:"Trust fund", data:years.map(d => d.trust)},
+    {label:"Expenditure", data:years.map(d => d.expenditure)}
+  ]);
   {% endif %}
 })();
 </script>
+{% endif %}
 {% endblock %}

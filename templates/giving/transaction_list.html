@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize static treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize static treasury_extras l10n %}
 {% block title %}Ledger · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -13,18 +13,17 @@
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="ws-summary">
+<div class="ws-summary fin-summary">
   <div class="ws-metric is-primary"><span class="wm-l">{% if has_filters %}Filtered{% endif %} entries</span><span class="wm-v">{{ sum_count|intcomma }}</span></div>
-  <div class="ws-metric is-positive"><span class="wm-l">Receipts</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_credits|money:0 }}</span></div>
-  <div class="ws-metric is-negative"><span class="wm-l">Payments</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_debits|money:0 }}</span></div>
-  <div class="ws-metric"><span class="wm-l">Net</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_net|money:0 }}</span></div>
+  <div class="ws-metric is-positive"><span class="wm-l">Receipts</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_credits|money }}</span></div>
+  <div class="ws-metric is-negative"><span class="wm-l">Payments</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_debits|money }}</span></div>
+  <div class="ws-metric"><span class="wm-l">Net</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_net|money }}</span></div>
   {% if sum_review %}<div class="ws-metric is-warn"><span class="wm-l">In review</span><span class="wm-v">{{ sum_review }}</span></div>{% endif %}
-  {% if sum_held %}<div class="ws-metric is-warn"><span class="wm-l"><a class="link" href="{% url 'held_gifts_review' %}" title="Allocated, but held out of the ledger and every balance until confirmed — and unmatchable to a pledge until then">Held, unconfirmed</a></span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_held_total|money:0 }}</span></div>{% endif %}
+  {% if sum_held %}<div class="ws-metric is-warn"><span class="wm-l"><a class="link" href="{% url 'held_gifts_review' %}" title="Allocated, but held out of the ledger and every balance until confirmed — and unmatchable to a pledge until then">Held, unconfirmed</a></span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_held_total|money }}</span></div>{% endif %}
 </div>
 
 {% if date_default_applied %}
-<div class="alert alert-info u-mb no-print">Showing <strong>this month</strong> by default, to keep the page quick to load.
-  <a class="link" href="?date_from=&amp;date_to=">See all time instead</a> — or pick a different range in the filters below.</div>
+<p class="fin-context no-print">Showing this month. <a class="link" href="?date_from=&amp;date_to=">See all time instead</a></p>
 {% endif %}
 
 <nav class="tx-quicktabs no-print" aria-label="Quick filters">
@@ -38,7 +37,7 @@
    pending-receipt page, which used the same classes unstyled. */
 </style>
 
-<form method="get" class="ws-toolbar">
+<form method="get" class="ws-toolbar fin-filters">
   <div class="f grow"><label for="id_q">Search</label><input name="q" id="id_q" value="{{ filters.q }}" class="field" placeholder="Name, reference, M-Pesa code, or amount…"></div>
   <div class="f"><label for="id_channel">Channel</label><select name="channel" id="id_channel" class="field--select"><option value="">All</option>{% for v,l in channels %}<option value="{{ v }}" {% if filters.channel == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
   <div class="f"><label for="id_status">Status</label><select name="status" id="id_status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
@@ -66,14 +65,17 @@
     <span class="ws-divider"></span>
     <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=xlsx">⤓ Excel</a>
     <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=csv">CSV</a>
-    {% if is_treasurer %}<span class="ws-divider"></span>
-    <span class="muted u-xs"><span id="txcount">0</span> selected</span>
-    <button form="txbulk" name="action" value="reverse" id="txb-reverse" class="btn btn-sm btn-danger" disabled>Reverse selected</button>
-    <button form="txbulk" name="action" value="send_to_review" id="txb-sendreview" class="btn btn-sm btn-ghost" disabled title="Undo the allocation of the selected entries (combining any split siblings into one) and send them back to the review queue for correct allocation">↩ Send to review</button>{% endif %}
   </div>
 </form>
+{% if is_treasurer %}
+<div class="fin-bulk no-print" role="group" aria-label="Selected transactions">
+    <span role="status"><span id="txcount">0</span> selected <strong id="txamount"></strong></span>
+    <button form="txbulk" name="action" value="reverse" id="txb-reverse" class="btn btn-sm btn-danger" disabled>Reverse selected</button>
+    <button form="txbulk" name="action" value="send_to_review" id="txb-sendreview" class="btn btn-sm btn-ghost" disabled title="Undo the allocation of the selected entries (combining any split siblings into one) and send them back to the review queue for correct allocation">↩ Send to review</button>
+</div>
+{% endif %}
 
-{% if is_treasurer %}<form id="txbulk" method="post" action="{% url 'transaction_bulk_reverse' %}">{% csrf_token %}{% endif %}
+{% if is_treasurer %}<form id="txbulk" method="post" action="{% url 'transaction_bulk_reverse' %}">{% csrf_token %}</form>{% endif %}
 <div class="tx-sort-toggle no-print">
   <span class="muted u-xs">Sort:</span>
   <a class="tx-sort-link {% if sort == 'newest' %}active{% endif %}" href="{% querystring sort='newest' %}">Newest first</a>
@@ -81,11 +83,11 @@
 </div>
 <div class="ws-table sticky">
   <table class="ledger tx-table">
-    <thead><tr>{% if is_treasurer %}<th scope="col" style="width:28px"><input type="checkbox" id="txcheckall" title="Select all"></th>{% endif %}<th scope="col">Date</th><th scope="col">Channel</th><th scope="col">Type</th><th scope="col">Payer / detail</th><th scope="col">Fund</th><th scope="col">Reference</th>{% if show_mpesa_ref %}<th scope="col">M-Pesa ref</th>{% endif %}<th scope="col">Status</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Running balance</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
+    <thead><tr>{% if is_treasurer %}<th scope="col" style="width:28px"><input type="checkbox" id="txcheckall" title="Select all" aria-label="Select all eligible transactions on this page"></th>{% endif %}<th scope="col">Date</th><th scope="col">Channel</th><th scope="col">Type</th><th scope="col">Payer / detail</th><th scope="col">Fund</th><th scope="col">Reference</th>{% if show_mpesa_ref %}<th scope="col">M-Pesa ref</th>{% endif %}<th scope="col">Status</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Running balance</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
     <tbody>
     {% for t in transactions %}
       <tr class="{% if t.signed_cash_amount < 0 %}tx-debit{% endif %}{% if t.is_reversed %} tx-reversed{% endif %}">
-        {% if is_treasurer %}<td>{% if not t.is_reversed and not t.is_reversal %}<input type="checkbox" name="ids" value="{{ t.id }}" class="txchk" data-amount="{{ t.amount }}" data-direction="{{ t.direction }}">{% endif %}</td>{% endif %}
+        {% if is_treasurer %}<td>{% if not t.is_reversed and not t.is_reversal %}<input type="checkbox" name="ids" value="{{ t.id }}" class="txchk" form="txbulk" aria-label="Select transaction {{ t.id }}" data-amount="{{ t.amount|unlocalize }}" data-direction="{{ t.direction }}">{% endif %}</td>{% endif %}
         <td class="mono">{{ t.date|date:"d/m/y" }}{% if t.service_sabbath and t.service_sabbath != t.date %}<br><span class="muted u-xs" title="Counted on this Sabbath">→ {{ t.service_sabbath|date:"d/m" }}</span>{% endif %}</td>
         <td><span class="pill {% if t.channel == 'BANK' %}pill-blue{% elif t.channel == 'CASH' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_channel_display }}</span></td>
         <td>{% if t.is_reversal %}<span class="pill pill-amber">Reversal</span>{% elif t.is_reversed %}<span class="pill pill-grey">Reversed {{ t.get_direction_display|lower }}</span>{% else %}{{ t.get_direction_display }}{% endif %}</td>
@@ -102,7 +104,7 @@
         <td class="num mono muted u-xs" title="Balance up to and including this entry, in chronological order, under the current filters">{{ running_balances|get_item:t.id|money }}</td>
         {% if can_enter_data %}<td class="num u-nowrap">
           <details class="dd tx-actions-dd">
-            <summary title="Actions">⋮</summary>
+            <summary title="Actions" aria-label="Actions for transaction {{ t.id }}">⋮</summary>
             <div class="dd-menu dd-right">
               <a href="{% url 'transaction_edit' t.id %}">Edit</a>
               {% if cash_only and t.channel == 'CASH' and t.direction == 'CREDIT' and not t.is_reversed and not t.is_reversal and not t.processed_via_envelope %}
@@ -130,7 +132,8 @@
     </tbody>
   </table>
 </div>
-{% if is_treasurer %}</form>
+{% if is_treasurer %}
+<script src="{% static 'js/finance-amounts.js' %}"></script>
 <script>
 (function(){
   var all=document.getElementById('txcheckall'),
@@ -141,18 +144,15 @@
   function rows(){return Array.prototype.slice.call(document.querySelectorAll('.txchk'));}
   function selection(){
     var checked=rows().filter(function(c){return c.checked;});
-    var total=checked.reduce(function(sum,c){
-      var amt=parseFloat(c.dataset.amount)||0;
-      return sum+Math.abs(amt);
-    },0);
+    const total=selectionAmount(checked,"{{ CURRENCY|escapejs }}");
     return {n:checked.length, total:total};
-  }
-  function money(v){
-    return "{{ CURRENCY }} "+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
   }
   function upd(){
     var sel=selection();
     count.textContent=sel.n;
+    all.checked=sel.n>0 && sel.n===rows().length;
+    all.indeterminate=sel.n>0 && !all.checked;
+    document.getElementById("txamount").textContent=sel.n ? " · Gross "+sel.total : "";
     if(btn)btn.disabled=(sel.n===0);
     if(btn2)btn2.disabled=(sel.n===0);
   }
@@ -167,14 +167,14 @@
     var sel=selection();
     var msg="You are about to "+actionLabel+":\n\n"
       +sel.n+" transaction"+(sel.n===1?"":"s")+"\n"
-      +"Total: "+money(sel.total)
+      +"Total: "+sel.total
       +(extra?("\n\n"+extra):"")
       +"\n\nThis cannot be undone from this screen. Continue?";
     return window.confirm(msg);
   }
   if(form){
     form.addEventListener('submit',function(e){
-      var clicked=document.activeElement;
+      var clicked=e.submitter || document.activeElement;
       var action=(clicked&&clicked.value)||"";
       if(action==="reverse"){
         if(!confirmBulk("reverse","Each gets a contra posting (and any linked envelope receipt is removed). This is kept on the ledger for audit.")){
@@ -187,16 +187,16 @@
       }
     });
   }
+  window.addEventListener("pageshow",upd);
   upd();
 })();
 </script>{% endif %}
 {% include 'partials/pagination.html' %}
 
 <style>
-.pill-blue{background:#e7f0fb;color:#1c4e87}
-.tx-table tr.tx-debit td.row-debit{color:#a23a2e}
+.tx-table tr.tx-debit td.row-debit{color:var(--danger)}
 .tx-more-filters{flex-basis:100%;order:99;margin-top:.3rem}
-.tx-more-filters>summary{cursor:pointer;font-size:.82rem;font-weight:600;color:var(--forest-deep);
+.tx-more-filters>summary{cursor:pointer;font-size:.82rem;font-weight:600;color:var(--forest-ink-2);
   padding:.3rem 0;user-select:none}
 .tx-more-filters[open]>summary{margin-bottom:.4rem}
 .tx-more-filters-grid{display:flex;gap:.6rem;flex-wrap:wrap;align-items:flex-end;
@@ -206,13 +206,13 @@
 .tx-sort-toggle{display:flex;align-items:center;gap:.5rem;margin:.4rem 0}
 .tx-sort-link{font-size:.8rem;color:var(--ink-soft);text-decoration:none;padding:.15rem .5rem;
   border-radius:6px}
-.tx-sort-link:hover{background:var(--forest-tint);color:var(--forest-deep)}
+.tx-sort-link:hover{background:var(--forest-tint);color:var(--forest-ink-2)}
 .tx-sort-link.active{background:var(--forest);color:#fff;font-weight:600}
 .cr-dr-badge{display:inline-block;font-size:.62rem;font-weight:700;letter-spacing:.03em;
   padding:.05rem .3rem;border-radius:4px;vertical-align:middle;margin-right:.15rem}
-td.row-debit .cr-dr-badge{background:var(--danger-soft,#f8e2df);color:#a23a2e}
-td:not(.row-debit) .cr-dr-badge{background:var(--forest-soft,#e3ede9);color:var(--forest-deep,#1f5f4f)}
-.tx-table tr.tx-reversed{opacity:.55}
+td.row-debit .cr-dr-badge{background:var(--danger-soft);color:var(--danger)}
+td:not(.row-debit) .cr-dr-badge{background:var(--forest-soft);color:var(--forest-ink-2)}
+.tx-table tr.tx-reversed{color:var(--muted)}
 /* compact density so every column + action button stays visible on a dense ledger */
 .tx-table{font-size:.8rem}
 .tx-table th,.tx-table td{padding:.34rem .55rem!important;line-height:1.25}

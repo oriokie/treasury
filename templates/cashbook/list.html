@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras static l10n %}
 {% block title %}Expenses · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 {% if request.GET.batch_cleared %}
@@ -13,73 +13,77 @@
     </div>
     <div class="mast-actions no-print">
       {% if can_enter_data %}<a class="btn" href="{% url 'expense_create' %}">＋ New expense</a>
-      <a class="btn btn-ghost btn-sm" href="{% url 'expense_import' %}">⬆ Import</a>
-      <a class="btn btn-ghost btn-sm" href="{% url 'receipt_archive' %}">🧾 Receipts</a>
-      <a class="btn btn-ghost btn-sm" href="{% url 'recurring_list' %}">↻ Recurring</a>{% endif %}
-      <a class="btn btn-ghost btn-sm" href="{% url 'refund_list' %}">↩ Refunds</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'expense_import' %}">Import</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'receipt_archive' %}">Receipts</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'recurring_list' %}">Recurring</a>{% endif %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'refund_list' %}">Refunds</a>
     </div>
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="ws-summary">
+<div class="ws-summary fin-summary">
   <a class="ws-metric is-primary {% if not filters.status %}is-active{% endif %}" href="?{{ status_qs }}">
-    <span class="wm-l">All expenses</span>
-    <span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ filtered_total|money:0 }}</span>
-    <span class="wm-sub">across every status</span>
+    <span class="wm-l">{% if request.GET %}Filtered total{% else %}This month{% endif %}</span>
+    <span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ filtered_total|money }}</span>
+    <span class="wm-sub">{% if filters.status %}Clear status{% else %}All expenses{% endif %}</span>
   </a>
   {% if filtered_remittances %}
   <div class="ws-metric" title="Trust remittances are a liability settlement, not operating expenditure">
     <span class="wm-l">Operating</span>
-    <span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ filtered_operating|money:0 }}</span>
-    <span class="wm-sub">+ remittances {{ CURRENCY }} {{ filtered_remittances|money:0 }}</span>
+    <span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ filtered_operating|money }}</span>
+    <span class="wm-sub">+ remittances {{ CURRENCY }} {{ filtered_remittances|money }}</span>
   </div>
   {% endif %}
   {% for s in status_bar %}
   <a class="ws-metric {% if s.code == 'PENDING' %}is-warn{% elif s.code == 'REJECTED' %}is-negative{% elif s.code == 'PAID' %}is-positive{% endif %} {% if s.active %}is-active{% endif %}"
-     href="?{{ status_qs }}{% if status_qs %}&{% endif %}status={{ s.code }}">
+     {% if s.active %}aria-current="true"{% endif %} href="?{{ status_qs }}{% if status_qs %}&{% endif %}status={{ s.code }}">
     <span class="wm-l">{{ s.label }} <span class="wm-n">{{ s.n }}</span></span>
-    <span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ s.t|money:0 }}</span>
+    <span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ s.t|money }}</span>
+    {% if date_default_applied %}<span class="wm-sub">All time</span>{% endif %}
   </a>
   {% endfor %}
 </div>
 
 {% if date_default_applied %}
-<div class="alert alert-info u-mb no-print">Showing <strong>this month</strong> by default, to keep the page quick to load.
-  <a class="link" href="?start=&amp;end=">See all time instead</a> — or pick a different range in the filters below.</div>
+<p class="fin-context no-print">The table shows this month. Status totals cover all dates. <a class="link" href="?start=&amp;end=">See all time instead</a></p>
 {% endif %}
 
-<form method="get" class="ws-toolbar">
-  <div class="f grow"><label>Search</label><input name="q" value="{{ filters.q }}" class="field" placeholder="Description, claimant, voucher…"></div>
-  <div class="f"><label>Status</label><select name="status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="f"><label>Category</label><select name="category" class="field--select"><option value="">All</option>{% for v,l in categories %}<option value="{{ v }}" {% if filters.category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+<form method="get" class="ws-toolbar fin-filters">
+  <div class="f grow"><label for="expense-q">Search</label><input id="expense-q" name="q" value="{{ filters.q }}" class="field" placeholder="Description, claimant, voucher…"></div>
+  <div class="f"><label for="expense-status">Status</label><select id="expense-status" name="status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="expense-category">Category</label><select id="expense-category" name="category" class="field--select"><option value="">All</option>{% for v,l in categories %}<option value="{{ v }}" {% if filters.category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
   <div class="f"><label for="id_department_filter">Fund</label><select name="department" id="id_department_filter" class="field--select"><option value="">All</option>{% for d in departments %}<option value="{{ d.id }}" {% if filters.department == d.id|stringformat:'s' %}selected{% endif %}>{{ d }}</option>{% endfor %}</select></div>
-  <div class="f"><label>From</label><input type="date" name="start" value="{{ filters.start }}" class="field"></div>
-  <div class="f"><label>To</label><input type="date" name="end" value="{{ filters.end }}" class="field"></div>
+  <div class="f"><label for="expense-start">From</label><input id="expense-start" type="date" name="start" value="{{ filters.start }}" class="field"></div>
+  <div class="f"><label for="expense-end">To</label><input id="expense-end" type="date" name="end" value="{{ filters.end }}" class="field"></div>
   <div class="ws-tb-actions">
     <button class="btn btn-sm">Apply filters</button>
     {% if filters.q or filters.status or filters.category or filters.department or filters.start or filters.end %}<a class="btn btn-sm btn-ghost" href="{% url 'expense_list' %}">Clear</a>{% endif %}
     <span class="ws-divider"></span>
-    <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=xlsx">⤓ Excel</a>
-    <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=support-pdf" title="One PDF: a voucher summary and the attached documents for every expense matching the current filters">🖨 Supporting documents</a>
-    {% if is_treasurer %}<a class="btn btn-sm btn-ghost" href="{% url 'expense_recategorize' %}" title="Download, edit categories, and re-import">⇄ Re-categorise</a>
-    <span class="ws-divider"></span>
-    <span class="muted u-xs"><span id="bulkcount">0</span> selected</span>
+    <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=xlsx">Excel</a>
+    <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=support-pdf" title="One PDF: a voucher summary and the attached documents for every expense matching the current filters">Supporting documents</a>
+    {% if is_treasurer %}<a class="btn btn-sm btn-ghost" href="{% url 'expense_recategorize' %}" title="Download, edit categories, and re-import">Re-categorise</a>
+    {% endif %}
+  </div>
+</form>
+{% if is_treasurer %}
+<div class="fin-bulk no-print" role="group" aria-label="Selected expenses">
+    <span role="status"><span id="bulkcount">0</span> selected <strong id="bulkAmount"></strong></span>
     <button form="bulkform" name="action" value="approve" id="exb-approve" class="btn btn-sm" disabled>Approve</button>
     <button form="bulkform" name="action" value="reject" id="exb-reject" class="btn btn-sm btn-ghost" disabled>Reject</button>
     <button form="bulkform" name="action" value="pay" id="exb-pay" class="btn btn-sm" disabled>Mark paid</button>
-    <button form="bulkform" name="action" value="delete" id="exb-delete" class="btn btn-sm btn-danger" disabled onclick="return confirm('Delete the selected expenses permanently? This cannot be undone.');">Delete</button>{% endif %}
-  </div>
-</form>
+    <button form="bulkform" name="action" value="delete" id="exb-delete" class="btn btn-sm btn-danger" disabled>Delete</button>
+</div>
+{% endif %}
 
 {% if is_treasurer %}<form id="bulkform" method="post" action="{% url 'expense_bulk' %}">{% csrf_token %}{% endif %}
-<div class="ws-table sticky">
+<div class="ws-table sticky fin-expenses">
   <table class="ledger compact">
-  <thead><tr>{% if is_treasurer %}<th scope="col" style="width:28px"><input type="checkbox" id="checkall" title="Select all"></th>{% endif %}<th scope="col" class="num">ID</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Fund</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col" class="num">Amount</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
+  <thead><tr>{% if is_treasurer %}<th scope="col" style="width:28px"><input type="checkbox" id="checkall" aria-label="Select all expenses on this page" title="Select all"></th>{% endif %}<th scope="col" class="num">ID</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Fund</th><th scope="col">Category</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col" class="num">Amount</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for e in expenses %}
     <tr>
-      {% if is_treasurer %}<td><input type="checkbox" name="ids" value="{{ e.id }}" class="rowchk" data-status="{{ e.status }}"></td>{% endif %}
+      {% if is_treasurer %}<td><input type="checkbox" name="ids" value="{{ e.id }}" class="rowchk" data-status="{{ e.status }}" data-amount="{{ e.amount|unlocalize }}" aria-label="Select expense {{ e.id }}"></td>{% endif %}
       <td class="num mono muted">#{{ e.id }}</td>
       <td class="mono">{{ e.date|date:"d/m/y" }}</td>
       <td><a class="link" href="{% url 'expense_detail' e.id %}">{{ e.description }}</a>{% if e.claimant %} <span class="muted u-xs">· {{ e.claimant }}</span>{% endif %}{% if e.n_attachments %} {% include "cashbook/partials/_clip.html" with exp=e %}{% elif e.category != "BANK_CHARGE" %} <span class="pill pill-grey" title="No receipt yet">no receipt</span>{% endif %}</td>
@@ -87,13 +91,14 @@
       <td class="muted">{{ e.get_category_display }}</td>
       <td>{% if e.expenditure_type == 'CAPITAL' %}<span class="pill pill-brass">Capital</span>{% else %}<span class="pill pill-grey">Recurrent</span>{% endif %}</td>
       <td><span class="pill {% if e.status == 'PAID' %}pill-green{% elif e.status == 'APPROVED' %}pill-blue{% elif e.status == 'REJECTED' %}pill-red{% else %}pill-amber{% endif %}">{{ e.get_status_display }}</span></td>
-      <td class="num mono row-debit">({{ e.amount|money }}){% if e.refunded %}<br><a class="pill pill-green" href="{% url 'expense_detail' e.id %}#refunds" title="Money returned against this expense">↩ {{ e.refunded|money }} back</a>{% endif %}</td>
+      <td class="num mono row-debit">({{ e.amount|money }}){% if e.refunded %}<br><a class="pill pill-green" href="{% url 'expense_detail' e.id %}#refunds" title="Money returned against this expense">{{ e.refunded|money }} back</a>{% endif %}</td>
       {% if can_enter_data %}<td class="actions"><a class="link" href="{% url 'expense_edit' e.id %}">Edit</a></td>{% endif %}
     </tr>
-  {% empty %}<tr><td colspan="10"><div class="ws-empty"><div class="we-mark">⊟</div><div class="we-title">No expenses yet</div><div class="we-hint">{% if filters.status or filters.category or filters.department or filters.start %}Nothing matches these filters — <a href="{% url 'expense_list' %}">clear them</a>.{% elif can_enter_data %}<a href="{% url 'expense_create' %}">Record the first expense</a> to start the ledger.{% else %}Expenses will appear here once recorded.{% endif %}</div></div></td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="10"><div class="ws-empty"><div class="we-mark">⊟</div><div class="we-title">No expenses yet</div><div class="we-hint">{% if filters.q or filters.status or filters.category or filters.department or filters.start or filters.end %}Nothing matches these filters — <a href="{% url 'expense_list' %}">clear them</a>.{% elif can_enter_data %}<a href="{% url 'expense_create' %}">Record the first expense</a> to start the ledger.{% else %}Expenses will appear here once recorded.{% endif %}</div></div></td></tr>{% endfor %}
   </tbody>
 </table></div>
 {% if is_treasurer %}</form>
+<script src="{% static 'js/finance-amounts.js' %}"></script>
 <script>
 (function(){
   var all=document.getElementById('checkall'),
@@ -107,19 +112,34 @@
     var sel=rows().filter(function(c){return c.checked;}),
         st=sel.map(function(c){return c.getAttribute('data-status');});
     count.textContent=sel.length;
-    var any=sel.length>0,
-        hasPending=st.indexOf('PENDING')>=0,
+    const total=document.getElementById("bulkAmount");
+    total.textContent=sel.length ? selectionAmount(sel,"{{ CURRENCY|escapejs }}") : "";
+    all.checked=sel.length>0 && sel.length===rows().length;
+    all.indeterminate=sel.length>0 && !all.checked;
+    var hasPending=st.indexOf('PENDING')>=0,
         hasApproved=st.indexOf('APPROVED')>=0;
     if(btn.approve)btn.approve.disabled=!hasPending;
     if(btn.reject) btn.reject.disabled=!(hasPending||hasApproved);
     if(btn.pay)    btn.pay.disabled=!hasApproved;
-    if(btn.del)    btn.del.disabled=!any;
+    if(btn.del)    btn.del.disabled=!hasPending;
   }
   if(all){all.addEventListener('change',function(){rows().forEach(function(c){c.checked=all.checked;});upd();});}
   document.addEventListener('change',function(e){if(e.target&&e.target.classList.contains('rowchk'))upd();});
+  document.getElementById("bulkform").addEventListener("submit",function(event){
+    const action=event.submitter?.value;
+    if(!action) return;
+    const selected=rows().filter(c=>c.checked);
+    const total=selectionAmount(selected,"{{ CURRENCY|escapejs }}");
+    const warning=action==="delete" ? "Only eligible pending expenses can be deleted. This cannot be undone."
+      : "Only eligible expenses will change. The server checks approval rules and locked periods.";
+    if(!window.confirm(event.submitter.textContent.trim()+"?\n\nSelected expenses · "+selected.length+"\nSelected amount · "+total+"\n\n"+warning)){
+      event.preventDefault();
+    }
+  });
+  window.addEventListener("pageshow",upd);
   upd();
 })();
 </script>{% endif %}
 {% include 'partials/pagination.html' %}
-<style>.ledger.compact td,.ledger.compact th{padding:.4rem .85rem}.ledger.compact .actions{white-space:nowrap;display:flex;gap:.4rem;align-items:center}.ledger.compact .btn-xs{padding:.12rem .5rem;font-size:.75rem}</style>
+<style>.ledger.compact td,.ledger.compact th{padding:.4rem .85rem}.ledger.compact .actions{white-space:nowrap}.ledger.compact .btn-xs{padding:.12rem .5rem;font-size:.75rem}</style>
 {% endblock %}

@@ -1,9 +1,10 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Elder dashboard · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Elder dashboard</h1>
-  <div class="sub">{{ CHURCH_NAME }} · a board-level summary</div></div></div>
+  <div class="sub">{{ CHURCH_NAME }} · Board summary</div></div></div>
 
+<div class="fin-board">
 <div class="exec-cards">
   {% for c in cards %}
   <div class="exec-card tone-{{ c.tone }}">
@@ -14,10 +15,10 @@
   {% endfor %}
 </div>
 
-<div class="card u-mt-lg"><div class="bd" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
+<div class="card"><div class="bd" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap">
   <div>
-    <div style="font-weight:700;margin-bottom:.2rem">Want more detail?</div>
-    <div class="muted u-xs">The executive overview has the full picture — trends, charts, and this year's performance.</div>
+    <div style="font-weight:700;margin-bottom:.2rem">Executive overview</div>
+    <div class="muted u-xs">Compare collections and expenses, review trends and check the cash forecast.</div>
   </div>
   <a class="btn btn-sm" href="{% url 'executive' %}">Open executive overview →</a>
 </div></div>
@@ -31,6 +32,7 @@
   <a class="btn btn-sm btn-ghost" href="{% url 'report_index' %}">Open reports →</a>
 </div></div>
 {% endif %}
+</div>
 
 <p class="help u-mt">You have read-only access as a church elder. Contact the treasurer for any questions about these figures.</p>
 {% endblock %}

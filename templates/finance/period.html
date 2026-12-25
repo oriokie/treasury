@@ -1,0 +1,12 @@
+<form method="get" class="finance-period no-print">
+  <div class="f"><label for="d_start">From</label>
+    <input id="d_start" type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
+  <div class="f"><label for="d_end">To</label>
+    <input id="d_end" type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
+  <button class="btn btn-sm">Apply</button>
+  <div class="period-presets" role="group" aria-label="Reporting period">
+    <a href="?period=month"{% if request.GET.period == 'month' %} aria-current="true"{% endif %}>This month</a>
+    <a href="?period=quarter"{% if request.GET.period == 'quarter' %} aria-current="true"{% endif %}>This quarter</a>
+    <a href="?period=year"{% if request.GET.period == 'year' %} aria-current="true"{% endif %}>This year</a>
+  </div>
+</form>

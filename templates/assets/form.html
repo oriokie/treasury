@@ -1,13 +1,18 @@
-{% extends 'base.html' %}
+{% extends 'finance/base.html' %}
 {% block title %}{% if object %}Edit asset{% else %}Add asset{% endif %} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>{% if object %}Edit asset{% else %}Add asset{% endif %}</h1>
 <div class="sub">Leave method/rate blank to use the category's depreciation rule</div></div></div>
-<div class="card u-narrow-md"><div class="bd">
+<div class="card fin-entry"><div class="bd">
   <form method="post">{% csrf_token %}
-    {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+    {% include "finance/errors.html" %}
     <div class="form-grid">
-    {% for f in form %}<div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>{% endfor %}
+    {% for f in form %}
+    {% if f.name == "name" %}<h2>Asset details</h2>{% endif %}
+    {% if f.name == "acquired_on" %}<h2>Acquisition and depreciation</h2>{% endif %}
+    {% if f.name == "department" %}<h2>Assignment and location</h2>{% endif %}
+    {% if f.name == "acq_source" %}<h2>Source of funds</h2>{% endif %}
+    <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}{% if f.name == 'cost' or f.name == 'principal_amount' %} ({{ CURRENCY }}){% endif %}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}{% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>{% endfor %}
     </div>
     <div class="btn-row"><button class="btn">Save asset</button><a class="btn btn-ghost" href="{% url 'asset_list' %}">Cancel</a></div>
   </form>

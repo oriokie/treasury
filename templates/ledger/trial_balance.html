@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Trial balance · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head no-print"><div><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>Trial balance</h1><div class="sub">As at {{ end|date:"d M Y" }}</div></div>
@@ -6,10 +6,18 @@
 {% include 'ledger/_period.html' %}
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Trial Balance — as at {{ end|date:"d M Y" }}</div></div>
 {% if not ready %}<div class="info-panel">No ledger yet — use Rebuild to post the general ledger.</div>{% endif %}
+{% if ready and rows %}
+<dl class="fin-totals no-print" aria-label="Trial balance totals">
+  {% include "finance/summary.html" with label="Total debits" value=totals.debit|money_acct currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Total credits" value=totals.credit|money_acct currency=CURRENCY emphasis=True %}
+</dl>
+{% endif %}
+{% if ready and rows %}<p class="help">{% if balanced %}<span class="pill pill-green">✓ In balance</span> Debits equal credits.{% else %}<span class="pill pill-red">Out of balance</span> Try rebuilding the ledger.{% endif %}</p>
+{% endif %}
 <div class="table-wrap"><table class="ledger">
   <thead><tr><th scope="col">Code</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
   <tbody>
-  {% for r in rows %}<tr><td class="mono">{{ r.account.code }}</td><td>{{ r.account.name }}</td><td class="muted">{{ r.account.get_type_display }}</td>
+  {% for r in rows %}<tr><td class="mono">{{ r.account.code }}</td><td>{% if r.account.active %}<a class="link" href="{% url 'general_ledger' %}?account={{ r.account.code|urlencode }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">{{ r.account.name }}</a>{% else %}{{ r.account.name }}{% endif %}</td><td class="muted">{{ r.account.get_type_display }}</td>
     <td class="num mono">{% if r.debit %}{{ r.debit|money_acct }}{% endif %}</td>
     <td class="num mono">{% if r.credit %}{{ r.credit|money_acct }}{% endif %}</td></tr>
   {% empty %}<tr><td colspan="5" class="empty">No postings in this period.</td></tr>{% endfor %}
@@ -18,6 +26,5 @@
     <td class="num mono"><strong>{{ totals.debit|money_acct }}</strong></td>
     <td class="num mono"><strong>{{ totals.credit|money_acct }}</strong></td></tr></tfoot>
 </table></div>
-<p class="help">{% if balanced %}<span class="pill pill-green">✓ In balance</span> Debits equal credits.{% else %}<span class="pill pill-red">Out of balance</span> Try rebuilding the ledger.{% endif %}</p>
 <style>.total-row td{border-top:2px solid var(--forest)}</style>
 {% endblock %}

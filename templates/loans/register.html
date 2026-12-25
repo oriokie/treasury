@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Loan register · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><div class="eyebrow">Loans · {{ SITE_NAME }}</div><h1>Loan register</h1><div class="sub">Every loan, its receipts, repayments and outstanding balance</div></div>
@@ -8,15 +8,22 @@
   <a class="btn btn-ghost btn-sm" href="?{{ request.GET.urlencode }}&export=xlsx">⬇ Excel</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'loan_dashboard' %}">← Loans</a></div></div>
 
-<form method="get" class="filter-bar no-print u-mb">
-  <input class="field" name="q" value="{{ q }}" placeholder="Loan no, lender, purpose…" style="max-width:240px">
-  <select class="field--select" name="status"><option value="">All statuses</option>
-    {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-  <select class="field--select" name="fund"><option value="">All funds</option>
-    {% for d in funds %}<option value="{{ d.id }}" {% if f_fund == d.id|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select>
+<form method="get" class="filters no-print">
+  <div class="f"><label for="loan-search">Search</label><input id="loan-search" class="field" name="q" value="{{ q }}" placeholder="Loan no, lender, purpose…" ></div>
+  <div class="f"><label for="loan-status">Status</label><select id="loan-status" class="field--select" name="status"><option value="">All statuses</option>
+    {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="loan-fund">Fund</label><select id="loan-fund" class="field--select" name="fund"><option value="">All funds</option>
+    {% for d in funds %}<option value="{{ d.id }}" {% if f_fund == d.id|stringformat:"s" %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
   <button class="btn btn-sm">Filter</button>
+  {% if f_status or f_fund or q %}<a class="btn btn-ghost btn-sm" href="{% url 'loan_register' %}">Clear</a>{% endif %}
 </form>
 
+{% if loans %}
+<dl class="fin-totals no-print" aria-label="Filtered loans">
+  {% include "finance/summary.html" with label="Financing received" value=totals.received|money currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Outstanding principal" value=totals.outstanding|money currency=CURRENCY emphasis=True %}
+</dl>
+{% endif %}
 <div class="table-wrap"><table class="ledger">
 <thead><tr><th scope="col">Loan</th><th scope="col">Lender</th><th scope="col">Fund</th><th scope="col">Loan date</th><th scope="col">Maturity</th>
 <th scope="col" class="num">Received</th><th scope="col" class="num">Repaid</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
@@ -29,7 +36,7 @@
   <td class="num mono">{{ l.principal_repaid|money }}</td>
   <td class="num mono">{{ l.outstanding_principal|money }}</td>
   <td><span class="pill {% if l.status == 'ACTIVE' %}pill-blue{% elif l.status == 'COMPLETED' %}pill-green{% elif l.status == 'DRAFT' %}pill-amber{% else %}pill-brass{% endif %} u-xs">{{ l.get_status_display }}</span></td>
-  <td><a class="link" href="{% url 'loan_detail' l.id %}">Open</a></td>
+  <td><a class="link" href="{% url 'loan_detail' l.id %}" aria-label="Open loan {{ l.number }}">Open</a></td>
 </tr>{% empty %}<tr><td colspan="10" class="empty">No loans recorded.</td></tr>{% endfor %}</tbody>
 {% if loans %}<tfoot><tr class="total-row"><td colspan="5"><strong>Totals (filtered)</strong></td>
   <td class="num mono"><strong>{{ totals.received|money }}</strong></td><td></td>

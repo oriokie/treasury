@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load treasury_extras %}
+{% extends 'finance/base.html' %}{% load treasury_extras %}
 {% block title %}{% if object %}Edit expense{% else %}New expense{% endif %} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -9,13 +9,13 @@
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
-<form method="post" class="xf-shell">{% csrf_token %}
+<form method="post" class="xf-shell fin-entry">{% csrf_token %}
 <div class="card form-card xf-main"><div class="bd">
     {% if fund_request %}<input type="hidden" name="fund_request" value="{{ fund_request.pk }}">
     <div class="alert alert-info u-mb" id="fundRequestBanner">Paying {{ fund_request.claimant }}'s claim: {{ fund_request.description }} ({{ fund_request.amount|money }}){% if fund_request.pay_to %}. Pay to: {{ fund_request.pay_to }}{% endif %}. Their {{ fund_request.attachments.count }} receipt{{ fund_request.attachments.count|pluralize }} will be attached.</div>{% endif %}
     {% if settle %}<input type="hidden" name="settle" value="{{ settle }}">
     <div class="alert alert-info u-mb">{{ settle_label }} — complete how it was paid (method, claimant, any charge) and save to settle it.</div>{% endif %}
-    {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+    {% include "finance/errors.html" %}
     {% if overspend_warning %}<div class="alert alert-warn u-mb">
       <strong>Not saved yet.</strong> This expense is larger than the fund's available
       balance, so nothing has been recorded. Your entry below is intact — tick
@@ -29,7 +29,7 @@
           <div class="ac-box" id="deptAc"></div>
         </div>
         {{ form.department }}
-        <div class="help" id="balBox" style="display:none"></div>
+        <div class="help" id="balBox" role="status" style="display:none"></div>
         {% for e in form.department.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
       </div>
       <div class="form-row" id="budgetItemRow" style="display:none">
@@ -37,7 +37,7 @@
         <select name="budget_line" id="id_budget_line" class="field--select">
           <option value="">— not tied to a budget item —</option>
         </select>
-        <div class="help" id="budgetItemBal" style="display:none"></div>
+        <div class="help" id="budgetItemBal" role="status" style="display:none"></div>
         <div class="help">If this fund has a camp/budget set, pick the item this expense relates to, so spend is tracked per item.</div>
         {% for e in form.budget_line.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
       </div>
@@ -153,11 +153,12 @@
 {% comment %} The rail. It carries the things a treasurer checks before saving — which
    fund, how much, what happens on save — and the save button itself, so on a
    long form the action is never scrolled away from the figure it commits. {% endcomment %}
-<aside class="xf-rail">
+<aside class="xf-rail" aria-label="Expense summary">
   <div class="card"><div class="bd">
     <div class="xf-rail-h">Before you save</div>
     <div class="xf-sum"><span>Fund</span><b id="sumFund">—</b></div>
-    <div class="xf-sum"><span>Amount</span><b id="sumAmount" class="mono">—</b></div>
+    <div class="xf-sum fin-amount"><span>Amount</span><b id="sumAmount" class="mono">—</b></div>
+    <div class="xf-sum" id="sumChargeRow" hidden><span>Transaction charge</span><b id="sumCharge" class="mono">—</b></div>
     <div class="xf-sum"><span>Paid to</span><b id="sumPayee">—</b></div>
     <div class="xf-sum"><span>Method</span><b id="sumMethod">—</b></div>
     <div class="xf-outcome">
@@ -176,6 +177,7 @@
 
 <script>
 const balUrl="{% url 'department_balance' %}", searchUrl="{% url 'member_search' %}", claimantUrl="{% url 'claimant_search' %}", fundUrl="{% url 'fund_search' %}";
+const currency="{{ CURRENCY|escapejs }}";
 const fmt=n=>Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const deptHidden=document.getElementById("id_department");
 const deptSearch=document.getElementById("deptSearch"), deptAc=document.getElementById("deptAc");
@@ -194,7 +196,7 @@ function showBudgetItemBal(){
   const it=biItems[biSel && biSel.value];
   if(!it){ biBal.style.display="none"; return; }
   const over=it.remaining<0;
-  biBal.innerHTML=`Remaining on this item <strong${over?' class="u-danger"':''}>KES ${fmt(it.remaining)}</strong>`
+  biBal.innerHTML=`Remaining on this item <strong${over?' class="u-danger"':''}>${currency} ${fmt(it.remaining)}</strong>`
     +` <span class="muted">(budget ${fmt(it.amount)} − spent ${fmt(it.spent)})</span>`
     +(over?' <span class="u-danger">— already overspent</span>':'');
   biBal.style.display="block";
@@ -202,7 +204,9 @@ function showBudgetItemBal(){
 async function loadBudgetItems(){
   if(!biSel || !deptHidden.value){ if(biRow) biRow.style.display="none"; if(biBal) biBal.style.display="none"; return; }
   try{
-    const d=await (await fetch(budgetUrl+"?dept="+deptHidden.value)).json();
+    const fund=deptHidden.value;
+    const d=await (await fetch(budgetUrl+"?dept="+fund)).json();
+    if(fund!==deptHidden.value) return;
     biSel.innerHTML='<option value="">— not tied to a budget item —</option>';
     biItems={};
     (d.items||[]).forEach(it=>{ const o=document.createElement("option");
@@ -231,22 +235,25 @@ async function showBal(){
   const dateEl=document.getElementById("id_date");
   const yr=dateEl&&dateEl.value?"&year="+dateEl.value.slice(0,4):"";
   const ex="{{ object.pk|default:'' }}"?"&exclude={{ object.pk|default:'' }}":"";
-  try{ const d=await (await fetch(balUrl+"?id="+deptHidden.value+yr+ex)).json();
+  const fund=deptHidden.value;
+  try{ const d=await (await fetch(balUrl+"?id="+fund+yr+ex)).json();
+    if(fund!==deptHidden.value) return;
     if(!d.ok){ box.style.display="none"; return; }
     // Just the figure a treasurer needs before committing — the available
     // balance. The opening/receipts/spent breakdown and the sub-account note
     // were more than the moment calls for and are left off here.
-    box.innerHTML=`Available balance <strong>KES ${fmt(d.balance)}</strong>`;
+    box.innerHTML=`Available balance <strong>${currency} ${fmt(d.balance)}</strong>`;
     // Budget left this year: only sent when Settings → Approvals → "warn
     // before going over budget" is on, and only for a fund with a budget.
     budgetLeft=null;
     if(d.budget){
       budgetLeft=d.budget;
-      box.innerHTML+=`<div id="budgetLeft">Budget left for ${d.budget.fund} in ${d.budget.year}`
-        +` <strong>KES ${fmt(d.budget.available)}</strong>`
+      box.innerHTML+=`<div id="budgetLeft">Budget left for <span id="budgetFundName"></span> in ${d.budget.year}`
+        +` <strong>${currency} ${fmt(d.budget.available)}</strong>`
         +` <span class="muted">(budget ${fmt(d.budget.budget)} − spent ${fmt(d.budget.spent)}`
         +(d.budget.pending?` − pending ${fmt(d.budget.pending)}`:"")+`)</span>`
         +`<span id="budgetOver" class="text-danger" style="display:none"> — this expense goes over</span></div>`;
+      document.getElementById("budgetFundName").textContent=d.budget.fund;
       checkBudget();
     }
     box.style.display="block";
@@ -257,10 +264,13 @@ deptSearch.addEventListener("input",()=>{ clearTimeout(dt); deptHidden.value="";
   const q=deptSearch.value.trim();
   dt=setTimeout(async()=>{ try{
     const d=await (await fetch(fundUrl+"?scope=expense&q="+encodeURIComponent(q))).json();
+    if(q!==deptSearch.value.trim() || document.activeElement!==deptSearch) return;
     deptAc.innerHTML=""; if(!d.results.length){ deptAc.style.display="none"; return; }
     d.results.forEach(r=>{ const it=document.createElement("div"); it.className="ac-item";
-      it.innerHTML=`${r.label} <span class="muted">· ${r.tag}</span>`;
-      const doPick=()=>{ deptSearch.value=r.label; deptHidden.value=r.id; deptAc.style.display="none"; showBal(); loadBudgetItems(); };
+      it.textContent=r.label;
+      const meta=document.createElement("span");
+      meta.className="muted"; meta.textContent=" · "+r.tag; it.append(meta);
+      const doPick=()=>{ deptSearch.value=r.label; deptHidden.value=r.id; deptAc.style.display="none"; deptHidden.dispatchEvent(new Event("change", {bubbles:true})); showBal(); loadBudgetItems(); };
       it.addEventListener("mousedown",e=>{ e.preventDefault(); doPick(); });
       it._pick=doPick;
       deptAc.appendChild(it); });
@@ -308,7 +318,7 @@ if(cl){ const wrap=document.createElement("div"); wrap.style.position="relative"
         it.textContent=m.name;
         const extra=[m.source==="claimant"?"claimant":"", m.type||"", m.phone||""].filter(Boolean).join(" · ");
         if(extra){ const sp=document.createElement("span"); sp.className="muted"; sp.textContent=" · "+extra; it.appendChild(sp); }
-        const doPick=()=>{ cl.value=m.name; acb.style.display="none"; };
+        const doPick=()=>{ cl.value=m.name; acb.style.display="none"; cl.dispatchEvent(new Event("change", {bubbles:true})); };
         it.addEventListener("mousedown",e=>{ e.preventDefault(); doPick(); });
         it._pick=doPick;
         acb.appendChild(it); });
@@ -340,15 +350,18 @@ if(payDate && !payDate.value){ payDate.value = new Date().toISOString().slice(0,
         vendor=document.getElementById("id_vendor"),
         methodSel=document.getElementById("id_method");
   function sync(){
-    set("sumFund", deptSearch && deptSearch.value.trim());
-    set("sumAmount", amt && amt.value ? "KES "+fmt(amt.value) : "");
+    set("sumFund", deptHidden.value ? deptSearch.value.trim() : "");
+    const charge = chargeInput && chargeInput.value;
+    document.getElementById("sumChargeRow").hidden = !charge;
+    set("sumCharge", charge ? currency+" "+fmt(charge) : "");
+    set("sumAmount", amt && amt.value ? currency+" "+fmt(amt.value) : "");
     const who = (vendor && vendor.selectedIndex>0 ? vendor.options[vendor.selectedIndex].text : "")
              || (payee && payee.value.trim()) || (claimant && claimant.value.trim());
     set("sumPayee", who);
     set("sumMethod", methodSel && methodSel.selectedIndex>=0
         ? methodSel.options[methodSel.selectedIndex].text : "");
   }
-  ["input","change"].forEach(ev=>document.addEventListener(ev,sync,true));
+  ["input","change"].forEach(ev=>document.addEventListener(ev,sync));
   sync();
 })();
 </script>

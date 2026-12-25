@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Expense · {{ expense.description }}{% endblock %}
 {% block content %}
 <div class="ws-head">
@@ -20,10 +20,10 @@
 
 {% comment %}Approval toolbar — same endpoint/params and dual-approval rule as the list.{% endcomment %}
 {% if is_treasurer and expense.status == 'PENDING' or is_treasurer and expense.status == 'APPROVED' %}
-<div class="alert {% if expense.status == 'PENDING' %}alert-amber{% else %}alert-info{% endif %}">
+<div class="fin-approval alert {% if expense.status == 'PENDING' %}alert-amber{% else %}alert-info{% endif %}">
   <span class="alert-title">
-    {% if expense.status == 'PENDING' %}Awaiting approval{% else %}Approved — ready for the next step{% endif %}</span>
-  <form method="post" action="{% url 'expense_approve' expense.id %}" class="toolbar right">{% csrf_token %}
+    <strong>{{ CURRENCY }} {{ expense.amount|money }}</strong> · {% if expense.status == 'PENDING' %}Awaiting approval{% else %}Approved — ready for the next step{% endif %}</span>
+  <form method="post" action="{% url 'expense_approve' expense.id %}" class="toolbar right" id="expenseDecision">{% csrf_token %}
     {% if expense.status == 'PENDING' %}
       <button name="action" value="approve" class="btn btn-sm">Approve</button>
       <button name="action" value="reject" class="btn btn-sm btn-ghost">Reject</button>
@@ -36,6 +36,14 @@
     {% endif %}
   </form>
 </div>
+<script>
+document.getElementById("expenseDecision").addEventListener("submit", function(event) {
+  const action=event.submitter?.textContent.trim();
+  const subject="{{ expense.description|escapejs }}";
+  const amount="{{ CURRENCY|escapejs }} {{ expense.amount|money|escapejs }}";
+  if(action && !window.confirm(action+"?\n\n"+subject+"\n"+amount)) event.preventDefault();
+});
+</script>
 {% endif %}
 
 <div class="card detail-card"><div class="bd">

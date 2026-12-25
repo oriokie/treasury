@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}General ledger · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head no-print"><div><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>General ledger</h1><div class="sub">{% if account %}{{ account.code }} · {{ account.name }}{% endif %}</div></div>
@@ -10,13 +10,19 @@
   <button class="btn btn-sm">View</button>
 </form>
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">General Ledger — {{ account.code }} {{ account.name }}</div></div>
+{% if rows %}
+<div class="fin-table-head no-print">
+  <h2>{{ account.name }}</h2>
+  <div>Closing balance &nbsp; <strong>{{ CURRENCY }} {% with last=rows|last %}{{ last.balance|money }}{% endwith %}</strong></div>
+</div>
+{% endif %}
 <div class="table-wrap"><table class="ledger">
   <thead><tr><th scope="col">JV #</th><th scope="col">Date</th><th scope="col">Detail</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th><th scope="col" class="num">Balance</th></tr></thead>
   <tbody>
   {% for r in rows %}<tr><td class="mono u-xs">{{ r.number|default:"—" }}</td><td class="mono">{{ r.date|date:"d/m/y" }}</td><td>{{ r.memo }}</td>
     <td class="num mono">{% if r.debit %}{{ r.debit|money }}{% endif %}</td>
     <td class="num mono">{% if r.credit %}{{ r.credit|money }}{% endif %}</td>
-    <td class="num mono">{{ r.balance|money }}</td></tr>
+    <td class="num mono"><strong>{{ r.balance|money }}</strong></td></tr>
   {% empty %}<tr><td colspan="6" class="empty">No postings for this account in the period.</td></tr>{% endfor %}
   </tbody>
 </table></div>
