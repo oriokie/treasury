@@ -44,8 +44,12 @@ class SplitWorkflowAuditTests(TestCase):
         with self.assertRaisesRegex(ValidationError, "outside 0–100%"):
             self.sf.split(Decimal("100"))
         self.sf.components.all().delete()
+        # A preview may distinguish an unconfigured split (no rows) from a
+        # malformed percentage configuration (error), but money posting must
+        # treat both as refusals rather than silently dropping a gift.
+        self.assertEqual(self.sf.split(Decimal("100")), [])
         with self.assertRaisesRegex(ValidationError, "no component funds"):
-            self.sf.split(Decimal("100"))
+            self.sf.allocation_parts(Decimal("100"))
 
     def test_live_bank_ingest_preserves_tiny_gifts(self):
         from statements.services.ingest import ingest_event
@@ -72,3 +76,74 @@ class SplitWorkflowAuditTests(TestCase):
         self.assertEqual(txn.allocation_status, Transaction.Status.MANUAL)
         self.assertEqual(txn.department_id, self.funds[0].pk)
         self.assertEqual(Transaction.objects.filter(core_ref__startswith="ONE-CENT").count(), 1)
+
+    def _unconfigured_rule(self):
+        self.sf.components.all().delete()
+        return AllocationRule.objects.create(reference="quartered", split_fund=self.sf,
+                                             source=AllocationRule.Source.SEED)
+
+    def test_unconfigured_split_live_bank_event_keeps_full_credit_in_review(self):
+        from core.models import SiteConfig
+        from statements.services.ingest import ingest_event
+        self._unconfigured_rule()
+        cfg = SiteConfig.get()
+        cfg.require_import_confirmation = True
+        cfg.save(update_fields=["require_import_confirmation"])
+        event = dict(date=dt.date.today(), amount=Decimal("100.25"),
+                     direction=Transaction.Direction.CREDIT, reference="quartered",
+                     phone="254700001234", name="Giver", raw_narration="quartered",
+                     core_ref="UNCONFIGURED-LIVE")
+        row, outcome = ingest_event(**event)
+        self.assertEqual(outcome, "created")
+        self.assertIsNotNone(row)
+        self.assertEqual(row.amount, Decimal("100.25"))
+        self.assertEqual(row.allocation_status, Transaction.Status.REVIEW)
+        self.assertTrue(row.confirmed)
+        self.assertIsNone(row.department_id)
+        self.assertEqual(ingest_event(**event), (None, "duplicate"))
+        self.assertEqual(Transaction.objects.filter(core_ref__startswith="UNCONFIGURED-LIVE").count(), 1)
+
+    def test_unconfigured_split_statement_import_keeps_full_credit_in_review(self):
+        from statements.models import StatementImport
+        from statements.services.importer import run_import
+        self._unconfigured_rule()
+        imp = StatementImport.objects.create(uploaded_by=self.u, filename="split.csv")
+        raw = (b"Receipt No,Completion Time,Details,Paid In,Withdrawn,Balance\n"
+               b"QFT11AA001,2026-06-06 09:14:00,UER2Q5NF2W~441211#quartered~"
+               b"254790301470~MPESAC2B_400222~KEVIN OGEGA,100.25,,100.25\n")
+        run_import(imp, raw, "split.csv")
+        imp.refresh_from_db()
+        self.assertEqual(imp.failed, 0)
+        self.assertEqual(imp.queued_for_review, 1)
+        self.assertEqual(imp.imported, 0)
+        self.assertIn("no component funds", imp.error_detail)
+        row = Transaction.objects.get(statement_import=imp)
+        self.assertEqual(row.amount, Decimal("100.25"))
+        self.assertIsNone(row.department_id)
+        self.assertEqual(row.allocation_status, Transaction.Status.REVIEW)
+        self.assertEqual(row.bank_receipt, "UER2Q5NF2W")
+
+    def test_unconfigured_split_cannot_change_existing_review_allocation(self):
+        from giving.services.allocation import reallocate_pending
+        self._unconfigured_rule()
+        txn = Transaction.objects.create(date=dt.date.today(), channel=Transaction.Channel.BANK,
+            direction=Transaction.Direction.CREDIT, amount=Decimal("100"), core_ref="UNCONFIGURED-QUEUE",
+            reference="quartered", allocation_status=Transaction.Status.REVIEW)
+        response = self.client.post(reverse("queue_claim", args=[txn.pk]), {
+            "department": f"sf:{self.sf.pk}"}, follow=True)
+        self.assertContains(response, "no component funds")
+        summary = reallocate_pending()
+        self.assertEqual(summary["skipped_split"], 1)
+        txn.refresh_from_db()
+        self.assertEqual(txn.amount, Decimal("100"))
+        self.assertIsNone(txn.department_id)
+        self.assertEqual(txn.allocation_status, Transaction.Status.REVIEW)
+        self.assertEqual(Transaction.objects.filter(core_ref__startswith="UNCONFIGURED-QUEUE").count(), 1)
+
+    def test_unconfigured_split_cash_entry_refuses_before_writing_money(self):
+        self._unconfigured_rule()
+        response = self.client.post(reverse("cash_new"), {
+            "date": dt.date.today().isoformat(), "channel": Transaction.Channel.CASH,
+            "fund": f"s:{self.sf.pk}", "amount": "100", "reference": "quartered"})
+        self.assertContains(response, "no component funds")
+        self.assertEqual(Transaction.objects.filter(reference="quartered").count(), 0)

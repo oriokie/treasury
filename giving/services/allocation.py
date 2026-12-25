@@ -416,7 +416,7 @@ def reallocate_pending():
         if isinstance(resolver, SplitFund):
             # Expand like statement import — previously left for manual allocate.
             try:
-                parts = [(d, amt, None) for d, amt in resolver.split(t.amount)]
+                parts = [(d, amt, None) for d, amt in resolver.allocation_parts(t.amount)]
                 t.split_into(parts, user=None, allow_single=True)
                 allocated += 1
                 if t.confirmed and not t.is_reversal and not t.is_reversed:

@@ -839,7 +839,7 @@ class BulkAllocateView(AllocateRequiredMixin, View):
                 if not sf:
                     return False
                 try:
-                    parts = [(d, amt, None) for d, amt in sf.split(txn.amount)]
+                    parts = [(d, amt, None) for d, amt in sf.allocation_parts(txn.amount)]
                     txn.split_into(parts, user=request.user, allow_single=True)
                 except (ValueError, ArithmeticError, ValidationError):
                     return False
@@ -1061,7 +1061,7 @@ class ClaimResolveView(AllocateRequiredMixin, View):
                     except (ArithmeticError, ValueError):
                         continue
                     try:
-                        for sub_d, sub_amt in sf.split(row_amt):
+                        for sub_d, sub_amt in sf.allocation_parts(row_amt):
                             parts.append((sub_d, sub_amt, None))
                     except ValidationError as e:
                         messages.error(request, f"Could not split: {' '.join(e.messages)}")
@@ -1096,7 +1096,7 @@ class ClaimResolveView(AllocateRequiredMixin, View):
                 messages.error(request, "That split fund is no longer available.")
                 return redirect("queue")
             try:
-                parts = [(d, amt, None) for d, amt in sf.split(txn.amount)]
+                parts = [(d, amt, None) for d, amt in sf.allocation_parts(txn.amount)]
                 txn.split_into(parts, user=request.user, allow_single=True)
             except (ValueError, ArithmeticError, ValidationError) as e:
                 messages.error(request, f"Could not split: {e}")
@@ -1239,7 +1239,7 @@ class CashEntryCreate(DataEntryRequiredMixin, CreateView):
             from core.utils import sabbath_of as _sof
             _svc = _sof(base.date) if base.date else None
             try:
-                parts = split.split(base.amount)
+                parts = split.allocation_parts(base.amount)
             except ValidationError as e:
                 form.add_error(None, e)
                 return self.form_invalid(form)

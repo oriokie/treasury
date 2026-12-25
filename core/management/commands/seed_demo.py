@@ -512,7 +512,7 @@ class Command(BaseCommand):
                 if rng.random() < 0.6:
                     total = Decimal(rng.choice([100, 200, 500, 1000]))
                     sf = split_funds["Combined Offering"]
-                    for pdept, pamt in sf.split(total):
+                    for pdept, pamt in sf.allocation_parts(total):
                         Transaction.objects.create(
                             date=sab, sabbath_week=wk,
                             channel=Transaction.Channel.BANK,

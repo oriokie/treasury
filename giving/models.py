@@ -1,7 +1,12 @@
 from django.db import models
 from decimal import Decimal, ROUND_DOWN, InvalidOperation
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from simple_history.models import HistoricalRecords
+
+
+class UnconfiguredSplitError(ValidationError):
+    """A split exists but has no component funds to receive the money."""
 
 
 class SplitFund(models.Model):
@@ -34,13 +39,14 @@ class SplitFund(models.Model):
     def split(self, amount):
         """Return positive [(department, amount), …] summing exactly to amount.
 
+        An unconfigured split returns an empty list. Posting callers must use
+        ``allocation_parts`` to refuse that state instead of losing the gift.
         Allocate whole cents first, then distribute the remaining cents to
         the largest fractional remainders (ties use component order). Rounding
         each leg independently and dumping the difference on the last fund
         can make that fund negative: 0.02 split four ways at 25% used to be
         0.01 + 0.01 + 0.01 - 0.01.
         """
-        from django.core.exceptions import ValidationError
         try:
             amount = Decimal(amount)
             if not amount.is_finite() or amount <= 0 or amount.quantize(Decimal("0.01")) != amount:
@@ -49,7 +55,7 @@ class SplitFund(models.Model):
             raise ValidationError("A split needs a positive amount in whole cents.")
         comps = list(self.components.select_related("department").all())
         if not comps:
-            raise ValidationError(f"The split '{self.name}' has no component funds.")
+            return []  # unconfigured is distinct from a malformed percentage set
         if any(not c.percent.is_finite() or c.percent < 0 or c.percent > 100 for c in comps):
             raise ValidationError(f"The split '{self.name}' has a component outside 0–100%.")
         total = sum((c.percent for c in comps), Decimal(0))
@@ -68,6 +74,19 @@ class SplitFund(models.Model):
         # Zero-value legs are not receipts. Keeping them creates invalid money
         # rows in the bank importer, whereas dropping them loses no value.
         return [(c.department, Decimal(n) / 100) for c, n in zip(comps, shares) if n]
+
+    def allocation_parts(self, amount):
+        """The posting contract: one or more positive legs, or a refusal.
+
+        ``split()`` retains its empty-list meaning for unconfigured splits so
+        configuration and preview callers can distinguish them from malformed
+        percentages. A money-writing caller must never interpret that empty
+        list as a completed allocation.
+        """
+        parts = self.split(amount)
+        if not parts:
+            raise UnconfiguredSplitError(f"The split '{self.name}' has no component funds.")
+        return parts
 
 
 class SplitComponent(models.Model):
