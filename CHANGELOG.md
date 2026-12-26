@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.4
+
+Automated patch release covering: Use singular and plural classification prompts for the bank debit queue; Explicitly associate the mobile settings selector with its visible label; Match receipt, fund and fallback action captions to dashboard counts; Preserve the sign-in landmark hook on the shared authentication layout; Use accounting terms in six reports and match dashboard labels to their counts; Preserve wizard answers and separate payable, accrual and prepayment controls; Verify the receipt cleanup label and its explicit POST destination; Link field labels, separate repeated form IDs and render pledge and policy inputs once (+17 more).
+
 ## 3.67.3
 
 Automated patch release covering: Guard the church-page retry after archive and validate changes to the registered name; Keep older signups, live announcements and audit entries reachable on filtered pages; Keep interrupted setups and training copies closed and clarify payment registration failures; Preserve retired public offers and show signup configuration warnings; Page complete billing histories and explain a blocked church usage refresh; Make links in dashboard notes and receipt details identifiable without color; Distinguish missing measurements from empty churches across dashboard and directory; Keep provisioning retries, plan selection and first access tied to the correct church (+3 more).
