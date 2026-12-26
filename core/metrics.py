@@ -686,7 +686,7 @@ def _assets_live_at(as_of=None):
 
 def _asset_cost_total(as_of=None):
     from decimal import Decimal
-    return sum((a.cost for a in _assets_live_at(as_of)), Decimal(0))
+    return sum((a.cost_asof(as_of) for a in _assets_live_at(as_of)), Decimal(0))
 
 
 def _asset_accdep_total(as_of=None):
@@ -727,7 +727,7 @@ def _asset_depreciation_expense(start=None, end=None):
         # anything already gone before the period began contributed nothing to it
         left = left.filter(disposed_on__gte=start)
     total = Decimal(0)
-    for a in list(_assets_live_at(end)) + list(left):
+    for a in list(_assets_live_at(end)) + list(m.with_improvements(left)):
         stop = min(end, a.disposed_on) if (a.disposed and a.disposed_on) else end
         close = a.accumulated_depreciation(stop, rules=rules, cfg=cfg)
         openv = (a.accumulated_depreciation(opening_at, rules=rules, cfg=cfg)
@@ -748,7 +748,7 @@ def _assets_by_class(as_of=None):
     for a in _assets_live_at(as_of).select_related("asset_class"):
         label = a.asset_class.name if getattr(a, "asset_class", None) else a.get_category_display()
         row = out.setdefault(label, {"cost": Decimal(0), "nbv": Decimal(0), "count": 0})
-        row["cost"] += a.cost
+        row["cost"] += a.cost_asof(as_of)
         row["nbv"] += a.net_book_value(as_of, rules=rules, cfg=cfg)
         row["count"] += 1
     return out
@@ -792,25 +792,32 @@ metrics.register(Metric(
 
 
 def _asset_additions_at_cost(start=None, end=None):
-    """Cost of assets that came onto the register during the period.
+    """Acquisitions and dated improvements that joined the register in the period.
 
     Not the same as capital spending: money paid towards an asset that is not yet
     linked to a register record sits in capital work-in-progress and has not been
     added to the register, so it must not appear as an addition."""
     from decimal import Decimal
-    from django.db.models import Sum
+    import datetime as dt
     m = _assets()
+    if start and end and start > end:
+        return Decimal(0)
     qs = m.FixedAsset.objects.filter(acquired_on__isnull=False)
-    if start:
-        qs = qs.filter(acquired_on__gte=start)
     if end:
         qs = qs.filter(acquired_on__lte=end)
-    return qs.aggregate(t=Sum("cost"))["t"] or Decimal(0)
+    total = Decimal(0)
+    for asset in m.with_improvements(qs):
+        # An older asset can gain new capitalised costs in this period.
+        closing = asset.cost_asof(end) if end else asset.cost
+        opening = (asset.cost_asof(start - dt.timedelta(days=1))
+                   if start and asset.acquired_on < start else Decimal(0))
+        total += closing - opening
+    return total
 
 
 metrics.register(Metric(
     "asset_additions_at_cost", "Additions to the register (period)", "Balance",
-    "Cost of assets acquired during the period, from the register. Excludes "
+    "Acquisitions and capitalised improvements during the period. Excludes "
     "capital spending not yet linked to an asset, which is held as work in "
     "progress rather than added to the register.",
     "core.metrics._asset_additions_at_cost", inputs="start, end"),

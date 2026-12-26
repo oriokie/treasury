@@ -52,7 +52,7 @@ def acquisition_coverage(as_of=None):
 
     Returns `rows`, `unbacked`, `double_counted`, `totals` and `ready`.
     """
-    from assets.models import FixedAsset, Acquisition
+    from assets.models import FixedAsset, Acquisition, with_improvements, improvements
     from cashbook.models import Expense
 
     as_of = as_of or dt.date.today()
@@ -65,7 +65,7 @@ def acquisition_coverage(as_of=None):
           .prefetch_related("source_expenses")
           .order_by("name"))
 
-    for a in qs:
+    for a in with_improvements(qs):
         # an asset already gone before the date under review is irrelevant
         if a.disposed and a.disposed_on and a.disposed_on <= as_of:
             continue
@@ -75,17 +75,18 @@ def acquisition_coverage(as_of=None):
         # be causing a difference here
         if acquired and acquired > as_of:
             continue
-        cost = Decimal(a.cost or 0)
+        cost = a.cost_asof(as_of)
         expenses = [e for e in a.source_expenses.all()
                     if e.expenditure_type == Expense.ExpenditureType.CAPITAL
                     and e.status in (Expense.Status.APPROVED, Expense.Status.PAID)
                     and e.date <= as_of]
 
         if not acquired or acquired <= d0:
-            # brought in by the opening entry. Any capital payment linked to it
-            # but dated after the opening date would be added a second time.
-            opening_total += cost
-            late = sum((Decimal(e.amount or 0) for e in expenses if e.date > d0), Decimal(0))
+            # An addition made after opening was never in the opening cost.
+            opening_total += a.cost_asof(d0)
+            additions = {e.pk for e in improvements(a)}
+            late = sum((Decimal(e.amount or 0) for e in expenses
+                        if e.date > d0 and e.pk not in additions), Decimal(0))
             if late:
                 double_total += late
                 doubles.append({

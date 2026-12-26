@@ -121,17 +121,24 @@ while the treasurers finish the December review.
    approvals, unallocated gifts, advances, trust remittances and transfers.
 2. Complete **Banking → Bank reconciliation** for the statement dated
    **31 December**. Compare it with the actual bank statement, explain
-   outstanding items and confirm a zero difference.
+   outstanding items and confirm a zero difference. If more December items
+   arrive, check the revised cash book against the worksheet and recompute
+   before locking. A balanced worksheet can still be out of date.
 3. In **Administration → Period locks & controls**, select December's
    **Checklist** before locking the month. Follow **Check ledger at 31 Dec**
    to compare the fund report with the general ledger. Check for differences
-   and resolve or document them before closing.
+   and resolve or document them before closing. Review the fixed asset register
+   against the ledger, especially for construction costs added to existing
+   assets. Treasury uses dated improvements only when the original cost plus
+   those payments agrees with the register. Check imported assets, manual
+   edits and previously posted depreciation separately.
 4. Save the year’s statements, reconciliation and any supporting schedules.
    A treasurer with export permission can choose **Save dated copy** on
    supported statements. Check the dates, filters and figures first. Open
    **Reports → Report library → Snapshots** to print the saved figures later.
    If the live figures change during review, check them again before saving.
-   Keep original exports for reports without that action. Pause data entry
+   An early copy marked **Provisional** stays provisional. Save a new copy
+   after the period ends. Retain the original exports with your records. Pause data entry
    and imports while the last checks and the close are in progress.
    At **Year-end close & carry-forward**, check the year and each fund.
    Sub-accounts have their own lines. Compare a consolidated parent with the

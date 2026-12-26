@@ -133,14 +133,26 @@ def period_close_checklist(year, month):
                    "Every fund's balance ties to the general ledger."),
     })
 
-    # 8. Cash book equals bank plus cash on hand
+    # 8. A worksheet can still balance against its stored book figure after
+    # later entries have changed the actual month-end cash book. Compare the
+    # adjusted bank balance (including cash on hand) on that same date, without
+    # rewriting the worksheet or relying on the optional dashboard cache.
+    cash_ok = False
+    cash_detail = "Complete the month-end bank reconciliation first (see item 1)."
+    if reconciled:
+        from reports.services import balances
+        rows = balances._department_summary_impl(None, end)
+        cash = posting._stored_cents(balances.totals(rows)["closing"])
+        cash_ok = cash == rec.book_balance  # already equal to the adjusted bank
+        cash_detail = (
+            f"Cash book and adjusted bank balance both equal {cash:,.2f} at {end:%d %b %Y}."
+            if cash_ok else
+            f"The cash book at {end:%d %b %Y} now shows {cash:,.2f}. "
+            f"The worksheet balances at {rec.book_balance:,.2f}. "
+            "Review the entries and recompute the worksheet before locking the month.")
     items.append({
         "key": "cashbook_equals_bank", "label": "Cash book equals bank plus cash on hand",
-        "ok": reconciled,
-        "detail": (f"The bank reconciliation confirms the cash book agrees with "
-                   "the bank statement plus cash/petty cash on hand." if reconciled else
-                   "This is confirmed by a balanced bank reconciliation (see item 1) "
-                   "— none is available yet for this month."),
+        "ok": cash_ok, "detail": cash_detail,
     })
 
     return items

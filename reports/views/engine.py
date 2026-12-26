@@ -1,5 +1,6 @@
 """Split from reports/views.py (P1-2). Behaviour identical; the
 package __init__ reproduces the original module namespace."""
+from django.utils import timezone
 from django.views.generic import TemplateView
 from core.permissions import (ReportAccessMixin, TreasurerRequiredMixin,
                               RightRequiredMixin, ReportAccessMixin)
@@ -139,6 +140,8 @@ class EngineReportView(ReportAccessMixin, TemplateView):
             reviewed = copies.fingerprint(copies.capture(rendered))
         return self.render_to_response({
             "statement_review": reviewed,
+            "provisional": (report.key in copies.STATEMENTS and ctx.end
+                            and ctx.end > timezone.localdate()),
             "report": report,
             "rendered": rendered,
             "actions_html": self._actions_html(request, report, rendered),

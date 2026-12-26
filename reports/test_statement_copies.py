@@ -70,14 +70,31 @@ class DatedStatementTests(RegistryCase, TestCase):
         self.u.groups.clear()
         self.assertNotEqual(self.client.get(saved).status_code, 200)
 
+    def test_early_copy_stays_marked_provisional_after_the_year_ends(self):
+        query = {"start": "2090-01-01", "end": "2090-12-31"}
+        page = self.client.get(self.url, query)
+        self.assertContains(page, "Provisional.")
+        self.assertContains(page, "after reconciliation")
+        saved = self.save(self.url, page)
+        with patch("reports.views.engine.timezone") as clock:
+            clock.localdate.return_value = dt.date(2091, 1, 1)
+            self.assertContains(self.client.get(saved), "saved before the period ended")
+            self.assertNotContains(self.client.get(self.url, query), "Provisional.")
+
     def test_scope_authorisation_and_integrity(self):
         page = self.client.get(self.url, self.query)
         saved = self.save(self.url, page)
+        pk = ReportSnapshot.objects.get().pk
+        compare = reverse("snapshot_compare", args=[pk, pk])
+        self.assertEqual(self.client.get(compare).status_code, 200)
         with patch.object(registry.get("income_statement_v2"), "allows", return_value=False):
             self.assertEqual(self.client.get(saved).status_code, 404)
+            self.assertEqual(self.client.get(compare).status_code, 404)
+            self.assertNotContains(self.client.get(reverse("snapshot_history")), "income_statement_v2")
             self.assertEqual(self.client.post(self.url, {}).status_code, 403)
         self.assertEqual(self.client.post(reverse("engine_report", args=["audit_log_v2"])).status_code, 403)
         ReportSnapshot.objects.update(payload={"statement": {"key": "income_statement_v2"}})
+        self.assertEqual(self.client.get(compare).status_code, 404)
         self.assertEqual(self.client.get(saved).status_code, 404)
 
     def test_first_close_2026_and_january_2027_do_not_move_december(self):

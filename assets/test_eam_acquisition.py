@@ -128,6 +128,43 @@ class DonatedAssetTests(AcquisitionBase):
 
 
 class CapitaliseExpenseTests(AcquisitionBase):
+    def test_mixed_capital_spending_cannot_move_a_closed_december(self):
+        from core.models import PeriodLock
+
+        hall = FixedAsset.objects.create(
+            name="Hall", category="BUILDING", cost=Decimal("180000"),
+            acquired_on=dt.date(2026, 10, 1), department=self.fund)
+        old = self._capital_expense("260.05", date=dt.date(2026, 12, 31))
+        new = self._capital_expense("150.25", date=dt.date(2027, 1, 2))
+        PeriodLock.objects.create(year=2026, month=12, locked_by=self.tr)
+        url = reverse("asset_accumulate", args=[hall.pk])
+        self.client.post(url, {"fund": self.fund.pk})
+        self.client.post(reverse("expense_capitalise", args=[old.pk]), {"existing": hall.pk})
+        self.client.post(reverse("expense_capitalise", args=[new.pk]),
+                         {"acquired_on": "2026-12-31", "name": "Dated too early"})
+        self.assertEqual(FixedAsset.objects.count(), 1)
+        self.assertFalse(Expense.objects.filter(capitalized_asset__isnull=False).exists())
+        hall.refresh_from_db()
+        self.assertEqual(hall.cost, Decimal("180000"))
+        self.client.post(url, {"fund": self.fund.pk, "start": "2027-01-01"})
+        hall.refresh_from_db()
+        new.refresh_from_db()
+        self.assertEqual(hall.cost, Decimal("180150.25"))
+        self.assertEqual(new.capitalized_asset_id, hall.pk)
+
+    def test_later_capital_spend_cannot_change_the_cost_at_disposal(self):
+        van = FixedAsset.objects.create(
+            name="Van", category="VEHICLE", cost=Decimal("95000"),
+            acquired_on=dt.date(2025, 1, 1), department=self.fund,
+            disposed=True, disposed_on=dt.date(2026, 12, 31))
+        new = self._capital_expense("1250.00", date=dt.date(2027, 1, 2))
+        self.client.post(reverse("expense_capitalise", args=[new.pk]), {"existing": van.pk})
+        self.client.post(reverse("asset_accumulate", args=[van.pk]), {"fund": self.fund.pk})
+        new.refresh_from_db()
+        van.refresh_from_db()
+        self.assertIsNone(new.capitalized_asset_id)
+        self.assertEqual(van.cost, Decimal("95000"))
+
     def test_the_capitalise_page_opens(self):
         """Regression: the page used the money filter without loading the tag
         library, so it raised on load — the earlier tests only ever POSTed."""

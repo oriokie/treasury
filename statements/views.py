@@ -1083,23 +1083,19 @@ class BankFeedLogView(ReadAccessMixin, ListView):
 
 
 class StatementPurgeView(TreasurerRequiredMixin, View):
-    """Same-day undo of a statement import. Removes every transaction the import
-    created (including split siblings, which carry the import link), the bank
-    envelopes receipted from them, and members auto-created by this import that
-    would be left with no giving — then marks the import PURGED. Refuses when any
-    of the money has been linked onward (an expense tied to a debit) or falls in
-    a locked period, so a purge can never strand half-reconciled data. The button
-    disappears after the day of upload: by then counts and reports may rely on it."""
+    """Undo a recent import, including split rows and bank receipts.
 
+    A treasurer may request unlinking matched expenses. Validate the entire
+    operation before the first write, including records outside the upload.
+    """
+
+    @db_tx.atomic
     def post(self, request, pk):
-        import datetime as dt
         from django.utils import timezone
-        from core.models import entry_blocked
-        from giving.models import Transaction
         from envelopes.models import Envelope, EnvelopeLine
-        from cashbook.models import Expense
+        from cashbook.models import Expense, ExpenseRefund, PaymentInstrument, PettyCashBankDeposit
         from members.models import Member
-        imp = get_object_or_404(StatementImport, pk=pk)
+        imp = get_object_or_404(StatementImport.objects.select_for_update(), pk=pk)
         if imp.status == StatementImport.Status.PURGED:
             messages.info(request, "This import has already been purged.")
             return redirect("statement_list")
@@ -1110,11 +1106,13 @@ class StatementPurgeView(TreasurerRequiredMixin, View):
             return redirect("statement_list")
 
         txns = Transaction.objects.filter(statement_import=imp)
-        n_txn = txns.count()
+        dates = list(txns.select_for_update().values_list("date", flat=True))
+        n_txn = len(dates)
 
         # safety rails -------------------------------------------------------
         linked_qs = Expense.objects.filter(bank_transaction__in=txns)
-        linked = linked_qs.count()
+        vouchers = list(linked_qs.select_for_update().values_list("date", "paid_date"))
+        linked = len(vouchers)
         if linked and not request.POST.get("unlink_expenses"):
             # offer to auto-unlink rather than just refusing. Unlinking only
             # clears the reconciliation link (bank_transaction → NULL); the
@@ -1125,22 +1123,32 @@ class StatementPurgeView(TreasurerRequiredMixin, View):
                 f"statement's debits. Re-submit with 'unlink and purge' to clear "
                 f"those reconciliation links and proceed (the expenses are kept).")
             return redirect("statement_list")
-        n_unlinked = 0
-        if linked:
-            n_unlinked = linked_qs.update(bank_transaction=None)
-        for t in txns:
-            why = entry_blocked(t.date)
-            if why:
-                messages.error(request, f"Cannot purge: {why}")
-                return redirect("statement_list")
-
         # bank envelopes receipted from these gifts come out with them --------
         env_ids = set(Envelope.objects.filter(bank_transaction__in=txns)
                       .values_list("id", flat=True))
         env_ids |= set(EnvelopeLine.objects.filter(transaction__in=txns)
                        .values_list("envelope_id", flat=True))
-        n_env = Envelope.objects.filter(id__in=env_ids).count()
-        Envelope.objects.filter(id__in=env_ids).delete()   # lines cascade
+        envelopes = Envelope.objects.filter(id__in=env_ids)
+        dates.extend(envelopes.select_for_update().values_list("date", flat=True))
+        blocked = blocked_reasons(dates)
+
+        # Deleting a bank line also nulls references to it in the cash book.
+        # The voucher and its payment may be in different accounting periods.
+        linked_dates = [day for pair in vouchers for day in pair]
+        for model, field in ((ExpenseRefund, "date"), (PettyCashBankDeposit, "date"),
+                             (PaymentInstrument, "date_cleared")):
+            linked_dates.extend(model.objects.select_for_update().filter(
+                bank_transaction__in=txns).values_list(field, flat=True))
+        if imp.stmt_closing_balance is not None:
+            linked_dates.append(imp.stmt_last_date)
+        blocked.update(blocked_reasons(linked_dates, check_sabbath=False))
+        if blocked:
+            messages.error(request, f"Cannot purge: {blocked[min(blocked)]}")
+            return redirect("statement_list")
+
+        n_unlinked = linked_qs.update(bank_transaction=None) if linked else 0
+        n_env = len(env_ids)
+        envelopes.delete()   # lines cascade
 
         member_ids = set(txns.exclude(member__isnull=True)
                          .values_list("member_id", flat=True))

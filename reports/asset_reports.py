@@ -65,7 +65,7 @@ class AssetRegisterSection(Section):
                   .select_related("department", "asset_class").order_by("name")):
             dep = a.accumulated_depreciation(as_at, rules=rules, cfg=cfg)
             nbv = a.net_book_value(as_at, rules=rules, cfg=cfg)
-            cost = Decimal(a.cost or 0)
+            cost = a.cost_asof(as_at)
             t_cost += cost; t_dep += dep; t_nbv += nbv
             rows.append(Row(cells={
                 "name": a.name,
@@ -129,7 +129,7 @@ class DepreciationScheduleSection(Section):
     title = "Depreciation for the period"
 
     def build(self, ctx, filters=None):
-        from assets.models import FixedAsset, assets_live_at
+        from assets.models import FixedAsset, assets_live_at, with_improvements
         start, end, as_at = _period(ctx)
         rules, cfg = _rules_and_cfg()
         opening_at = (start - dt.timedelta(days=1)) if start else None
@@ -148,11 +148,12 @@ class DepreciationScheduleSection(Section):
             left = left.filter(disposed_on__gte=start)
         rows = []
         t_charge = t_close = Decimal(0)
-        for a in sorted(held + list(left), key=lambda x: x.name):
+        for a in sorted(held + list(with_improvements(left)), key=lambda x: x.name):
             stop = min(as_at, a.disposed_on) if (a.disposed and a.disposed_on) else as_at
             close = a.accumulated_depreciation(stop, rules=rules, cfg=cfg)
             openv = (a.accumulated_depreciation(opening_at, rules=rules, cfg=cfg)
                      if opening_at else Decimal(0))
+            cost = a.cost_asof(stop)
             charge = close - openv
             if not charge and not close:
                 continue
@@ -165,9 +166,9 @@ class DepreciationScheduleSection(Section):
             rows.append(Row(cells={
                 "name": a.name + (" (disposed)" if a.disposed and a.disposed_on
                                    and a.disposed_on <= as_at else ""),
-                "basis": basis, "cost": Decimal(a.cost or 0),
+                "basis": basis, "cost": cost,
                 "opening": openv, "charge": charge, "closing": close,
-                "nbv": Decimal(a.cost or 0) - close}, url=f"/{a.pk}/"))
+                "nbv": cost - close}, url=f"/{a.pk}/"))
         rows.append(Row(cells={"name": "Total", "basis": "", "cost": "",
                                "opening": "", "charge": t_charge,
                                "closing": t_close, "nbv": ""}, emphasis=True))

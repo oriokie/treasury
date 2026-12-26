@@ -28,7 +28,7 @@ def generate_run(year, month, user=None):
     # Generating deletes the old draft lines, then replaces them. Do both
     # in one transaction and serialise with a concurrent post/regenerate.
     with balance_lock("asset_depreciation_run"):
-        from assets.models import DepreciationRun, DepreciationLine, FixedAsset
+        from assets.models import DepreciationRun, DepreciationLine, FixedAsset, with_improvements
         from assets.services import depreciation as dep
         run_date = dt.date(year, month, calendar.monthrange(year, month)[1])
         from core.models import period_locked
@@ -56,7 +56,7 @@ def generate_run(year, month, user=None):
         # to the disposal month and zero thereafter, so accumulated depreciation ties
         # to the disposal posting.
         assets = FixedAsset.objects.select_related("asset_class", "department")
-        for a in assets:
+        for a in with_improvements(assets):
             amt = dep.charge_for_month(a, year, month, rules=rules, cfg=cfg)
             if amt and amt > 0:
                 acc_after = dep.accumulated_depreciation(a, run_date, rules=rules, cfg=cfg)

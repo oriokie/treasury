@@ -85,6 +85,104 @@ class AssetFigureConsistencyTests(StatementBase):
         self.assertEqual(metrics.net_book_value(after), Decimal("0"))
 
 
+class DatedCapitalImprovementsTests(StatementBase):
+    def setUp(self):
+        super().setUp()
+        self.dec = dt.date(self.year - 2, 12, 31)
+        self.jan = dt.date(self.year - 1, 1, 15)
+
+    def payment(self, amount, day):
+        return Expense.objects.create(
+            date=day, amount=Decimal(amount), description="Capital improvement",
+            category="EQUIPMENT", expenditure_type=Expense.ExpenditureType.CAPITAL,
+            department=self.fund, status=Expense.Status.PAID, recorded_by=self.tr)
+
+    def add_to(self, asset, amount, day):
+        exp = self.payment(amount, day)
+        response = self.client.post(reverse("expense_capitalise", args=[exp.pk]),
+                                    {"existing": asset.pk})
+        self.assertEqual(response.status_code, 302)
+        asset.refresh_from_db()
+        return exp
+
+    def test_january_improvement_does_not_restate_cost_or_depreciation(self):
+        from assets.services import depreciation, preflight
+        from core.reporting import ReportContext
+        from reports.asset_reports import AssetRegisterSection, DepreciationScheduleSection
+        from reports.services.net_assets import changes_in_net_assets
+
+        a = self._asset("Sound system", "12000", self.dec)
+        before = position(self.tr, as_of=self.dec.isoformat())
+        self.add_to(a, "1200", self.jan)
+        self.assertEqual(a.cost, Decimal("13200"))
+        self.assertEqual(a.cost_asof(self.dec), Decimal("12000"))
+        self.assertEqual(metrics.fixed_assets_cost(self.dec), Decimal("12000"))
+        self.assertEqual(metrics.net_book_value(self.dec), Decimal("11900"))
+        self.assertEqual(metrics.asset_additions_at_cost(self.dec, self.dec), Decimal("12000"))
+        self.assertEqual(position(self.tr, as_of=self.dec.isoformat())["nbv"], before["nbv"])
+        register = self.client.get(reverse("asset_list"), {"as_of": self.dec.isoformat()})
+        self.assertEqual(register.context["t_cost"], Decimal("12000"))
+        ctx = ReportContext.for_period(self.dec, self.dec)
+        for section in (AssetRegisterSection(), DepreciationScheduleSection()):
+            cells = section.build(ctx).rows[0].cells
+            self.assertEqual(cells["cost"], Decimal("12000"))
+            self.assertEqual(cells["nbv"], Decimal("11900"))
+        self.assertEqual(a.cost_asof(self.jan.replace(day=14)), Decimal("12000"))
+        self.assertEqual(a.cost_asof(self.jan), Decimal("13200"))
+        self.assertEqual(depreciation.charge_for_month(a, self.jan.year, 1), Decimal("110"))
+        jan = changes_in_net_assets(self.jan.replace(day=1), self.jan)
+        self.assertEqual(jan["prop"]["additions"], Decimal("1200"))
+        self.assertEqual(jan["prop"]["depr"], Decimal("110"))
+        self.assertEqual(jan["prop"]["unexplained"], Decimal(0))
+        self.assertTrue(preflight.acquisition_coverage(self.jan)["ready"])
+        posting.rebuild()
+        self.assertEqual(metrics.register_vs_ledger(self.jan)["cost"]["diff"], Decimal(0))
+
+    def test_multiple_improvements_and_reducing_balance(self):
+        a = self._asset("Generator", "10000", self.dec, method="REDUCING", rate="12")
+        self.add_to(a, "2000", self.jan)
+        self.add_to(a, "500", self.jan.replace(month=2))
+        self.assertEqual(a.net_book_value(self.dec), Decimal("9900"))
+        self.assertEqual(a.net_book_value(self.jan), Decimal("11781"))
+        self.assertEqual(a.net_book_value(self.jan.replace(month=2)), Decimal("12158.19"))
+        self.assertEqual(metrics.asset_additions_at_cost(self.jan, self.jan), Decimal("2000"))
+
+    def test_construction_accumulation_preserves_opening_and_excludes_unrelated_payments(self):
+        a = FixedAsset.objects.create(name="Hall", category="CONSTRUCTION",
+                                      cost=Decimal("5000"), acquired_on=self.dec)
+        self.payment("323.56", self.jan)
+        self.payment("100.11", self.jan)
+        self.payment("430.29", self.jan.replace(month=2))
+        self.client.post(reverse("asset_accumulate", args=[a.pk]),
+                         {"fund": self.fund.pk, "end": self.jan.isoformat()})
+        a.refresh_from_db()
+        self.assertEqual(a.cost, Decimal("5423.67"))
+        self.assertEqual(metrics.net_book_value(self.dec), Decimal("5000"))
+        self.assertEqual(metrics.net_book_value(self.jan), Decimal("5423.67"))
+        self.assertEqual(metrics.asset_additions_at_cost(self.jan, self.jan), Decimal("423.67"))
+
+    def test_manual_cost_change_is_not_evidence_of_the_linked_amount(self):
+        a = self._asset("Opening asset", "1000", self.dec)
+        a.cost = Decimal("1500")
+        a.save(update_fields=["cost"])
+        exp = self.payment("300", self.jan)
+        exp.capitalized_asset = a
+        exp.save(update_fields=["capitalized_asset"])
+        self.assertEqual(a.cost_asof(self.dec), Decimal("1500"))
+        self.assertEqual(metrics.asset_additions_at_cost(self.jan, self.jan), Decimal(0))
+
+    def test_later_payment_for_original_acquisition_is_not_an_improvement(self):
+        exp = self.payment("3000", self.jan)
+        self.client.post(reverse("expense_capitalise", args=[exp.pk]),
+                         {"name": "Mixer", "acquired_on": self.dec.isoformat(),
+                          "in_service_on": self.dec.isoformat()})
+        asset = FixedAsset.objects.get(name="Mixer")
+        self.add_to(asset, "128", self.jan.replace(month=2))
+        self.assertEqual(asset.cost_asof(self.dec), Decimal("3000"))
+        self.assertEqual(metrics.asset_additions_at_cost(self.jan, self.jan), Decimal(0))
+        self.assertEqual(asset.cost, Decimal("3128"))
+
+
 class IncomeExpenditureAssetTests(StatementBase):
     def _ie(self):
         """The cash income & expenditure statement for the year: the figures

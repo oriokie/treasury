@@ -161,6 +161,48 @@ class YearEndBankTests(TestCase):
         Transaction.objects.filter(pk=debit.pk).update(date=DEC)
         self.assertEqual(reconcile.run_auto_reconcile(self.user)["auto"], 0)
 
+    def test_unlink_and_purge_checks_entire_import_before_changing_any_links(self):
+        for locked_part in ("other_line", "voucher", "payment"):
+            with self.subTest(locked_part=locked_part):
+                imp = StatementImport.objects.create(
+                    uploaded_by=self.user, filename="bank.csv", status="DONE")
+                debit = Transaction.objects.create(
+                    date=JAN, channel="BANK", direction="DEBIT", statement_import=imp,
+                    amount=D("82.25"), allocation_status="MANUAL", confirmed=True)
+                if locked_part == "other_line":
+                    Transaction.objects.create(
+                        date=DEC, channel="BANK", direction="CREDIT", statement_import=imp,
+                        amount=D("17.25"), allocation_status="MANUAL", confirmed=True)
+                voucher = Expense.objects.create(
+                    date=DEC if locked_part == "voucher" else JAN,
+                    paid_date=DEC if locked_part == "payment" else JAN,
+                    department=self.fund, description="Rent", amount=debit.amount,
+                    method="BANK", status="PAID", bank_transaction=debit, recorded_by=self.user)
+                lock = self.lock()
+                self.client.post(reverse("statement_purge", args=[imp.pk]), {"unlink_expenses": "1"})
+                lock.delete()
+                voucher.refresh_from_db()
+                imp.refresh_from_db()
+                self.assertEqual(voucher.bank_transaction_id, debit.pk)
+                self.assertEqual(imp.status, "DONE")
+                self.assertTrue(Transaction.objects.filter(pk=debit.pk).exists())
+
+    def test_purge_cannot_delete_december_envelope_linked_to_january_bank_credit(self):
+        from envelopes.models import Envelope
+
+        imp = StatementImport.objects.create(
+            uploaded_by=self.user, filename="bank.csv", status="DONE")
+        credit = Transaction.objects.create(
+            date=JAN, channel="BANK", direction="CREDIT", statement_import=imp,
+            amount=D("82.25"), allocation_status="MANUAL", confirmed=True)
+        receipt = Envelope.objects.create(
+            date=DEC, channel="BANK", bank_transaction=credit, recorded_by=self.user,
+            receipt_no="DEC01", contributor_name="Example", total=credit.amount)
+        self.lock()
+        self.client.post(reverse("statement_purge", args=[imp.pk]))
+        self.assertTrue(Envelope.objects.filter(pk=receipt.pk, bank_transaction=credit).exists())
+        self.assertTrue(Transaction.objects.filter(pk=credit.pk).exists())
+
     def test_import_keeps_open_january_movements_and_reports_closed_lines(self):
         self.lock()
         data = (b"Posting Date,Narration,Debit Amount,Credit Amount,Running Balance\n"

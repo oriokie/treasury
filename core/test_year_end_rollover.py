@@ -344,6 +344,28 @@ class YearEndRolloverTests(TestCase):
                                                book_balance=amount, created_by=self.user)
             self.assertEqual(bank_ok(), ok)
 
+    def test_balanced_worksheet_must_still_match_the_month_end_cash_book(self):
+        def cash_check():
+            return next(i for i in period_close_checklist(2024, 12)
+                        if i["key"] == "cashbook_equals_bank")
+
+        sheet = BankReconciliation.objects.create(
+            statement_date=DEC, bank_balance=D("1210.15"),
+            book_balance=D("1200.15"), created_by=self.user)
+        self.assertFalse(cash_check()["ok"])
+        sheet.items.create(kind="UNPRESENTED", effect="SUBTRACT", amount=D("10.00"))
+        self._credit(self.child, "80.50", JAN)
+        # Adjusted bank equals cash on 31 December, even after January receipts.
+        self.assertTrue(cash_check()["ok"])
+        self._credit(self.child, "0.01", DEC)
+        stale = cash_check()
+        self.assertFalse(stale["ok"])
+        self.assertIn("1,200.16", stale["detail"])
+        self.assertIn("1,200.15", stale["detail"])
+        sheet.refresh_from_db()
+        self.assertEqual(sheet.book_balance, D("1200.15"))
+        self.assertTrue(sheet.is_reconciled)
+
     def test_january_advance_return_does_not_clear_december(self):
         StaffAdvance.objects.create(staff_name="Test", amount=200, date_issued=DEC,
                                     department=self.fund, issued_by=self.user,

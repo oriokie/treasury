@@ -49,6 +49,12 @@ document.addEventListener("click", function(e){
       {% elif rendered.context.start %}
       <div class="period">{% if report.key == 'financial_position_v2' or report.key == 'bank_position_v2' %}As at {{ rendered.context.end|date:"d M Y" }}{% elif rendered.context.start == rendered.context.end %}{{ rendered.context.end|date:"d M Y" }}{% else %}{{ rendered.context.start|date:"d M Y" }} – {{ rendered.context.end|date:"d M Y" }}{% endif %}</div>
       {% endif %}
+      {% if provisional %}
+      <div class="u-sm"><strong>Provisional.</strong>
+        {% if saved_copy %}This copy was saved before the period ended. Later entries are excluded.
+        {% else %}This period is still in progress. Save the final figures after reconciliation.{% endif %}
+      </div>
+      {% endif %}
       {% if print_filters %}<div class="rpt-filters-line">{% for label, value in print_filters %}<span><b>{{ label }}:</b> {{ value }}</span>{% endfor %}</div>{% endif %}
     </div>
     {% if saved_copy %}

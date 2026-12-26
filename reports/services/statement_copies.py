@@ -35,6 +35,20 @@ def permitted(user, report):
             and all(s.visible_to(user) for s in report.sections))
 
 
+def visible_snapshots(user):
+    """Keep history, report choices and comparison on the same access rules."""
+    from django.db.models import Q
+
+    from core.reporting import registry
+    from reports.models import ReportSnapshot
+
+    all_copies = ReportSnapshot.objects.all()
+    keys = all_copies.filter(schema_version=2).order_by().values_list(
+        "report_key", flat=True).distinct()
+    allowed = [key for key in keys if permitted(user, registry.get(key))]
+    return all_copies.filter(~Q(schema_version=2) | Q(finalised=True, report_key__in=allowed))
+
+
 def fixed_query(request, rendered):
     """Resolve relative dates exactly once for links on an open statement."""
     params = request.GET.copy()

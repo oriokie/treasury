@@ -14,11 +14,11 @@
   <thead><tr><th scope="col">Asset</th><th scope="col">Category</th><th scope="col">Acquired</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Accum. dep'n</th><th scope="col" class="num">Net book value</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr {% if r.a.disposed %}class="muted" style="text-decoration:line-through"{% endif %}>
+    <tr {% if r.disposed %}class="muted" style="text-decoration:line-through"{% endif %}>
       <td><a class="link" href="{% url 'asset_detail' r.a.id %}">{{ r.a.name }}</a>{% if r.a.reference %} <span class="muted" style="font-size:.76rem">· {{ r.a.reference }}</span>{% endif %}</td>
       <td>{{ r.a.get_category_display }}</td>
       <td class="mono">{{ r.a.acquired_on|date:"d/m/y" }}</td>
-      <td class="num mono">{{ r.a.cost|money }}</td>
+      <td class="num mono">{{ r.cost|money }}</td>
       <td class="num mono">{{ r.acc|money }}</td>
       <td class="num mono"><strong>{{ r.nbv|money }}</strong></td>
       {% if is_treasurer %}<td class="u-nowrap"><a class="link" href="{% url 'asset_edit' r.a.id %}">Edit</a>
