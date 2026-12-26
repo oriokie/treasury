@@ -206,6 +206,12 @@ class FixedAsset(models.Model):
         m = _dep.monthly_charge(self)
         return None if m is None else (m * 12)
 
+    def cost_asof(self, as_of=None):
+        """Current recorded cost less improvements dated after the cutoff."""
+        as_of = as_of or dt.date.today()
+        return Decimal(self.cost or 0) - sum(
+            e.amount for e in improvements(self) if e.date > as_of)
+
     def accumulated_depreciation(self, as_of=None, rules=None, cfg=None):
         from assets.services import depreciation as _dep
         return _dep.accumulated_depreciation(self, as_of, rules, cfg)
@@ -213,6 +219,47 @@ class FixedAsset(models.Model):
     def net_book_value(self, as_of=None, rules=None, cfg=None):
         from assets.services import depreciation as _dep
         return _dep.net_book_value(self, as_of, rules, cfg)
+
+
+def _improvement_rows():
+    """Only incremental costs added to existing assets.
+
+    The original payment may have a different date from the acquisition.
+    It belongs in the founding cost, as do construction payments preceding
+    acquisition. A payment genuinely added later belongs on its own date.
+    """
+    from cashbook.models import Expense
+    original = Acquisition.objects.filter(
+        asset_id=models.OuterRef("capitalized_asset_id"), expense_id=models.OuterRef("pk"))
+    # A linked voucher might simply document a pre-existing opening asset.
+    # Require an exact bridge from the recorded creation cost to today's
+    # register cost. The history lookup stays inside the prefetch query.
+    founding = FixedAsset.history.filter(
+        id=models.OuterRef("capitalized_asset_id"), history_type="+"
+    ).order_by("-history_date", "-history_id")
+    return (Expense.objects.filter(
+        ~models.Exists(original), expenditure_type=Expense.ExpenditureType.CAPITAL,
+        date__gt=models.F("capitalized_asset__acquired_on"))
+        .annotate(founding_cost=models.Subquery(founding.values("cost")[:1]))
+        .only("date", "amount", "capitalized_asset_id").order_by("date", "pk"))
+
+
+def with_improvements(assets):
+    return assets.prefetch_related(models.Prefetch(
+        "source_expenses", queryset=_improvement_rows(), to_attr="_improvements"))
+
+
+def improvements(asset):
+    if not asset.pk:
+        return ()
+    rows = getattr(asset, "_improvements", None)
+    if rows is None:
+        rows = list(_improvement_rows().filter(capitalized_asset=asset))
+    if rows:
+        base = Decimal(asset.cost or 0) - sum(e.amount for e in rows)
+        if base != rows[0].founding_cost:
+            return ()  # ambiguous legacy links stay visible in the preflight check
+    return rows
 
 
 def assets_live_at(as_of=None):
@@ -229,10 +276,10 @@ def assets_live_at(as_of=None):
     import datetime as _dt
     from django.db.models import Q
     as_of = as_of or _dt.date.today()
-    return FixedAsset.objects.filter(
+    return with_improvements(FixedAsset.objects.filter(
         Q(acquired_on__isnull=True) | Q(acquired_on__lte=as_of)
     ).filter(
-        Q(disposed=False) | Q(disposed_on__isnull=True) | Q(disposed_on__gt=as_of))
+        Q(disposed=False) | Q(disposed_on__isnull=True) | Q(disposed_on__gt=as_of)))
 
 
 def nbv_total(as_of=None):

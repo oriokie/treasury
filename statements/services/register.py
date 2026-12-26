@@ -628,7 +628,7 @@ def running(account, *, start=None, end=None, opening=None):
     lines = list(lines.order_by("date", "occurred_at", "id"))
 
     if opening is None:
-        opening = _opening_before(account, start)
+        opening = _opening_before(account, start, end=end)
 
     lines = _in_bank_order(lines, opening)
     bal = opening
@@ -698,7 +698,7 @@ def _in_bank_order(lines, opening):
     return out
 
 
-def _opening_before(account, start):
+def _opening_before(account, start, *, end=None):
     """What the account held immediately before `start`.
 
     Three sources, in order of how much they deserve to be believed:
@@ -719,6 +719,10 @@ def _opening_before(account, start):
        number is the only one of the three that can be wrong.
     """
     lines = StatementLine.objects.filter(account=account)
+    # The register can start in January. Its first running balance must
+    # never be used to infer a position on a December statement.
+    if end:
+        lines = lines.filter(date__lte=end)
 
     if start:
         prior = (lines.filter(date__lt=start)
@@ -733,7 +737,8 @@ def _opening_before(account, start):
     if first is not None and first.bank_balance is not None:
         base = first.bank_balance - first.signed_amount
         base_date = first.date
-    elif account.register_opening_balance is not None:
+    elif (account.register_opening_balance is not None
+          and (not end or not account.register_opening_date or account.register_opening_date <= end)):
         # (3) the treasurer stated it
         base = account.register_opening_balance
         base_date = account.register_opening_date or (first.date if first else None)
@@ -1134,21 +1139,24 @@ def purge_import(imp, *, user):
     return {"lines_removed": removed, "exceptions_removed": exc_removed}
 
 
-def summary(account):
-    """The headline figures for the register's own page."""
+def summary(account, *, start=None, end=None):
+    """Movement totals for the requested window. Integrity checks span the account."""
     lines = StatementLine.objects.filter(account=account)
-    agg = lines.aggregate(c=Sum("credit"), d=Sum("debit"))
-    first = lines.order_by("date").values_list("date", flat=True).first()
-    last = lines.order_by("-date").values_list("date", flat=True).first()
+    if start:
+        lines = lines.filter(date__gte=start)
+    if end:
+        lines = lines.filter(date__lte=end)
+    agg = lines.aggregate(c=Sum("credit"), d=Sum("debit"),
+                          n=models.Count("pk"), first=models.Min("date"), last=models.Max("date"))
     exc = RegisterException.objects.filter(account=account,
                                            status=RegisterException.Status.OPEN)
     return {
-        "lines": lines.count(),
+        "lines": agg["n"],
         "credits": agg["c"] or Decimal(0),
         "debits": agg["d"] or Decimal(0),
         "balance": (agg["c"] or Decimal(0)) - (agg["d"] or Decimal(0)),
-        "first_date": first,
-        "last_date": last,
+        "first_date": agg["first"],
+        "last_date": agg["last"],
         "coverage": coverage(account),
         "open_exceptions": exc.count(),
         "missing_in_ledger": exc.filter(

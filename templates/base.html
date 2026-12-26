@@ -277,7 +277,7 @@
         <div class="grp-links">
           <a href="{% url 'report_index' %}" class="{% if request.resolver_match.url_name == 'report_index' %}active{% endif %}">All reports</a>
           {% for item in report_nav %}<a href="{{ item.href }}" class="{% if item.engine and request.resolver_match.url_name == 'engine_report' and request.resolver_match.kwargs.key == item.engine %}active{% elif item.url and request.resolver_match.url_name == item.url %}active{% endif %}">{{ item.label }}</a>
-          {% endfor %}<a href="{% url 'report_library' %}" class="{% if request.resolver_match.url_name == 'report_library' %}active{% endif %}">Report library</a>
+          {% endfor %}<a href="{% url 'report_library' %}" class="{% if request.resolver_match.url_name == 'report_library' or request.resolver_match.url_name|slice:':9' == 'snapshot_' %}active{% endif %}">Report library</a>
         </div>
       </details>
 

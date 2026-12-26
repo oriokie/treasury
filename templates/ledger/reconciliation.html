@@ -2,8 +2,15 @@
 {% block title %}Ledger reconciliation · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="ws-head no-print"><div class="ws-titles"><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>Ledger reconciliation</h1>
-  <div class="ws-sub">Proof the general ledger ties exactly to the fund reports</div></div>
-  <div class="toolbar"><a class="btn btn-sm btn-ghost" href="?export=xlsx">⬇ Excel</a> <button class="btn btn-sm" onclick="window.print()">⎙ PDF</button></div></div>
+  <div class="ws-sub">Compare each fund with its posted ledger balance</div></div>
+  <div class="toolbar"><a class="btn btn-sm btn-ghost" href="?export=csv{% if end %}&amp;end={{ end|date:'Y-m-d' }}{% endif %}">CSV</a> <a class="btn btn-sm btn-ghost" href="?export=xlsx{% if end %}&amp;end={{ end|date:'Y-m-d' }}{% endif %}">⬇ Excel</a> <button class="btn btn-sm" onclick="window.print()">⎙ PDF</button></div></div>
+
+<form method="get" class="filters no-print">
+  <div class="f"><label for="ledger-as-at">As at</label><input id="ledger-as-at" class="field" type="date" name="end" value="{{ end|date:'Y-m-d' }}"></div>
+  <button class="btn btn-sm">View</button>
+  {% if end %}<a class="btn btn-sm btn-ghost" href="{% url 'ledger_reconciliation' %}">All entries</a>{% endif %}
+</form>
+<p class="u-strong">Ledger reconciliation · {% if end %}As at {{ end|date:"d M Y" }}{% else %}All entries{% endif %}</p>
 
 <div class="kpi-grid">
   <div class="stat {% if all_tie %}accent{% else %}warn{% endif %}">
@@ -18,6 +25,9 @@
 
 {% if not all_tie %}
 <div class="alert alert-amber u-mb">
+  {% if end %}
+  <div>Review the differences as at {{ end|date:"d M Y" }}. Investigate the dated entries before making corrections.</div>
+  {% else %}
   <div>Some funds don't tie to the general ledger. This usually means entries were
   added, edited, re-allocated or excluded after the ledger was last posted — for
   example a contribution counted by the fund but not yet posted. {% if is_treasurer %}Rebuilding re-posts
@@ -28,6 +38,7 @@
         onsubmit="return confirm('Rebuild the general ledger from all current source records? Manual journal adjustments are preserved.');">{% csrf_token %}
     <button class="btn">↻ Rebuild ledger to fix these</button>
   </form>
+  {% endif %}
   {% endif %}
 </div>
 {% endif %}
@@ -50,7 +61,7 @@
     <td class="num mono">{{ r.engine|money }}</td>
     <td class="num mono">{{ r.ledger|money }}</td>
     <td class="num mono">{{ r.diff|money }}</td>
-    <td>{% if r.ok %}<span class="pill pill-green">✓</span>{% else %}<a class="link" href="{% url 'ledger_fund_variance' r.fund.id %}" title="Show the entries causing this difference">✗ investigate</a>{% endif %}</td>
+    <td>{% if r.ok %}<span class="pill pill-green">✓</span>{% else %}<a class="link" href="{% url 'ledger_fund_variance' r.fund.id %}{% if end %}?end={{ end|date:'Y-m-d' }}{% endif %}" title="Show the entries causing this difference">✗ investigate</a>{% endif %}</td>
   </tr>{% empty %}<tr><td colspan="5" class="empty">No fund balances yet.</td></tr>{% endfor %}
   </tbody>
 </table></div>

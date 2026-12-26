@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.generic import ListView, CreateView, UpdateView, DeleteView
 
 from core.permissions import ReadAccessMixin, TreasurerRequiredMixin
@@ -1473,6 +1474,15 @@ class FundStructureImportView(TreasurerRequiredMixin, View):
             messages.error(request, "Your import session expired — please upload again.")
             return redirect("fund_structure_import")
 
+        from core.models import SiteConfig, YearEndClose
+        SiteConfig.objects.select_for_update().get_or_create(pk=1)
+        if (any(not p["exists"] and p["opening"] for p in plan)
+                and YearEndClose.objects.exists()):
+            messages.error(request, "Founding balances are locked by a year-end close. "
+                           "Use zero opening balances for new funds and record any "
+                           "movements in an open period. No funds were imported.")
+            return redirect("fund_structure_import")
+
         created = skipped = subs = 0
         # pass 1: create all top-level / parent funds (rows with no parent)
         for p in plan:
@@ -1546,8 +1556,9 @@ class ConsolidateView(TreasurerRequiredMixin, View):
     def get(self, request, pk):
         parent = get_object_or_404(Department, pk=pk)
         rows = []
+        today = timezone.localdate()
         for child in parent.subgroups.all():
-            bal = _balance(child)
+            bal = _balance(child, today)
             rows.append({"child": child, "balance": bal})
         ctx = {"parent": parent, "rows": rows,
                "total": sum((r["balance"] for r in rows), Decimal(0)),
@@ -1557,12 +1568,17 @@ class ConsolidateView(TreasurerRequiredMixin, View):
     def post(self, request, pk):
         from cashbook.models import FundTransfer
         parent = get_object_or_404(Department, pk=pk)
-        today = _dt.date.today()
+        from core.models import SiteConfig, period_locked
+        today = timezone.localdate()
         moved = 0
         total = Decimal(0)
         with _db_tx.atomic():
+            SiteConfig.objects.select_for_update().get_or_create(pk=1)
+            if period_locked(today):
+                messages.error(request, "Consolidation would post a transfer in a locked period.")
+                return redirect("department_list")
             for child in parent.subgroups.all():
-                bal = _balance(child)
+                bal = _balance(child, today)
                 if bal == 0:
                     continue
                 FundTransfer.objects.create(

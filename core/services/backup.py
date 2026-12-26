@@ -634,18 +634,16 @@ def full_excel_export_response(year=None):
                       0.0, float(t["closing"])])
 
     # ---- Summary ----------------------------------------------------------
-    opening_cash = (cfg.opening_bank_balance + cfg.opening_cash_on_hand
-                    - cfg.opening_unremitted_trust)
     trust_rows = balances.trust_summary(start, end)
     to_remit = sum((tr["to_remit"] for tr in trust_rows), Decimal(0))
     trust_unreceipted = sum((tr["unreceipted"] for tr in trust_rows), Decimal(0))
     _sheet("Summary",
            ["Item", "Amount"],
            [["Reporting period", f"{start:%d %b %Y} – {end:%d %b %Y}"],
-            ["Opening bank balance", float(cfg.opening_bank_balance)],
-            ["Opening cash on hand", float(cfg.opening_cash_on_hand)],
-            ["Opening unremitted trust", float(cfg.opening_unremitted_trust)],
-            ["Net opening position", float(opening_cash)],
+            ["Original bank balance at setup", float(cfg.opening_bank_balance)],
+            ["Original cash on hand at setup", float(cfg.opening_cash_on_hand)],
+            ["Original unremitted trust at setup", float(cfg.opening_unremitted_trust)],
+            ["Opening fund balances (sum)", float(t["opening"])],
             ["Total receipts (period)", float(t["receipts"])],
             ["Total operating expenses (period)", float(t["expenses_operating"])],
             ["Total trust remittances (period)", float(t["remittances"])],
@@ -678,31 +676,13 @@ def full_excel_export_response(year=None):
            title="Income by channel", money_cols=(2,))
 
     # ---- Cash Book (receipts & payments with running balance) -------------
-    entries = []
-    for tx in (Transaction.objects.confirmed_credits()
-               .filter(date__gte=start, date__lte=end, excluded_from_income=False)
-               .select_related("department", "member").order_by("date", "id")):
-        entries.append((tx.date, tx.member.name if tx.member_id else (tx.payer_name or "Receipt"),
-                        tx.department.name if tx.department_id else "",
-                        float(tx.amount), 0.0))
-    for x in (Expense.objects.filter(date__gte=start, date__lte=end,
-              status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-              .select_related("department").order_by("date", "id")):
-        entries.append((x.date, x.description,
-                        x.department.name if x.department_id else "",
-                        0.0, float(x.amount)))
-    from reports.services import spend
-    for r in spend.refunds(start=start, end=end).select_related("expense__department"):
-        entries.append((r.date, f"Refund: {r.expense.description}",
-                        r.expense.department.name if r.expense.department_id else "",
-                        float(r.amount), 0.0))
-    entries.sort(key=lambda e: e[0])
-    cashbook = []
-    running = float(opening_cash)
-    cashbook.append(["", "Opening position", "", 0.0, 0.0, running])
-    for d, desc, fund, cr, dr in entries:
-        running += cr - dr
-        cashbook.append([d.isoformat(), desc, fund, cr, dr, running])
+    # Share the dated opening, movement eligibility and Decimal running
+    # balance with the cash book on screen. Convert only at the Excel edge.
+    from reports.services.cash_reports import cash_book
+    book = cash_book(start, end, member_names=True)
+    cashbook = [[r["date"].isoformat(), r["desc"], r["fund"],
+                 float(r["credit"] or 0), float(r["debit"] or 0), float(r["balance"])]
+                for r in book["entries"]]
     _sheet("Cash Book",
            ["Date", "Description", "Fund", "Receipt", "Payment", "Balance"],
            cashbook, title="Cash book", money_cols=(4, 5, 6))

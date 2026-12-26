@@ -2,9 +2,9 @@
 {% block title %}Variance · {{ dept.name }}{% endblock %}
 {% block content %}
 <div class="page-head"><div>
-  <h1>Variance analysis — {{ dept.name }}</h1>
+  <h1>Variance analysis — {{ dept.name }}{% if end %} · As at {{ end|date:"d M Y" }}{% endif %}</h1>
   <div class="sub">Entries causing the difference between the fund engine and the general ledger</div>
-</div><a class="btn btn-ghost" href="{% url 'ledger_reconciliation' %}">← Reconciliation</a></div>
+</div><a class="btn btn-ghost" href="{% url 'ledger_reconciliation' %}{% if end %}?end={{ end|date:'Y-m-d' }}{% endif %}">← Reconciliation</a></div>
 
 <div class="card"><div class="bd">
   <table class="ledger compact"><tbody>
@@ -34,11 +34,13 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if not end %}
   <div class="help u-mt-sm">Most variances are entries that were re-allocated, edited, or excluded after the ledger was last posted. Rebuilding the general ledger re-posts everything from the current source records and clears these.</div>
   {% if is_treasurer %}
   <form method="post" action="{% url 'ledger_rebuild' %}" class="u-mt-sm" onsubmit="return confirm('Rebuild the general ledger from all current source records? Manual journal adjustments are preserved.');">{% csrf_token %}
     <button class="btn">↻ Rebuild ledger to fix these</button>
   </form>
+  {% endif %}
   {% endif %}
 </div></div>
 {% else %}

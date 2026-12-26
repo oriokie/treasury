@@ -55,6 +55,9 @@ REVIEWED = {
         "approve_many() checks approval.may_approve per pledge and skips the rest.",
     "reports.admin_views.ToggleFavouriteView":
         "Writes only request.user's own favourite reports.",
+    "reports.views.engine.EngineReportView":
+        "Saving a dated copy requires a treasurer with export rights, current report "
+        "and section access, and a matching preview.",
     "reports.views.dev_groups.DevGroupMembersView":
         "Emails the same read-only report to the group's leader; changes no data.",
     "reports.views.funds.FundThankSmsView":

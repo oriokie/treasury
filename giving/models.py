@@ -503,6 +503,9 @@ class Transaction(models.Model):
         # this instance was fetched. Failure anywhere must restore the books.
         with transaction.atomic():
             current = Transaction.objects.select_for_update().get(pk=self.pk)
+            from core.models import period_locked
+            if period_locked(current.date):
+                raise ValueError("This entry belongs to a locked period.")
             if current.is_reversed:
                 raise ValueError("This entry has already been reversed.")
             if current.is_reversal:
@@ -882,6 +885,9 @@ class Transaction(models.Model):
                 self.refresh_from_db(from_queryset=Transaction.objects.select_for_update())
             except Transaction.DoesNotExist:
                 raise ValueError("This entry no longer exists.") from None
+            from core.models import period_locked
+            if period_locked(self.date):
+                raise ValueError("This entry belongs to a locked period.")
             if self.is_reversed or self.is_reversal:
                 raise ValueError("A reversed entry cannot be split.")
             if self.manual_receipt or self.processed_via_envelope or self.is_banking:

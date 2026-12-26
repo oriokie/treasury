@@ -60,10 +60,11 @@ class RegisterView(ReadAccessMixin, View):
         # and nobody needs to type one — so we only ASK when we genuinely cannot
         # work it out, rather than demanding a number the bank has already given
         # us and which a person could only get wrong.
-        first_line = (StatementLine.objects.filter(account=account)
-                      .order_by("date", "occurred_at", "id").first())
-        needs_opening = (first_line is not None
-                         and first_line.bank_balance is None
+        available = StatementLine.objects.filter(account=account)
+        if end:
+            available = available.filter(date__lte=end)
+        first_line = available.order_by("date", "occurred_at", "id").first()
+        needs_opening = (first_line is not None and first_line.bank_balance is None
                          and account.register_opening_balance is None)
 
         page = Paginator(rows, 100).get_page(request.GET.get("page"))
@@ -74,7 +75,7 @@ class RegisterView(ReadAccessMixin, View):
             "closing": data["closing"],
             "page_obj": page, "rows": page.object_list,
             "row_count": len(rows),
-            "summary": reg_svc.summary(account),
+            "summary": reg_svc.summary(account, start=start, end=end),
             "start": start, "end": end, "q": q,
             "needs_opening": needs_opening,
             "date_default_applied": not request.GET,

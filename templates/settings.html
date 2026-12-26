@@ -484,8 +484,9 @@
       <p class="help">Track multiple bank accounts and tag statements to each for per-account reconciliation.</p>
       <a class="btn btn-ghost btn-sm" href="{% url 'bank_accounts' %}">Manage bank accounts</a>
     </div></div>
-    <div class="card u-mt" id="opening-cash"><div class="hd">Opening cash position (start of year)</div><div class="bd">
-      <div class="help u-mb-sm">Bank balance, cash on hand, and unremitted trust at the start of the financial year. These appear on the Statement of Financial Position so opening funds reconcile correctly. The legacy importer fills these in automatically.</div>
+    <div class="card u-mt" id="opening-cash"><div class="hd">Original opening cash position</div><div class="bd">
+      <div class="help u-mb-sm">These figures describe the start of your records in Treasury. Balances carry forward automatically each January. Entering last year's closing balances here would count them twice.</div>
+      {% if form.opening_cash_locked %}<p class="help">A completed year-end close protects these original figures from changes.</p>{% endif %}
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'opening_bank_balance opening_cash_on_hand opening_unremitted_trust' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>

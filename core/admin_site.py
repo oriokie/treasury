@@ -87,7 +87,10 @@ def _build_admin(model, base):
                    if _is_sensitive(f.name))
     if secret:
         attrs["exclude"] = secret
-    return type(f"{model.__name__}AutoAdmin", (base,), attrs)
+    from core.admin_periods import DatedAdminMixin, GENERATED_DATED_MODELS
+    bases = ((DatedAdminMixin, base) if model._meta.label_lower in GENERATED_DATED_MODELS
+             else (base,))
+    return type(f"{model.__name__}AutoAdmin", bases, attrs)
 
 
 def _has_history(model):

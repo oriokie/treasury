@@ -1,10 +1,11 @@
 from django.contrib import admin
+from core.admin_periods import DatedAdminMixin
 from simple_history.admin import SimpleHistoryAdmin
 from .models import Expense
 
 
 @admin.register(Expense)
-class ExpenseAdmin(SimpleHistoryAdmin):
+class ExpenseAdmin(DatedAdminMixin, SimpleHistoryAdmin):
     list_display = ("date", "description", "department", "amount", "category",
                     "method", "status", "recorded_by", "approved_by")
     list_filter = ("status", "category", "method", "department")

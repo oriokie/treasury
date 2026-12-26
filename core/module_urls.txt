@@ -588,6 +588,7 @@ settings core
 settle_existing payables
 snapshot_compare core
 snapshot_history core
+snapshot_statement core
 statement_auto_excel core
 statement_auto_review core
 statement_detail core

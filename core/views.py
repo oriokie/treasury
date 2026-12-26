@@ -1,6 +1,10 @@
+import datetime as dt
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Sum
+from django.http import HttpResponseBadRequest
+from django.utils import timezone
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.views.generic import TemplateView
 
@@ -956,128 +960,218 @@ class ControlsView(TreasurerRequiredMixin, View):
     right = "lock_periods"
     template_name = "controls.html"
 
+    @staticmethod
+    def _year(value):
+        year = int(value)
+        if not 1000 <= year < 9999:
+            raise ValueError
+        return year
+
+    @staticmethod
+    def _rows(year):
+        from reports.services import balances
+        # A permanent close must read fresh figures, even on servers with a
+        # process-local dashboard cache. Each sub-account earns its own line.
+        rows = balances._department_summary_impl(
+            dt.date(year, 1, 1), dt.date(year, 12, 31), consolidated=False)
+        for row in rows:
+            row["closing"] = row["closing"].quantize(Decimal("0.01"))
+        return rows
+
+    @staticmethod
+    def _proposal(rows):
+        return {str(r["department"].pk): str(r["closing"]) for r in rows}
+
     def get(self, request):
         import calendar
-        import datetime as dt
-        from decimal import Decimal
-        from .models import PeriodLock, YearEndClose
-        from reports.services import balances
+        from django.db.models import Exists, OuterRef
+        from .models import FundCarryForward, PeriodLock, YearEndClose
         from core.services.period_close import period_close_checklist, checklist_all_clear
-        year = int(request.GET.get("year") or dt.date.today().year)
+        today = timezone.localdate()
+        try:
+            year = self._year(request.GET.get("year") or request.GET.get("close_year") or today.year)
+            checklist_month = int(request.GET.get("checklist_month") or today.month)
+            if not 1 <= checklist_month <= 12:
+                raise ValueError
+            # First-year churches should see this year's actual balances, not
+            # a pre-go-live year containing only the founding amounts.
+            default_year = year
+            if not request.GET.get("year") and Transaction.objects.filter(
+                    date__year=today.year - 1).exists():
+                default_year = today.year - 1
+            close_year = self._year(request.GET.get("close_year") or default_year)
+        except (TypeError, ValueError):
+            return HttpResponseBadRequest("Select a valid year and month.")
+
+        # The selector, status and history all need the same short list. Resolve
+        # pending vs final in SQL without loading each year's fund balances.
+        lines = FundCarryForward.objects.filter(close_id=OuterRef("pk"))
+        records = {c.year: c for c in YearEndClose.objects.select_related(
+            "closed_by", "confirmed_by").annotate(finalized=Exists(lines)).order_by("-year")}
+        closes = [c for c in records.values() if c.finalized]
+        latest = closes[0] if closes else None
+        covered = bool(latest and year <= latest.year)
         locks = {l.month: l for l in PeriodLock.objects.filter(year=year)}
-        months = [{"num": m, "name": calendar.month_name[m], "lock": locks.get(m)}
+        months = [{"num": m, "name": calendar.month_name[m], "lock": covered or locks.get(m)}
                   for m in range(1, 13)]
-        # period-close checklist for whichever month is about to be locked/viewed
-        checklist_month = int(request.GET.get("checklist_month") or dt.date.today().month)
-        checklist = period_close_checklist(year, checklist_month) if not locks.get(checklist_month) else None
-        # year-end close: preview the balances that would carry forward
-        close_year = int(request.GET.get("close_year") or (dt.date.today().year - 1))
-        cf_rows = balances.department_summary(dt.date(close_year, 1, 1),
-                                              dt.date(close_year, 12, 31))
-        cf_total = sum((r["closing"] for r in cf_rows), Decimal(0))
+        checklist = None
+        if not covered and checklist_month not in locks:
+            checklist = period_close_checklist(year, checklist_month)
+
+        close = records.get(close_year)
+        closed = bool(close and close.finalized)
+        pending = close if close and not closed else None
+        if closed:
+            # Read the signed amounts, never a recomputation using today's funds.
+            rows = [{"department": line.department, "is_trust": line.department.is_trust,
+                     "closing": line.closing_balance}
+                    for line in close.lines.select_related("department__parent")]
+        else:
+            rows = self._rows(close_year)
+        total = sum((r["closing"] for r in rows), Decimal(0))
+        # The cash-book carry forward and the journal are independent.
+        # Compare the founding lines per fund, even if two errors cancel out.
+        opening_differences = 0
+        if not closed and rows:
+            from ledger.models import JournalLine
+            posted = (JournalLine.objects.filter(
+                entry__source_type="opening", account__system_key="CASH",
+                entry__date__lte=dt.date(close_year, 12, 31))
+                .values("department_id").annotate(dr=Sum("debit"), cr=Sum("credit")))
+            opening = {line["department_id"]: (line["dr"] - line["cr"]).quantize(Decimal("0.01"))
+                       for line in posted}
+            opening_differences = sum(
+                opening.get(r["department"].pk, 0) != (r["department"].opening_balance or 0)
+                for r in rows)
         return render(request, self.template_name, {
-            "year": year, "months": months,
-            "years": range(dt.date.today().year + 1, dt.date.today().year - 5, -1),
+            "opening_differences": opening_differences,
+            "year": year, "months": months, "covered_by_close": covered,
+            "years": sorted({*range(today.year - 4, today.year + 2), year, close_year,
+                             *records}, reverse=True),
             "close_year": close_year,
-            "cf_rows": cf_rows, "cf_total": cf_total,
-            "closes": YearEndClose.objects.all(),
-            "is_closed": (lambda c: bool(c and c.is_effective))(
-                YearEndClose.objects.filter(year=close_year).first()),
-            "pending_close": (lambda c: c if (c and not c.is_effective) else None)(
-                YearEndClose.objects.filter(year=close_year).first()),
+            "can_close": today >= dt.date(close_year, 12, 31),
+            "later_close": latest if latest and latest.year > close_year else None,
+            "cf_rows": rows, "cf_total": total, "closes": closes,
+            "is_closed": closed, "pending_close": pending,
+            "proposal_changed": bool(pending and pending.proposed_balances != self._proposal(rows)),
             "checklist_month": checklist_month,
             "checklist_month_name": calendar.month_name[checklist_month],
             "checklist": checklist,
             "checklist_all_clear": checklist_all_clear(checklist) if checklist else True,
         })
 
+    @transaction.atomic
     def post(self, request):
-        import datetime as dt
-        from .models import PeriodLock
+        from .models import PeriodLock, YearEndClose
         action = request.POST.get("action")
-        if action in ("close_year", "reopen_year", "confirm_close"):
-            {"close_year": self._close_year, "reopen_year": self._reopen_year,
-             "confirm_close": self._confirm_close}[action](request)
-            return redirect(f"{reverse('controls')}?close_year={request.POST.get('close_year')}")
-        year = int(request.POST.get("year"))
-        month = int(request.POST.get("month"))
+        annual = action in ("close_year", "reopen_year", "confirm_close", "cancel_close")
+        try:
+            year = self._year(request.POST.get("close_year" if annual else "year"))
+            if not annual:
+                month = int(request.POST.get("month"))
+                first = dt.date(year, month, 1)
+        except (TypeError, ValueError):
+            return HttpResponseBadRequest("Select a valid year and month.")
+        # The per-church singleton exists even when no year has been closed.
+        # Serialize close, confirm, reopen and unlock against this same row.
+        cfg, _ = SiteConfig.objects.select_for_update().get_or_create(pk=1)
+        if annual:
+            self._year_action(request, year, action, cfg.require_dual_yearend)
+            return redirect(f"{reverse('controls')}?year={year}&close_year={year}#year-end")
         if action == "lock":
             PeriodLock.objects.get_or_create(
                 year=year, month=month,
                 defaults=dict(locked_by=request.user,
                               note=request.POST.get("note", "")[:200]))
-            messages.success(request, f"Locked {dt.date(year, month, 1):%B %Y}.")
+            messages.success(request, f"Locked {first:%B %Y}.")
         elif action == "unlock":
             if not request.user.is_superuser:
                 messages.error(request, "Only an administrator can unlock a period.")
+            elif YearEndClose.effective().filter(year__gte=year).exists():
+                messages.error(request, "A closed year covers this month. Re-open the year first.")
             else:
                 PeriodLock.objects.filter(year=year, month=month).delete()
-                messages.success(request, f"Unlocked {dt.date(year, month, 1):%B %Y}.")
+                messages.success(request, f"Unlocked {first:%B %Y}.")
         return redirect(f"{reverse('controls')}?year={year}")
 
-    def _close_year(self, request):
-        import datetime as dt
-        from decimal import Decimal
-        from .models import YearEndClose
-        from core.models import SiteConfig
-        from reports.services import balances
-        y = int(request.POST.get("close_year"))
-        existing = YearEndClose.objects.filter(year=y).first()
-        if existing and existing.is_effective:
-            messages.error(request, f"{y} is already closed.")
+    def _year_action(self, request, year, action, dual):
+        from .models import PeriodLock, YearEndClose, FundCarryForward
+        close = YearEndClose.objects.select_for_update().filter(year=year).first()
+        closed = bool(close and close.is_effective)
+        if action == "cancel_close":
+            if close and not closed and (close.closed_by_id == request.user.pk
+                                         or request.user.is_superuser):
+                close.delete()
+                messages.success(request, "Pending close cancelled. Monthly locks were preserved.")
+            else:
+                messages.error(request, "Only the initiator or an administrator can cancel a pending close.")
             return
-        if existing:        # pending confirmation already exists
-            messages.info(request, f"{y} is awaiting confirmation by a second treasurer.")
+        if YearEndClose.effective().filter(year__gt=year).exists():
+            messages.error(request, "A later year is already closed. Re-open later years first.")
             return
-        rows = balances.department_summary(dt.date(y, 1, 1), dt.date(y, 12, 31))
+        if action == "reopen_year":
+            if not request.user.is_superuser or not closed:
+                messages.error(request, "Only an administrator can re-open a closed year.")
+                return
+            close.delete()
+            PeriodLock.objects.filter(year=year).delete()
+            messages.success(request, f"Year {year} re-opened and unlocked.")
+            return
+        if closed:
+            messages.info(request, f"{year} is already closed.")
+            return
+        if timezone.localdate() < dt.date(year, 12, 31):
+            messages.error(request, f"Review the figures now and close from 31 December {year}.")
+            return
+        if action == "close_year" and close:
+            messages.info(request, f"{year} is awaiting confirmation by a second treasurer.")
+            return
+        if action == "confirm_close":
+            if close is None:
+                messages.error(request, f"No pending close for {year}.")
+                return
+            if close.closed_by_id == request.user.pk:
+                messages.error(request, "A second, different treasurer must confirm the close.")
+                return
+
+        rows = self._rows(year)
+        if not rows:
+            messages.error(request, "There are no funds to carry forward. Check fund setup first.")
+            return
         total = sum((r["closing"] for r in rows), Decimal(0))
-        close = YearEndClose.objects.create(year=y, closed_by=request.user,
-                                            total_carried=total,
-                                            note=request.POST.get("note", "")[:200])
-        if SiteConfig.get().require_dual_yearend:
-            messages.warning(request, f"Year {y} close initiated. A second treasurer must "
-                                      f"confirm before balances carry forward and months lock.")
-            return
-        self._finalize_close(close, request)
-
-    def _confirm_close(self, request):
-        from django.utils import timezone
-        from .models import YearEndClose
-        y = int(request.POST.get("close_year"))
-        close = YearEndClose.objects.filter(year=y).first()
-        if not close:
-            messages.error(request, f"No pending close for {y}.")
-            return
-        if close.is_effective:
-            messages.info(request, f"{y} is already closed.")
-            return
-        if close.closed_by_id == request.user.id:
-            messages.error(request, "A second, different treasurer must confirm the close.")
-            return
-        close.confirmed_by = request.user
-        close.confirmed_at = timezone.now()
-        close.save(update_fields=["confirmed_by", "confirmed_at"])
-        self._finalize_close(close, request)
-
-    def _finalize_close(self, close, request):
-        import datetime as dt
-        from .models import PeriodLock, FundCarryForward
-        from reports.services import balances
-        y = close.year
-        rows = balances.department_summary(dt.date(y, 1, 1), dt.date(y, 12, 31))
-        FundCarryForward.objects.filter(close=close).delete()
+        if close:
+            # The total alone cannot detect money moving between funds. Legacy
+            # pending proposals have no per-fund snapshot and need fresh review.
+            if close.proposed_balances != self._proposal(rows):
+                messages.error(request, "The original fund balances cannot be verified. "
+                               "Cancel the pending close and review the figures again.")
+                return
+            close.confirmed_by = request.user
+            close.confirmed_at = timezone.now()
+            close.total_carried = total
+            close.proposed_balances = None
+            close.save(update_fields=["confirmed_by", "confirmed_at", "total_carried",
+                                      "proposed_balances"])
+        else:
+            close = YearEndClose.objects.create(
+                year=year, closed_by=request.user, total_carried=total,
+                note=request.POST.get("note", "")[:200],
+                proposed_balances=self._proposal(rows) if dual else None)
+            if dual:
+                messages.warning(request, f"Year {year} close initiated. A second treasurer "
+                                  "must confirm before the balances and months are locked.")
+                return
         FundCarryForward.objects.bulk_create([
             FundCarryForward(close=close, department=r["department"],
                              closing_balance=r["closing"]) for r in rows])
         for m in range(1, 13):
             PeriodLock.objects.get_or_create(
-                year=y, month=m, defaults=dict(locked_by=request.user,
-                                               note=f"Year {y} closed"))
-        # capture the year's headline totals for historical comparison
-        self._snapshot_historical_year(y)
+                year=year, month=m, defaults=dict(locked_by=request.user,
+                                                 note=f"Year {year} closed"))
+        self._snapshot_historical_year(year)
         messages.success(
-            request, f"Year {y} closed. {len(rows)} fund balance(s) carried forward "
-                     f"to {y + 1} and the year's months were locked.")
+            request, f"Year {year} closed. {len(rows)} fund balance(s) carried forward "
+                     f"to {year + 1} and the year's months were locked.")
 
     def _snapshot_historical_year(self, y):
         """On year close, record (or refresh) the year's collection / trust /
@@ -1112,23 +1206,14 @@ class ControlsView(TreasurerRequiredMixin, View):
             date__gte=s, date__lte=e, department__fund_type="TRUST",
             excluded_from_income=False))
         me = {m: amount for (_, m), amount in
-              spend.by_month(~spend.REMITTANCE, s, e).items()}
-        for m in range(1, 13):
-            if mc.get(m) or mt.get(m) or me.get(m):
-                HistoricalMonth.objects.update_or_create(
-                    year=y, month=m, defaults=dict(
-                        collection=mc.get(m, 0) or 0, trust_fund=mt.get(m, 0) or 0,
-                        expenditure=me.get(m, 0) or 0))
-
-    def _reopen_year(self, request):
-        from .models import PeriodLock, YearEndClose
-        if not request.user.is_superuser:
-            messages.error(request, "Only an administrator can re-open a closed year.")
-            return
-        y = int(request.POST.get("close_year"))
-        YearEndClose.objects.filter(year=y).delete()
-        PeriodLock.objects.filter(year=y).delete()
-        messages.success(request, f"Year {y} re-opened and unlocked.")
+              spend.by_month(spend.NOT_LIABILITY, s, e).items()}
+        # A previously populated month can now be empty after correction.
+        # Replace all twelve together so the new snapshot cannot retain old activity.
+        HistoricalMonth.objects.filter(year=y).delete()
+        HistoricalMonth.objects.bulk_create([
+            HistoricalMonth(year=y, month=m, collection=mc.get(m, 0),
+                            trust_fund=mt.get(m, 0), expenditure=me.get(m, 0))
+            for m in range(1, 13)])
 
 
 def _duplicate_expenses():

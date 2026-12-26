@@ -46,8 +46,18 @@ def _is_num(v):
     return isinstance(v, (int, float, Decimal)) and not isinstance(v, bool)
 
 
+def _payload(rendered, statement):
+    import json
+    from django.core.serializers.json import DjangoJSONEncoder
+    if statement:
+        from .statement_copies import capture
+        return capture(rendered)
+    return json.loads(json.dumps(
+        {"sections": _serialise_sections(rendered)}, cls=DjangoJSONEncoder))
+
+
 def create_snapshot(rendered, *, user=None, formats=("csv",),
-                    church=None, finalise=True):
+                    church=None, finalise=True, reviewed_statement=None):
     """Create (and by default finalise) an immutable ReportSnapshot from a
     RenderedReport.
 
@@ -69,7 +79,7 @@ def create_snapshot(rendered, *, user=None, formats=("csv",),
 
     dep = build_dependency_map(rendered)
     ctx = rendered.context
-    payload = {"sections": _serialise_sections(rendered)}
+    payload = reviewed_statement if reviewed_statement is not None else _payload(rendered, False)
 
     snap = ReportSnapshot(
         report_key=rendered.report.key,
@@ -78,7 +88,7 @@ def create_snapshot(rendered, *, user=None, formats=("csv",),
         generated_by=user if (user and getattr(user, "pk", None)) else None,
         report_version=get_version(),
         template_version=ENGINE_TEMPLATE_VERSION,
-        schema_version=SNAPSHOT_SCHEMA_VERSION,
+        schema_version=2 if reviewed_statement is not None else SNAPSHOT_SCHEMA_VERSION,
         payload=payload,
         filters={k: (v.isoformat() if hasattr(v, "isoformat") else v)
                  for k, v in (rendered.filters or {}).items()},
@@ -114,7 +124,7 @@ def verify_snapshot(snapshot, rendered, *, formats=None, church=None):
     from core.reporting import renderer_registry
     result = {}
     if "payload" in snapshot.checksums:
-        payload = {"sections": _serialise_sections(rendered)}
+        payload = _payload(rendered, snapshot.schema_version == 2)
         result["payload"] = snapshot.matches(
             "payload", json.dumps(payload, sort_keys=True, default=str))
     fmts = formats if formats is not None else [

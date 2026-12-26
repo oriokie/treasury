@@ -1,6 +1,7 @@
 """Split from reports/views.py (P1-2). Behaviour identical; the
 package __init__ reproduces the original module namespace."""
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.generic import TemplateView
 from core.permissions import (ReportAccessMixin, TreasurerRequiredMixin,
@@ -98,6 +99,8 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
         from collections import defaultdict
         from core.models import HistoricalYear, HistoricalMonth
         ctx = super().get_context_data(**kwargs)
+        from core.models import YearEndClose
+        ctx["closed_years"] = set(YearEndClose.effective().values_list("year", flat=True))
         ctx["years"] = HistoricalYear.objects.all()
         by_year = defaultdict(lambda: [None] * 13)
         for hm in HistoricalMonth.objects.all():
@@ -116,35 +119,54 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
         ctx["months"] = self.MONTHS[1:]
         return ctx
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         from decimal import Decimal, InvalidOperation
-        from core.models import HistoricalYear, HistoricalMonth
+        from core.models import HistoricalYear, HistoricalMonth, SiteConfig, YearEndClose
         action = request.POST.get("action")
+
+        # Serialize comparison edits against the final year-end capture.
+        # Resolve deletes from their actual records, never a posted year.
+        SiteConfig.objects.select_for_update().get_or_create(pk=1)
+        closed = set(YearEndClose.effective().values_list("year", flat=True))
+        if action == "import":
+            return self._import(request, closed)
+        try:
+            if action in ("delete", "delete_month"):
+                model = HistoricalYear if action == "delete" else HistoricalMonth
+                record = model.objects.filter(pk=int(request.POST.get("pk"))).first()
+                if not record:
+                    return redirect("historical_manage")
+                year = record.year
+            else:
+                year = int(request.POST.get("year"))
+        except (TypeError, ValueError):
+            messages.error(request, "Select a valid year or historical record.")
+            return redirect("historical_manage")
+        if year in closed:
+            messages.error(request, f"{year} was captured at year-end close and is read-only.")
+            return redirect("historical_manage")
 
         def dec(k):
             return Decimal(str(request.POST.get(k) or "0").replace(",", ""))
 
         if action == "delete":
-            HistoricalYear.objects.filter(pk=request.POST.get("pk")).delete()
+            record.delete()
             messages.success(request, "Historical year removed.")
             return redirect("historical_manage")
 
         if action == "delete_year_all":
-            try:
-                yr = int(request.POST.get("year"))
-            except (TypeError, ValueError):
-                return redirect("historical_manage")
-            HistoricalMonth.objects.filter(year=yr).delete()
-            HistoricalYear.objects.filter(year=yr).delete()
-            messages.success(request, f"Deleted all historical data for {yr}.")
+            HistoricalMonth.objects.filter(year=year).delete()
+            HistoricalYear.objects.filter(year=year).delete()
+            messages.success(request, f"Deleted all historical data for {year}.")
             return redirect("historical_manage")
 
         if action == "save_month":
             try:
-                year = int(request.POST.get("year"))
                 month = int(request.POST.get("month"))
-                assert 1 <= month <= 12
-            except (TypeError, ValueError, AssertionError):
+                if not 1 <= month <= 12:
+                    raise ValueError
+            except (TypeError, ValueError):
                 messages.error(request, "Enter a valid year and month (1–12).")
                 return redirect("historical_manage")
             HistoricalMonth.objects.update_or_create(
@@ -156,18 +178,13 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
             return redirect("historical_manage")
 
         if action == "delete_month":
-            hm = HistoricalMonth.objects.filter(pk=request.POST.get("pk")).first()
-            if hm:
-                yr = hm.year; hm.delete(); self._recompute_year(yr)
-                messages.success(request, "Month removed.")
+            record.delete()
+            self._recompute_year(year)
+            messages.success(request, "Month removed.")
             return redirect("historical_manage")
-
-        if action == "import":
-            return self._import(request)
 
         # save a whole-year figure by hand (only when there are no months for it)
         try:
-            year = int(request.POST.get("year"))
             HistoricalYear.objects.update_or_create(
                 year=year, defaults=dict(collection=dec("collection"),
                     trust_fund=dec("trust_fund"), expenditure=dec("expenditure"),
@@ -177,7 +194,7 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
             messages.error(request, "Enter a valid year and numeric amounts.")
         return redirect("historical_manage")
 
-    def _import(self, request):
+    def _import(self, request, closed):
         from decimal import Decimal, InvalidOperation
         import openpyxl
         from core.models import HistoricalMonth
@@ -193,12 +210,16 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
             return redirect("historical_manage")
         ws = wb["Monthly history"] if "Monthly history" in wb.sheetnames else wb.active
         n = 0; years = set()
+        skipped = set()
         for i, row in enumerate(ws.iter_rows(values_only=True)):
             if i == 0 or row is None:
                 continue
             try:
                 year = int(row[0]); month = int(row[1])
                 if not (1 <= month <= 12):
+                    continue
+                if year in closed:
+                    skipped.add(year)
                     continue
                 def d(v):
                     return Decimal(str(v or "0").replace(",", ""))
@@ -211,6 +232,9 @@ class HistoricalYearManageView(TreasurerRequiredMixin, TemplateView):
                 continue
         for yr in years:
             self._recompute_year(yr)
-        messages.success(request, f"Imported {n} monthly record(s) across "
-                                  f"{len(years)} year(s). Yearly totals updated.")
+        if skipped:
+            messages.warning(request, "Skipped closed years " + ", ".join(map(str, sorted(skipped))) + ".")
+        if n or not skipped:
+            messages.success(request, f"Imported {n} monthly record(s) across "
+                                      f"{len(years)} year(s). Yearly totals updated.")
         return redirect("historical_manage")

@@ -14,12 +14,22 @@ class SmsLogAdmin(admin.ModelAdmin):
     list_filter = ("status",)
     search_fields = ("to", "message")
 
-from .models import PeriodLock
-admin.site.register(PeriodLock)
+from .models import PeriodLock, YearEndClose, FundCarryForward
 
-from .models import YearEndClose, FundCarryForward
-admin.site.register(YearEndClose)
-admin.site.register(FundCarryForward)
+
+@admin.register(PeriodLock, YearEndClose, FundCarryForward)
+class CloseRecordAdmin(admin.ModelAdmin):
+    """All changes must go through Controls with the complete close workflow."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 from core.models import Notification
 @admin.register(Notification)

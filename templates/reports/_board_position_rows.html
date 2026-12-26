@@ -1,0 +1,16 @@
+{% load treasury_extras %}
+<tr class="section-row"><td colspan="2"><strong>Assets</strong></td></tr>
+<tr><td>Cash and bank</td><td class="num mono">{{ sofp.cash_bank|money }}</td></tr>
+{% if sofp.advances %}<tr><td>Staff advances</td><td class="num mono">{{ sofp.advances|money }}</td></tr>{% endif %}
+{% if sofp.pending %}<tr><td>Receipts pending allocation</td><td class="num mono">{{ sofp.pending|money }}</td></tr>{% endif %}
+{% if sofp.prepaid %}<tr><td>Unexpired prepayments</td><td class="num mono">{{ sofp.prepaid|money }}</td></tr>{% endif %}
+{% if sofp.asset_nbv %}<tr><td>Fixed assets (net book value)</td><td class="num mono">{{ sofp.asset_nbv|money }}</td></tr>{% endif %}
+<tr class="total-row"><td><strong>Total assets</strong></td><td class="num mono"><strong>{{ sofp.total_assets|money }}</strong></td></tr>
+<tr class="section-row"><td colspan="2"><strong>Liabilities</strong></td></tr>
+<tr><td>Trust funds payable</td><td class="num mono">{{ sofp.trust_liab|money }}</td></tr>
+{% if sofp.loans %}<tr><td>Loans payable</td><td class="num mono">{{ sofp.loans|money }}</td></tr>{% endif %}
+{% if sofp.pending %}<tr><td>Pending receipts</td><td class="num mono">{{ sofp.pending|money }}</td></tr>{% endif %}
+{% if sofp.payables %}<tr><td>Payables</td><td class="num mono">{{ sofp.payables|money }}</td></tr>{% endif %}
+{% if sofp.accruals %}<tr><td>Accruals</td><td class="num mono">{{ sofp.accruals|money }}</td></tr>{% endif %}
+<tr class="total-row"><td><strong>Total liabilities</strong></td><td class="num mono"><strong>{{ sofp.total_liab|money }}</strong></td></tr>
+<tr class="grand-row"><td><strong>Net assets / funds</strong></td><td class="num mono"><strong>{{ sofp.net_assets|money }}</strong></td></tr>

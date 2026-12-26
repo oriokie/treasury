@@ -165,7 +165,7 @@ def duplicate_references():
     return out
 
 
-def funds_out_of_balance():
+def funds_out_of_balance(end=None):
     """Per fund, the balance per the fund-report engine vs the balance purely
     from posted ledger lines — see ledger.services.posting.fund_balance_from_ledger.
     Any non-zero difference means the ledger and the reports it's supposed to
@@ -173,11 +173,11 @@ def funds_out_of_balance():
     from departments.models import Department
     from reports.services import balances
     from ledger.services import posting
-    eng = {r["department"].id: r for r in balances.department_summary(None, None, consolidated=False)}
+    eng = {r["department"].id: r for r in balances.department_summary(None, end, consolidated=False)}
     # Closed funds can receive an already-approved batch, and a stray ledger
     # posting may exist without any engine activity. Check every fund.
     depts = list(Department.objects.all())
-    gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in depts])
+    gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in depts], end=end)
     out = []
     for d in depts:
         engine_bal = posting._stored_cents(eng.get(d.id, {}).get("closing"))

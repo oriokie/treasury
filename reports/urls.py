@@ -39,6 +39,8 @@ urlpatterns = [
          name="schedule_toggle"),
     path("snapshots/", admin_views.SnapshotHistoryView.as_view(),
          name="snapshot_history"),
+    path("snapshots/<int:pk>/", admin_views.StatementCopyView.as_view(),
+         name="snapshot_statement"),
     path("snapshots/compare/<int:a>/<int:b>/",
          admin_views.SnapshotCompareView.as_view(), name="snapshot_compare"),
     path("drill/<slug:key>/", DrillDownView.as_view(), name="report_drill"),

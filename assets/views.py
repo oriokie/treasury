@@ -3,6 +3,7 @@ import re
 from decimal import Decimal
 
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse_lazy
 from django.views import View
@@ -29,11 +30,18 @@ class AssetListView(ReadAccessMixin, ListView):
         ctx = super().get_context_data(**kwargs)
         as_of = _as_of(self.request)
         rows, t_cost, t_acc, t_nbv = [], Decimal(0), Decimal(0), Decimal(0)
-        for a in self.object_list:
+        from .models import assets_live_at, with_improvements
+        # Keep the full management list by default. An explicit statement
+        # date should show just the assets held at that date.
+        assets = (assets_live_at(as_of) if self.request.GET.get("as_of")
+                  else with_improvements(self.object_list))
+        for a in assets:
             acc = a.accumulated_depreciation(as_of)
             nbv = a.net_book_value(as_of)
-            rows.append({"a": a, "acc": acc, "nbv": nbv})
-            t_cost += a.cost
+            cost = a.cost_asof(as_of)
+            rows.append({"a": a, "cost": cost, "acc": acc, "nbv": nbv,
+                         "disposed": a.disposed and (not a.disposed_on or a.disposed_on <= as_of)})
+            t_cost += cost
             t_acc += acc
             t_nbv += nbv
         ctx.update({"rows": rows, "as_of": as_of, "t_cost": t_cost,
@@ -322,10 +330,12 @@ class AssetAccumulateView(TreasurerRequiredMixin, View):
     cost can't be double-counted. The asset detail page lists exactly which
     expenses make up the cost. Manual editing of the cost stays available."""
     right = "manage_assets"
+
+    @transaction.atomic
     def post(self, request, pk):
         import datetime as dt
         from decimal import Decimal
-        from django.db.models import Sum
+        from core.models import blocked_reasons
         from django.shortcuts import get_object_or_404, redirect
         from django.contrib import messages
         from cashbook.models import Expense
@@ -352,13 +362,27 @@ class AssetAccumulateView(TreasurerRequiredMixin, View):
             qs = qs.filter(date__gte=start)
         if end:
             qs = qs.filter(date__lte=end)
-        total = qs.aggregate(t=Sum("amount"))["t"] or Decimal(0)
-        n = qs.count()
+        # Lock payments before the asset, in the same order as single-voucher
+        # capitalisation. Apply exactly the rows that passed the date checks.
+        items = list(qs.select_for_update().order_by("pk").only(
+            "pk", "amount", "date", "paid_date"))
+        blocked = blocked_reasons(
+            (day for e in items for day in (e.date, e.paid_date)), check_sabbath=False)
+        if blocked:
+            messages.error(request, f"No costs added. {blocked[min(blocked)]} "
+                           "Select only open dates to add newer costs.")
+            return redirect("asset_detail", pk=pk)
+        total = sum((e.amount for e in items), Decimal(0))
+        n = len(items)
         if not n:
             messages.info(request, "No new capital expenses to add — everything matching is "
                                    "already included in this asset's cost.")
             return redirect("asset_detail", pk=a.pk)
-        qs.update(capitalized_asset=a)             # link them so they're exempt next time
+        a = get_object_or_404(FixedAsset.objects.select_for_update(), pk=pk)
+        if a.disposed:
+            messages.error(request, "Costs cannot be added to a disposed asset.")
+            return redirect("asset_detail", pk=pk)
+        qs.filter(pk__in=[e.pk for e in items]).update(capitalized_asset=a)
         a.cost = (a.cost or Decimal(0)) + total
         a.save()
         rng = f" ({start or '...'} to {end or '...'})" if (start or end) else ""
@@ -491,10 +515,12 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
             "already": exp.capitalized_asset,
         })
 
+    @transaction.atomic
     def post(self, request, pk):
         from cashbook.models import Expense
+        from core.models import blocked_reasons
         from .models import Acquisition
-        exp = get_object_or_404(Expense, pk=pk)
+        exp = get_object_or_404(Expense.objects.select_for_update(), pk=pk)
         if exp.expenditure_type != Expense.ExpenditureType.CAPITAL:
             messages.error(request, "Only capital expenditure can be capitalised. "
                                     "Change the expense to capital first.")
@@ -504,9 +530,14 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
                                    f"{exp.capitalized_asset.name}.")
             return redirect("asset_detail", pk=exp.capitalized_asset_id)
 
+        blocked = blocked_reasons([exp.date, exp.paid_date], check_sabbath=False)
+        if blocked:
+            messages.error(request, blocked[min(blocked)])
+            return redirect("expense_detail", pk=pk)
+
         existing_id = request.POST.get("existing")
         if existing_id:
-            asset = FixedAsset.objects.filter(pk=existing_id).first()
+            asset = FixedAsset.objects.select_for_update().filter(pk=existing_id, disposed=False).first()
             if not asset:
                 messages.error(request, "Choose an asset to add this payment to.")
                 return redirect("expense_capitalise", pk=exp.pk)
@@ -536,12 +567,18 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
             except ValueError:
                 return fallback
 
+        acquired = _date("acquired_on", exp.date)
+        commissioned = _date("in_service_on", exp.date)
+        blocked = blocked_reasons([acquired, commissioned], check_sabbath=False)
+        if blocked:
+            messages.error(request, blocked[min(blocked)])
+            return redirect("expense_capitalise", pk=pk)
         asset = FixedAsset.objects.create(
             name=name[:120],
             category=request.POST.get("category") or FixedAsset.Category.EQUIPMENT,
             cost=exp.amount, salvage_value=Decimal(0),
-            acquired_on=_date("acquired_on", exp.date),
-            in_service_on=_date("in_service_on", exp.date),
+            acquired_on=acquired,
+            in_service_on=commissioned,
             department=exp.department,
             reference=(exp.voucher_no or "")[:60],
             notes=f"Capitalised from payment {exp.pk}"[:250])

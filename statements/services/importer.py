@@ -18,6 +18,7 @@ from giving.models import Transaction, SplitFund, UnconfiguredSplitError
 from giving.services.allocation import allocate
 from members.services.matching import match_or_create_member
 from statements.models import StatementImport
+from statements.services.periods import require_open_periods
 from statements.services.parser import read_rows
 
 
@@ -586,6 +587,9 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
 
         try:
             with db_tx.atomic():
+                # Do this after duplicate detection and before any allocation,
+                # including loans. A reversal also changes the earlier entry.
+                require_open_periods(row["date"], reversal_of.date if reversal_of else None)
                 is_credit = bool(row["credit"])
                 amount = row["credit"] if is_credit else row["debit"]
                 direction = (Transaction.Direction.CREDIT if is_credit
@@ -917,7 +921,7 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
     return import_obj
 
 
-def latest_cleared_balance(limit=200):
+def latest_cleared_balance(limit=200, as_of=None):
     """Most recent cleared bank balance reported by the real-time CBS feed, or
     None. Returns dict(balance: Decimal, at, account, currency). Used so the bank
     position can compare against live data, not only an imported statement."""
@@ -940,14 +944,20 @@ def latest_cleared_balance(limit=200):
                     return found
         return None
 
-    for e in BankEvent.objects.order_by("-received_at")[:limit]:
-        if not e.payload:
-            continue
+    events = BankEvent.objects.order_by("-received_at", "-pk")
+    if as_of is not None:
+        # Bound before slicing. Older events predate the structured balance
+        # columns and have only a local receive date to go by.
+        from django.db.models.functions import Coalesce, TruncDate
+        events = (events.annotate(effective_day=Coalesce("balance_at", TruncDate("received_at")))
+                  .filter(effective_day__lte=as_of)
+                  .order_by("-effective_day", "-received_at", "-pk"))
+    for e in events[:limit]:
         try:
-            data = json.loads(e.payload)
+            data = json.loads(e.payload) if e.payload else {}
         except (ValueError, TypeError):
-            continue
-        cb = _find(data, "ClearedBalance")
+            data = {}
+        cb = e.cleared_balance if e.cleared_balance is not None else _find(data, "ClearedBalance")
         if cb in (None, ""):
             continue
         try:

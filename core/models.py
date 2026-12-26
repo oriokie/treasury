@@ -880,10 +880,32 @@ class PeriodLock(models.Model):
 
 
 def period_locked(d):
-    """Return the PeriodLock covering date d, or None."""
+    """Return the month lock, including an implied lock through a closed year.
+
+    A backdated entry in an earlier, unrecorded year would change every later
+    opening. Even a missing old month lock must not reopen that route.
+    """
     if not d:
         return None
-    return PeriodLock.objects.filter(year=d.year, month=d.month).first()
+    lock = PeriodLock.objects.filter(year=d.year, month=d.month).first()
+    if not lock and YearEndClose.effective().filter(year__gte=d.year).exists():
+        return PeriodLock(year=d.year, month=d.month, note="Covered by year-end close")
+    return lock
+
+
+class PeriodLocks:
+    """One read for bulk entry checks, including years before the first close."""
+
+    def __init__(self):
+        # Month zero is a marker for a closed year, never an accounting month.
+        years = (YearEndClose.objects.filter(lines__isnull=False).order_by()
+                 .annotate(marker=models.Value(0, output_field=models.PositiveSmallIntegerField()))
+                 .values_list("year", "marker"))
+        self.months = set(PeriodLock.objects.order_by().values_list("year", "month").union(years))
+        self.through = max((y for y, m in self.months if not m), default=0)
+
+    def covers(self, day):
+        return bool(day and (day.year <= self.through or (day.year, day.month) in self.months))
 
 
 class TelegramSession(models.Model):
@@ -948,16 +970,15 @@ def blocked_reasons(dates, *, check_sabbath=True):
     days = {d for d in dates if d}
     if not days:
         return {}
-    locks = {(lk.year, lk.month): lk for lk in PeriodLock.objects.filter(
-        year__in={d.year for d in days})}
+    locks = PeriodLocks()
     closed = set()
     if check_sabbath:
         closed = set(SabbathClose.objects.filter(sabbath__in=days)
                      .values_list("sabbath", flat=True))
     out = {}
     for d in days:
-        lk = locks.get((d.year, d.month))
-        if lk:
+        if locks.covers(d):
+            lk = PeriodLock(year=d.year, month=d.month)
             out[d] = f"{lk} is locked — unlock the period before changing entries in it."
         elif d in closed:
             out[d] = (f"Sabbath {d:%d %b %Y} is closed — reopen it from the Envelopes "
@@ -976,7 +997,7 @@ def reconciled_period_warning(d):
     from statements.models import BankReconciliation
     rec = (BankReconciliation.objects.filter(
                statement_date__year=d.year, statement_date__month=d.month)
-           .order_by("-statement_date").first())
+           .order_by("-statement_date", "-pk").first())
     if rec and rec.is_reconciled:
         return (f"Note: {rec.statement_date:%B %Y} already has a bank reconciliation "
                 "that balances. This change may need it to be re-checked.")
@@ -1041,6 +1062,12 @@ class YearEndClose(models.Model):
         on_delete=models.SET_NULL, related_name="yearend_confirmations",
         help_text="Second treasurer who confirmed the close (when dual confirmation is required).")
     confirmed_at = models.DateTimeField(null=True, blank=True)
+    # Decimal strings keyed by fund id, only while awaiting the second review.
+    proposed_balances = models.JSONField(null=True, editable=False)
+
+    @classmethod
+    def effective(cls):
+        return cls.objects.filter(lines__isnull=False).distinct()
 
     class Meta:
         ordering = ["-year"]

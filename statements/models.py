@@ -162,6 +162,11 @@ class BankReconciliation(models.Model):
     def __str__(self):
         return f"Reconciliation {self.statement_date}"
 
+    def clean(self):
+        # ModelForms include the technical administration path.
+        from .services.periods import require_open_periods
+        require_open_periods(self.statement_date)
+
     @property
     def adjustments(self):
         from decimal import Decimal

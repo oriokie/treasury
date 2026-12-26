@@ -1,4 +1,6 @@
 from django.contrib import admin
+
+from core.models import period_locked
 from .models import StatementImport
 
 
@@ -23,6 +25,15 @@ class BankReconciliationAdmin(admin.ModelAdmin):
     list_display = ("statement_date", "bank_balance", "adjusted_balance",
                     "book_balance", "is_reconciled")
     inlines = [ReconItemInline]
+
+    def has_change_permission(self, request, obj=None):
+        return (super().has_change_permission(request, obj)
+                and (obj is None or not period_locked(obj.statement_date)))
+
+    def has_delete_permission(self, request, obj=None):
+        return (super().has_delete_permission(request, obj)
+                and (obj is None or not period_locked(obj.statement_date)))
+
 
 from .models import ReconciliationMatch
 admin.site.register(ReconciliationMatch)

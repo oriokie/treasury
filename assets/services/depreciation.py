@@ -136,28 +136,47 @@ def _engine_accumulated(asset, as_of, rules=None, cfg=None):
     salvage = Decimal(asset.salvage_value or 0)
     if method == "NONE" or rate <= 0:
         return Decimal(0)
-    if method == "STRAIGHT":
-        acc = monthly_charge(asset, rules, cfg) * n
-        return min(acc, cost - salvage).quantize(TWO, rounding=ROUND_HALF_UP)
-    # reducing balance, monthly compounded
-    monthly_rate = rate / Decimal(100) / 12
+    from assets.models import improvements
+    increases = {}
+    for e in improvements(asset):
+        cost -= e.amount
+        if e.date <= as_of:
+            # A whole month is charged from the later of commissioning
+            # and the improvement. Never back-charge a prior month.
+            month = max(0, months_between(start, e.date) - 1)
+            increases[month] = increases.get(month, Decimal(0)) + e.amount
+
     book = cost
     acc = Decimal(0)
-    for _ in range(n):
-        charge = (book * monthly_rate).quantize(TWO, rounding=ROUND_HALF_UP)
-        if book - charge < salvage:
-            charge = max(book - salvage, Decimal(0))
-        acc += charge
-        book -= charge
-        if book <= salvage:
-            break
+    monthly_rate = rate / Decimal(100) / 12
+    # Charge each interval using its own cost. Each interval ends just
+    # before the next addition, or at the requested month.
+    i = 0
+    for stop in sorted([*increases, n]):
+        if method == "STRAIGHT":
+            monthly = ((cost - salvage) * rate / Decimal(100) / 12).quantize(
+                TWO, rounding=ROUND_HALF_UP)
+            charge = max(Decimal(0), min(monthly * (stop - i), book - salvage))
+            book -= charge
+            acc += charge
+        else:
+            for _ in range(i, stop):
+                charge = (book * monthly_rate).quantize(TWO, rounding=ROUND_HALF_UP)
+                charge = max(Decimal(0), min(charge, book - salvage))
+                acc += charge
+                book -= charge
+                if book <= salvage:
+                    break
+        cost += increases.get(stop, 0)
+        book += increases.get(stop, 0)
+        i = stop
     return acc.quantize(TWO, rounding=ROUND_HALF_UP)
 
 
 def net_book_value(asset, as_of=None, rules=None, cfg=None):
     if asset.disposed and asset.disposed_on and (as_of or dt.date.today()) >= asset.disposed_on:
         return Decimal(0)
-    return (Decimal(asset.cost) - accumulated_depreciation(asset, as_of, rules, cfg)).quantize(TWO)
+    return (asset.cost_asof(as_of) - accumulated_depreciation(asset, as_of, rules, cfg)).quantize(TWO)
 
 
 def carrying_value_at_disposal(asset, on, rules=None, cfg=None):

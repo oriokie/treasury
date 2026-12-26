@@ -12,15 +12,17 @@ The score is transparent and additive so every figure can be explained:
     payee/description in narration 10
 Capped at 100.  AUTO link ≥ 90,  REVIEW ≥ 55,  ignored below.
 """
-from django.db import transaction as db_tx
 import re
-from decimal import Decimal
 
+from django.core.exceptions import ValidationError
+from django.db import transaction as db_tx
 from django.utils import timezone
 
-from giving.models import Transaction
 from cashbook.models import Expense
+from core.models import blocked_reasons
+from giving.models import Transaction
 from statements.models import ReconciliationMatch
+from statements.services.periods import LockedBankPeriod, require_open_periods
 
 AUTO_THRESHOLD = 90
 REVIEW_THRESHOLD = 55
@@ -48,7 +50,7 @@ def _voucher_number(expense):
 
 def score(debit, expense):
     """Return (confidence, reason). Amount must match exactly or score is 0."""
-    if abs(debit.amount - expense.amount) > Decimal("0.01"):
+    if debit.amount != expense.amount:
         return 0, ""
     pts, reasons = 50, ["exact amount"]
     days = abs((debit.date - expense.date).days)
@@ -87,6 +89,14 @@ def candidates_for(debit, expenses):
 @db_tx.atomic
 def _link(debit, expense, user=None):
     """Link an expense to its bank debit (mirrors the manual debit-match)."""
+    # Suggestions can outlive a close, reversal, edit or another match.
+    debit = Transaction.objects.select_for_update().get(pk=debit.pk)
+    expense = Expense.objects.select_for_update().get(pk=expense.pk)
+    require_open_periods(debit.date, expense.date)
+    if (debit.is_reversed or debit.is_reversal or debit.direction != Transaction.Direction.DEBIT
+            or expense.status == Expense.Status.REJECTED or debit.amount != expense.amount
+            or expense.bank_transaction_id or Expense.objects.filter(bank_transaction=debit).exists()):
+        raise ValidationError("The debit or expense has changed. Review this match again.")
     expense.bank_transaction = debit
     if expense.status != Expense.Status.PAID:
         expense.status = Expense.Status.PAID
@@ -107,47 +117,72 @@ def run_auto_reconcile(user=None):
     open_match_debit_ids = set(ReconciliationMatch.objects.filter(
         status__in=[ReconciliationMatch.Status.AUTO, ReconciliationMatch.Status.REVIEW,
                     ReconciliationMatch.Status.CONFIRMED]).values_list("transaction_id", flat=True))
-    debits = (Transaction.objects.filter(direction=Transaction.Direction.DEBIT,
-              is_reversal=False)
-              .exclude(id__in=linked_debit_ids | open_match_debit_ids))
+    debits = list(Transaction.objects.active().filter(direction=Transaction.Direction.DEBIT)
+                  .exclude(id__in=linked_debit_ids | open_match_debit_ids))
     # candidate expenses: recorded but not yet tied to a bank line
     expenses = list(Expense.objects.filter(bank_transaction__isnull=True)
                     .exclude(status=Expense.Status.REJECTED))
-    auto = review = 0
+    locked = blocked_reasons((obj.date for rows in (debits, expenses) for obj in rows),
+                             check_sabbath=False)
+    auto = review = skipped = stale = 0
     for debit in debits:
+        if debit.date in locked:
+            skipped += 1
+            continue
         conf, reason, exp = candidates_for(debit, expenses)
         if not exp or conf < REVIEW_THRESHOLD:
             continue
+        # Do not fall through to a weaker candidate when the best match is locked.
+        if exp.date in locked:
+            skipped += 1
+            continue
         status = (ReconciliationMatch.Status.AUTO if conf >= AUTO_THRESHOLD
                   else ReconciliationMatch.Status.REVIEW)
-        m = ReconciliationMatch.objects.create(
-            transaction=debit, expense=exp, confidence=conf, reason=reason, status=status)
-        if status == ReconciliationMatch.Status.AUTO:
-            _link(debit, exp, user)
-            m.confirmed_by = user
-            m.confirmed_at = timezone.now()
-            m.save(update_fields=["confirmed_by", "confirmed_at"])
+        try:
+            with db_tx.atomic():
+                linked = status == ReconciliationMatch.Status.AUTO
+                if linked:
+                    _link(debit, exp, user)
+                ReconciliationMatch.objects.create(
+                    transaction=debit, expense=exp, confidence=conf, reason=reason,
+                    status=status, confirmed_by=user if linked else None,
+                    confirmed_at=timezone.now() if linked else None)
+        except LockedBankPeriod:
+            skipped += 1
+            continue
+        except ValidationError:
+            stale += 1
+            continue
+        if linked:
             expenses.remove(exp)        # don't reuse a linked expense
             auto += 1
         else:
             review += 1
-    return {"auto": auto, "review": review}
+    return {"auto": auto, "review": review, "locked": skipped, "stale": stale}
 
 
+@db_tx.atomic
 def confirm(match, user):
-    if match.expense and match.transaction:
-        _link(match.transaction, match.expense, user)
+    match = ReconciliationMatch.objects.select_for_update().get(pk=match.pk)
+    if match.status != ReconciliationMatch.Status.REVIEW or not match.expense_id:
+        raise ValidationError("This match is no longer awaiting confirmation.")
+    _link(match.transaction, match.expense, user)
     match.status = ReconciliationMatch.Status.CONFIRMED
     match.confirmed_by = user
     match.confirmed_at = timezone.now()
     match.save(update_fields=["status", "confirmed_by", "confirmed_at"])
 
 
+@db_tx.atomic
 def reject(match):
+    match = ReconciliationMatch.objects.select_for_update().get(pk=match.pk)
+    if match.status not in (ReconciliationMatch.Status.AUTO, ReconciliationMatch.Status.REVIEW):
+        raise ValidationError("This match has already been reviewed.")
     # if it had been auto-linked, unlink the expense
     if match.status == ReconciliationMatch.Status.AUTO and match.expense:
         exp = match.expense
         if exp.bank_transaction_id == match.transaction_id:
+            require_open_periods(exp.date, match.transaction.date)
             exp.bank_transaction = None
             exp.save(update_fields=["bank_transaction"])
     match.status = ReconciliationMatch.Status.REJECTED

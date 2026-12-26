@@ -13,8 +13,6 @@ from cashbook.models import Expense
 from giving.models import Transaction
 from reports.services import spend
 
-_PAID = [Expense.Status.APPROVED, Expense.Status.PAID]
-
 # Bank deposits of counted cash and manually receipted memos have an
 # existing receipt. A matched refund already reduces spending. None of
 # these bank lines is a second receipt.
@@ -27,7 +25,7 @@ _RECEIPT = (Q(expense_refund__isnull=True, is_banking=False)
 def expense_analysis(s, e):
     """Approved / paid spending for [s, e], net of refunds (liability vouchers
     excluded), by top-level fund with its budget, by category and by claimant,
-    plus every claim still pending or approved-unpaid."""
+    plus claims unpaid at period end, including earlier vouchers."""
     from departments.models import Department
     from reports.services.budget import budget_amounts_bulk
     where = spend.NOT_LIABILITY
@@ -55,10 +53,12 @@ def expense_analysis(s, e):
         # select_related each row costs its own query — 41 of this page's 61
         # queries were this one FK being fetched over and over.
         "outstanding": (Expense.objects
-                        .filter(status__in=[Expense.Status.PENDING,
-                                            Expense.Status.APPROVED])
+                        .filter(Q(status__in=[Expense.Status.PENDING,
+                                              Expense.Status.APPROVED])
+                                | Q(status=Expense.Status.PAID, paid_date__gt=e),
+                                date__lte=e)
                         .select_related("department")
-                        .order_by("date")),
+                        .order_by("date", "pk")),
         "cat_labels": dict(Expense.Category.choices),
     }
 
@@ -123,41 +123,58 @@ def cash_income_expenditure(s, e):
 
 # ---- Cash book (/reports/cashbook/) ------------------------------------------
 
-def cash_book(s, e):
-    """Cash-effective receipts, approved / paid expenses and refunds of
-    expenses for [s, e] in date order with a running balance (from zero), and
-    the closing figure."""
-    entries = []
+def cash_book(s, e, *, member_names=False):
+    """Cash book for [s, e] with the previous day's close brought forward.
+
+    Use the same receipt eligibility and net expense rules on both sides
+    of the date boundary. A brought-forward row has neither a credit nor a
+    debit, so the period's movement totals never count it as new income.
+    """
+    from departments.models import total_opening_cash_position
+    receipts = Transaction.objects.confirmed_credits().filter(_RECEIPT)
+    opening = total_opening_cash_position()
+    if s > dt.date.min:
+        prior_in = receipts.filter(date__lt=s).aggregate(t=Sum("amount"))["t"]
+        opening += (prior_in or Decimal(0)) - spend.total(end=s - dt.timedelta(days=1))
+    entries = [{"date": s, "desc": "Balance brought forward", "fund": "",
+                "credit": None, "debit": None}]
     # Cash-effective receipts only, per the one canonical definition:
     # confirmed, not reversed, not a reversal (confirmed_credits), and not
     # a bank-memo row (a manually-receipted bank line whose cash is counted
     # on its envelope entry). The cash book previously summed EVERY credit —
     # unconfirmed, reversed originals, their reversal contras AND memo
     # rows — overstating receipts on all four counts.
-    for t in (Transaction.objects.confirmed_credits()
-              .filter(_RECEIPT, date__gte=s, date__lte=e)):
-        entries.append({"date": t.date, "desc": t.payer_name or t.reference or "Receipt",
+    if member_names:  # retain the treasurer workbook's member descriptions
+        receipts = receipts.select_related("member")
+    for t in (receipts.filter(date__gte=s, date__lte=e)
+              .select_related("department").order_by("date", "pk")):
+        desc = t.member.name if member_names and t.member_id else t.payer_name or t.reference
+        entries.append({"date": t.date, "desc": desc or "Receipt",
+                        "fund": t.department.name if t.department_id else "",
                         "credit": t.amount, "debit": None})
-    for x in Expense.objects.filter(date__gte=s, date__lte=e,
-                                    status__in=_PAID):
+    for x in (spend.expenses(start=s, end=e)
+              .select_related("department").order_by("date", "pk")):
         entries.append({"date": x.date, "desc": x.description,
+                        "fund": x.department.name if x.department_id else "",
                         "credit": None, "debit": x.amount})
-    for r in spend.refunds(start=s, end=e).select_related("expense").order_by("id"):
+    for r in (spend.refunds(start=s, end=e)
+              .select_related("expense__department").order_by("pk")):
         entries.append({"date": r.date, "desc": f"Refund: {r.expense.description}",
+                        "fund": r.expense.department.name if r.expense.department_id else "",
                         "credit": r.amount, "debit": None})
     entries.sort(key=lambda r: r["date"])
-    running = Decimal(0)
+    running = opening
     for en in entries:
         running += (en["credit"] or 0) - (en["debit"] or 0)
         en["balance"] = running
-    return {"entries": entries, "closing": running}
+    return {"entries": entries, "opening": opening, "closing": running}
 
 
 # ---- Reconciliation (/reports/reconciliation/) -------------------------------
 
 def reconciliation_summary(s, e):
     """Bank-channel credits and debits for [s, e], the bank lines still in
-    review, and the latest statement reconciliation with its adjustments."""
+    review, and the latest worksheet on or before the cutoff."""
     from statements.models import BankReconciliation
     bank = Transaction.objects.active().filter(channel=Transaction.Channel.BANK,
                                                date__gte=s, date__lte=e)
@@ -173,8 +190,10 @@ def reconciliation_summary(s, e):
     # BOOK (cashbook) balance through timing/at-hand adjustments — NOT to the
     # raw bank-credit total, which is why a naive "credits vs bank balance"
     # comparison looks wildly off. Show the latest statement reconciliation.
-    rec = (BankReconciliation.objects.order_by("-statement_date")
-           .prefetch_related("items").first())
+    # Use the board pack's cutoff and tie-breaker. An earlier report may
+    # have no worksheet yet, even if a later month has been reconciled.
+    rec = (BankReconciliation.objects.filter(statement_date__lte=e)
+           .order_by("-statement_date", "-pk").prefetch_related("items").first())
     out["rec"] = rec
     if rec:
         adds = [i for i in rec.items.all() if i.effect == "ADD"]
@@ -185,7 +204,7 @@ def reconciliation_summary(s, e):
         out["rec_sub_total"] = sum((i.amount for i in subs), Decimal(0))
         out["rec_computed_book"] = (rec.bank_balance + out["rec_add_total"]
                                     - out["rec_sub_total"])
-        out["rec_variance"] = out["rec_computed_book"] - (rec.book_balance or Decimal(0))
+        out["rec_variance"] = rec.difference
     return out
 
 
@@ -275,14 +294,15 @@ def annual_summary():
 
 # ---- Bank position (/reports/bank-position/) ---------------------------------
 
-def bank_position_report():
+def bank_position_report(as_of=None):
     """The bank position (reports.services.balances.bank_position), the live
     cleared balance from the bank feed and its difference, and — when the
     system and statement disagree — the bank lines most likely to explain
     the gap."""
     from reports.services.balances import bank_position
     from statements.services.importer import latest_cleared_balance
-    pos = bank_position()
+    as_of = as_of or dt.date.today()
+    pos = bank_position(as_of)
     stmt = pos["stmt"]
     out = {"stmt": stmt}
     for key in ("opening", "bank_credits", "bank_debits", "bank_expenses",
@@ -299,7 +319,7 @@ def bank_position_report():
         out[key] = pos.get(key)
     # real-time cleared balance from the CBS feed (independent of an imported
     # statement) — often more current than the last uploaded statement.
-    live = latest_cleared_balance()
+    live = latest_cleared_balance(as_of=as_of)
     out["live_balance"] = live
     out["live_difference"] = ((live["balance"] - pos["system_balance"])
                               if live else None)
@@ -309,10 +329,10 @@ def bank_position_report():
     out["suspects"] = []
     if stmt and out["difference"] and abs(out["difference"]) > Decimal("0.01"):
         suspects = (Transaction.objects.filter(
-            channel=Transaction.Channel.BANK)
+            channel=Transaction.Channel.BANK, date__lte=as_of)
             .filter(Q(confirmed=False) | Q(allocation_status="REVIEW")
                     | Q(department__isnull=True))
-            .order_by("-date")[:50])
+            .order_by("-date", "-pk")[:50])
         out["suspects"] = [{
             "date": t.date, "payer": t.payer_name or "—",
             "amount": t.amount if t.direction == "CREDIT" else -t.amount,

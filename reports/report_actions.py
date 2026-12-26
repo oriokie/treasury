@@ -36,6 +36,8 @@ def budget_estimates(request, rendered):
 
 def bank_position(request, rendered):
     from core import roles
+    from core.forms import opening_cash_locked
     data = dict(rendered.context.metric("bank_position_report"))
-    data["can_set_opening"] = roles.is_treasurer(request.user)
+    data["opening_locked"] = not data["opening_configured"] and opening_cash_locked()
+    data["can_set_opening"] = roles.is_treasurer(request.user) and not data["opening_locked"]
     return data

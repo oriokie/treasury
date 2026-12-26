@@ -327,10 +327,9 @@ metrics.register(Metric(
 
 metrics.register(Metric(
     "opening_cash_position", "Opening cash position (all funds)", "Balance",
-    "Sum of every fund's brought-forward opening balance.",
-    "departments.models.total_opening_cash_position", inputs="—"),
-    lambda: __import__("departments.models", fromlist=["x"])
-        .total_opening_cash_position())
+    "All funds at the start of the period, including prior movements.",
+    "reports.services.balances.opening_cash_position", inputs="start, end"),
+    lambda start=None, end=None: _b().opening_cash_position(start, end))
 
 
 # ---- Expenses -------------------------------------------------------------
@@ -531,7 +530,7 @@ metrics.register(Metric(
     "bank_position", "Bank position (system vs statement)", "Balance",
     "The system's bank balance (opening bank balance + confirmed bank credits "
     "− confirmed bank debits − direct bank-paid expenses) compared with the "
-    "latest imported statement's closing balance, with the difference. "
+    "latest bank figure on or before the cutoff, with the difference. "
     "Returns a dict: opening, opening_configured, bank_credits, bank_debits, "
     "bank_expenses, system_balance, statement_balance, statement_date, "
     "difference.",
@@ -687,7 +686,7 @@ def _assets_live_at(as_of=None):
 
 def _asset_cost_total(as_of=None):
     from decimal import Decimal
-    return sum((a.cost for a in _assets_live_at(as_of)), Decimal(0))
+    return sum((a.cost_asof(as_of) for a in _assets_live_at(as_of)), Decimal(0))
 
 
 def _asset_accdep_total(as_of=None):
@@ -703,7 +702,7 @@ def _asset_accdep_total(as_of=None):
 
 
 def _asset_depreciation_expense(start=None, end=None):
-    """Depreciation charged over the period.
+    """Depreciation charged for the inclusive period [start, end].
 
     Includes assets disposed of during the period, charged up to the day they
     left: they were in use until then, so their depreciation belongs to the
@@ -717,16 +716,22 @@ def _asset_depreciation_expense(start=None, end=None):
     from core.models import SiteConfig
     cfg = SiteConfig.get()
     end = end or _dt.date.today()
+    if start and start > end:
+        return Decimal(0)
+    # The engine charges a full month from its first day. Subtracting
+    # the 1 January figure would lose January in every annual statement.
+    opening_at = start - _dt.timedelta(days=1) if start and start > _dt.date.min else None
     left = m.FixedAsset.objects.filter(disposed=True, disposed_on__isnull=False,
                                        disposed_on__lte=end)
     if start:
         # anything already gone before the period began contributed nothing to it
         left = left.filter(disposed_on__gte=start)
     total = Decimal(0)
-    for a in list(_assets_live_at(end)) + list(left):
+    for a in list(_assets_live_at(end)) + list(m.with_improvements(left)):
         stop = min(end, a.disposed_on) if (a.disposed and a.disposed_on) else end
         close = a.accumulated_depreciation(stop, rules=rules, cfg=cfg)
-        openv = a.accumulated_depreciation(start, rules=rules, cfg=cfg) if start else Decimal(0)
+        openv = (a.accumulated_depreciation(opening_at, rules=rules, cfg=cfg)
+                 if opening_at else Decimal(0))
         total += (close - openv)
     return total
 
@@ -743,7 +748,7 @@ def _assets_by_class(as_of=None):
     for a in _assets_live_at(as_of).select_related("asset_class"):
         label = a.asset_class.name if getattr(a, "asset_class", None) else a.get_category_display()
         row = out.setdefault(label, {"cost": Decimal(0), "nbv": Decimal(0), "count": 0})
-        row["cost"] += a.cost
+        row["cost"] += a.cost_asof(as_of)
         row["nbv"] += a.net_book_value(as_of, rules=rules, cfg=cfg)
         row["count"] += 1
     return out
@@ -774,7 +779,7 @@ metrics.register(Metric(
 metrics.register(Metric(
     "depreciation_expense", "Depreciation charge (period)", "Expense",
     "Depreciation charged over the period (accumulated depreciation at end "
-    "less at start, per live asset).",
+    "less the balance before the first day, including assets disposed during the period).",
     "core.metrics._asset_depreciation_expense", inputs="start, end"),
     lambda start=None, end=None: _asset_depreciation_expense(start, end))
 
@@ -787,25 +792,32 @@ metrics.register(Metric(
 
 
 def _asset_additions_at_cost(start=None, end=None):
-    """Cost of assets that came onto the register during the period.
+    """Acquisitions and dated improvements that joined the register in the period.
 
     Not the same as capital spending: money paid towards an asset that is not yet
     linked to a register record sits in capital work-in-progress and has not been
     added to the register, so it must not appear as an addition."""
     from decimal import Decimal
-    from django.db.models import Sum
+    import datetime as dt
     m = _assets()
+    if start and end and start > end:
+        return Decimal(0)
     qs = m.FixedAsset.objects.filter(acquired_on__isnull=False)
-    if start:
-        qs = qs.filter(acquired_on__gte=start)
     if end:
         qs = qs.filter(acquired_on__lte=end)
-    return qs.aggregate(t=Sum("cost"))["t"] or Decimal(0)
+    total = Decimal(0)
+    for asset in m.with_improvements(qs):
+        # An older asset can gain new capitalised costs in this period.
+        closing = asset.cost_asof(end) if end else asset.cost
+        opening = (asset.cost_asof(start - dt.timedelta(days=1))
+                   if start and asset.acquired_on < start else Decimal(0))
+        total += closing - opening
+    return total
 
 
 metrics.register(Metric(
     "asset_additions_at_cost", "Additions to the register (period)", "Balance",
-    "Cost of assets acquired during the period, from the register. Excludes "
+    "Acquisitions and capitalised improvements during the period. Excludes "
     "capital spending not yet linked to an asset, which is held as work in "
     "progress rather than added to the register.",
     "core.metrics._asset_additions_at_cost", inputs="start, end"),
@@ -1289,11 +1301,11 @@ register_forwarding_metrics((
      "KES"),
     ("cash_book", "Cash book", "Balance",
      "Cash-effective receipts and approved / paid expenses in date order "
-     "with a running balance from zero.",
+     "with the opening cash balance and the running balance.",
      "reports.services.cash_reports.cash_book", "start, end", "KES"),
     ("bank_reconciliation_summary", "Bank reconciliation summary", "Balance",
      "Bank-channel credits and debits, bank lines in review, and the latest "
-     "statement reconciliation with its adjustments and variance.",
+     "statement reconciliation on or before period end with its adjustments and variance.",
      "reports.services.cash_reports.reconciliation_summary", "start, end",
      "KES"),
     ("income_expense_by_fund", "Income and expenses by fund", "Income",
@@ -1313,7 +1325,7 @@ register_forwarding_metrics((
     ("bank_position_report", "Bank position with explanations", "Balance",
      "bank_position plus the live cleared balance and, when the system and "
      "the bank disagree, the bank lines most likely to explain the gap.",
-     "reports.services.cash_reports.bank_position_report", "—", "KES"),
+     "reports.services.cash_reports.bank_position_report", "as_of", "KES"),
     ("cash_forecast", "Cash forecast", "Balance",
      "Projected cash position at 30 days, a quarter and a year: giving "
      "run-rate, pledges due, recurring and discretionary spending.",

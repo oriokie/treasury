@@ -469,19 +469,57 @@ class ScheduleToggleView(TreasurerRequiredMixin, View):
 # Snapshot history / versioning
 # ===========================================================================
 
+class StatementCopyView(ReportAccessMixin, TemplateView):
+    """Render only the saved rows, even if the period has since reopened."""
+    template_name = "reports/engine_report.html"
+
+    def get_context_data(self, **kwargs):
+        from django.http import Http404
+        from core.reporting import registry
+        from reports.models import ReportSnapshot
+        from reports.services import statement_copies as copies
+
+        snap = get_object_or_404(ReportSnapshot, pk=kwargs["pk"],
+                                 finalised=True, schema_version=2)
+        report = registry.get(snap.report_key)
+        if not copies.permitted(self.request.user, report):
+            raise Http404
+        header = snap.payload.get("statement", {})
+        if (header.get("key") != snap.report_key
+                or snap.checksums.get("payload") != copies.fingerprint(snap.payload)):
+            raise Http404("This copy could not be verified.")
+        sections = [copies.replay(s) for s in snap.payload["sections"]]
+        return {
+            "saved_copy": snap, "preview_mode": True,
+            "provisional": snap.period_end > timezone.localdate(snap.generated_at),
+            "report": header, "sections": sections,
+            "print_filters": header["filters"], "print_period": header["end"],
+            "print_wide": any(len(s.columns) > 7 for s in sections),
+            "CHURCH_NAME": header["church"], "FIELD_NAME": header["field"],
+            "CURRENCY": header["currency"],
+        }
+
+
 class SnapshotHistoryView(ReportAccessMixin, TemplateView):
     template_name = "reports/snapshot_history.html"
 
     def get_context_data(self, **kwargs):
-        from reports.models import ReportSnapshot
+        from django.core.paginator import Paginator
+        from reports.services.statement_copies import visible_snapshots
+
         ctx = super().get_context_data(**kwargs)
         key = self.request.GET.get("report_key")
-        qs = ReportSnapshot.objects.all()
+        allowed = visible_snapshots(self.request.user)
+        qs = allowed.select_related("generated_by").defer("payload")
         if key:
             qs = qs.filter(report_key=key)
-        ctx["snapshots"] = qs[:100]
+        page = Paginator(qs.order_by("-generated_at", "-pk"), 50).get_page(
+            self.request.GET.get("page"))
+        for snap in page:
+            snap.can_open = snap.schema_version == 2
+        ctx["snapshots"] = page
         ctx["report_key"] = key
-        ctx["report_keys"] = list(ReportSnapshot.objects.values_list(
+        ctx["report_keys"] = list(allowed.order_by("report_key").values_list(
             "report_key", flat=True).distinct())
         return ctx
 
@@ -491,10 +529,17 @@ class SnapshotCompareView(ReportAccessMixin, TemplateView):
     template_name = "reports/snapshot_compare.html"
 
     def get_context_data(self, **kwargs):
-        from reports.models import ReportSnapshot
+        from django.http import Http404
+        from reports.services import statement_copies as copies
+
         ctx = super().get_context_data(**kwargs)
-        a = get_object_or_404(ReportSnapshot, pk=kwargs["a"])
-        b = get_object_or_404(ReportSnapshot, pk=kwargs["b"])
+        allowed = copies.visible_snapshots(self.request.user)
+        a = get_object_or_404(allowed, pk=kwargs["a"])
+        b = get_object_or_404(allowed, pk=kwargs["b"])
+        for snap in (a, b):
+            if (snap.schema_version == 2
+                    and snap.checksums.get("payload") != copies.fingerprint(snap.payload)):
+                raise Http404("This copy could not be verified.")
         ctx["a"], ctx["b"] = a, b
         ctx["diff"] = self._diff(a, b)
         return ctx

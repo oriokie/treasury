@@ -1,13 +1,17 @@
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction as db_tx
 from django.db.models import Sum
 from django.shortcuts import redirect
 from django.views.generic import ListView, DetailView, FormView
 
+from core.models import blocked_reasons, period_locked
 from core.permissions import (DataEntryRequiredMixin, ReadAccessMixin,
                               TreasurerRequiredMixin)
 from .forms import UploadForm
 from .models import StatementImport
 from .services.importer import run_import
+from .services.periods import LockedBankPeriod, require_open_periods
 
 
 class StatementListView(ReadAccessMixin, ListView):
@@ -202,6 +206,13 @@ class ReconciliationListView(ReadAccessMixin, ListView):
     template_name = "statements/reconciliation_list.html"
     context_object_name = "reconciliations"
 
+    def get_queryset(self):
+        sheets = super().get_queryset().prefetch_related("items").order_by("-statement_date", "-pk")
+        locked = blocked_reasons((r.statement_date for r in sheets), check_sabbath=False)
+        for rec in sheets:
+            rec.locked = rec.statement_date in locked
+        return sheets
+
 
 def suggested_bank_balance(on):
     """What the bank said the account held as at `on`, for pre-filling a new
@@ -283,6 +294,7 @@ def default_statement_date(today=None):
     return as_at, balance, note
 
 
+@db_tx.atomic
 def start_reconciliation(*, statement_date, bank_balance, user,
                          book_balance=None, notes=""):
     """Create a reconciliation worksheet and populate its managed items.
@@ -292,6 +304,7 @@ def start_reconciliation(*, statement_date, bank_balance, user,
     from one moment, and that is a property of this function rather than of
     each caller remembering.
     """
+    require_open_periods(statement_date)
     with reconciliation_basis(statement_date):
         if book_balance is None:
             book_balance = _ledger_bank_balance(statement_date)
@@ -333,18 +346,30 @@ class ReconciliationCreateView(DataEntryRequiredMixin, View):
         form = BankReconciliationForm(request.POST)
         if form.is_valid():
             draft = form.save(commit=False)
-            rec = start_reconciliation(
-                statement_date=draft.statement_date,
-                bank_balance=draft.bank_balance,
-                book_balance=draft.book_balance,
-                notes=draft.notes, user=request.user)
-            messages.success(request, "Reconciliation started — add your items below.")
+            try:
+                rec = start_reconciliation(
+                    statement_date=draft.statement_date,
+                    bank_balance=draft.bank_balance,
+                    book_balance=draft.book_balance,
+                    notes=draft.notes, user=request.user)
+            except LockedBankPeriod as exc:
+                form.add_error("statement_date", exc)
+                return self._invalid(request, form)
+            except _ReconciliationUnavailable:
+                form.add_error(None, "Adjustments could not be calculated. No worksheet was saved. Please retry.")
+                return self._invalid(request, form)
+            _maybe_auto_lock_on_reconciled(rec, request)
+            messages.success(request, "Reconciliation saved.")
             # Skip the detail view's immediate re-sync — create already synced.
             # Without this flag, "Start reconciliation" paid the expensive
             # managed-item pass twice in one click.
             return redirect(
                 f"{reverse('reconciliation_detail', args=[rec.pk])}?just_created=1")
-        return render(request, self.template_name, {"form": form})
+        return self._invalid(request, form)
+
+    def _invalid(self, request, form):
+        return render(request, self.template_name, {
+            "form": form, "balance_url": reverse("reconciliation_balance")})
 
 
 class ReconciliationBalanceView(DataEntryRequiredMixin, View):
@@ -371,10 +396,13 @@ class ReconciliationBalanceView(DataEntryRequiredMixin, View):
 
 
 class ReconciliationDeleteView(TreasurerRequiredMixin, View):
-    """Remove a reconciliation worksheet (and its items) within a week of
-    creation. Reconciliations don't post to the ledger, so deletion is safe."""
+    """Remove a recent worksheet only while its month is open."""
+    @db_tx.atomic
     def post(self, request, pk):
-        rec = get_object_or_404(BankReconciliation, pk=pk)
+        rec = get_object_or_404(BankReconciliation.objects.select_for_update(), pk=pk)
+        if period_locked(rec.statement_date):
+            messages.error(request, "This period is locked. The reconciliation was kept.")
+            return redirect("reconciliation_detail", pk=rec.pk)
         if not rec.can_delete:
             messages.error(request, "This reconciliation is more than a week old "
                                     "and can no longer be deleted.")
@@ -392,6 +420,10 @@ REFUNDS_IN_TRANSIT_ITEM = "Refunds not yet at the bank"
 PENDING_RECEIPTS_ITEM = "Receipts pending allocation (banked, not yet in a fund)"
 
 
+class _ReconciliationUnavailable(Exception):
+    """An unavailable amount cannot be treated as a zero balance."""
+
+
 def _sync_managed_recon_items(rec, creating=False):
     """Keep the auto-managed reconciling items in step with their current values:
     the petty-cash float, outstanding bank-funded staff advances (both cash that
@@ -405,6 +437,12 @@ def _sync_managed_recon_items(rec, creating=False):
     so out loud, because a stored figure rewritten during a page view with
     nothing on screen to show for it is how this went wrong in the first place.
     """
+    # The stored worksheet is the period-end record. Even opening or
+    # exporting it must not rewrite it from today's state after close.
+    if period_locked(rec.statement_date):
+        if creating:
+            raise LockedBankPeriod("The period was locked while preparing the worksheet.")
+        return None
     with reconciliation_basis(rec.statement_date):
         return _sync_managed_recon_items_inner(rec, creating=creating)
 
@@ -420,10 +458,10 @@ def _sync_managed_recon_items_inner(rec, creating=False):
     def _safe(fn):
         try:
             return fn(rec.statement_date) or Decimal(0)
-        except Exception:  # noqa: BLE001 — one bad computation must not block the rest
-            from core.utils import log_exception as _lx
-            _lx("recon managed sync")
-            return Decimal(0)
+        except Exception as exc:
+            from core.utils import log_exception
+            log_exception("recon managed sync")
+            raise _ReconciliationUnavailable from exc
 
     def _pending_at_the_date():
         """Bank credits that had arrived but are not yet in any fund.
@@ -450,13 +488,7 @@ def _sync_managed_recon_items_inner(rec, creating=False):
         the next morning, or in November.
         """
         from reports.services import balances
-        try:
-            return balances.pending_receipts_total(rec.statement_date) \
-                or Decimal(0)
-        except Exception:  # noqa: BLE001
-            from core.utils import log_exception as _lx
-            _lx("recon pending receipts")
-            return Decimal(0)
+        return _safe(balances.pending_receipts_total)
 
     # Read every managed figure from the worksheet's own moment — see
     # reconciliation_basis for why all of them and not some.
@@ -626,16 +658,16 @@ class ReconciliationDetailView(ReadAccessMixin, View):
         adds = rec.items.filter(effect=ReconciliationItem.Effect.ADD)
         subs = rec.items.filter(effect=ReconciliationItem.Effect.SUBTRACT)
         header = ["Line", "Detail", "Amount"]
-        rows = [["Balance per bank statement", "", float(rec.bank_balance or 0)]]
+        rows = [["Balance per bank statement", "", rec.bank_balance]]
         for it in adds:
             rows.append(["Add", it.get_kind_display() + (f" — {it.description}"
-                         if it.description else ""), float(it.amount)])
+                         if it.description else ""), it.amount])
         for it in subs:
             rows.append(["Less", it.get_kind_display() + (f" — {it.description}"
-                         if it.description else ""), -float(it.amount)])
-        rows.append(["Adjusted bank balance", "", float(rec.adjusted_balance or 0)])
-        rows.append(["Balance per cash book", "", float(rec.book_balance or 0)])
-        rows.append(["Difference", "", float(rec.difference or 0)])
+                         if it.description else ""), -it.amount])
+        rows.append(["Adjusted bank balance", "", rec.adjusted_balance])
+        rows.append(["Balance per cash book", "", rec.book_balance])
+        rows.append(["Difference", "", rec.difference])
         fname = f"bank-reconciliation-{rec.statement_date}"
         if request.GET["export"] == "csv":
             return csv_response(fname + ".csv", header, rows)
@@ -644,13 +676,21 @@ class ReconciliationDetailView(ReadAccessMixin, View):
             church=SiteConfig.get().church_name)
 
     def get(self, request, pk):
-        rec = get_object_or_404(BankReconciliation, pk=pk)
         from core import roles
+        rec = get_object_or_404(BankReconciliation, pk=pk)
+        locked = bool(period_locked(rec.statement_date))
         # Fresh worksheets were just synced in start_reconciliation; re-running
         # here doubles the history/advance work on the create→detail hop.
-        if (roles.can_enter_data(request.user)
+        if (not locked and roles.can_enter_data(request.user)
                 and request.GET.get("just_created") != "1"):
-            refreshed = _sync_managed_recon_items(rec)
+            try:
+                with db_tx.atomic():
+                    rec = get_object_or_404(BankReconciliation.objects.select_for_update(), pk=pk)
+                    refreshed = _sync_managed_recon_items(rec)
+            except _ReconciliationUnavailable:
+                refreshed = None
+                messages.warning(request, "Adjustments could not be refreshed. "
+                                           "Showing the last saved figures. Please retry.")
             if refreshed is not None:
                 messages.info(
                     request,
@@ -665,13 +705,14 @@ class ReconciliationDetailView(ReadAccessMixin, View):
         subtractions = [it for it in items if it.effect == SUB]
         # Diagnostics are only useful when the sheet does not balance.
         _diag = None
-        if not rec.is_reconciled:
+        _suggested_book = None
+        if not locked:
             with reconciliation_basis(rec.statement_date):
-                _diag = _recon_diagnostic(rec.statement_date)
-        with reconciliation_basis(rec.statement_date):
-            _suggested_book = _ledger_bank_balance(rec.statement_date)
+                if not rec.is_reconciled:
+                    _diag = _recon_diagnostic(rec.statement_date)
+                _suggested_book = _ledger_bank_balance(rec.statement_date)
         return render(request, self.template_name, {
-            "rec": rec, "items": items,
+            "rec": rec, "items": items, "locked": locked,
             "item_form": ReconciliationItemForm(),
             "suggested_book": _suggested_book,
             "diag": _diag,
@@ -680,8 +721,9 @@ class ReconciliationDetailView(ReadAccessMixin, View):
             "subtractions": subtractions,
         })
 
+    @db_tx.atomic
     def post(self, request, pk):
-        rec = get_object_or_404(BankReconciliation, pk=pk)
+        rec = get_object_or_404(BankReconciliation.objects.select_for_update(), pk=pk)
         # The class gate is ReadAccessMixin, which admits Auditors — a role that
         # is read-only by definition. Reading a worksheet is exactly what an
         # auditor is for; CHANGING one is not, and every write below (adding or
@@ -696,6 +738,9 @@ class ReconciliationDetailView(ReadAccessMixin, View):
             messages.error(
                 request, "You don't have permission to change a reconciliation.")
             return redirect("reconciliation_detail", pk=rec.pk)
+        if period_locked(rec.statement_date):
+            messages.error(request, "This period is locked. The worksheet is read-only.")
+            return redirect("reconciliation_detail", pk=rec.pk)
         action = request.POST.get("action")
         if action == "add_item":
             form = ReconciliationItemForm(request.POST)
@@ -706,18 +751,25 @@ class ReconciliationDetailView(ReadAccessMixin, View):
                 messages.success(request, "Item added.")
             else:
                 messages.error(request, "Could not add item — check the amount.")
+                return redirect("reconciliation_detail", pk=rec.pk)
         elif action == "delete_item":
-            ReconciliationItem.objects.filter(
-                pk=request.POST.get("item_id"), reconciliation=rec).delete()
+            removed, _ = rec.items.filter(pk=request.POST.get("item_id"), auto=False).delete()
+            if not removed:
+                messages.error(request, "Choose a manual item on this worksheet.")
+                return redirect("reconciliation_detail", pk=rec.pk)
             messages.info(request, "Item removed.")
         elif action == "set_book":
             try:
-                rec.book_balance = Decimal(request.POST.get("book_balance"))
-                rec.save(update_fields=["book_balance"])
-                messages.success(request, "Cash-book balance updated.")
-            except Exception:
-                from core.utils import log_exception as _lx; _lx('statements/views.py')
-                messages.error(request, "Enter a valid book balance.")
+                field = BankReconciliationForm.base_fields["book_balance"]
+                value = field.clean(request.POST.get("book_balance"))
+                if value is None:
+                    raise ValidationError("Missing book balance.")
+            except ValidationError:
+                messages.error(request, "Enter a valid book balance with up to two decimal places.")
+                return redirect("reconciliation_detail", pk=rec.pk)
+            rec.book_balance = value
+            rec.save(update_fields=["book_balance"])
+            messages.success(request, "Cash-book balance updated.")
         elif action == "recompute_book":
             # refresh the stored cash-book balance from the current ledger, as of
             # this reconciliation's statement date (older worksheets can go stale
@@ -728,6 +780,8 @@ class ReconciliationDetailView(ReadAccessMixin, View):
             messages.success(request,
                 f"Cash-book balance recomputed from the ledger: "
                 f"KSh {rec.book_balance:,.2f}.")
+        else:
+            return redirect("reconciliation_detail", pk=rec.pk)
         _maybe_auto_lock_on_reconciled(rec, request)
         return redirect("reconciliation_detail", pk=rec.pk)
 
@@ -765,8 +819,14 @@ class AutoReconcileRunView(TreasurerRequiredMixin, View):
             messages.success(
                 request, f"Auto-reconciliation: {summary['auto']} matched automatically, "
                          f"{summary['review']} need review.")
-        else:
+        elif not summary["locked"] and not summary["stale"]:
             messages.info(request, "No new matches found — everything is up to date.")
+        if summary["stale"]:
+            messages.warning(request, f"{summary['stale']} matches changed during processing. "
+                                      "Review them before trying again.")
+        if summary["locked"]:
+            messages.warning(request, f"{summary['locked']} skipped because the debit or "
+                                      "expense belongs to a locked month.")
         return redirect("auto_reconcile")
 
 
@@ -788,8 +848,8 @@ class AutoReconcileView(ReadAccessMixin, View):
         suggested = set(ReconciliationMatch.objects.filter(
             status__in=[ReconciliationMatch.Status.AUTO, ReconciliationMatch.Status.REVIEW,
                         ReconciliationMatch.Status.CONFIRMED]).values_list("transaction_id", flat=True))
-        unmatched = (Transaction.objects.filter(direction=Transaction.Direction.DEBIT,
-                     is_reversal=False).exclude(id__in=linked | suggested).count())
+        unmatched = (Transaction.objects.active().filter(direction=Transaction.Direction.DEBIT)
+                     .exclude(id__in=linked | suggested).count())
         return render(request, self.template_name, {
             "matches": open_matches, "recent": recent, "unmatched": unmatched,
         })
@@ -798,16 +858,24 @@ class AutoReconcileView(ReadAccessMixin, View):
 class AutoReconcileConfirmView(TreasurerRequiredMixin, View):
     def post(self, request, pk):
         m = get_object_or_404(ReconciliationMatch, pk=pk)
-        recon.confirm(m, request.user)
-        messages.success(request, "Match confirmed and linked.")
+        try:
+            recon.confirm(m, request.user)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            messages.success(request, "Match confirmed and linked.")
         return redirect("auto_reconcile")
 
 
 class AutoReconcileRejectView(TreasurerRequiredMixin, View):
     def post(self, request, pk):
         m = get_object_or_404(ReconciliationMatch, pk=pk)
-        recon.reject(m)
-        messages.success(request, "Match rejected.")
+        try:
+            recon.reject(m)
+        except ValidationError as exc:
+            messages.error(request, exc.messages[0])
+        else:
+            messages.success(request, "Match rejected.")
         return redirect("auto_reconcile")
 
 
@@ -852,7 +920,6 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
         rows = list(self._held(imp))
         only = set(request.POST.getlist("confirm"))     # ids ticked, if any
         confirm_all = request.POST.get("confirm_all")
-        from core.models import blocked_reasons
         locked_dates = blocked_reasons((t.date for t in rows), check_sabbath=False)
         funds = {str(d.pk): d for d in Department.objects.filter(
             pk__in={v for k, v in request.POST.items()
@@ -1016,23 +1083,19 @@ class BankFeedLogView(ReadAccessMixin, ListView):
 
 
 class StatementPurgeView(TreasurerRequiredMixin, View):
-    """Same-day undo of a statement import. Removes every transaction the import
-    created (including split siblings, which carry the import link), the bank
-    envelopes receipted from them, and members auto-created by this import that
-    would be left with no giving — then marks the import PURGED. Refuses when any
-    of the money has been linked onward (an expense tied to a debit) or falls in
-    a locked period, so a purge can never strand half-reconciled data. The button
-    disappears after the day of upload: by then counts and reports may rely on it."""
+    """Undo a recent import, including split rows and bank receipts.
 
+    A treasurer may request unlinking matched expenses. Validate the entire
+    operation before the first write, including records outside the upload.
+    """
+
+    @db_tx.atomic
     def post(self, request, pk):
-        import datetime as dt
         from django.utils import timezone
-        from core.models import entry_blocked
-        from giving.models import Transaction
         from envelopes.models import Envelope, EnvelopeLine
-        from cashbook.models import Expense
+        from cashbook.models import Expense, ExpenseRefund, PaymentInstrument, PettyCashBankDeposit
         from members.models import Member
-        imp = get_object_or_404(StatementImport, pk=pk)
+        imp = get_object_or_404(StatementImport.objects.select_for_update(), pk=pk)
         if imp.status == StatementImport.Status.PURGED:
             messages.info(request, "This import has already been purged.")
             return redirect("statement_list")
@@ -1043,11 +1106,13 @@ class StatementPurgeView(TreasurerRequiredMixin, View):
             return redirect("statement_list")
 
         txns = Transaction.objects.filter(statement_import=imp)
-        n_txn = txns.count()
+        dates = list(txns.select_for_update().values_list("date", flat=True))
+        n_txn = len(dates)
 
         # safety rails -------------------------------------------------------
         linked_qs = Expense.objects.filter(bank_transaction__in=txns)
-        linked = linked_qs.count()
+        vouchers = list(linked_qs.select_for_update().values_list("date", "paid_date"))
+        linked = len(vouchers)
         if linked and not request.POST.get("unlink_expenses"):
             # offer to auto-unlink rather than just refusing. Unlinking only
             # clears the reconciliation link (bank_transaction → NULL); the
@@ -1058,22 +1123,32 @@ class StatementPurgeView(TreasurerRequiredMixin, View):
                 f"statement's debits. Re-submit with 'unlink and purge' to clear "
                 f"those reconciliation links and proceed (the expenses are kept).")
             return redirect("statement_list")
-        n_unlinked = 0
-        if linked:
-            n_unlinked = linked_qs.update(bank_transaction=None)
-        for t in txns:
-            why = entry_blocked(t.date)
-            if why:
-                messages.error(request, f"Cannot purge: {why}")
-                return redirect("statement_list")
-
         # bank envelopes receipted from these gifts come out with them --------
         env_ids = set(Envelope.objects.filter(bank_transaction__in=txns)
                       .values_list("id", flat=True))
         env_ids |= set(EnvelopeLine.objects.filter(transaction__in=txns)
                        .values_list("envelope_id", flat=True))
-        n_env = Envelope.objects.filter(id__in=env_ids).count()
-        Envelope.objects.filter(id__in=env_ids).delete()   # lines cascade
+        envelopes = Envelope.objects.filter(id__in=env_ids)
+        dates.extend(envelopes.select_for_update().values_list("date", flat=True))
+        blocked = blocked_reasons(dates)
+
+        # Deleting a bank line also nulls references to it in the cash book.
+        # The voucher and its payment may be in different accounting periods.
+        linked_dates = [day for pair in vouchers for day in pair]
+        for model, field in ((ExpenseRefund, "date"), (PettyCashBankDeposit, "date"),
+                             (PaymentInstrument, "date_cleared")):
+            linked_dates.extend(model.objects.select_for_update().filter(
+                bank_transaction__in=txns).values_list(field, flat=True))
+        if imp.stmt_closing_balance is not None:
+            linked_dates.append(imp.stmt_last_date)
+        blocked.update(blocked_reasons(linked_dates, check_sabbath=False))
+        if blocked:
+            messages.error(request, f"Cannot purge: {blocked[min(blocked)]}")
+            return redirect("statement_list")
+
+        n_unlinked = linked_qs.update(bank_transaction=None) if linked else 0
+        n_env = len(env_ids)
+        envelopes.delete()   # lines cascade
 
         member_ids = set(txns.exclude(member__isnull=True)
                          .values_list("member_id", flat=True))

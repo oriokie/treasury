@@ -47,12 +47,26 @@ document.addEventListener("click", function(e){
       <div class="rpt-print rpt-print-church">{{ CHURCH_NAME }}{% if FIELD_NAME %}<span>{{ FIELD_NAME }}</span>{% endif %}</div>
       <h1>{{ report.title }}</h1>
       {% if report.description %}<div class="desc">{{ report.description }}</div>{% endif %}
-      {% if rendered.context.start %}
-      <div class="period">{{ rendered.context.start|date:"d M Y" }} — {{ rendered.context.end|date:"d M Y" }}</div>
+      {% if saved_copy %}
+      <div class="period">{% if report.key == 'financial_position_v2' or report.key == 'bank_position_v2' %}As at {% elif saved_copy.period_start %}{{ saved_copy.period_start|date:"d M Y" }} – {% endif %}{{ saved_copy.period_end|date:"d M Y" }}</div>
+      <div class="pill pill-grey">Saved copy #{{ saved_copy.pk }} · {{ saved_copy.generated_at|date:"d M Y H:i" }} · {{ CURRENCY }}</div>
+      {% elif rendered.context.start %}
+      <div class="period">{% if report.key == 'financial_position_v2' or report.key == 'bank_position_v2' %}As at {{ rendered.context.end|date:"d M Y" }}{% elif rendered.context.start == rendered.context.end %}{{ rendered.context.end|date:"d M Y" }}{% else %}{{ rendered.context.start|date:"d M Y" }} – {{ rendered.context.end|date:"d M Y" }}{% endif %}</div>
+      {% endif %}
+      {% if provisional %}
+      <div class="u-sm"><strong>Provisional.</strong>
+        {% if saved_copy %}This copy was saved before the period ended. Later entries are excluded.
+        {% else %}This period is still in progress. Save the final figures after reconciliation.{% endif %}
+      </div>
       {% endif %}
       {% if print_filters %}<div class="rpt-filters-line">{% for label, value in print_filters %}<span><b>{{ label }}:</b> {{ value }}</span>{% endfor %}</div>{% endif %}
     </div>
-    {% if preview_mode %}
+    {% if saved_copy %}
+    <div class="rpt-actions no-print">
+      <a class="btn btn-ghost btn-sm" href="{% url 'snapshot_history' %}?report_key={{ report.key }}">Snapshot history</a>
+      <button type="button" class="btn btn-sm" onclick="window.print()">Print saved copy</button>
+    </div>
+    {% elif preview_mode %}
     <div class="rpt-actions no-print"><span class="pill pill-amber">Unsaved preview — exports and filters work after you save</span></div>
     {% else %}
     <div class="rpt-actions no-print">
@@ -65,7 +79,7 @@ document.addEventListener("click", function(e){
 </div>
 
 {# ---- Filters: labeled fields, not bare placeholder inputs --------------- #}
-{% if not preview_mode %}{% if report.filters or report.period_from_request %}
+{% if not preview_mode and not saved_copy %}{% if report.filters or report.period_from_request %}
 <form method="get" aria-label="Report filters" class="filter-bar no-print u-mb">
   {% if report.period_from_request %}
     <div class="fb-field"><label for="rf_start">From</label>
@@ -75,6 +89,7 @@ document.addEventListener("click", function(e){
   {% endif %}
   {% for f in report.filters %}
     {% if f.kind == 'bool' %}
+      {% if f.default %}<input type="hidden" name="{{ f.name }}" value="0">{% endif %}
       <label class="u-inline"><input type="checkbox" name="{{ f.name }}" value="1" {% if filters|get_item:f.name %}checked{% endif %}> {{ f.label }}</label>
     {% elif f.kind == 'choice' %}
       <div class="fb-field"><label for="rf_{{ f.name }}">{{ f.label }}</label>
@@ -93,11 +108,12 @@ document.addEventListener("click", function(e){
     {% endif %}
   {% endfor %}
   <button class="btn btn-sm">Apply</button>
-  {% if report.period_from_request and not report.resolves_own_period %}
+  {% if report.period_from_request and not report.resolves_own_period or report.key == "financial_position_v2" or report.key == "bank_position_v2" or report.key == "reconciliation_v2" %}
     <span class="period-presets" role="group" aria-label="Quick periods">
       <button class="btn btn-xs btn-ghost" name="period" value="month">This month</button>
       <button class="btn btn-xs btn-ghost" name="period" value="quarter">This quarter</button>
       <button class="btn btn-xs btn-ghost" name="period" value="year">This year</button>
+      <button class="btn btn-xs btn-ghost" name="period" value="previous_year">Last year</button>
     </span>
   {% endif %}
 </form>
@@ -115,6 +131,16 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
 });
 </script>
 {% endif %}{% endif %}
+
+{% if statement_review %}
+<form class="btn-row no-print u-mb" method="post" action="?{{ querystring }}">
+  {% csrf_token %}
+  <input type="hidden" name="reviewed" value="{{ statement_review }}">
+  <button class="btn btn-sm btn-ghost" type="submit">Save dated copy</button>
+  <a class="link u-sm" href="{% url 'snapshot_history' %}?report_key={{ report.key }}">Snapshot history</a>
+  <span class="help">A saved copy keeps these figures, even after corrections.</span>
+</form>
+{% endif %}
 
 {% if actions_html %}<div class="rpt-workflow no-print u-mb">{{ actions_html }}</div>{% endif %}
 
