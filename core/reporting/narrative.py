@@ -142,11 +142,9 @@ class NarrativeResult:
 # ===========================================================================
 
 def kes(value):
-    """Format a money value as 'KES 12,345'. Deterministic."""
-    v = value or 0
-    if isinstance(v, Decimal):
-        v = float(v)
-    return f"KES {v:,.0f}"
+    """Keep cents when present, including for large and sub-unit balances."""
+    from core.templatetags.treasury_extras import money_plain
+    return "KES " + money_plain(value or 0).removesuffix(".00")
 
 
 def pct(part, whole):

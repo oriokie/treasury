@@ -1,39 +1,58 @@
-{% extends 'base.html' %}{% load humanize %}
+{% extends 'reports/_base.html' %}
 {% block title %}Report component library · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Report component library</h1>
-<div class="sub">{{ component_count }} reusable components the Generic Report Engine composes reports from. Every component draws its figures from the Semantic Reporting Layer (the Financial Metrics Registry), carries layout metadata, and records its metric dependencies.</div></div>
-<div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'metrics_catalogue' %}">Metrics registry</a></div></div>
-
-<p class="help">Reports are assembled by composition: pick components, give each a layout, and the common rendering framework produces HTML, CSV, Excel, PDF, Word and Print — with drill-down, permissions and a dependency map — for free. New components (including from future modules) are added by registration, never by editing the engine.</p>
-
+<div class="page-head">
+  <div><div class="eyebrow">Reports · Reference</div>
+    <h1>Report component library</h1>
+    <div class="sub">Explore {{ component_count }} reusable components, then open a report to see the figures for your church.</div>
+  </div>
+  <a class="btn btn-ghost btn-sm no-print" href="{% url 'metrics_catalogue' %}">Metrics registry</a>
+</div>
+{% include 'reports/_registry_search.html' with search_label="Find a component or report" hint="Try fund balances, charts or budget" %}
 {% for category, items in by_category.items %}
-<div class="card u-mb"><div class="hd">{{ category }}</div><div class="bd">
-<div class="table-wrap"><table class="ledger">
-<thead><tr><th scope="col">Component</th><th scope="col">Key</th><th scope="col">Description</th></tr></thead>
-<tbody>{% for c in items %}<tr>
-  <td><strong>{{ c.label }}</strong></td>
-  <td class="mono u-xs">{{ c.key }}</td>
-  <td class="u-sm">{{ c.description|default:"—" }}</td>
-</tr>{% endfor %}</tbody>
-</table></div>
-</div></div>
+<section class="rx-group registry-list" id="group-{{ forloop.counter }}" tabindex="-1">
+  <h2>{{ category }} <span data-count>{{ items|length }}</span></h2>
+  <div class="card">
+    {% for c in items %}
+    <article class="registry-entry" data-search="{{ category|lower }}">
+      <div><h3>{{ c.label }}</h3><code>{{ c.key }}</code></div>
+      <div>
+        {% if c.description %}<p>{{ c.description }}</p>{% endif %}
+        {% if c.examples %}
+        <div class="registry-links"><span>Used in</span>
+          {% for key, title in c.examples.items %}<a class="link" href="{% url 'engine_report' key %}">{{ title }}</a>{% endfor %}
+        </div>
+        {% endif %}
+        {% if c.measures %}
+        <details><summary>Related metrics ({{ c.measures|length }})<span class="sr-only"> for {{ c.label }}</span></summary>
+          <div class="registry-links">
+            {% for key, label in c.measures.items %}<a class="link" href="{% url 'metrics_catalogue' %}#metric-{{ key }}">{{ label }}</a>{% endfor %}
+          </div>
+        </details>
+        {% endif %}
+        {% if c.designer_safe %}<span class="registry-usage">Available in the report designer</span>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
 {% endfor %}
-
-<div class="card u-mb"><div class="hd">Engine reports</div><div class="bd">
-<p class="help u-mt-0">Reports registered on the engine. Each gets a URL, HTML, exports, drill-down and a dependency map automatically.</p>
-<div class="table-wrap"><table class="ledger">
-<thead><tr><th scope="col">Report</th><th scope="col">Category</th><th scope="col">Open</th></tr></thead>
-<tbody>{% for r in reports %}<tr>
-  <td><strong>{{ r.title }}</strong><div class="help u-mt-0">{{ r.description }}</div></td>
-  <td>{{ r.category }}</td>
-  <td><a class="link" href="{% url 'engine_report' r.key %}">Open →</a></td>
-</tr>{% endfor %}</tbody>
-</table></div>
-</div></div>
-
-<div class="card"><div class="hd">Render formats</div><div class="bd">
-<p>Every engine report renders to: {% for fmt, label in formats %}<span class="pill pill-grey u-xs">{{ label }}</span> {% endfor %}</p>
-<p class="help u-mt-0">Formats are added by registering a renderer — components never change to gain a new output format.</p>
-</div></div>
+{% if reports %}
+<section class="rx-group registry-list" id="published-reports" tabindex="-1">
+  <h2>Available reports <span data-count>{{ reports|length }}</span></h2>
+  <div class="card">
+    {% for r in reports %}
+    <article class="registry-entry" data-search="{{ r.key|lower }}">
+      <div><h3><a class="link" href="{% url 'engine_report' r.key %}">{{ r.title }}</a></h3>
+        <span class="registry-usage">{{ r.category }}</span></div>
+      <p>{{ r.description }}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+<div class="registry-list">
+  <h2>Output formats</h2>
+  {% for fmt, label in formats %}<span class="pill pill-grey u-xs">{{ label }}</span> {% endfor %}
+</div>
 {% endblock %}

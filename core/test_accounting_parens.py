@@ -41,11 +41,28 @@ class AccountingParenthesesTests(TestCase):
                          "negatives) instead of |money_acct: %s" % offenders)
 
     def test_registry_statements_use_accounting_negatives(self):
-        from core.reporting import registry
+        from django.template.loader import render_to_string
+
+        from core.reporting import Column, Row, SectionData, registry
+
+        viewer = User(username="viewer")
+        table = SectionData(
+            key="adjustments", title="Adjustments",
+            columns=[Column("balance", "Balance", numeric=True)],
+            rows=[Row({"balance": -4210.5}), Row({"balance": 100})],
+            total=Row({"balance": -4110.5}),
+        )
         for key in REGISTRY_STATEMENTS:
-            self.assertTrue(registry.get(key).accounting, key)
-        s = (TEMPLATES / "reports/engine_report.html").read_text()
-        self.assertIn("{% if report.accounting %}{{ v|money_acct }}", s)
+            with self.subTest(key=key):
+                report = registry.get(key)
+                self.assertTrue(report.accounting)
+                html = render_to_string("reports/engine_report.html", {
+                    "report": report, "sections": [table], "preview_mode": True, "user": viewer,
+                })
+                self.assertIn("(4,210.50)", html)
+                self.assertIn("(4,110.50)", html)
+                self.assertNotIn("-4,210.50", html)
+                self.assertNotIn("-4,110.50", html)
 
     def test_negative_renders_parenthesised_end_to_end(self):
         dj = engines["django"]
