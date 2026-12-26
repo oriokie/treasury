@@ -57,7 +57,8 @@ class ReceiptStripStringsTests(TestCase):
     def test_settings_field_and_button_present(self):
         b = self.c.get("/settings/?tab=branding").content.decode()
         self.assertIn('name="receipt_strip_strings"', b)
-        self.assertIn("Clean up already-saved", b)
+        self.assertIn('formaction="/settings/clean-receipts/" formmethod="post"', b)
+        self.assertIn("Clean up saved messages</button>", b)
 
     def test_no_strings_configured_leaves_text_alone(self):
         cfg = SiteConfig.get(); cfg.receipt_strip_strings = ""; cfg.save()

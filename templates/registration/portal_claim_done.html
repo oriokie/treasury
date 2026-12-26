@@ -1,29 +1,9 @@
-{% extends 'base.html' %}
+{% extends 'registration/_auth.html' %}
 {% block title %}Your portal is ready · {{ SITE_NAME }}{% endblock %}
-{% block auth %}
-<div class="signin">
-  <aside class="signin-brand">
-    <div class="sb-inner">
-      <div class="sb-mark">₳</div>
-      <div class="sb-name">{{ CHURCH_NAME }}</div>
-      <h2 class="sb-headline">Welcome.</h2>
-      <p class="sb-tagline">Your member portal is ready.</p>
-    </div>
-    <div class="sb-foot">{{ SITE_NAME }}</div>
-  </aside>
-
-  <main class="signin-form">
-    <div class="sf-card">
-      <div class="sf-mark">₳</div>
-      <h1>Your portal is ready</h1>
-      <p class="sf-sub">Sign in with this username and the password you just chose. Write the username down.</p>
-      {% if messages %}{% for m in messages %}<div class="sf-alert {% if 'error' in m.tags %}sf-alert-error{% else %}sf-alert-ok{% endif %}" role="{% if 'error' in m.tags %}alert{% else %}status{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
-      <div class="sf-alert sf-alert-ok" role="status" id="claimUsername">Your username: <b>{{ username }}</b></div>
-      <a class="sf-btn" href="{% url 'login' %}" style="display:block;text-align:center">Sign in</a>
-      <p class="sf-help"><a href="{% url 'login' %}">← Back to sign in</a></p>
-    </div>
-    <div class="sf-legal">Secured access · authorised users only</div>
-  </main>
-</div>
-{% include 'partials/auth_page_style.html' %}
+{% block auth_card %}
+<h1>Your portal is ready</h1>
+<p class="sf-sub">Sign in with this username and the password you just chose. Write the username down.</p>
+{% if messages %}{% for m in messages %}<div class="sf-alert {% if 'error' in m.tags %}sf-alert-error{% else %}sf-alert-ok{% endif %}" role="{% if 'error' in m.tags %}alert{% else %}status{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
+<div class="sf-alert sf-alert-ok" role="status" id="claimUsername">Your username: <b>{{ username }}</b></div>
+<a class="sf-btn" href="{% url 'login' %}">Sign in</a>
 {% endblock %}

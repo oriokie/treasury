@@ -1,7 +1,7 @@
 {% extends "console/base.html" %}{% load console_ui humanize %}
 {% block title %}Churches{% endblock %}
 {% block content %}
-<header class="page-head"><div><h1>Churches</h1><p class="sub">Every church you run, with its licence and how much it is used. Usage is measured once a day.</p></div></header>
+<header class="page-head"><div><h1>Churches</h1><p class="sub">Review licence status and daily usage across churches.</p></div></header>
 <nav class="chips" aria-label="Filter by licence">
   <a class="chip{% if not state %} on{% endif %}" href="?q={{ q|urlencode }}&show={{ show|urlencode }}"{% if not state %} aria-current="true"{% endif %}>All <b>{{ total }}</b></a>
   {% for c in chips %}<a class="chip{% if state == c.key %} on{% endif %}" href="?state={{ c.key }}&q={{ q|urlencode }}&show={{ show|urlencode }}"{% if state == c.key %} aria-current="true"{% endif %}>{{ c.label }} <b>{{ c.n }}</b></a>
@@ -9,7 +9,7 @@
   {% if show == "all" %}<a class="push" href="?q={{ q|urlencode }}">Hide archived</a>{% else %}<a class="push" href="?show=all&q={{ q|urlencode }}">Show archived too</a>{% endif %}
 </nav>
 {% if q %}<p>{{ rows|length }} found for “{{ q }}”. <a href="/console/churches/">Clear the search</a></p>{% endif %}
-<div class="card flush scroll">
+<div class="card flush scroll" role="region" aria-label="Churches and licence status" tabindex="0">
 {% if rows %}<table class="ledger blocks">
 <thead><tr><th scope="col">Church</th><th scope="col">Licence</th><th scope="col">Ends</th><th scope="col">Office users</th><th scope="col" class="num">Members</th><th scope="col">Last sign-in</th></tr></thead>
 <tbody>

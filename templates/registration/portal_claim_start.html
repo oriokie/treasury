@@ -1,35 +1,16 @@
-{% extends 'base.html' %}
+{% extends 'registration/_auth.html' %}
 {% block title %}Open your member portal · {{ SITE_NAME }}{% endblock %}
-{% block auth %}
-<div class="signin">
-  <aside class="signin-brand">
-    <div class="sb-inner">
-      <div class="sb-mark">₳</div>
-      <div class="sb-name">{{ CHURCH_NAME }}</div>
-      <h2 class="sb-headline">Your record, on your phone.</h2>
-      <p class="sb-tagline">See your giving, pledges and scheme standing. We check you against the church roll by the phone number we hold for you.</p>
-    </div>
-    <div class="sb-foot">{{ SITE_NAME }}</div>
-  </aside>
-
-  <main class="signin-form">
-    <div class="sf-card">
-      <div class="sf-mark">₳</div>
-      <h1>Open your member portal</h1>
-      <p class="sf-sub">Enter the mobile number the church has for you and your name as the church knows it. We'll text a code to that number.</p>
-      {% if messages %}{% for m in messages %}<div class="sf-alert {% if 'error' in m.tags %}sf-alert-error{% else %}sf-alert-ok{% endif %}" role="{% if 'error' in m.tags %}alert{% else %}status{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
-      <form method="post" class="sf-fields">
-        {% csrf_token %}
-        <label class="sf-label"><span>Mobile number</span>
-          <input name="phone" class="sf-input" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXX" autofocus required></label>
-        <label class="sf-label"><span>Your full name</span>
-          <input name="name" class="sf-input" autocomplete="name" placeholder="First and last name" required></label>
-        <button class="sf-btn" type="submit">Send my code</button>
-      </form>
-      <p class="sf-help"><a href="{% url 'login' %}">← Back to sign in</a></p>
-    </div>
-    <div class="sf-legal">Secured access · authorised users only</div>
-  </main>
-</div>
-{% include 'partials/auth_page_style.html' %}
+{% block auth_card %}
+<h1>Open your member portal</h1>
+<p class="sf-sub">Enter the mobile number the church has for you and your name as the church knows it. We'll text a code to that number.</p>
+{% if messages %}{% for m in messages %}<div class="sf-alert {% if 'error' in m.tags %}sf-alert-error{% else %}sf-alert-ok{% endif %}" role="{% if 'error' in m.tags %}alert{% else %}status{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
+<form method="post" class="sf-fields">
+  {% csrf_token %}
+  <label class="sf-label"><span>Mobile number</span>
+    <input name="phone" class="sf-input" inputmode="tel" autocomplete="tel" placeholder="07XXXXXXXX" autofocus required></label>
+  <label class="sf-label"><span>Your full name</span>
+    <input name="name" class="sf-input" autocomplete="name" placeholder="First and last name" required></label>
+  <button class="sf-btn" type="submit">Send my code</button>
+</form>
+<p class="sf-help"><a href="{% url 'login' %}">← Back to sign in</a></p>
 {% endblock %}

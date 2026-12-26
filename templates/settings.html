@@ -1,11 +1,26 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% load static %}
 {% block title %}Settings · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>System configuration</h1><div class="sub">Branding, features, messaging, signatories &amp; maintenance</div></div>
-<a class="btn btn-ghost btn-sm" href="{% url 'preferences' %}">🎨 Appearance &amp; preferences</a></div>
-<p class="help u-mt-0">Looking to change your theme, accent colour, sidebar, dashboard layout or accessibility options? Those are personal, per-user settings on the <a href="{% url 'preferences' %}">Appearance &amp; preferences</a> page.</p>
+<div class="page-head">
+  <div><h1>System configuration</h1><div class="sub">Manage church details, financial controls and communication settings.</div></div>
+  <a class="btn btn-ghost btn-sm" href="{% url 'preferences' %}">Appearance &amp; preferences</a>
+</div>
+{% if form.errors %}
+<div class="flash error" role="alert">
+  <div><strong>Check these settings before saving.</strong>
+    {{ form.non_field_errors }}
+    <ul>{% for f in form %}{% if f.errors %}
+      <li><a class="link" data-field-error="{{ f.id_for_label }}" href="#{{ f.id_for_label }}">{{ f.label }}</a> — {{ f.errors|join:" " }}</li>
+    {% endif %}{% endfor %}</ul>
+  </div>
+</div>
+{% endif %}
 
-<div class="settings-tabs" id="tabs">
+<div class="admin-sections settings-layout">
+<label class="settings-chooser" for="settings-section">Settings section
+  <select class="field field--select" id="settings-section"></select>
+</label>
+<nav class="settings-tabs" id="tabs" data-admin-sections aria-label="Settings sections">
   <div class="st-group"><span class="st-grouplabel">General</span>
     <button type="button" class="tab active" data-tab="branding">Branding</button>
     <button type="button" class="tab" data-tab="features">Features</button>
@@ -26,21 +41,22 @@
     {% if mod.assistant %}<button type="button" class="tab" data-tab="assistant">Assistant</button>{% endif %}
     <button type="button" class="tab" data-tab="setup">Setup pages</button>
     <button type="button" class="tab" data-tab="about">About &amp; updates</button>
-    {% if unplaced_settings %}<button type="button" class="tab" data-tab="other" style="color:var(--brass)">Other ⚠</button>{% endif %}
+    {% if unplaced_settings %}<button type="button" class="tab" data-tab="other">Other</button>{% endif %}
   </div>
-</div>
+</nav>
 
+<div class="settings-content">
 <form method="post">{% csrf_token %}
   <input type="hidden" name="active_tab" id="activeTab" value="{{ request.GET.tab|default:'branding' }}">
   <section class="tabpane active" data-pane="branding">
-    <div class="card"><div class="bd"><div class="form-grid">
+    <div class="card"><div class="hd">Church identity and receipts</div><div class="bd"><div class="form-grid">
       {% for f in form %}{% if f.name in 'church_name field_name church_address church_contact currency_symbol report_footer_note receipt_strip_strings receipt_message' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
         {% if f.name == 'receipt_strip_strings' %}
         <div class="u-mt-sm"><button type="submit" class="btn btn-sm btn-ghost"
             formaction="{% url 'clean_receipt_messages' %}" formmethod="post"
             onclick="return confirm('Re-clean every saved receipt message with the list above? Save the settings first if you just edited the list.')">
-            🧹 Clean up already-saved messages</button>
+            Clean up saved messages</button>
           <span class="help u-inline">Removes the phrases above from receipt messages that were imported before the list was set.</span></div>
         {% endif %}</div>
       {% endif %}{% endfor %}
@@ -48,7 +64,7 @@
   </section>
 
   <section class="tabpane" data-pane="features">
-    <div class="card"><div class="bd"><div class="form-grid">
+    <div class="card"><div class="hd">Features and defaults</div><div class="bd"><div class="form-grid">
       {% for f in form %}{% if f.name in 'inbox_enabled show_mpesa_ref enable_dev_groups auto_create_members envelope_auto_receipt trust_remit_due_day petty_cash_float' %}
         <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
@@ -643,7 +659,7 @@
   {% if unplaced_settings %}
   <section class="tabpane" data-pane="other">
     <div class="card"><div class="hd">Other settings</div><div class="bd">
-      <div class="info-panel u-mb-sm">These settings exist but haven't been given a home on a specific tab yet. They still save normally. (If you're seeing this, a new setting was added — it will move to its proper tab in a future update.)</div>
+      <div class="info-panel u-mb-sm">Additional settings for this church are saved along with the rest of the form.</div>
       <div class="form-grid">
       {% for f in unplaced_settings %}
         <div class="form-row">{% if f.field.widget.input_type == 'checkbox' %}<div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>{% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
@@ -680,7 +696,7 @@
 
 {% if mod.messaging %}<form method="post" id="telegram-pin-form" action="{% url 'telegram_set_pin' %}">{% csrf_token %}</form>{% endif %}
 
-<div class="card sms-tab-only" id="smsTestCard" style="margin-top:1.2rem;display:none"><div class="hd">Send a test SMS</div><div class="bd">
+<div class="card sms-tab-only u-mt" id="smsTestCard"><div class="hd">Send a test SMS</div><div class="bd">
   <form method="post" class="filters u-m-0">{% csrf_token %}
     <div class="f"><label for="id_test_to">Phone number</label><input name="test_to" id="id_test_to" class="field" placeholder="07XXXXXXXX"></div>
     <button class="btn btn-sm" name="send_test" value="1">Send test</button>
@@ -697,48 +713,41 @@
   </table>
 </div></div>
 
-<script>
-function activateSettingsTab(name){
-  var btn=document.querySelector('#tabs .tab[data-tab="'+name+'"]');
-  if(!btn) return false;
-  document.querySelectorAll("#tabs .tab").forEach(x=>x.classList.remove("active"));
-  document.querySelectorAll(".tabpane").forEach(x=>x.classList.remove("active"));
-  btn.classList.add("active");
-  document.querySelectorAll('.tabpane[data-pane="'+name+'"]').forEach(x=>x.classList.add("active"));
-  var hidden=document.getElementById("activeTab"); if(hidden) hidden.value=name;
-  var test=document.getElementById("smsTestCard");
-  if(test) test.style.display = (name==="sms") ? "" : "none";
-  // Setup pages is a list of links with no fields, so a Save button there saves nothing
-  var save=document.getElementById("saveRow");
-  if(save) save.style.display = (name==="setup") ? "none" : "";
-  return true;
-}
-document.querySelectorAll("#tabs .tab").forEach(b=>b.addEventListener("click",()=>{
-  activateSettingsTab(b.dataset.tab);
-  try{ history.replaceState(null,'', '?tab='+b.dataset.tab); }catch(e){}
-}));
-// restore the tab after a save/refresh (?tab=...) or default to branding
-(function(){
-  var params=new URLSearchParams(location.search);
-  var want=params.get("tab");
-  if(want) activateSettingsTab(want);
-  // a link such as ?tab=channels#opening-cash lands on a card inside a pane
-  // that was hidden when the browser tried to scroll to it
-  if(location.hash){ var el=document.getElementById(location.hash.slice(1)); if(el) el.scrollIntoView(); }
-})();
-</script>
+</div>
+</div>
+<script src="{% static 'js/admin-sections.js' %}"></script>
 <style>
-.settings-tabs{display:flex;align-items:center;gap:.15rem;flex-wrap:wrap;padding:.4rem .5rem;margin-bottom:1.3rem;
-  background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-sm)}
-.st-group{display:flex;align-items:center;gap:.15rem}
-.st-group + .st-group{margin-left:.15rem;padding-left:.4rem;border-left:1px solid var(--line)}
-.st-grouplabel{display:none}
-.settings-tabs .tab{font:inherit;border:1px solid transparent;background:none;text-align:center;padding:.4rem .7rem;
-  color:var(--ink-soft,#555);cursor:pointer;border-radius:7px;font-weight:600;font-size:.82rem;white-space:nowrap;
-  transition:background .12s,color .12s}
-.settings-tabs .tab:hover{background:var(--accent-soft,#eef5f2);color:var(--forest,#1f5f4f)}
-.settings-tabs .tab.active{color:#fff;background:linear-gradient(180deg,var(--forest-2,#24705d),var(--forest,#1f5f4f));
-  border-color:var(--forest,#1f5f4f);box-shadow:0 1px 2px rgba(20,33,28,.15)}
+.admin-sections:not(.enhanced) :is(.settings-tabs,.settings-chooser){display:none}
+.settings-layout.enhanced{display:grid;grid-template-columns:13.5rem minmax(0,1fr);gap:1.15rem;align-items:start}
+.settings-tabs{display:grid;gap:.7rem;padding:.75rem;background:var(--paper);border:1px solid var(--line);
+  border-radius:var(--radius);position:sticky;top:calc(var(--bar-size,4rem) + var(--banner-height,0px) + .75rem);
+  max-height:calc(100dvh - var(--bar-size,4rem) - var(--banner-height,0px) - 1.5rem);overflow-y:auto}
+.st-group{display:grid;gap:.12rem}
+.st-group + .st-group{border-top:1px solid var(--line);padding-top:.6rem}
+.st-grouplabel{font-size:.72rem;letter-spacing:.08em;font-weight:650;text-transform:uppercase;color:var(--muted);padding:.15rem .65rem}
+.settings-tabs .tab{font:inherit;border:0;background:none;text-align:left;padding:.45rem .65rem;
+  color:var(--ink-soft);cursor:pointer;border-radius:var(--radius-sm);font-weight:500;font-size:.86rem;min-height:2.2rem}
+.settings-tabs .tab:hover{background:var(--paper-2);color:var(--forest-ink)}
+.settings-tabs .tab.active{color:var(--forest-ink-2);background:var(--forest-soft);font-weight:650;box-shadow:inset 3px 0 var(--forest)}
+.settings-chooser,.settings-content [hidden]{display:none}
+.settings-content{min-width:0;overflow-wrap:anywhere}
+.settings-content .form-row{min-width:0;margin:0}
+.settings-content .form-grid{gap:1.3rem 1rem}
+.settings-content .form-grid .check-row{align-items:center}
+.settings-content .check-row label{cursor:pointer}
+.settings-content .form-row :is(textarea,select,input){max-width:100%}
+.settings-content [data-pane=branding] textarea{height:6rem;resize:vertical}
+.settings-content [aria-invalid=true]{border-color:var(--danger)}
+.settings-content .card .hd{font-weight:600}
+.settings-content .tabpane>*+*{margin-top:1rem}
+.settings-content #saveRow{padding-block:1rem;margin:0}
+.settings-layout .tabpane:not(.active),.settings-layout:not(.enhanced) #smsTestCard{display:none}
+@media(max-width:1120px){
+  .settings-layout.enhanced{display:block}
+  .settings-tabs{display:none}
+  .settings-chooser{display:grid;gap:.35rem;margin-bottom:1rem;font-size:.86rem;font-weight:600}
+  .settings-chooser .field{width:100%;margin:0;font-size:1rem;min-height:2.75rem}
+}
 .setup-intro{margin-bottom:1rem}
 .setup-group{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm);
   padding:1rem 1.1rem 1.1rem;margin-bottom:1rem}
@@ -746,25 +755,20 @@ document.querySelectorAll("#tabs .tab").forEach(b=>b.addEventListener("click",()
 .setup-grouphd h4{margin:0;font-size:1rem}
 .setup-grouphd p{margin:.1rem 0 0;font-size:.82rem;color:var(--muted,#6b7a74)}
 .setup-groupic{flex:0 0 auto;width:2.2rem;height:2.2rem;border-radius:10px;display:grid;place-items:center;font-size:1.1rem;
-  background:var(--accent-soft,#eef5f2)}
+  background:var(--forest-soft)}
 .setup-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.6rem}
 .setup-tile{display:flex;align-items:center;gap:.7rem;padding:.75rem .85rem;border:1px solid var(--line);border-radius:10px;
   background:var(--card-head,transparent);color:inherit;text-decoration:none;transition:border-color .12s,box-shadow .12s,transform .12s}
-.setup-tile:hover,.setup-tile:focus-visible{border-color:var(--forest,#1f5f4f);box-shadow:0 2px 8px rgba(20,33,28,.08);transform:translateY(-1px)}
-.setup-tile:focus-visible{outline:2px solid var(--forest,#1f5f4f);outline-offset:2px}
+.setup-tile:hover,.setup-tile:focus-visible{border-color:var(--forest-ink);box-shadow:0 2px 8px rgba(20,33,28,.08);transform:translateY(-1px)}
+.setup-tile:focus-visible{outline:2px solid var(--forest-ink);outline-offset:2px}
 .st-ic{flex:0 0 auto;width:2rem;height:2rem;border-radius:8px;display:grid;place-items:center;font-size:.95rem;
-  background:var(--paper);border:1px solid var(--line);color:var(--forest,#1f5f4f)}
+  background:var(--paper);border:1px solid var(--line);color:var(--forest-ink)}
 .st-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
-.st-title{font-weight:600;color:var(--forest,#1f5f4f)}
+.st-title{font-weight:600;color:var(--forest-ink)}
 .st-desc{font-size:.8rem;color:var(--muted,#6b7a74);line-height:1.35}
 .st-go{flex:0 0 auto;font-size:1.3rem;color:var(--muted,#6b7a74);transition:transform .12s,color .12s}
-.setup-tile:hover .st-go{transform:translateX(2px);color:var(--forest,#1f5f4f)}
+.setup-tile:hover .st-go{transform:translateX(2px);color:var(--forest-ink)}
 @media(max-width:760px){.setup-group{padding:.85rem}.setup-tiles{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){.setup-tile,.st-go{transition:none}.setup-tile:hover{transform:none}}
-.tabpane{display:none}.tabpane.active{display:block}
-.card .hd{padding:.7rem 1rem;font-weight:600;border-bottom:1px solid var(--line);background:var(--card-head)}
-.card .bd{padding:1rem}
-@media(max-width:760px){.settings-tabs{gap:.1rem;overflow-x:auto;flex-wrap:nowrap;justify-content:flex-start}
-  .st-group{flex:0 0 auto}.settings-tabs .tab{font-size:.78rem;padding:.35rem .55rem}}
 </style>
 {% endblock %}

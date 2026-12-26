@@ -1,22 +1,18 @@
-{% extends 'base.html' %}{% load humanize treasury_extras static %}
+{% extends 'reports/_base.html' %}{% load humanize treasury_extras static %}
 {% block title %}{{ report.title }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 
 {# ---- toolbar (screen only) ---- #}
 <div class="bp-toolbar no-print">
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=pdf">⬇ PDF</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=docx">⬇ Word</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=xlsx">⬇ Excel</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ querystring }}&export=csv">⬇ CSV</a>
-  <button type="button" class="btn btn-ghost btn-sm" onclick="window.print()">🖶 Print</button>
+  {% include 'reports/_exports.html' %}
 </div>
 
 {# ---- filter bar (screen only) ---- #}
 {% if report.filters %}
 <form method="get" class="filter-bar no-print bp-filter">
   {% if rendered.context.start %}
-    <input type="date" name="start" value="{{ rendered.context.start|date:'Y-m-d' }}" class="field" title="From">
-    <input type="date" name="end" value="{{ rendered.context.end|date:'Y-m-d' }}" class="field" title="To">
+    <div class="fb-field"><label for="bp-start">From</label><input id="bp-start" type="date" name="start" value="{{ rendered.context.start|date:'Y-m-d' }}" class="field" title="From"></div>
+    <div class="fb-field"><label for="bp-end">To</label><input id="bp-end" type="date" name="end" value="{{ rendered.context.end|date:'Y-m-d' }}" class="field" title="To"></div>
   {% endif %}
   {% for f in report.filters %}
     {% if f.kind == 'bool' %}
@@ -32,7 +28,7 @@
   {# ============================ EXECUTIVE COVER ========================= #}
   <header class="bp-cover">
     <div class="bp-cover-rule"></div>
-    <div class="bp-cover-org">{{ SITE_NAME }}</div>
+    <div class="bp-cover-org">{{ CHURCH_NAME|default:SITE_NAME }}</div>
     <h1 class="bp-cover-title">{{ report.title }}</h1>
     {% if rendered.context.start %}
       <div class="bp-cover-period">For the period {{ rendered.context.start|date:"d F Y" }} &ndash; {{ rendered.context.end|date:"d F Y" }}</div>
@@ -112,7 +108,7 @@
         {# ---- Chart ---- #}
         {% elif s.kind == 'chart' %}
           <div class="bp-card bp-card-chart"><div class="bp-card-head">{{ s.title }}</div><div class="bp-card-body">
-            <div class="bp-chart-box"><canvas id="chart_{{ s.key }}"></canvas></div>
+            <div class="bp-chart-box"><canvas role="img" aria-label="{{ s.title|default:report.title }}" id="chart_{{ s.key }}"></canvas></div>
           </div></div>
 
         {# ---- Commentary (narrative / AI briefing) ---- #}
@@ -242,7 +238,10 @@
     head.appendChild(caret);
     head.setAttribute('role', 'button');
     head.setAttribute('tabindex', '0');
-    function toggle(){ head.closest('.bp-cell').classList.toggle('bp-collapsed'); }
+    const cell = head.closest('.bp-cell');
+    const reflect = () => head.setAttribute('aria-expanded', String(!cell.classList.contains('bp-collapsed')));
+    reflect();
+    function toggle(){ cell.classList.toggle('bp-collapsed'); reflect(); }
     head.addEventListener('click', function(e){
       if (e.target.closest('a')) return;   // any in-head link keeps working
       toggle();
@@ -263,9 +262,15 @@
   var obs = new IntersectionObserver(function(entries){
     entries.forEach(function(e){
       if(e.isIntersecting){
-        links.forEach(function(l){ l.classList.remove('active'); });
+        links.forEach(function(l){ l.classList.remove('active'); l.removeAttribute('aria-current'); });
         var idx = groups.indexOf(e.target);
-        if(idx > -1) links[idx].classList.add('active');
+        if(idx > -1) {
+          const link = links[idx], nav = link.parentElement;
+          link.classList.add('active');
+          link.setAttribute('aria-current', 'location');
+          const x = link.offsetLeft - nav.scrollLeft;
+          if (x < 0 || x + link.offsetWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - 8;
+        }
       }
     });
   }, {rootMargin: '-20% 0px -70% 0px'});

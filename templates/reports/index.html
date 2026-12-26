@@ -1,64 +1,58 @@
-{% extends 'base.html' %}
+{% extends 'reports/_base.html' %}{% load static %}
 {% block title %}Reports · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-{% comment %} The reports menu. Groups and items come from reports/catalogue.py
-   (the sidebar's Reports list reads the same file), already filtered to what
-   this user may open. {% endcomment %}
-<div class="page-head"><div><div class="eyebrow">Reports · {{ SITE_NAME }}</div><h1>Reports</h1><div class="sub">Everything the committee, conference and auditor will ask for. Every report exports to Excel, CSV and PDF.</div></div>
-<div class="btn-row no-print">
-  <a class="btn btn-sm" href="{% url 'engine_report' 'treasurer_report' %}">★ Treasurer's Report</a>
-  <a class="btn btn-ghost btn-sm" href="{% url 'report_library' %}">Report library</a>
-  {% if mod.designer %}<a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>{% endif %}
-</div></div>
+<div class="page-head">
+  <div><h1>Reports</h1><div class="sub">Find statements, board documents and tools for your church.</div></div>
+  <div class="btn-row no-print">
+    <a class="btn btn-sm" href="{% url 'engine_report' 'treasurer_report' %}">Treasurer's Report</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'report_library' %}">Report library</a>
+    {% if mod.designer %}<a class="btn btn-ghost btn-sm" href="{% url 'designer_list' %}">Designer</a>{% endif %}
+  </div>
+</div>
 
-<div class="rx-bar no-print">
-  <input type="search" id="rxSearch" class="rx-search" placeholder="Find a report — e.g. tithe, trust, budget, bank…" aria-label="Find a report" autocomplete="off">
-  <nav class="rx-chips" aria-label="Report groups">
-    {% for g in groups %}<a class="rx-chip" href="#{{ g.group.key }}">{{ g.group.icon }} {{ g.group.title }}</a>{% endfor %}
-  </nav>
+<div class="report-finder no-print">
+  <label for="rxSearch">Find a report
+    <input type="search" id="rxSearch" class="field" placeholder="Try tithe, budget or bank" aria-keyshortcuts="/" autocomplete="off">
+  </label>
+  <label id="reportJump" hidden>Jump to a group
+    <select class="field field--select">
+      <option value="">Select group</option>
+      {% if nav_favourites %}<option value="starred">Your starred reports</option>{% endif %}
+      {% for g in groups %}<option value="{{ g.group.key }}">{{ g.group.title }}</option>{% endfor %}
+    </select>
+  </label>
+  <noscript><nav aria-label="Report groups">{% for g in groups %}<a class="link" href="#{{ g.group.key }}">{{ g.group.title }}</a> {% endfor %}</nav></noscript>
+  <span role="status" class="muted" id="reportCount"></span>
 </div>
 
 {% if nav_favourites %}
-<section class="rx-group" id="starred">
-  <div class="rx-head"><h2>★ Your starred reports</h2><span class="muted">Star a report from its page or the <a class="link" href="{% url 'report_library' %}">library</a>.</span></div>
+<section class="rx-group" id="starred" tabindex="-1">
+  <div class="rx-head"><h2>Your starred reports</h2><span class="muted">Manage stars in the <a class="link" href="{% url 'report_library' %}">library</a>.</span></div>
   <div class="report-grid">
-    {% for f in nav_favourites %}<a class="report-card" href="{% url 'engine_report' f.key %}" data-search="{{ f.title|lower }}"><div class="rc-ic">★</div><strong>{{ f.title }}</strong></a>{% endfor %}
+    {% for f in nav_favourites %}<a class="report-card" href="{% url 'engine_report' f.key %}" data-search="{{ f.title|lower }}"><strong>{{ f.title }}</strong></a>{% endfor %}
   </div>
 </section>
 {% endif %}
 
 {% for g in groups %}
-<section class="rx-group" id="{{ g.group.key }}">
-  <div class="rx-head"><h2><span class="rx-ic">{{ g.group.icon }}</span> {{ g.group.title }}</h2><span class="muted">{{ g.group.blurb }}</span></div>
+<section class="rx-group" id="{{ g.group.key }}" tabindex="-1">
+  <div class="rx-head"><h2>{{ g.group.title }}</h2><span class="muted">{{ g.group.blurb }}</span></div>
   <div class="report-grid">
-    {% for item in g.items %}<a class="report-card" href="{{ item.href }}" data-search="{{ item.label|lower }} {{ item.blurb|lower }} {{ g.group.title|lower }}"><div class="rc-ic">{{ item.icon }}</div><strong>{{ item.label }}</strong><span>{{ item.blurb }}</span>{% if item.kind != 'report' %}<em class="rx-kind rx-kind-{{ item.kind }}">{{ item.kind }}</em>{% endif %}</a>
+    {% for item in g.items %}
+      <a class="report-card" href="{{ item.href }}" data-search="{{ item.label|lower }} {{ item.blurb|lower }} {{ g.group.title|lower }}">
+        <strong>{{ item.label }}</strong>
+        <span>{{ item.blurb }}</span>
+        {% if item.kind != 'report' %}<em class="rx-kind rx-kind-{{ item.kind }}">{{ item.kind }}</em>{% endif %}
+      </a>
     {% endfor %}
   </div>
 </section>
 {% endfor %}
-<p class="rx-empty muted" id="rxEmpty" hidden>No report matches that. Try the <a class="link" href="{% url 'report_library' %}">report library</a>, which also searches designed reports.</p>
-
-<div class="note u-mt">Fund ledgers and member statements also open from the <a class="link" href="{% url 'department_list' %}">Funds</a> and <a class="link" href="{% url 'member_list' %}">Members</a> pages. Tags: <em class="rx-kind rx-kind-workflow">workflow</em> a page where work is done, <em class="rx-kind rx-kind-document">document</em> a print-ready board document, <em class="rx-kind rx-kind-tool">tool</em>.</div>
-
-<script>
-(function(){
-  var box=document.getElementById("rxSearch"), empty=document.getElementById("rxEmpty");
-  if(!box) return;
-  box.addEventListener("input",function(){
-    var words=box.value.toLowerCase().trim().split(/\s+/).filter(Boolean), any=false;
-    document.querySelectorAll(".rx-group").forEach(function(sec){
-      var shown=0;
-      sec.querySelectorAll(".report-card").forEach(function(card){
-        var text=card.dataset.search||"", ok=words.every(function(w){return text.indexOf(w)>=0;});
-        card.hidden=!ok; if(ok) shown++;
-      });
-      sec.hidden=shown===0; if(shown) any=true;
-    });
-    empty.hidden=any;
-  });
-  document.addEventListener("keydown",function(e){
-    if(e.key==="/" && document.activeElement.tagName!=="INPUT" && document.activeElement.tagName!=="TEXTAREA"){e.preventDefault();box.focus();}
-  });
-})();
-</script>
+<div class="rpt-empty" id="rxEmpty" hidden>
+  <div class="big">No matching reports</div>
+  <p>Try fewer words or search designed reports in the <a class="link" href="{% url 'report_library' %}">report library</a>.</p>
+  <button class="btn btn-ghost" type="button" data-clear-reports>Clear search</button>
+</div>
+<p class="help">Fund ledgers and member statements are also available under <a class="link" href="{% url 'department_list' %}">Funds</a> and <a class="link" href="{% url 'member_list' %}">Members</a>.</p>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/report-search.js' %}"></script>{% endblock %}

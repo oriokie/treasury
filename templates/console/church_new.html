@@ -7,11 +7,11 @@
 {% if same_server %}<div class="flash info"><div><b>Keeping every church on this server?</b> Run this once in the Treasury folder on the server, as root. After that a new church needs only this form.{% include "console/_copy.html" with text=same_server %}</div></div>{% endif %}
 <form method="post" class="wizard" data-wizard data-check="/console/churches/new/check/" data-open="{{ open_step }}" data-domain="{{ ps.product_domain }}" data-reserved="{{ reserved }}" data-prefix="{{ db_prefix }}" novalidate>{% csrf_token %}
 <ol class="wiz-steps" aria-label="Steps">
-  <li><button type="button" data-go="church"><i>1</i><span>Church</span></button></li>
-  <li><button type="button" data-go="licence"><i>2</i><span>Licence</span></button></li>
-  <li><button type="button" data-go="treasurer"><i>3</i><span>Treasurer</span></button></li>
-  {% if manual_db %}<li><button type="button" data-go="database"><i>4</i><span>Database</span></button></li>{% endif %}
-  <li><button type="button" data-go="review"><i>{% if manual_db %}5{% else %}4{% endif %}</i><span>Review</span></button></li>
+  <li><button type="button" data-go="church" aria-label="Church"><i aria-hidden="true">1</i><span>Church</span></button></li>
+  <li><button type="button" data-go="licence" aria-label="Licence"><i aria-hidden="true">2</i><span>Licence</span></button></li>
+  <li><button type="button" data-go="treasurer" aria-label="Treasurer"><i aria-hidden="true">3</i><span>Treasurer</span></button></li>
+  {% if manual_db %}<li><button type="button" data-go="database" aria-label="Database"><i aria-hidden="true">4</i><span>Database</span></button></li>{% endif %}
+  <li><button type="button" data-go="review" aria-label="Review"><i aria-hidden="true">{% if manual_db %}5{% else %}4{% endif %}</i><span>Review</span></button></li>
 </ol>
 <div class="wiz-body stack-y">
 

@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block styles %}{% include 'partials/auth_page_style.html' %}{% endblock %}
+{% block auth %}
+<main class="signin signin-form">
+  <div class="sf-card">
+    {% include 'registration/_identity.html' %}
+    {% block auth_card %}{% endblock %}
+  </div>
+</main>
+{% endblock %}

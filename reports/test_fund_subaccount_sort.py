@@ -33,5 +33,5 @@ class FundSubaccountSortTests(TestCase):
         self.assertIn("Sub-accounts", b)       # the roll-up section
         # the higher-receipts sub-account appears before the lower one
         # (inside the roll-up table; the fund picker above lists names A–Z)
-        table = b[b.index("<h3>Sub-accounts</h3>"):]
+        table = b[b.index("<h2>Sub-accounts</h2>"):]
         self.assertLess(table.index("Zzz High"), table.index("Aaa Low"))

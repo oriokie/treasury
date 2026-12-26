@@ -1,46 +1,29 @@
-{% extends 'base.html' %}
+{% extends 'registration/_auth.html' %}
 {% block title %}Can't sign in · {{ SITE_NAME }}{% endblock %}
-{% block auth %}
-<div class="signin">
-  <aside class="signin-brand">
-    <div class="sb-inner">
-      <div class="sb-mark">₳</div>
-      <div class="sb-name">{{ CHURCH_NAME }}</div>
-      <h2 class="sb-headline">Can't sign in?</h2>
-      <p class="sb-tagline">Tell Treasury support what happens. Your church treasurer can often help sooner: they can set a new password under Users &amp; roles.</p>
-    </div>
-    <div class="sb-foot">{{ SITE_NAME }}</div>
-  </aside>
+{% block auth_card %}
+<h1>Ask Treasury support</h1>
+<p class="sf-sub">Your treasurer can also help reset your password. Never write your password here. Support doesn't need it.</p>
 
-  <main class="signin-form">
-    <div class="sf-card">
-      <h1>Ask Treasury support</h1>
-      <p class="sf-sub">Never write your password here. Support doesn't need it.</p>
+{% if error %}<div class="sf-alert" role="alert">{{ error }}</div>{% endif %}
 
-      {% if error %}<div class="sf-alert" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="sf-fields">
+  {% csrf_token %}
+  <div hidden><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+  <label class="sf-label"><span>Your name</span>
+    <input name="name" class="sf-input" autocomplete="name" maxlength="100" value="{{ data.name }}" required></label>
+  <label class="sf-label"><span>Username, if you know it</span>
+    <input name="username" class="sf-input" autocomplete="username" maxlength="150" value="{{ data.username }}"></label>
+  <label class="sf-label"><span>What happens?</span>
+    <select name="problem" class="sf-input" required><option value="">Choose one</option>{% for k, l in problems %}<option value="{{ k }}"{% if data.problem == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <label class="sf-label"><span>Email</span>
+    <input name="email" type="email" class="sf-input" autocomplete="email" maxlength="254" value="{{ data.email }}"></label>
+  <label class="sf-label"><span>Phone</span>
+    <input name="phone" type="tel" class="sf-input" autocomplete="tel" maxlength="30" value="{{ data.phone }}"></label>
+  <p class="sf-help" style="margin:-.5rem 0 0">Give at least one, so support can answer you.</p>
+  <label class="sf-label"><span>Anything else? (optional)</span>
+    <textarea name="body" class="sf-input" rows="3" maxlength="3000">{{ data.body }}</textarea></label>
+  <button class="sf-btn" type="submit">Send to support</button>
+</form>
 
-      <form method="post" class="sf-fields">
-        {% csrf_token %}
-        <div hidden><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
-        <label class="sf-label"><span>Your name</span>
-          <input name="name" class="sf-input" autocomplete="name" maxlength="100" value="{{ data.name }}" required></label>
-        <label class="sf-label"><span>Username, if you know it</span>
-          <input name="username" class="sf-input" autocomplete="username" maxlength="150" value="{{ data.username }}"></label>
-        <label class="sf-label"><span>What happens?</span>
-          <select name="problem" class="sf-input" required><option value="">Choose one</option>{% for k, l in problems %}<option value="{{ k }}"{% if data.problem == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
-        <label class="sf-label"><span>Email</span>
-          <input name="email" type="email" class="sf-input" autocomplete="email" maxlength="254" value="{{ data.email }}"></label>
-        <label class="sf-label"><span>Phone</span>
-          <input name="phone" type="tel" class="sf-input" autocomplete="tel" maxlength="30" value="{{ data.phone }}"></label>
-        <p class="sf-help" style="margin:-.5rem 0 0">Give at least one, so support can answer you.</p>
-        <label class="sf-label"><span>Anything else? (optional)</span>
-          <textarea name="body" class="sf-input" rows="3" maxlength="3000">{{ data.body }}</textarea></label>
-        <button class="sf-btn" type="submit">Send to support</button>
-      </form>
-
-      <p class="sf-help">{% if support_contact %}Or contact support at {{ support_contact }}. {% endif %}<a href="{% url 'login' %}">← Back to sign in</a></p>
-    </div>
-  </main>
-</div>
-{% include 'partials/auth_page_style.html' %}
+<p class="sf-help">{% if support_contact %}Or contact support at {{ support_contact }}. {% endif %}<a href="{% url 'login' %}">← Back to sign in</a></p>
 {% endblock %}

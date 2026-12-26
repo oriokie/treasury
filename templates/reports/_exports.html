@@ -1,0 +1,11 @@
+<div class="export-seg no-print" role="group" aria-label="Report downloads and print">
+  {% if can.export_reports %}
+    <span class="seg-lbl">Export</span>
+    {% if not compact %}<a href="?{{ querystring }}&export=csv" title="Download as CSV">CSV</a>{% endif %}
+    <a href="?{{ querystring }}&export=xlsx" title="Download as Excel">Excel</a>
+    <a href="?{{ querystring }}&export=pdf" title="Download as PDF">PDF</a>
+    <a href="?{{ querystring }}&export=docx" title="Download as Word">Word</a>
+    {% for key, label in report.export_labels.items %}<a href="?{{ querystring }}&export={{ key }}" title="Download {{ label }}">{{ label }}</a>{% endfor %}
+  {% endif %}
+  <button type="button" onclick="window.print()" title="Print this report">Print</button>
+</div>

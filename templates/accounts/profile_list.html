@@ -125,10 +125,16 @@
 .pl-bar{flex:1;max-width:120px;height:6px;border-radius:99px;background:var(--line);overflow:hidden}
 .pl-bar span{display:block;height:100%;background:var(--forest)}
 .pl-groups{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}
-.pl-g{font-size:.7rem;padding:.05rem .4rem;border-radius:99px;background:var(--forest-tint,#eef4f1);color:var(--forest-deep,#1f4a3a)}
+.pl-g{font-size:.7rem;padding:.05rem .4rem;border-radius:99px;background:var(--forest-tint,#eef4f1);color:var(--forest-ink-2)}
 .pl-actions{white-space:nowrap}
 .pl-filter{max-width:220px;margin-left:auto;padding:.3rem .6rem;font-size:.82rem}
-.pl-matrix-wrap{overflow:auto;max-height:75vh}
+/* Keep absolutely positioned screen-reader text inside its scrollport. */
+.pl-matrix-wrap{position:relative;overflow:auto;max-height:75vh}
+.pl-matrix-wrap .table-scroll{position:relative}
+@media screen and (max-width:640px){
+  .pl-matrix-wrap .pl-matrix th[scope=row]{white-space:normal;min-width:9rem;width:9rem}
+  .pl-matrix-wrap .pl-matrix th:first-child{white-space:normal}
+}
 .pl-matrix th[scope=row]{min-width:260px;font-weight:600;text-align:left;
   text-transform:none;letter-spacing:normal;font-size:.85rem;color:var(--ink);
   position:sticky;left:0;background:var(--paper);z-index:1}
@@ -140,9 +146,9 @@
 .pl-matrix thead th{position:sticky;top:0;background:var(--paper);z-index:2;vertical-align:bottom}
 .pl-col{text-align:center;font-size:.78rem;min-width:84px}
 .pl-col-role{background:var(--parchment,#f7f5ef)}
-.pl-grouprow th{background:var(--forest-tint,#eef4f1);text-transform:uppercase;font-size:.72rem;letter-spacing:.04em;color:var(--forest-deep,#1f4a3a)}
+.pl-grouprow th{background:var(--forest-tint,#eef4f1);text-transform:uppercase;font-size:.72rem;letter-spacing:.04em;color:var(--forest-ink-2)}
 .pl-cell{text-align:center;color:var(--line)}
-.pl-on{color:var(--forest);font-weight:700}
+.pl-on{color:var(--forest-ink);font-weight:700}
 </style>
 <script>
 (function(){

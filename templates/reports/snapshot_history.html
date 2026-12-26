@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize %}
+{% extends 'reports/_base.html' %}{% load humanize %}
 {% block title %}Snapshot history · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Snapshot history</h1>
@@ -6,7 +6,7 @@
 <div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'report_library' %}">Library</a></div></div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <select name="report_key" class="field" onchange="this.form.submit()">
+  <label for="snapshot-report">Report</label><select id="snapshot-report" name="report_key" class="field" onchange="this.form.submit()">
     <option value="">All reports</option>
     {% for k in report_keys %}<option value="{{ k }}" {% if k == report_key %}selected{% endif %}>{{ k }}</option>{% endfor %}
   </select>
@@ -16,9 +16,9 @@
 {% if snapshots %}
 <form method="get" id="cmp" onsubmit="return goCompare(event)">
 <div class="table-wrap"><table class="ledger">
-<thead><tr><th scope="col"></th><th scope="col">Report</th><th scope="col">Period</th><th scope="col">Generated</th><th scope="col">By</th><th scope="col">App ver</th><th scope="col">Tmpl</th><th scope="col">Payload checksum</th></tr></thead>
+<thead><tr><th scope="col">Compare</th><th scope="col">Report</th><th scope="col">Period</th><th scope="col">Generated</th><th scope="col">By</th><th scope="col">App ver</th><th scope="col">Tmpl</th><th scope="col">Payload checksum</th></tr></thead>
 <tbody>{% for s in snapshots %}<tr>
-  <td><input type="checkbox" name="pick" value="{{ s.id }}" onclick="limitTwo(this)"></td>
+  <td><input type="checkbox" aria-label="Compare {{ s.report_key }} from {{ s.generated_at|date:'d M Y H:i' }}" name="pick" value="{{ s.id }}" onclick="limitTwo(this)"></td>
   <td class="mono u-xs">{{ s.report_key }}</td>
   <td class="u-xs">{{ s.period_start|date:"d M y"|default:"—" }} – {{ s.period_end|date:"d M y"|default:"—" }}</td>
   <td class="u-xs">{{ s.generated_at|date:"d M Y H:i" }}</td>

@@ -1,24 +1,25 @@
 {% extends 'base.html' %}{% load treasury_extras %}
 {% block title %}Users &amp; roles · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="eyebrow">Administration · {{ SITE_NAME }}</div><h1>Users &amp; roles</h1><div class="sub">Who can sign in, what they may do, and whether each account is in good order — {{ total_count }} account{{ total_count|pluralize }}</div></div>
+<div class="page-head"><div><div class="eyebrow">Administration · {{ SITE_NAME }}</div><h1>Users &amp; roles</h1><div class="sub">Manage sign-in and permissions for {{ total_count }} account{{ total_count|pluralize }}.</div></div>
 <div class="ul-head-actions">
   <a class="btn btn-ghost btn-sm" href="{% url 'profile_list' %}">Profiles &amp; rights</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ export_qs.urlencode }}" title="Download this list (with its filters) for an access review">⇩ CSV</a>
-  <a class="btn" href="{% url 'user_create' %}">＋ New user</a>
+  <a class="btn btn-ghost btn-sm" href="?{{ export_qs.urlencode }}" title="Download this list (with its filters) for an access review">Export CSV</a>
+  <a class="btn" href="{% url 'user_create' %}">New user</a>
 </div></div>
 
 {# ---- account health: each figure opens its filter ---- #}
-<div class="ul-health" aria-label="Account health">
+<nav class="ul-health" aria-label="Account health">
   {% for h in health %}
-  <a class="ul-stat{% if h.warn and h.n %} ul-warn{% endif %}{% if status_filter == h.key %} ul-on{% endif %}" href="?status={{ h.key }}">
+  <a class="ul-stat{% if h.warn and h.n %} ul-warn{% endif %}{% if status_filter == h.key %} ul-on{% endif %}" href="?status={{ h.key }}"{% if status_filter == h.key %} aria-current="true"{% endif %}>
     <span class="ul-n mono">{{ h.n }}</span><span class="ul-l">{{ h.label }}</span></a>
   {% endfor %}
-</div>
+</nav>
 
 {# ---- roles: what each gives by default, with how many hold it ---- #}
-<details class="card u-mb ul-roles"{% if not filtered %} open{% endif %}>
-  <summary class="hd"><h3>Roles</h3><span class="muted u-xs">What each role gives by default. A permission profile replaces these defaults for the people on it.</span></summary>
+<details class="card u-mb ul-roles"{% if role_filter %} open{% endif %}>
+  <summary class="hd"><span>Role permissions and counts</span></summary>
+  <p class="help">Profiles replace these default permissions for the people assigned to them.</p>
   <div class="bd ul-role-grid">
     <a class="ul-role{% if role_filter == 'Treasurer' %} ul-on{% endif %}" href="?role=Treasurer"><b>Treasurer</b><span class="ul-rc mono">{{ role_counts.Treasurer|default:0 }}</span><span class="muted u-xs">Full access, approvals and user management.</span></a>
     <a class="ul-role{% if role_filter == 'Assistant' %} ul-on{% endif %}" href="?role=Assistant"><b>Assistant</b><span class="ul-rc mono">{{ role_counts.Assistant|default:0 }}</span><span class="muted u-xs">Data entry and imports, no approvals.</span></a>
@@ -29,11 +30,11 @@
   </div>
 </details>
 
-<form method="get" class="ws-toolbar">
-  <div class="f grow"><label for="id_q">Search</label><input type="search" name="q" id="id_q" value="{{ q }}" class="field" placeholder="Username, name, email, phone, position…"></div>
+<form method="get" class="ws-toolbar ul-filters" aria-label="Filter users">
+  <div class="f grow"><label for="id_q">Search</label><input type="search" name="q" id="id_q" value="{{ q }}" class="field" placeholder="Name, email or phone"></div>
   <div class="f"><label for="id_role">Role</label><select name="role" id="id_role" class="field--select"><option value="">All</option>{% for r in all_roles %}<option value="{{ r }}" {% if role_filter == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
-  <div class="f"><label for="id_access">Access from</label><select name="access" id="id_access" class="field--select">
-    <option value="">Anything</option>
+  <div class="f"><label for="id_access">Permissions</label><select name="access" id="id_access" class="field--select">
+    <option value="">All sources</option>
     <option value="defaults" {% if access_filter == "defaults" %}selected{% endif %}>Role defaults (no profile)</option>
     {% for p in all_profiles %}<option value="{{ p.id }}" {% if access_filter == p.id|stringformat:"s" %}selected{% endif %}>Profile: {{ p.name }}</option>{% endfor %}
   </select></div>
@@ -55,7 +56,7 @@
 
 {% if rows %}
 <p class="muted u-xs u-mb-sm">{% if filtered %}{{ paginator.count }} of {{ total_count }} accounts match.{% else %}{{ paginator.count }} account{{ paginator.count|pluralize }}.{% endif %}</p>
-<div class="table-wrap"><table class="ledger ul-table">
+<div class="table-wrap ul-wrap"><table class="ledger ul-table" aria-label="Users and permissions">
   <thead><tr><th scope="col">Person</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Status</th><th scope="col">2FA</th><th scope="col">Last signed in</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
   <tbody>
   {% for r in rows %}{% with u=r.u %}
@@ -69,25 +70,25 @@
           </div>
         </div>
       </td>
-      <td>{% if u.is_superuser %}<span class="pill pill-green">Superuser</span>{% else %}{% for role in r.roles %}<span class="pill pill-grey">{{ role }}</span> {% empty %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
-      <td>
+      <td data-label="Role">{% if u.is_superuser %}<span class="pill pill-green">Superuser</span>{% else %}{% for role in r.roles %}<span class="pill pill-grey">{{ role }}</span> {% empty %}<span class="muted">—</span>{% endfor %}{% endif %}</td>
+      <td data-label="Access">
         {% if u.is_superuser %}<span class="muted u-xs">Every right</span>
         {% else %}
           {% for p in r.profiles %}<a class="pill pill-amber" href="{% url 'profile_edit' p.id %}" title="Permission profile">{{ p.name }}</a> {% empty %}<span class="muted u-xs">Role defaults</span>{% endfor %}
         {% endif %}
         <div class="ul-rights" title="{{ r.n_rights }} of {{ n_rights }} rights"><span class="ul-bar" aria-hidden="true"><span style="width:{% widthratio r.n_rights n_rights 100 %}%"></span></span><span class="mono u-xs">{{ r.n_rights }}/{{ n_rights }}</span></div>
       </td>
-      <td>
+      <td data-label="Status">
         {% if not u.is_active %}<span class="pill pill-red">Deactivated</span>
         {% elif r.locked %}<span class="pill pill-red" title="{{ u.profile.locked_reason }}">Suspended</span>
-        {% else %}<span class="pill pill-grey">Active</span>{% endif %}
+        {% else %}<span class="pill pill-green">Active</span>{% endif %}
       </td>
-      <td>{% if r.two_fa %}<span class="pill pill-green">On</span>{% elif u.is_active %}<span class="ul-no2fa u-xs" title="No second factor on this account">Off</span>{% else %}<span class="muted u-xs">—</span>{% endif %}</td>
-      <td class="u-xs">
+      <td data-label="Two-factor">{% if r.two_fa %}<span class="pill pill-green">On</span>{% elif u.is_active %}<span class="ul-no2fa u-xs" title="No second factor on this account">Off</span>{% else %}<span class="muted u-xs">—</span>{% endif %}</td>
+      <td class="u-xs" data-label="Last signed in">
         {% if u.last_login %}<span class="mono">{{ u.last_login|date:"d M Y" }}</span><div class="{% if r.dormant %}ul-dormant{% else %}muted{% endif %}">{{ u.last_login|timesince }} ago</div>
         {% else %}<span class="muted">Never</span>{% endif %}
       </td>
-      <td class="num ul-actions">
+      <td class="ul-actions">
         <a class="link" href="{% url 'user_edit' u.id %}">Manage</a>
         {% if not r.is_me and u.is_active %}
           {% if r.locked %}
@@ -105,27 +106,27 @@
 
 {% include 'partials/pagination.html' %}
 {% else %}
-<div class="ws-empty"><div class="we-mark">◷</div><div class="we-title">No users match</div>
-  <div class="we-hint">{% if filtered %}Try clearing your search or filters.{% else %}Create the first user account to get started.{% endif %}</div></div>
+<div class="ws-empty"><div class="we-title">No users match</div>
+  <div class="we-hint">{% if filtered %}<a class="link" href="{% url 'user_list' %}">Clear search and filters</a>{% else %}Create the first user account to get started.{% endif %}</div></div>
 {% endif %}
 
-<p class="help u-mt">“Not signed in for {{ dormant_days }}+ days” lists active accounts nobody has used lately — worth deactivating if the person has moved on. Suspending blocks sign-in at once and is undone with Reinstate; deactivating (under Manage) retires the account.</p>
+<p class="help u-mt">Suspension blocks sign-in until you choose Reinstate. To retire an account, choose Manage and deactivate it.</p>
 
 <style>
 .ul-head-actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
-.ul-health{display:flex;flex-wrap:wrap;gap:.6rem;margin:0 0 1rem}
-.ul-stat{display:flex;flex-direction:column;gap:.1rem;min-width:130px;padding:.6rem .85rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);text-decoration:none;color:var(--ink)}
-.ul-stat:hover{border-color:var(--forest)}
+.ul-health{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.6rem;margin:0 0 1rem}
+.ul-stat{display:flex;flex-direction:column;gap:.1rem;min-width:0;padding:.6rem .85rem;border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);text-decoration:none;color:var(--ink)}
+.ul-stat:hover{border-color:var(--forest-ink)}
 .ul-stat .ul-n{font-size:1.35rem;font-weight:700;line-height:1.1}
-.ul-stat .ul-l{font-size:.74rem;color:var(--ink-soft)}
-.ul-warn{border-color:var(--brass,#b8862b);background:var(--brass-tint,#fbf4e4)}
+.ul-stat .ul-l{font-size:.8rem;color:var(--ink-soft)}
+.ul-warn{border-color:var(--brass,#b8862b);background:var(--amber-soft)}
 .ul-on{outline:2px solid var(--forest);outline-offset:-1px}
 .ul-roles summary{cursor:pointer;list-style:none;display:flex;gap:.75rem;align-items:baseline;flex-wrap:wrap}
 .ul-role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:.6rem}
 .ul-role{display:grid;grid-template-columns:1fr auto;gap:.15rem .5rem;padding:.55rem .7rem;border:1px solid var(--line);border-radius:var(--radius);text-decoration:none;color:var(--ink)}
-.ul-role:hover{border-color:var(--forest)}
+.ul-role:hover{border-color:var(--forest-ink)}
 .ul-role .muted{grid-column:1/-1}
-.ul-rc{font-weight:700;color:var(--forest)}
+.ul-rc{font-weight:700;color:var(--forest-ink)}
 .ul-person{display:flex;gap:.6rem;align-items:center}
 .ul-av{flex:none;display:inline-grid;place-items:center;width:2rem;height:2rem;border-radius:50%;background:var(--forest);color:#fff;font-size:.72rem;font-weight:700;letter-spacing:.03em}
 .ul-off .ul-av{background:var(--ink-soft);opacity:.6}
@@ -133,12 +134,36 @@
 .ul-rights{display:flex;align-items:center;gap:.4rem;margin-top:.3rem}
 .ul-bar{width:70px;height:5px;border-radius:99px;background:var(--line);overflow:hidden}
 .ul-bar span{display:block;height:100%;background:var(--forest)}
-.ul-no2fa{color:var(--brass-deep,#8a6216);font-weight:600}
-.ul-dormant{color:var(--brass-deep,#8a6216);font-weight:600}
-.ul-actions{white-space:nowrap}
-.ul-actions button.link{background:none;border:0;padding:0;font:inherit;color:var(--forest);cursor:pointer}
-.ul-actions button.link-warn{color:var(--brass-deep,#8a6216)}
+.ul-no2fa{color:var(--amber);font-weight:600}
+.ul-dormant{color:var(--amber);font-weight:600}
+.ul-actions{font-size:.85rem;text-align:right;white-space:nowrap}
+.ul-actions button.link{background:none;border:0;padding:0;font:inherit;color:var(--forest-ink);cursor:pointer}
+.ul-actions button.link-warn{color:var(--amber)}
 .ul-actions button.link:hover{text-decoration:underline}
-@media (max-width:760px){.ul-stat{min-width:calc(50% - .3rem)}}
+.ul-person>div{min-width:0;overflow-wrap:anywhere}
+.ul-roles .help{padding:.9rem 1rem 0;margin:0}
+.ul-roles summary::after{content:"";width:.45rem;height:.45rem;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:auto .25rem auto auto}
+.ul-roles[open] summary::after{transform:rotate(225deg)}
+.ul-filters .f{min-width:0;max-width:100%}
+.ul-filters .f :is(input,select){max-width:100%}
+@media screen and (max-width:1000px){
+  .ul-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ul-filters .grow{grid-column:1/-1}
+  .ul-filters .f :is(input,select){width:100%;min-width:0}
+  .ul-filters .btn{min-height:2.65rem}
+  .ul-wrap .ul-table,.ul-wrap .ul-table tbody{display:block}
+  .ul-wrap .ul-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .ul-wrap .ul-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;padding:1rem;border-bottom:1px solid var(--line)}
+  .ul-wrap .ul-table td{padding:0;border:0;overflow-wrap:anywhere}
+  .ul-wrap .ul-table td:first-child,.ul-wrap .ul-actions{grid-column:1/-1}
+  .ul-wrap .ul-table td[data-label]::before{content:attr(data-label);display:block;color:var(--muted);font-size:.8rem;margin-bottom:.2rem}
+  .ul-wrap .ul-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;justify-content:flex-start}
+  .ul-wrap .ul-actions .link{display:inline-flex;align-items:center;min-height:2.5rem}
+}
+@media screen and (max-width:760px){
+  .ul-health{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ul-stat:last-child:nth-child(odd){grid-column:1/-1;flex-direction:row;align-items:center;gap:.65rem}
+  .ul-roles summary{font-size:.9rem}
+}
 </style>
 {% endblock %}

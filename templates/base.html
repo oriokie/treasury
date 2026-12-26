@@ -12,6 +12,7 @@
   {% endif %}
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  {% block styles %}{% endblock %}
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
   {# Installing the app on a phone (G1) #}
   <link rel="manifest" href="{% url 'pwa_manifest' %}">

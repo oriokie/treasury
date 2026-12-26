@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras static %}
+{% extends 'reports/_base.html' %}{% load humanize treasury_extras static %}
 {% block title %}{{ report.title }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 
@@ -37,7 +37,7 @@ document.addEventListener("click", function(e){
 </script>
 {% endif %}
 <div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap">
+  <div class="report-heading">
     <div>
       <div class="eyebrow">{{ report.category|default:"Report" }} · {{ SITE_NAME }}</div>
       <div class="rpt-print rpt-print-church">{{ CHURCH_NAME }}{% if FIELD_NAME %}<span>{{ FIELD_NAME }}</span>{% endif %}</div>
@@ -52,16 +52,8 @@ document.addEventListener("click", function(e){
     <div class="rpt-actions no-print"><span class="pill pill-amber">Unsaved preview — exports and filters work after you save</span></div>
     {% else %}
     <div class="rpt-actions no-print">
-      {% if mod.assistant %}<a class="btn btn-sm" href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}">✨ Ask AI</a>{% endif %}
-      <span class="export-seg">
-        {% if can.export_reports %}<span class="seg-lbl">Export</span>
-        <a href="?{{ querystring }}&export=csv" title="Download as CSV">CSV</a>
-        <a href="?{{ querystring }}&export=xlsx" title="Download as Excel">Excel</a>
-        <a href="?{{ querystring }}&export=pdf" title="Download as PDF">PDF</a>
-        <a href="?{{ querystring }}&export=docx" title="Download as Word">Word</a>
-        {% for key, label in report.export_labels.items %}<a href="?{{ querystring }}&export={{ key }}" title="Download {{ label }}">{{ label }}</a>{% endfor %}{% endif %}
-        <button type="button" onclick="window.print()" title="Print this report">Print</button>
-      </span>
+      {% if mod.assistant %}<a class="btn btn-sm" href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}">Ask AI</a>{% endif %}
+      {% include 'reports/_exports.html' %}
     </div>
     {% endif %}
   </div>
@@ -70,7 +62,7 @@ document.addEventListener("click", function(e){
 
 {# ---- Filters: labeled fields, not bare placeholder inputs --------------- #}
 {% if not preview_mode %}{% if report.filters or report.period_from_request %}
-<form method="get" class="filter-bar no-print u-mb">
+<form method="get" aria-label="Report filters" class="filter-bar no-print u-mb">
   {% if report.period_from_request %}
     <div class="fb-field"><label for="rf_start">From</label>
       <input id="rf_start" type="date" name="start" value="{{ rendered.context.start|date:'Y-m-d' }}" class="field"></div>
@@ -98,7 +90,7 @@ document.addEventListener("click", function(e){
   {% endfor %}
   <button class="btn btn-sm">Apply</button>
   {% if report.period_from_request and not report.resolves_own_period %}
-    <span class="period-presets" aria-label="Quick periods">
+    <span class="period-presets" role="group" aria-label="Quick periods">
       <button class="btn btn-xs btn-ghost" name="period" value="month">This month</button>
       <button class="btn btn-xs btn-ghost" name="period" value="quarter">This quarter</button>
       <button class="btn btn-xs btn-ghost" name="period" value="year">This year</button>
@@ -131,10 +123,10 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
   {% else %}
   <div class="card u-mb">
     {% if s.title %}
-    <div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem">
-      <h3>{{ s.title }}</h3>
+    <div class="hd">
+      <h2>{{ s.title }}</h2>
       {% if not preview_mode and mod.assistant %}<a class="ask-ai-link no-print" title="Ask the AI about this section"
-         href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}&element={{ s.title|urlencode }}">✨ Ask AI</a>{% endif %}
+         href="{% url 'assistant' %}?report_key={{ report.key }}{% if rendered.context.start %}&start={{ rendered.context.start|date:'Y-m-d' }}&end={{ rendered.context.end|date:'Y-m-d' }}{% endif %}&element={{ s.title|urlencode }}">Ask AI</a>{% endif %}
     </div>
     {% endif %}
     <div class="bd">
@@ -152,7 +144,7 @@ document.querySelectorAll("select[data-sets-period]").forEach(function (sel) {
       </div>
 
     {% elif s.kind == 'chart' %}
-      <div class="engine-chart"><canvas id="chart_{{ s.key }}"></canvas></div>
+      <div class="engine-chart"><canvas role="img" aria-label="{{ s.title|default:report.title }}" id="chart_{{ s.key }}"></canvas></div>
 
     {% elif s.kind == 'commentary' %}
       {{ s.extra|get_item:'text'|linebreaks }}
