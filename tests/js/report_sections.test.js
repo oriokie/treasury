@@ -16,7 +16,16 @@ test('find a metric by source, keep the category count in sync and clear', t => 
   t.after(() => dom.window.close());
   const {document,Event} = dom.window;
   const q = selector => document.querySelector(selector);
+  let globalSearch = 0;
+  document.addEventListener('keydown', e => {
+    if (!e.defaultPrevented && e.key === '/') globalSearch++;
+  });
   dom.window.eval(js('report-search'));
+  const slash = () => new dom.window.KeyboardEvent('keydown', {key:'/', bubbles:true, cancelable:true});
+  document.body.dispatchEvent(slash());
+  assert.equal(globalSearch, 0);
+  assert.equal(document.activeElement, q('input'));
+  assert(q('input').dispatchEvent(slash()), 'typing a slash in a field remains possible');
   q('input').value = 'BALANCES income';
   q('input').dispatchEvent(new Event('input'));
   assert.equal(q('[data-count]').textContent,'1');

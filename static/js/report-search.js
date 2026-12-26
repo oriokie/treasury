@@ -54,12 +54,14 @@
         event.target.value = '';
       }
     });
+    // Handle the registry shortcut before the global search listener.
     document.addEventListener('keydown', event => {
-      if (event.key !== '/' || event.altKey || event.metaKey || event.ctrlKey ||
-          event.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (event.defaultPrevented || event.isComposing || event.key !== '/' ||
+          event.altKey || event.metaKey || event.ctrlKey ||
+          event.target.closest('dialog, input, textarea, select, [contenteditable]')) return;
       event.preventDefault();
       search.focus();
-    });
+    }, {capture: true});
   }
   const clear = document.querySelector('[data-clear-reports]');
   if (clear) clear.addEventListener('click', () => {
