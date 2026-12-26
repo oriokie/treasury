@@ -233,7 +233,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
                 "url": _rev("queue"), "icon": "◷"})
         if ctx.get("debit_count"):
             attention.append({"label": ngettext(
-                    "bank debit to classify", "bank debits to classify", ctx["debit_count"]),
+                    "bank debit needs classification", "bank debits need classification", ctx["debit_count"]),
                 "count": ctx["debit_count"], "tone": "warn",
                 "url": _rev("debit_queue"), "icon": "◷"})
         if ctx["pending_expenses"]:
