@@ -320,6 +320,8 @@ CSRF_TRUSTED_ORIGINS += [f"https://{h}" for h in TREASURY_PLATFORM_HOSTS
 TREASURY_TEMPLATE_DIR = os.environ.get("TREASURY_TEMPLATE_DIR", "")
 # where the console leaves new addresses for the root helper (blank: ./site_queue)
 TREASURY_SITE_QUEUE = os.environ.get("TREASURY_SITE_QUEUE", "")
+# where local backups are kept (blank: <app folder>_backups, beside the app)
+TREASURY_BACKUP_DIR = os.environ.get("TREASURY_BACKUP_DIR", "").strip()
 TREASURY_LICENCE_FILE = os.environ.get("TREASURY_LICENCE_FILE", "")
 TREASURY_LICENCE_PUBLIC_KEY = os.environ.get("TREASURY_LICENCE_PUBLIC_KEY", "")
 
