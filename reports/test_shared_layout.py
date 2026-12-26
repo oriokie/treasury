@@ -60,3 +60,20 @@ class ReportSectionsTests(RegistryCase, TestCase):
         with patch.object(registry.get(key), "allows", return_value=False):
             self.assertNotContains(self.client.get(reverse("component_catalogue")),
                                    reverse("engine_report", args=[key]))
+
+    def test_catalogue_matches_examples_and_measure_links_to_visible_sections(self):
+        url = reverse("component_catalogue")
+        page = self.client.get(url)
+        self.assertNotContains(page, "No description available")
+        self.assertContains(page, reverse("metrics_catalogue") + "#metric-fund_summary")
+        self.assertContains(self.client.get(reverse("metrics_catalogue")), 'id="metric-fund_summary"')
+        example = registry.get("treasurer_report")
+        section = next(s for s in example.sections if s.key == "fund_summary")
+
+        def examples(response):
+            return next(e for items in response.context["by_category"].values()
+                        for e in items if e["key"] == "fund_summary").get("examples", {})
+
+        self.assertIn(example.key, examples(page))
+        with patch.object(section, "visible_to", return_value=False):
+            self.assertNotIn(example.key, examples(self.client.get(url)))

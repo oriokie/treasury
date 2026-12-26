@@ -137,6 +137,11 @@
   display:grid;grid-template-columns:minmax(12rem,32%) minmax(0,1fr);
   gap:.75rem 1.5rem;padding:1.1rem 1.25rem;overflow-wrap:anywhere;
 }
+.registry-entry[id] {scroll-margin-top:6rem}
+.registry-entry:target {background:var(--forest-soft);box-shadow:inset 3px 0 var(--forest)}
+.registry-links {display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .9rem;font-size:.9rem}
+.registry-links span {color:var(--muted);font-size:.8rem}
+.registry-links a {padding:.3rem 0;text-decoration:underline;text-underline-offset:3px}
 .registry-entry[hidden] {display:none}
 .registry-entry + .registry-entry {border-top:1px solid var(--line)}
 .registry-entry h3,.registry-entry p {margin:0;font-size:.94rem;line-height:1.5}

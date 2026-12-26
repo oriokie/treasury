@@ -14,7 +14,7 @@
   <h2>{{ category }} <span data-count>{{ items|length }}</span></h2>
   <div class="card">
     {% for m in items %}
-    <article class="registry-entry" data-search="{{ category|lower }}">
+    <article class="registry-entry" id="metric-{{ m.key }}" tabindex="-1" data-search="{{ category|lower }}">
       <div>
         <h3>{{ m.label }} <small>{{ m.unit }}</small></h3>
         <code>{{ m.key }}</code>

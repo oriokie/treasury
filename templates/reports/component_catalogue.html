@@ -16,7 +16,20 @@
     {% for c in items %}
     <article class="registry-entry" data-search="{{ category|lower }}">
       <div><h3>{{ c.label }}</h3><code>{{ c.key }}</code></div>
-      <div><p>{{ c.description|default:"No description available." }}</p>
+      <div>
+        {% if c.description %}<p>{{ c.description }}</p>{% endif %}
+        {% if c.examples %}
+        <div class="registry-links"><span>Used in</span>
+          {% for key, title in c.examples.items %}<a class="link" href="{% url 'engine_report' key %}">{{ title }}</a>{% endfor %}
+        </div>
+        {% endif %}
+        {% if c.measures %}
+        <details><summary>Related metrics ({{ c.measures|length }})<span class="sr-only"> for {{ c.label }}</span></summary>
+          <div class="registry-links">
+            {% for key, label in c.measures.items %}<a class="link" href="{% url 'metrics_catalogue' %}#metric-{{ key }}">{{ label }}</a>{% endfor %}
+          </div>
+        </details>
+        {% endif %}
         {% if c.designer_safe %}<span class="registry-usage">Available in the report designer</span>{% endif %}
       </div>
     </article>

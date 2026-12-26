@@ -310,9 +310,25 @@ class ComponentCatalogueView(ReportAccessMixin, TemplateView):
                                     renderer_registry)
         ctx = super().get_context_data(**kwargs)
         ctx["by_category"] = component_registry.by_category()
-        ctx["component_count"] = len(component_registry._factories)
+        from core.metrics import metrics
         from core.modules import report_allowed
+
+        entries = {item["key"]: item for items in ctx["by_category"].values()
+                   for item in items}
+        ctx["component_count"] = len(entries)
         ctx["reports"] = [r for r in registry.visible_to(self.request.user)
                           if report_allowed(r)]
+        # Use the registry metadata without running any financial queries.
+        # Only link to examples and sections the current reader can open.
+        for report in ctx["reports"]:
+            for section in report.sections:
+                entry = entries.get(section.key)
+                if entry is None or not section.visible_to(self.request.user):
+                    continue
+                entry.setdefault("examples", {})[report.key] = report.title
+                for name in getattr(section, "declared_metrics", ()):
+                    metric = metrics.get(name)
+                    if metric:
+                        entry.setdefault("measures", {})[name] = metric.label
         ctx["formats"] = [(r.fmt, r.label) for r in renderer_registry.all()]
         return ctx
