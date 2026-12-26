@@ -1,16 +1,1 @@
-{% load static %}<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Page not found</title>
-<link rel="stylesheet" href="{% static 'css/app.css' %}">
-</head><body>
-<div class="error-page"><div class="ep-card">
-  <div class="ep-mark">₳</div>
-  <div class="error-code">404</div>
-  <h1>This page has been remitted… elsewhere.</h1>
-  <p class="error-lead">We looked in every fund, every envelope, and behind the petty-cash
-  tin, but the page you're after isn't here. It may have been moved, renamed, or
-  it was never balanced into existence.</p>
-  <div class="btn-row"><a class="btn" href="/">← Back to the dashboard</a></div>
-</div></div>
-</body></html>
+{% include "ui/recovery.html" with status="Error 404" title="Page not found" guidance="Check the address or open the page from your workspace. The link may have moved or expired." only %}

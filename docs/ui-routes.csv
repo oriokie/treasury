@@ -1,0 +1,1147 @@
+Workspace,Pattern,Django name or callback,Baseline disposition
+admin,/admin/,admin_,200 HTML
+admin,/admin/auth/group/,admin_auth_group_,200 HTML
+admin,/admin/auth/group/add/,admin_auth_group_add,200 HTML
+admin,/admin/core/siteconfig/,admin_core_siteconfig_,200 HTML
+admin,/admin/core/siteconfig/add/,admin_core_siteconfig_add,200 HTML
+admin,/admin/core/smslog/,admin_core_smslog_,200 HTML
+admin,/admin/core/smslog/add/,admin_core_smslog_add,200 HTML
+admin,/admin/core/notification/,admin_core_notification_,200 HTML
+admin,/admin/core/notification/add/,admin_core_notification_add,200 HTML
+admin,/admin/core/insightstatus/,admin_core_insightstatus_,200 HTML
+admin,/admin/core/insightstatus/add/,admin_core_insightstatus_add,200 HTML
+admin,/admin/core/insightstatushistory/,admin_core_insightstatushistory_,200 HTML
+admin,/admin/core/insightstatushistory/add/,admin_core_insightstatushistory_add,403 HTML
+admin,/admin/auth/user/,admin_auth_user_,200 HTML
+admin,/admin/auth/user/add/,admin_auth_user_add,200 HTML
+admin,/admin/accounts/profile/,admin_accounts_profile_,200 HTML
+admin,/admin/accounts/profile/add/,admin_accounts_profile_add,200 HTML
+admin,/admin/accounts/userprofile/,admin_accounts_userprofile_,200 HTML
+admin,/admin/accounts/userprofile/add/,admin_accounts_userprofile_add,200 HTML
+admin,/admin/accounts/twofactor/,admin_accounts_twofactor_,200 HTML
+admin,/admin/accounts/twofactor/add/,admin_accounts_twofactor_add,403 HTML
+admin,/admin/accounts/useradminlogentry/,admin_accounts_useradminlogentry_,200 HTML
+admin,/admin/accounts/useradminlogentry/add/,admin_accounts_useradminlogentry_add,403 HTML
+admin,/admin/departments/department/,admin_departments_department_,200 HTML
+admin,/admin/departments/department/add/,admin_departments_department_add,200 HTML
+admin,/admin/departments/developmentgroup/,admin_departments_developmentgroup_,200 HTML
+admin,/admin/departments/developmentgroup/add/,admin_departments_developmentgroup_add,200 HTML
+admin,/admin/departments/departmentleadership/,admin_departments_departmentleadership_,200 HTML
+admin,/admin/departments/departmentleadership/add/,admin_departments_departmentleadership_add,200 HTML
+admin,/admin/departments/fundleader/,admin_departments_fundleader_,200 HTML
+admin,/admin/departments/fundleader/add/,admin_departments_fundleader_add,200 HTML
+admin,/admin/members/member/,admin_members_member_,200 HTML
+admin,/admin/members/member/add/,admin_members_member_add,200 HTML
+admin,/admin/members/possibleduplicate/,admin_members_possibleduplicate_,200 HTML
+admin,/admin/members/possibleduplicate/add/,admin_members_possibleduplicate_add,200 HTML
+admin,/admin/members/membertag/,admin_members_membertag_,200 HTML
+admin,/admin/members/membertag/add/,admin_members_membertag_add,200 HTML
+admin,/admin/giving/transaction/,admin_giving_transaction_,200 HTML
+admin,/admin/giving/transaction/add/,admin_giving_transaction_add,200 HTML
+admin,/admin/giving/allocationrule/,admin_giving_allocationrule_,200 HTML
+admin,/admin/giving/allocationrule/add/,admin_giving_allocationrule_add,200 HTML
+admin,/admin/giving/splitfund/,admin_giving_splitfund_,200 HTML
+admin,/admin/giving/splitfund/add/,admin_giving_splitfund_add,200 HTML
+admin,/admin/statements/statementimport/,admin_statements_statementimport_,200 HTML
+admin,/admin/statements/statementimport/add/,admin_statements_statementimport_add,200 HTML
+admin,/admin/statements/bankreconciliation/,admin_statements_bankreconciliation_,200 HTML
+admin,/admin/statements/bankreconciliation/add/,admin_statements_bankreconciliation_add,200 HTML
+admin,/admin/statements/bankaccount/,admin_statements_bankaccount_,200 HTML
+admin,/admin/statements/bankaccount/add/,admin_statements_bankaccount_add,200 HTML
+admin,/admin/cashbook/expense/,admin_cashbook_expense_,200 HTML
+admin,/admin/cashbook/expense/add/,admin_cashbook_expense_add,200 HTML
+admin,/admin/cashbook/staffadvance/,admin_cashbook_staffadvance_,200 HTML
+admin,/admin/cashbook/staffadvance/add/,admin_cashbook_staffadvance_add,200 HTML
+admin,/admin/envelopes/envelope/,admin_envelopes_envelope_,200 HTML
+admin,/admin/envelopes/envelope/add/,admin_envelopes_envelope_add,200 HTML
+admin,/admin/envelopes/countsession/,admin_envelopes_countsession_,200 HTML
+admin,/admin/envelopes/countsession/add/,admin_envelopes_countsession_add,200 HTML
+admin,/admin/reports/reportsnapshot/,admin_reports_reportsnapshot_,200 HTML
+admin,/admin/reports/reportsnapshot/add/,admin_reports_reportsnapshot_add,403 HTML
+admin,/admin/reports/reportdefinition/,admin_reports_reportdefinition_,200 HTML
+admin,/admin/reports/reportdefinition/add/,admin_reports_reportdefinition_add,200 HTML
+admin,/admin/reports/reportschedule/,admin_reports_reportschedule_,200 HTML
+admin,/admin/reports/reportschedule/add/,admin_reports_reportschedule_add,200 HTML
+admin,/admin/reports/schedulerun/,admin_reports_schedulerun_,200 HTML
+admin,/admin/reports/schedulerun/add/,admin_reports_schedulerun_add,403 HTML
+admin,/admin/reports/reportbranding/,admin_reports_reportbranding_,200 HTML
+admin,/admin/reports/reportbranding/add/,admin_reports_reportbranding_add,200 HTML
+admin,/admin/reports/reportusage/,admin_reports_reportusage_,200 HTML
+admin,/admin/reports/reportusage/add/,admin_reports_reportusage_add,403 HTML
+admin,/admin/reports/reportfavourite/,admin_reports_reportfavourite_,200 HTML
+admin,/admin/reports/reportfavourite/add/,admin_reports_reportfavourite_add,200 HTML
+admin,/admin/assets/fixedasset/,admin_assets_fixedasset_,200 HTML
+admin,/admin/assets/fixedasset/add/,admin_assets_fixedasset_add,200 HTML
+admin,/admin/assets/assetclass/,admin_assets_assetclass_,200 HTML
+admin,/admin/assets/assetclass/add/,admin_assets_assetclass_add,200 HTML
+admin,/admin/assets/location/,admin_assets_location_,200 HTML
+admin,/admin/assets/location/add/,admin_assets_location_add,200 HTML
+admin,/admin/ledger/account/,admin_ledger_account_,200 HTML
+admin,/admin/ledger/account/add/,admin_ledger_account_add,200 HTML
+admin,/admin/ledger/journalentry/,admin_ledger_journalentry_,200 HTML
+admin,/admin/ledger/journalentry/add/,admin_ledger_journalentry_add,200 HTML
+admin,/admin/pledges/pledgecampaign/,admin_pledges_pledgecampaign_,200 HTML
+admin,/admin/pledges/pledgecampaign/add/,admin_pledges_pledgecampaign_add,200 HTML
+admin,/admin/pledges/pledge/,admin_pledges_pledge_,200 HTML
+admin,/admin/pledges/pledge/add/,admin_pledges_pledge_add,200 HTML
+admin,/admin/pledges/pledgepayment/,admin_pledges_pledgepayment_,200 HTML
+admin,/admin/pledges/pledgepayment/add/,admin_pledges_pledgepayment_add,200 HTML
+admin,/admin/pledges/pledgereminderlog/,admin_pledges_pledgereminderlog_,200 HTML
+admin,/admin/pledges/pledgereminderlog/add/,admin_pledges_pledgereminderlog_add,200 HTML
+admin,/admin/loans/lender/,admin_loans_lender_,200 HTML
+admin,/admin/loans/lender/add/,admin_loans_lender_add,200 HTML
+admin,/admin/loans/loan/,admin_loans_loan_,200 HTML
+admin,/admin/loans/loan/add/,admin_loans_loan_add,200 HTML
+admin,/admin/loans/loannarrationpattern/,admin_loans_loannarrationpattern_,200 HTML
+admin,/admin/loans/loannarrationpattern/add/,admin_loans_loannarrationpattern_add,200 HTML
+admin,/admin/benevolent/benevolentscheme/,admin_benevolent_benevolentscheme_,200 HTML
+admin,/admin/benevolent/benevolentscheme/add/,admin_benevolent_benevolentscheme_add,200 HTML
+admin,/admin/benevolent/schemepolicy/,admin_benevolent_schemepolicy_,200 HTML
+admin,/admin/benevolent/schemepolicy/add/,admin_benevolent_schemepolicy_add,200 HTML
+admin,/admin/benevolent/schememembership/,admin_benevolent_schememembership_,200 HTML
+admin,/admin/benevolent/schememembership/add/,admin_benevolent_schememembership_add,200 HTML
+admin,/admin/benevolent/benevolentcase/,admin_benevolent_benevolentcase_,200 HTML
+admin,/admin/benevolent/benevolentcase/add/,admin_benevolent_benevolentcase_add,200 HTML
+admin,/admin/benevolent/benevolentcontribution/,admin_benevolent_benevolentcontribution_,200 HTML
+admin,/admin/benevolent/benevolentcontribution/add/,admin_benevolent_benevolentcontribution_add,200 HTML
+admin,/admin/benevolent/benevolentsettings/,admin_benevolent_benevolentsettings_,200 HTML
+admin,/admin/benevolent/benevolentsettings/add/,admin_benevolent_benevolentsettings_add,403 HTML
+admin,/admin/benevolent/policyprofile/,admin_benevolent_policyprofile_,200 HTML
+admin,/admin/benevolent/policyprofile/add/,admin_benevolent_policyprofile_add,200 HTML
+admin,/admin/benevolent/caseapproval/,admin_benevolent_caseapproval_,200 HTML
+admin,/admin/benevolent/caseapproval/add/,admin_benevolent_caseapproval_add,200 HTML
+admin,/admin/benevolent/schemenominee/,admin_benevolent_schemenominee_,200 HTML
+admin,/admin/benevolent/schemenominee/add/,admin_benevolent_schemenominee_add,200 HTML
+admin,/admin/benevolent/caseevent/,admin_benevolent_caseevent_,200 HTML
+admin,/admin/benevolent/caseevent/add/,admin_benevolent_caseevent_add,200 HTML
+admin,/admin/axes/accessattempt/,admin_axes_accessattempt_,200 HTML
+admin,/admin/axes/accessattempt/add/,admin_axes_accessattempt_add,403 HTML
+admin,/admin/axes/accesslog/,admin_axes_accesslog_,200 HTML
+admin,/admin/axes/accesslog/add/,admin_axes_accesslog_add,403 HTML
+admin,/admin/axes/accessfailurelog/,admin_axes_accessfailurelog_,200 HTML
+admin,/admin/axes/accessfailurelog/add/,admin_axes_accessfailurelog_add,403 HTML
+admin,/admin/core/periodlock/,admin_core_periodlock_,200 HTML
+admin,/admin/core/periodlock/add/,admin_core_periodlock_add,200 HTML
+admin,/admin/core/telegramsession/,admin_core_telegramsession_,200 HTML
+admin,/admin/core/telegramsession/add/,admin_core_telegramsession_add,200 HTML
+admin,/admin/core/sabbathclose/,admin_core_sabbathclose_,200 HTML
+admin,/admin/core/sabbathclose/add/,admin_core_sabbathclose_add,200 HTML
+admin,/admin/core/yearendclose/,admin_core_yearendclose_,200 HTML
+admin,/admin/core/yearendclose/add/,admin_core_yearendclose_add,200 HTML
+admin,/admin/core/fundcarryforward/,admin_core_fundcarryforward_,200 HTML
+admin,/admin/core/fundcarryforward/add/,admin_core_fundcarryforward_add,200 HTML
+admin,/admin/core/telegramprofile/,admin_core_telegramprofile_,200 HTML
+admin,/admin/core/telegramprofile/add/,admin_core_telegramprofile_add,200 HTML
+admin,/admin/core/userpreference/,admin_core_userpreference_,200 HTML
+admin,/admin/core/userpreference/add/,admin_core_userpreference_add,200 HTML
+admin,/admin/core/organization/,admin_core_organization_,200 HTML
+admin,/admin/core/organization/add/,admin_core_organization_add,200 HTML
+admin,/admin/core/formsubmission/,admin_core_formsubmission_,200 HTML
+admin,/admin/core/formsubmission/add/,admin_core_formsubmission_add,200 HTML
+admin,/admin/core/backgroundjob/,admin_core_backgroundjob_,200 HTML
+admin,/admin/core/backgroundjob/add/,admin_core_backgroundjob_add,200 HTML
+admin,/admin/core/workerheartbeat/,admin_core_workerheartbeat_,200 HTML
+admin,/admin/core/workerheartbeat/add/,admin_core_workerheartbeat_add,200 HTML
+admin,/admin/core/offsitebackup/,admin_core_offsitebackup_,200 HTML
+admin,/admin/core/offsitebackup/add/,admin_core_offsitebackup_add,200 HTML
+admin,/admin/core/offsiterun/,admin_core_offsiterun_,200 HTML
+admin,/admin/core/offsiterun/add/,admin_core_offsiterun_add,200 HTML
+admin,/admin/accounts/supportgrant/,admin_accounts_supportgrant_,200 HTML
+admin,/admin/accounts/supportgrant/add/,admin_accounts_supportgrant_add,200 HTML
+admin,/admin/accounts/supportvisit/,admin_accounts_supportvisit_,200 HTML
+admin,/admin/accounts/supportvisit/add/,admin_accounts_supportvisit_add,200 HTML
+admin,/admin/departments/departmentstatuslog/,admin_departments_departmentstatuslog_,200 HTML
+admin,/admin/departments/departmentstatuslog/add/,admin_departments_departmentstatuslog_add,200 HTML
+admin,/admin/departments/budget/,admin_departments_budget_,200 HTML
+admin,/admin/departments/budget/add/,admin_departments_budget_add,200 HTML
+admin,/admin/departments/budgetincomeline/,admin_departments_budgetincomeline_,200 HTML
+admin,/admin/departments/budgetincomeline/add/,admin_departments_budgetincomeline_add,200 HTML
+admin,/admin/departments/budgetline/,admin_departments_budgetline_,200 HTML
+admin,/admin/departments/budgetline/add/,admin_departments_budgetline_add,200 HTML
+admin,/admin/departments/budgetyear/,admin_departments_budgetyear_,200 HTML
+admin,/admin/departments/budgetyear/add/,admin_departments_budgetyear_add,200 HTML
+admin,/admin/departments/budgetrevision/,admin_departments_budgetrevision_,200 HTML
+admin,/admin/departments/budgetrevision/add/,admin_departments_budgetrevision_add,200 HTML
+admin,/admin/departments/budgetproposal/,admin_departments_budgetproposal_,200 HTML
+admin,/admin/departments/budgetproposal/add/,admin_departments_budgetproposal_add,200 HTML
+admin,/admin/departments/budgetproposalline/,admin_departments_budgetproposalline_,200 HTML
+admin,/admin/departments/budgetproposalline/add/,admin_departments_budgetproposalline_add,200 HTML
+admin,/admin/members/household/,admin_members_household_,200 HTML
+admin,/admin/members/household/add/,admin_members_household_add,200 HTML
+admin,/admin/members/givingsummarylog/,admin_members_givingsummarylog_,200 HTML
+admin,/admin/members/givingsummarylog/add/,admin_members_givingsummarylog_add,200 HTML
+admin,/admin/members/memberalias/,admin_members_memberalias_,200 HTML
+admin,/admin/members/memberalias/add/,admin_members_memberalias_add,200 HTML
+admin,/admin/members/membermergelog/,admin_members_membermergelog_,200 HTML
+admin,/admin/members/membermergelog/add/,admin_members_membermergelog_add,200 HTML
+admin,/admin/members/memberphone/,admin_members_memberphone_,200 HTML
+admin,/admin/members/memberphone/add/,admin_members_memberphone_add,200 HTML
+admin,/admin/giving/splitcomponent/,admin_giving_splitcomponent_,200 HTML
+admin,/admin/giving/splitcomponent/add/,admin_giving_splitcomponent_add,200 HTML
+admin,/admin/giving/devgrouppattern/,admin_giving_devgrouppattern_,200 HTML
+admin,/admin/giving/devgrouppattern/add/,admin_giving_devgrouppattern_add,200 HTML
+admin,/admin/giving/devgroupexemption/,admin_giving_devgroupexemption_,200 HTML
+admin,/admin/giving/devgroupexemption/add/,admin_giving_devgroupexemption_add,200 HTML
+admin,/admin/giving/transactionreversal/,admin_giving_transactionreversal_,200 HTML
+admin,/admin/giving/transactionreversal/add/,admin_giving_transactionreversal_add,200 HTML
+admin,/admin/giving/campaign/,admin_giving_campaign_,200 HTML
+admin,/admin/giving/campaign/add/,admin_giving_campaign_add,200 HTML
+admin,/admin/giving/campaignmember/,admin_giving_campaignmember_,200 HTML
+admin,/admin/giving/campaignmember/add/,admin_giving_campaignmember_add,200 HTML
+admin,/admin/giving/campaignmessage/,admin_giving_campaignmessage_,200 HTML
+admin,/admin/giving/campaignmessage/add/,admin_giving_campaignmessage_add,200 HTML
+admin,/admin/giving/contributionattempt/,admin_giving_contributionattempt_,200 HTML
+admin,/admin/giving/contributionattempt/add/,admin_giving_contributionattempt_add,200 HTML
+admin,/admin/statements/reconciliationitem/,admin_statements_reconciliationitem_,200 HTML
+admin,/admin/statements/reconciliationitem/add/,admin_statements_reconciliationitem_add,200 HTML
+admin,/admin/statements/reconciliationmatch/,admin_statements_reconciliationmatch_,200 HTML
+admin,/admin/statements/reconciliationmatch/add/,admin_statements_reconciliationmatch_add,200 HTML
+admin,/admin/statements/bankevent/,admin_statements_bankevent_,200 HTML
+admin,/admin/statements/bankevent/add/,admin_statements_bankevent_add,200 HTML
+admin,/admin/statements/pendingstkgiver/,admin_statements_pendingstkgiver_,200 HTML
+admin,/admin/statements/pendingstkgiver/add/,admin_statements_pendingstkgiver_add,200 HTML
+admin,/admin/statements/statementregisterimport/,admin_statements_statementregisterimport_,200 HTML
+admin,/admin/statements/statementregisterimport/add/,admin_statements_statementregisterimport_add,200 HTML
+admin,/admin/statements/statementline/,admin_statements_statementline_,200 HTML
+admin,/admin/statements/statementline/add/,admin_statements_statementline_add,200 HTML
+admin,/admin/statements/registerexception/,admin_statements_registerexception_,200 HTML
+admin,/admin/statements/registerexception/add/,admin_statements_registerexception_add,200 HTML
+admin,/admin/cashbook/expenserefund/,admin_cashbook_expenserefund_,200 HTML
+admin,/admin/cashbook/expenserefund/add/,admin_cashbook_expenserefund_add,200 HTML
+admin,/admin/cashbook/remittancebatch/,admin_cashbook_remittancebatch_,200 HTML
+admin,/admin/cashbook/remittancebatch/add/,admin_cashbook_remittancebatch_add,200 HTML
+admin,/admin/cashbook/fundtransfer/,admin_cashbook_fundtransfer_,200 HTML
+admin,/admin/cashbook/fundtransfer/add/,admin_cashbook_fundtransfer_add,200 HTML
+admin,/admin/cashbook/recurringexpense/,admin_cashbook_recurringexpense_,200 HTML
+admin,/admin/cashbook/recurringexpense/add/,admin_cashbook_recurringexpense_add,200 HTML
+admin,/admin/cashbook/recurringadjustment/,admin_cashbook_recurringadjustment_,200 HTML
+admin,/admin/cashbook/recurringadjustment/add/,admin_cashbook_recurringadjustment_add,200 HTML
+admin,/admin/cashbook/pettycashtopup/,admin_cashbook_pettycashtopup_,200 HTML
+admin,/admin/cashbook/pettycashtopup/add/,admin_cashbook_pettycashtopup_add,200 HTML
+admin,/admin/cashbook/pettycashbankdeposit/,admin_cashbook_pettycashbankdeposit_,200 HTML
+admin,/admin/cashbook/pettycashbankdeposit/add/,admin_cashbook_pettycashbankdeposit_add,200 HTML
+admin,/admin/cashbook/expenseattachment/,admin_cashbook_expenseattachment_,200 HTML
+admin,/admin/cashbook/expenseattachment/add/,admin_cashbook_expenseattachment_add,200 HTML
+admin,/admin/cashbook/payable/,admin_cashbook_payable_,200 HTML
+admin,/admin/cashbook/payable/add/,admin_cashbook_payable_add,200 HTML
+admin,/admin/cashbook/accrual/,admin_cashbook_accrual_,200 HTML
+admin,/admin/cashbook/accrual/add/,admin_cashbook_accrual_add,200 HTML
+admin,/admin/cashbook/prepayment/,admin_cashbook_prepayment_,200 HTML
+admin,/admin/cashbook/prepayment/add/,admin_cashbook_prepayment_add,200 HTML
+admin,/admin/cashbook/advancetopup/,admin_cashbook_advancetopup_,200 HTML
+admin,/admin/cashbook/advancetopup/add/,admin_cashbook_advancetopup_add,200 HTML
+admin,/admin/cashbook/expensecategory/,admin_cashbook_expensecategory_,200 HTML
+admin,/admin/cashbook/expensecategory/add/,admin_cashbook_expensecategory_add,200 HTML
+admin,/admin/cashbook/remittancedeadline/,admin_cashbook_remittancedeadline_,200 HTML
+admin,/admin/cashbook/remittancedeadline/add/,admin_cashbook_remittancedeadline_add,200 HTML
+admin,/admin/cashbook/budgetline/,admin_cashbook_budgetline_,200 HTML
+admin,/admin/cashbook/budgetline/add/,admin_cashbook_budgetline_add,200 HTML
+admin,/admin/cashbook/chequeregister/,admin_cashbook_chequeregister_,200 HTML
+admin,/admin/cashbook/chequeregister/add/,admin_cashbook_chequeregister_add,200 HTML
+admin,/admin/cashbook/paymentinstrument/,admin_cashbook_paymentinstrument_,200 HTML
+admin,/admin/cashbook/paymentinstrument/add/,admin_cashbook_paymentinstrument_add,200 HTML
+admin,/admin/cashbook/paymentevent/,admin_cashbook_paymentevent_,200 HTML
+admin,/admin/cashbook/paymentevent/add/,admin_cashbook_paymentevent_add,200 HTML
+admin,/admin/cashbook/paymentattachment/,admin_cashbook_paymentattachment_,200 HTML
+admin,/admin/cashbook/paymentattachment/add/,admin_cashbook_paymentattachment_add,200 HTML
+admin,/admin/cashbook/balancelock/,admin_cashbook_balancelock_,200 HTML
+admin,/admin/cashbook/balancelock/add/,admin_cashbook_balancelock_add,200 HTML
+admin,/admin/cashbook/claimant/,admin_cashbook_claimant_,200 HTML
+admin,/admin/cashbook/claimant/add/,admin_cashbook_claimant_add,200 HTML
+admin,/admin/cashbook/claimantalias/,admin_cashbook_claimantalias_,200 HTML
+admin,/admin/cashbook/claimantalias/add/,admin_cashbook_claimantalias_add,200 HTML
+admin,/admin/cashbook/fundrequest/,admin_cashbook_fundrequest_,200 HTML
+admin,/admin/cashbook/fundrequest/add/,admin_cashbook_fundrequest_add,200 HTML
+admin,/admin/cashbook/fundrequestattachment/,admin_cashbook_fundrequestattachment_,200 HTML
+admin,/admin/cashbook/fundrequestattachment/add/,admin_cashbook_fundrequestattachment_add,200 HTML
+admin,/admin/vendors/vendorcategory/,admin_vendors_vendorcategory_,200 HTML
+admin,/admin/vendors/vendorcategory/add/,admin_vendors_vendorcategory_add,200 HTML
+admin,/admin/vendors/vendortag/,admin_vendors_vendortag_,200 HTML
+admin,/admin/vendors/vendortag/add/,admin_vendors_vendortag_add,200 HTML
+admin,/admin/vendors/vendor/,admin_vendors_vendor_,200 HTML
+admin,/admin/vendors/vendor/add/,admin_vendors_vendor_add,200 HTML
+admin,/admin/vendors/vendorcontact/,admin_vendors_vendorcontact_,200 HTML
+admin,/admin/vendors/vendorcontact/add/,admin_vendors_vendorcontact_add,200 HTML
+admin,/admin/vendors/vendoraddress/,admin_vendors_vendoraddress_,200 HTML
+admin,/admin/vendors/vendoraddress/add/,admin_vendors_vendoraddress_add,200 HTML
+admin,/admin/vendors/vendorbankaccount/,admin_vendors_vendorbankaccount_,200 HTML
+admin,/admin/vendors/vendorbankaccount/add/,admin_vendors_vendorbankaccount_add,200 HTML
+admin,/admin/vendors/vendordocument/,admin_vendors_vendordocument_,200 HTML
+admin,/admin/vendors/vendordocument/add/,admin_vendors_vendordocument_add,200 HTML
+admin,/admin/vendors/vendornote/,admin_vendors_vendornote_,200 HTML
+admin,/admin/vendors/vendornote/add/,admin_vendors_vendornote_add,200 HTML
+admin,/admin/envelopes/envelopeline/,admin_envelopes_envelopeline_,200 HTML
+admin,/admin/envelopes/envelopeline/add/,admin_envelopes_envelopeline_add,200 HTML
+admin,/admin/envelopes/countdenomination/,admin_envelopes_countdenomination_,200 HTML
+admin,/admin/envelopes/countdenomination/add/,admin_envelopes_countdenomination_add,200 HTML
+admin,/admin/envelopes/countwitness/,admin_envelopes_countwitness_,200 HTML
+admin,/admin/envelopes/countwitness/add/,admin_envelopes_countwitness_add,200 HTML
+admin,/admin/envelopes/envelopebatch/,admin_envelopes_envelopebatch_,200 HTML
+admin,/admin/envelopes/envelopebatch/add/,admin_envelopes_envelopebatch_add,200 HTML
+admin,/admin/envelopes/envelopebatchrow/,admin_envelopes_envelopebatchrow_,200 HTML
+admin,/admin/envelopes/envelopebatchrow/add/,admin_envelopes_envelopebatchrow_add,200 HTML
+admin,/admin/reports/reportnarrative/,admin_reports_reportnarrative_,200 HTML
+admin,/admin/reports/reportnarrative/add/,admin_reports_reportnarrative_add,200 HTML
+admin,/admin/assets/depreciationrule/,admin_assets_depreciationrule_,200 HTML
+admin,/admin/assets/depreciationrule/add/,admin_assets_depreciationrule_add,200 HTML
+admin,/admin/assets/assetattachment/,admin_assets_assetattachment_,200 HTML
+admin,/admin/assets/assetattachment/add/,admin_assets_assetattachment_add,200 HTML
+admin,/admin/assets/depreciationrun/,admin_assets_depreciationrun_,200 HTML
+admin,/admin/assets/depreciationrun/add/,admin_assets_depreciationrun_add,200 HTML
+admin,/admin/assets/depreciationline/,admin_assets_depreciationline_,200 HTML
+admin,/admin/assets/depreciationline/add/,admin_assets_depreciationline_add,200 HTML
+admin,/admin/assets/acquisition/,admin_assets_acquisition_,200 HTML
+admin,/admin/assets/acquisition/add/,admin_assets_acquisition_add,200 HTML
+admin,/admin/assets/assetevent/,admin_assets_assetevent_,200 HTML
+admin,/admin/assets/assetevent/add/,admin_assets_assetevent_add,200 HTML
+admin,/admin/assets/assetassignment/,admin_assets_assetassignment_,200 HTML
+admin,/admin/assets/assetassignment/add/,admin_assets_assetassignment_add,200 HTML
+admin,/admin/assets/assettransfer/,admin_assets_assettransfer_,200 HTML
+admin,/admin/assets/assettransfer/add/,admin_assets_assettransfer_add,200 HTML
+admin,/admin/ledger/journalsequence/,admin_ledger_journalsequence_,200 HTML
+admin,/admin/ledger/journalsequence/add/,admin_ledger_journalsequence_add,200 HTML
+admin,/admin/ledger/journalline/,admin_ledger_journalline_,200 HTML
+admin,/admin/ledger/journalline/add/,admin_ledger_journalline_add,200 HTML
+admin,/admin/ledger/journalentryarchive/,admin_ledger_journalentryarchive_,200 HTML
+admin,/admin/ledger/journalentryarchive/add/,admin_ledger_journalentryarchive_add,200 HTML
+admin,/admin/pledges/pledgecampaignitem/,admin_pledges_pledgecampaignitem_,200 HTML
+admin,/admin/pledges/pledgecampaignitem/add/,admin_pledges_pledgecampaignitem_add,200 HTML
+admin,/admin/pledges/pledgematchalias/,admin_pledges_pledgematchalias_,200 HTML
+admin,/admin/pledges/pledgematchalias/add/,admin_pledges_pledgematchalias_add,200 HTML
+admin,/admin/pledges/pledgematchsuggestion/,admin_pledges_pledgematchsuggestion_,200 HTML
+admin,/admin/pledges/pledgematchsuggestion/add/,admin_pledges_pledgematchsuggestion_add,200 HTML
+admin,/admin/loans/loansequence/,admin_loans_loansequence_,200 HTML
+admin,/admin/loans/loansequence/add/,admin_loans_loansequence_add,200 HTML
+admin,/admin/loans/loantransaction/,admin_loans_loantransaction_,200 HTML
+admin,/admin/loans/loantransaction/add/,admin_loans_loantransaction_add,200 HTML
+admin,/admin/loans/loanattachment/,admin_loans_loanattachment_,200 HTML
+admin,/admin/loans/loanattachment/add/,admin_loans_loanattachment_add,200 HTML
+admin,/admin/benevolent/membershipexemption/,admin_benevolent_membershipexemption_,200 HTML
+admin,/admin/benevolent/membershipexemption/add/,admin_benevolent_membershipexemption_add,200 HTML
+admin,/admin/benevolent/membershipevent/,admin_benevolent_membershipevent_,200 HTML
+admin,/admin/benevolent/membershipevent/add/,admin_benevolent_membershipevent_add,200 HTML
+admin,/admin/benevolent/membershipsequence/,admin_benevolent_membershipsequence_,200 HTML
+admin,/admin/benevolent/membershipsequence/add/,admin_benevolent_membershipsequence_add,200 HTML
+admin,/admin/benevolent/casesequence/,admin_benevolent_casesequence_,200 HTML
+admin,/admin/benevolent/casesequence/add/,admin_benevolent_casesequence_add,200 HTML
+admin,/admin/benevolent/portalrequestsequence/,admin_benevolent_portalrequestsequence_,200 HTML
+admin,/admin/benevolent/portalrequestsequence/add/,admin_benevolent_portalrequestsequence_add,200 HTML
+admin,/admin/benevolent/benevolenteventtype/,admin_benevolent_benevolenteventtype_,200 HTML
+admin,/admin/benevolent/benevolenteventtype/add/,admin_benevolent_benevolenteventtype_add,200 HTML
+admin,/admin/benevolent/schemebenefitrule/,admin_benevolent_schemebenefitrule_,200 HTML
+admin,/admin/benevolent/schemebenefitrule/add/,admin_benevolent_schemebenefitrule_add,200 HTML
+admin,/admin/benevolent/schemedependant/,admin_benevolent_schemedependant_,200 HTML
+admin,/admin/benevolent/schemedependant/add/,admin_benevolent_schemedependant_add,200 HTML
+admin,/admin/benevolent/benevolentpayout/,admin_benevolent_benevolentpayout_,200 HTML
+admin,/admin/benevolent/benevolentpayout/add/,admin_benevolent_benevolentpayout_add,200 HTML
+admin,/admin/benevolent/caseattachment/,admin_benevolent_caseattachment_,200 HTML
+admin,/admin/benevolent/caseattachment/add/,admin_benevolent_caseattachment_add,200 HTML
+admin,/admin/benevolent/contributionrule/,admin_benevolent_contributionrule_,200 HTML
+admin,/admin/benevolent/contributionrule/add/,admin_benevolent_contributionrule_add,200 HTML
+admin,/admin/benevolent/memberadjustment/,admin_benevolent_memberadjustment_,200 HTML
+admin,/admin/benevolent/memberadjustment/add/,admin_benevolent_memberadjustment_add,200 HTML
+admin,/admin/benevolent/contributionrefund/,admin_benevolent_contributionrefund_,200 HTML
+admin,/admin/benevolent/contributionrefund/add/,admin_benevolent_contributionrefund_add,200 HTML
+admin,/admin/benevolent/contributionintake/,admin_benevolent_contributionintake_,200 HTML
+admin,/admin/benevolent/contributionintake/add/,admin_benevolent_contributionintake_add,200 HTML
+admin,/admin/benevolent/benevolenttask/,admin_benevolent_benevolenttask_,200 HTML
+admin,/admin/benevolent/benevolenttask/add/,admin_benevolent_benevolenttask_add,200 HTML
+admin,/admin/benevolent/committeemember/,admin_benevolent_committeemember_,200 HTML
+admin,/admin/benevolent/committeemember/add/,admin_benevolent_committeemember_add,200 HTML
+admin,/admin/benevolent/notificationtemplate/,admin_benevolent_notificationtemplate_,200 HTML
+admin,/admin/benevolent/notificationtemplate/add/,admin_benevolent_notificationtemplate_add,200 HTML
+admin,/admin/benevolent/benevolentnotification/,admin_benevolent_benevolentnotification_,200 HTML
+admin,/admin/benevolent/benevolentnotification/add/,admin_benevolent_benevolentnotification_add,200 HTML
+admin,/admin/benevolent/benevolentapplication/,admin_benevolent_benevolentapplication_,200 HTML
+admin,/admin/benevolent/benevolentapplication/add/,admin_benevolent_benevolentapplication_add,200 HTML
+admin,/admin/benevolent/applicationdependant/,admin_benevolent_applicationdependant_,200 HTML
+admin,/admin/benevolent/applicationdependant/add/,admin_benevolent_applicationdependant_add,200 HTML
+admin,/admin/benevolent/memberaccount/,admin_benevolent_memberaccount_,200 HTML
+admin,/admin/benevolent/memberaccount/add/,admin_benevolent_memberaccount_add,200 HTML
+admin,/admin/benevolent/portalrequest/,admin_benevolent_portalrequest_,200 HTML
+admin,/admin/benevolent/portalrequest/add/,admin_benevolent_portalrequest_add,200 HTML
+admin,/admin/benevolent/portalrequestmessage/,admin_benevolent_portalrequestmessage_,200 HTML
+admin,/admin/benevolent/portalrequestmessage/add/,admin_benevolent_portalrequestmessage_add,200 HTML
+admin,/admin/benevolent/portaldocument/,admin_benevolent_portaldocument_,200 HTML
+admin,/admin/benevolent/portaldocument/add/,admin_benevolent_portaldocument_add,200 HTML
+admin,/admin/benevolent/portalaccesslog/,admin_benevolent_portalaccesslog_,200 HTML
+admin,/admin/benevolent/portalaccesslog/add/,admin_benevolent_portalaccesslog_add,200 HTML
+admin,/admin/benevolent/portalclaimcode/,admin_benevolent_portalclaimcode_,200 HTML
+admin,/admin/benevolent/portalclaimcode/add/,admin_benevolent_portalclaimcode_add,200 HTML
+church,/manifest.webmanifest,pwa_manifest,action
+church,/sw.js,pwa_sw,action
+public,/offline/,pwa_offline,200 HTML
+public,/accounts/login/,login,200 HTML
+church,/accounts/logout/,logout,action
+church,/accounts/password_change/,password_change,200 HTML
+public,/accounts/forgot-password/,self_reset_request,200 HTML
+public,/accounts/portal-claim/,portal_claim_start,200 HTML
+public,/accounts/portal-claim/verify/,portal_claim_verify,200 HTML
+public,/accounts/forgot-password/verify/,self_reset_verify,200 HTML
+public,/accounts/forgot-password/email/confirm/<uidb64>/<token>/,password_reset_confirm,record needed
+church,/,dashboard,200 HTML
+church,/favourites/,favourites,non-screen or deferred
+church,/favourites/toggle/,favourite_toggle,action
+church,/healthz/,healthz,action
+church,/jobs/,job_list,200 HTML
+church,/jobs/<int:pk>/,job_detail,404 HTML
+church,/jobs/<int:pk>/status/,job_status,sample not visited
+church,/jobs/<int:pk>/action/,job_action,action
+church,/update/,update_run,200 HTML
+church,/update/status/,update_status,non-screen or deferred
+church,/backup/database/,backup_database,non-screen or deferred
+church,/settings/backups/,offsite_backups,200 HTML
+church,/settings/backups/status/,offsite_status,non-screen or deferred
+church,/settings/backups/google/,offsite_google,action
+church,/backup/restore/,backup_restore,action
+church,/backup/data-export/,data_export,non-screen or deferred
+church,/api/telegram/webhook/<str:token>/,telegram_webhook,file or data
+church,/settings/,settings,200 HTML
+church,/settings/allocation-priority/,allocation_priority,200 HTML
+church,/settings/envelope-columns/,envelope_columns,200 HTML
+church,/settings/clean-receipts/,clean_receipt_messages,action
+church,/preferences/,preferences,200 HTML
+church,/preferences/update/,preference_update,action
+church,/after-login/,after_login,non-screen or deferred
+church,/settings/modules/,module_settings,200 HTML
+church,/settings/telegram-pin/,telegram_set_pin,action
+church,/notifications/,notifications,200 HTML
+church,/members/search/,member_search,non-screen or deferred
+church,/envelopes/next-receipt/,next_receipt,non-screen or deferred
+church,/table-state/<slug:table_key>/,table_state,record needed
+church,/departments/balance/,department_balance,non-screen or deferred
+church,/funds/search/,fund_search,non-screen or deferred
+church,/dev-groups/search/,dev_group_search,non-screen or deferred
+church,/search/,global_search,non-screen or deferred
+church,/assistant/,assistant,200 HTML
+church,/assistant/ask/,assistant_ask,action
+church,/controls/,controls,200 HTML
+church,/controls/check/<str:kind>/,controls_duplicates,record needed
+church,/executive/,executive,200 HTML
+church,/inbox/,inbox,404 HTML
+church,/inbox/count/,inbox_count,non-screen or deferred
+church,/workspace/,treasurer_workspace,200 HTML
+church,/workspace/insight-status/,insight_status,action
+church,/api/analytics/insights/,api_analytics_insights,non-screen or deferred
+church,/api/analytics/health/,api_analytics_health,non-screen or deferred
+church,/api/analytics/trend/,api_analytics_trend,non-screen or deferred
+church,/api/analytics/knowledge/,api_analytics_knowledge,non-screen or deferred
+church,/executive/insights/,executive_insights,200 data
+elder,/elder/,elder_dashboard,200 HTML
+church,/training/reset/,training_reset,action
+church,/settings/plan/,licence_billing,200 HTML
+church,/settings/plan/invoices/<int:pk>/pdf/,billing_invoice_pdf,file or data
+church,/settings/plan/invoices/<int:pk>/pay/,billing_pay_now,action
+church,/settings/plan/credit-notes/<int:pk>/pdf/,billing_credit_note_pdf,file or data
+church,/settings/plan/receipts/<int:pk>/pdf/,billing_receipt_pdf,file or data
+church,/support/enter/,support_enter,action
+church,/support/exit/,support_exit,action
+church,/settings/setup/,church_setup,200 HTML
+church,/settings/support/,support_access,200 HTML
+public,/support/cant-sign-in/,support_signin,200 HTML
+church,/support/cases/,support_cases,200 HTML
+church,/support/cases/new/,support_case_new,200 HTML
+church,/support/cases/<int:pk>/,support_case,200 HTML
+church,/support/cases/files/<int:pk>/,support_case_file,file or data
+church,/users/,user_list,200 HTML
+church,/profiles/,profile_list,200 HTML
+church,/profiles/new/,profile_create,200 HTML
+church,/profiles/<int:pk>/edit/,profile_edit,200 HTML
+church,/profiles/<int:pk>/copy/,profile_clone,action
+church,/profiles/<int:pk>/delete/,profile_delete,action
+church,/users/new/,user_create,200 HTML
+church,/users/<int:pk>/edit/,user_edit,200 HTML
+church,/users/<int:pk>/action/<str:action>/,user_account_action,action
+church,/users/<int:pk>/reset-password/,user_password_reset,200 HTML
+church,/users/<int:pk>/clone/,user_clone,200 HTML
+church,/2fa/setup/,twofactor_setup,200 HTML
+church,/2fa/verify/,twofactor_verify,non-screen or deferred
+church,/2fa/disable/,twofactor_disable,action
+church,/2fa/recovery/regenerate/,twofactor_recovery_regen,action
+church,/dev/share/,dev_share_control,200 HTML
+church,/dev/codes/<str:token>/,dev_codes_public,record needed
+church,/dev/live/<str:token>/,dev_live_public,record needed
+church,/dev/live/<str:token>/poll/,dev_live_poll,record needed
+church,/fund-leaders/,fund_leader_list,200 HTML
+church,/fund-leaders/new/,fund_leader_create,200 HTML
+church,/fund-leaders/send/,fund_leader_send,action
+church,/fund-leaders/<int:pk>/edit/,fund_leader_edit,404 HTML
+church,/fund-leaders/<int:pk>/delete/,fund_leader_delete,action
+church,/fund-leaders/<int:pk>/send/,fund_leader_send_one,action
+church,/departments/,department_list,200 HTML
+church,/departments/new/,department_create,200 HTML
+church,/departments/<int:pk>/edit/,department_edit,200 HTML
+church,/departments/<int:pk>/consolidate/,department_consolidate,200 HTML
+church,/departments/<int:pk>/close/,department_close,action
+church,/departments/<int:pk>/archive/,department_archive,action
+church,/departments/<int:pk>/reopen/,department_reopen,action
+church,/departments/historical/,historical_accounts,200 HTML
+church,/dev-groups/new/,dev_group_create,200 HTML
+church,/dev-groups/<int:pk>/edit/,dev_group_edit,200 HTML
+church,/dev-groups/<int:pk>/delete/,dev_group_delete,action
+church,/dev-groups/sms/,dev_group_sms,200 HTML
+church,/dev-groups/<int:pk>/sms/,dev_group_sms_one,200 HTML
+church,/budget/,budget,200 HTML
+church,/budget/year/<int:year>/,budget_year,200 HTML
+church,/budget/proposals/,budget_proposal_list,200 HTML
+church,/budget/proposals/<int:pk>/,budget_proposal_detail,404 HTML
+church,/budget/proposals/<int:pk>/act/,budget_proposal_act,action
+church,/funds/bulk-import/,bulk_fund_import,200 HTML
+church,/funds/structure-import/,fund_structure_import,200 HTML
+church,/budget/template/,budget_template_download,non-screen or deferred
+church,/budget/<int:pk>/lines/,budget_lines,200 HTML
+church,/members/duplicates/merge-all/,member_bulk_merge,action
+church,/members/,member_list,200 HTML
+church,/members/new/,member_create,200 HTML
+church,/members/duplicates/,member_duplicates,200 HTML
+church,/members/bulk/,member_bulk,action
+church,/members/sms/,member_sms,200 HTML
+church,/members/contribution-link/sms/,member_contrib_sms,200 HTML
+church,/members/<int:pk>/contribution-link/sms/,member_contrib_sms_one,action
+church,/members/export/,member_export,file or data
+church,/members/import/,member_import,200 HTML
+church,/members/merge/,member_merge,action
+church,/members/duplicates/ignore/,member_duplicate_ignore,action
+church,/members/households/,household_list,200 HTML
+church,/members/households/<int:pk>/,household_detail,404 HTML
+church,/members/<int:pk>/household/,member_household,action
+church,/members/giving-summaries/,giving_summaries,200 HTML
+church,/members/<int:pk>/,member_detail,200 HTML
+church,/members/<int:pk>/edit/,member_edit,200 HTML
+church,/members/<int:pk>/phones/add/,member_phone_add,action
+church,/members/<int:pk>/phones/<int:phone_id>/remove/,member_phone_remove,action
+church,/queue/sabbath/,sabbath_queue,200 HTML
+church,/giving/contribution-attempts/,contrib_attempts,200 HTML
+church,/c/<str:code>/,contrib_link,record needed
+church,/c/status/<str:token>/,contrib_link_status,record needed
+church,/api/mpesa/stk/callback/,mpesa_stk_callback,action
+church,/transactions/,transaction_list,200 HTML
+church,/transactions/pending-receipt/,pending_receipt_view,200 HTML
+church,/transactions/<int:pk>/reverse/,transaction_reverse,action
+church,/transactions/<int:pk>/history/,transaction_history,200 HTML
+church,/transactions/<int:pk>/send-to-review/,transaction_send_to_review,action
+church,/transactions/bulk-reverse/,transaction_bulk_reverse,action
+church,/queue/,queue,200 HTML
+church,/queue/nameless/,nameless_queue,200 HTML
+church,/queue/bulk-allocate/,queue_bulk_allocate,action
+church,/queue/inquiry-sms/,queue_inquiry_sms,200 HTML
+church,/queue/inquiry-sms/send/,queue_inquiry_sms_send,action
+church,/queue/run-rules/,queue_run_rules,action
+church,/queue/fetch-unallocated/,queue_fetch_unallocated,action
+church,/queue/export/,queue_export,file or data
+church,/queue/import/,queue_import,200 HTML
+church,/transactions/mark-processed/,mark_processed_import,200 HTML
+church,/transactions/move-by-reference/,transaction_recategorize,200 HTML
+church,/campaigns/,campaign_list,200 HTML
+church,/campaigns/sample/,campaign_template,non-screen or deferred
+church,/campaigns/new/,campaign_create,action
+church,/campaigns/<int:pk>/,campaign_detail,404 HTML
+church,/campaigns/<int:pk>/sms/,campaign_group_sms,action
+church,/campaigns/<int:pk>/members/,campaign_members,action
+church,/campaigns/<int:pk>/members/add/,campaign_member_add,action
+church,/campaigns/<int:pk>/delete/,campaign_delete,action
+church,/queue/<int:pk>/claim/,queue_claim,action
+church,/cash/new/,cash_new,200 HTML
+church,/cash/,cash_list,200 HTML
+church,/cash/<int:pk>/delete/,cash_delete,action
+church,/transactions/<int:pk>/edit/,transaction_edit,200 HTML
+church,/transactions/<int:pk>/split/,transaction_split,200 HTML
+church,/transactions/<int:pk>/shift-sabbath/,transaction_shift_sabbath,action
+church,/rules/,rule_list,200 HTML
+church,/rules/archive-expired/,rule_archive_expired,action
+church,/rules/<int:pk>/archive/,rule_archive,action
+church,/dev-patterns/,dev_patterns,200 HTML
+church,/allocation-settings/,allocation_settings,200 HTML
+church,/dev-patterns/<int:pk>/toggle/,dev_pattern_toggle,action
+church,/dev-patterns/<int:pk>/delete/,dev_pattern_delete,action
+church,/dev-patterns/exemptions/<int:pk>/toggle/,dev_exemption_toggle,action
+church,/dev-patterns/exemptions/<int:pk>/delete/,dev_exemption_delete,action
+church,/rules/import/,rule_import,200 HTML
+church,/rules/new/,rule_create,200 HTML
+church,/rules/<int:pk>/delete/,rule_delete,action
+church,/rules/<int:pk>/edit/,rule_edit,200 HTML
+church,/debits/,debit_queue,200 HTML
+church,/debits/<int:pk>/resolve/,debit_resolve,action
+church,/statements/<int:pk>/purge/,statement_purge,action
+church,/api/bank/cbs-events/,cbs_webhook,non-screen or deferred
+church,/api/bank/stk-giver/,stk_giver_update,non-screen or deferred
+church,/statements/,statement_list,200 HTML
+church,/statements/upload/,statement_upload,200 HTML
+church,/statements/accounts/,bank_accounts,200 HTML
+church,/statements/feed-log/,bank_feed_log,200 HTML
+church,/statements/<int:pk>/,statement_detail,404 HTML
+church,/statements/<int:pk>/review/,statement_auto_review,404 HTML
+church,/statements/held/,held_gifts_review,200 HTML
+church,/statements/<int:pk>/review/excel/,statement_auto_excel,file or data
+church,/reconciliations/,reconciliation_list,200 HTML
+church,/reconciliations/new/,reconciliation_new,200 HTML
+church,/reconciliations/balance/,reconciliation_balance,non-screen or deferred
+church,/reconciliations/<int:pk>/,reconciliation_detail,404 HTML
+church,/reconciliations/<int:pk>/delete/,reconciliation_delete,action
+church,/reconciliations/auto/,auto_reconcile,200 HTML
+church,/reconciliations/auto/run/,auto_reconcile_run,action
+church,/reconciliations/auto/<int:pk>/confirm/,auto_reconcile_confirm,action
+church,/reconciliations/auto/<int:pk>/reject/,auto_reconcile_reject,action
+church,/bank-register/,bank_register,200 HTML
+church,/bank-register/import/,bank_register_import,200 HTML
+church,/bank-register/exceptions/,bank_register_exceptions,200 HTML
+church,/reports/fund/<int:pk>/budget/,fund_budget,200 HTML
+church,/reports/fund/<int:pk>/budget/group-goals.png,group_goals_png,file or data
+church,/reports/fund/<int:pk>/budget/items.png,budget_items_png,file or data
+church,/expenses/budget-items/,budget_items_json,non-screen or deferred
+church,/expenses/,expense_list,200 HTML
+church,/expenses/requests/,fund_request_list,200 HTML
+church,/expenses/requests/<int:pk>/,fund_request_detail,404 HTML
+church,/expenses/requests/<int:pk>/act/,fund_request_act,action
+church,/expenses/claimants/,claimant_list,200 HTML
+church,/expenses/claimants/new/,claimant_create,action
+church,/expenses/claimants/set-up/,claimant_suggestions,200 HTML
+church,/expenses/claimants/search/,claimant_search,200 data
+church,/expenses/claimants/<int:pk>/,claimant_detail,404 HTML
+church,/expenses/claimants/<int:pk>/save/,claimant_save,action
+church,/expenses/receipts/,receipt_archive,200 HTML
+church,/expenses/missing-receipts/,missing_receipts,200 HTML
+church,/expenses/import/,expense_import,200 HTML
+church,/expenses/batch/,expense_batch,200 HTML
+church,/expenses/recategorize/,expense_recategorize,200 HTML
+church,/expenses/new/,expense_create,200 HTML
+church,/expenses/<int:pk>/edit/,expense_edit,200 HTML
+church,/expenses/<int:pk>/approve/,expense_approve,action
+church,/expenses/bulk/,expense_bulk,action
+church,/expenses/<int:pk>/delete/,expense_delete,action
+church,/transfers/,transfer_list,200 HTML
+church,/transfers/new/,transfer_create,200 HTML
+church,/transfers/<int:pk>/edit/,transfer_edit,200 HTML
+church,/transfers/<int:pk>/reverse/,transfer_reverse,action
+church,/expenses/recurring/,recurring_list,200 HTML
+church,/expenses/recurring/new/,recurring_create,200 HTML
+church,/expenses/recurring/<int:pk>/edit/,recurring_edit,200 HTML
+church,/expenses/recurring/<int:pk>/toggle/,recurring_toggle,action
+church,/expenses/recurring/<int:pk>/delete/,recurring_delete,action
+church,/expenses/recurring/<int:pk>/pay-early/,recurring_pay_early,action
+church,/expenses/recurring/generate/,recurring_generate,action
+church,/expenses/recurring/<int:pk>/,recurring_detail,200 HTML
+church,/expenses/recurring/<int:pk>/adjust/,recurring_adjust,action
+church,/expenses/recurring/<int:pk>/link/,recurring_link,action
+church,/expenses/recurring/instalment/<int:pk>/pay/,recurring_pay_instalment,action
+church,/petty-cash/,petty_cash,200 HTML
+church,/petty-cash/top-up/,petty_cash_topup,action
+church,/petty-cash/bank-deposit/,petty_cash_bank_deposit,action
+church,/petty-cash/top-up/<int:pk>/delete/,petty_cash_topup_delete,action
+church,/petty-cash/bank-deposit/<int:pk>/delete/,petty_cash_bank_deposit_delete,action
+church,/petty-cash/disburse/,petty_cash_disburse,200 HTML
+church,/expenses/<int:pk>/,expense_detail,200 HTML
+church,/expenses/<int:pk>/raise-payable/,expense_raise_payable,action
+church,/expenses/refunds/,refund_list,200 HTML
+church,/expenses/refunds/from-bank/<int:txn>/,refund_from_bank,404 HTML
+church,/expenses/<int:pk>/refund/,expense_refund,action
+church,/expenses/<int:pk>/refund/<int:ref>/edit/,expense_refund_edit,action
+church,/expenses/<int:pk>/refund/<int:ref>/delete/,expense_refund_delete,action
+church,/expenses/<int:pk>/attach/,expense_attachment_upload,action
+church,/expenses/<int:pk>/attach/<int:att>/delete/,expense_attachment_delete,action
+church,/payables/,accruals,200 HTML
+church,/liabilities/,liability_register,200 HTML
+church,/payments/,payment_register,200 HTML
+church,/payments/outstanding/,payment_outstanding,200 HTML
+church,/payments/analysis/,payment_analysis,200 HTML
+church,/payments/<int:pk>/print/,payment_print,404 HTML
+church,/cheques/,cheque_register,200 HTML
+church,/cheques/outstanding/,cheque_outstanding,200 HTML
+church,/cheques/<int:pk>/print/,cheque_print,404 HTML
+church,/payables/payable/add/,payable_create,action
+church,/payables/payable/<int:pk>/settle/,payable_settle,action
+church,/payables/payment/<int:pk>/unlink/,payable_unlink_payment,action
+church,/payables/accrual-payment/<int:pk>/unlink/,accrual_unlink_payment,action
+church,/payables/accrual/add/,accrual_create,action
+church,/payables/accrual/<int:pk>/settle/,accrual_settle,action
+church,/payables/prepayment/add/,prepayment_create,action
+church,/payables/payable/<int:pk>/edit/,payable_edit,200 HTML
+church,/payables/payable/<int:pk>/delete/,payable_delete,action
+church,/payables/accrual/<int:pk>/edit/,accrual_edit,200 HTML
+church,/payables/accrual/<int:pk>/delete/,accrual_delete,action
+church,/payables/prepayment/<int:pk>/edit/,prepayment_edit,200 HTML
+church,/payables/prepayment/<int:pk>/delete/,prepayment_delete,action
+church,/payables/<str:kind>/<int:pk>/settle-existing/,settle_existing,record needed
+church,/categories/,expense_categories,200 HTML
+church,/advances/,advance_list,200 HTML
+church,/advances/new/,advance_new,200 HTML
+church,/advances/<int:pk>/,advance_detail,200 HTML
+church,/advances/<int:pk>/expense/,advance_add_expense,action
+church,/advances/<int:pk>/close/,advance_close,action
+church,/advances/<int:pk>/topup/,advance_topup,action
+church,/advances/<int:pk>/import/,advance_import,200 HTML
+church,/advances/<int:pk>/topup/<int:topup_id>/reverse/,advance_topup_reverse,action
+church,/advances/<int:pk>/edit/,advance_edit,200 HTML
+church,/advances/<int:pk>/delete/,advance_delete,action
+church,/envelopes/,envelope_list,200 HTML
+church,/^envelopes/sabbath/(?P<date>\d{4}-\d{2}-\d{2})/$,envelope_sabbath_entries,record needed
+church,/envelopes/ledger/,envelope_ledger,200 HTML
+church,/envelopes/ledger/<int:pk>/,envelope_ledger_edit,200 HTML
+church,/envelopes/batches/autosave/,envelope_batch_autosave,action
+church,/envelopes/batches/,envelope_batch_list,200 HTML
+church,/envelopes/batches/bulk/,envelope_batch_bulk,action
+church,/envelopes/batches/<int:pk>/,envelope_batch_detail,404 HTML
+church,/envelopes/batches/<int:pk>/submit/,envelope_batch_submit,action
+church,/envelopes/batches/<int:pk>/delete/,envelope_batch_delete,action
+church,/envelopes/batches/<int:pk>/approve/,envelope_batch_approve,action
+church,/envelopes/batches/<int:pk>/return/,envelope_batch_return,action
+church,/envelopes/batches/<int:pk>/reject/,envelope_batch_reject,action
+church,/envelopes/batches/<int:pk>/post/,envelope_batch_post,action
+church,/envelopes/template/,envelope_template,non-screen or deferred
+church,/envelopes/ledger/export/,envelope_ledger_export,file or data
+church,/envelopes/import/,envelope_import,200 HTML
+church,/envelopes/reverse/,envelope_reverse,200 HTML
+church,/envelopes/<int:pk>/reassign/,envelope_reassign,action
+church,/envelopes/move/,envelope_bulk_reassign,200 HTML
+church,/envelopes/renumber/,envelope_renumber,200 HTML
+church,/envelopes/sabbath.xlsx,envelope_sabbath_excel,file or data
+church,/envelopes/month.xlsx,envelope_month_excel,file or data
+church,/envelopes/pull-bank/,envelope_pull_bank,action
+church,/envelopes/reconcile/,sabbath_reconcile,200 HTML
+church,/envelopes/reconcile/apply/,reconcile_apply,action
+church,/transactions/<int:pk>/receipt-envelope/,receipt_one_bank,200 HTML
+church,/envelopes/<int:pk>/,envelope_detail,200 HTML
+church,/envelopes/<int:pk>/edit/,envelope_edit,200 HTML
+church,/envelopes/<int:pk>/receipt/,envelope_receipt,200 HTML
+church,/envelopes/<int:pk>/delete/,envelope_delete,action
+church,/envelopes/<int:pk>/send/,envelope_send_receipt,action
+church,/envelopes/send-bulk/,envelope_send_bulk,action
+church,/envelopes/receipts/bulk/,envelope_receipts_bulk,200 HTML
+church,/envelopes/counts/,count_list,200 HTML
+church,/envelopes/counts/new/,count_new,200 HTML
+church,/envelopes/sabbath/close/,sabbath_close,action
+church,/envelopes/counts/<int:pk>/,count_detail,200 HTML
+church,/envelopes/counts/<int:pk>/edit/,count_edit,200 HTML
+church,/envelopes/counts/<int:pk>/delete/,count_delete,action
+church,/reports/,report_index,200 HTML
+church,/reports/metrics/,metrics_catalogue,200 HTML
+church,/reports/components/,component_catalogue,200 HTML
+church,/reports/r/<slug:key>/,engine_report,record needed
+church,/reports/narrative/save/,report_narrative_save,action
+church,/reports/narrative/ai/,report_narrative_ai,action
+church,/reports/library/,report_library,200 HTML
+church,/reports/library/fav/<str:key>/,toggle_favourite,action
+church,/reports/adoption/,adoption_dashboard,200 HTML
+church,/reports/designer/,designer_list,200 HTML
+church,/reports/designer/new/,designer_new,200 HTML
+church,/reports/designer/preview/,designer_preview,action
+church,/reports/designer/<slug:key>/,designer_edit,record needed
+church,/reports/designer/<slug:key>/duplicate/,designer_duplicate,action
+church,/reports/designer/<slug:key>/delete/,designer_delete,action
+church,/reports/schedules/,schedule_list,200 HTML
+church,/reports/schedules/<int:pk>/run/,schedule_run,action
+church,/reports/schedules/<int:pk>/toggle/,schedule_toggle,action
+church,/reports/snapshots/,snapshot_history,200 HTML
+church,/reports/snapshots/compare/<int:a>/<int:b>/,snapshot_compare,404 HTML
+church,/reports/drill/<slug:key>/,report_drill,record needed
+church,/reports/monthly/,report_monthly,200 HTML
+church,/reports/offering-summary/,report_offering,200 HTML
+church,/reports/envelopes/sabbath/,report_envelope_sabbath,200 HTML
+church,/reports/envelopes/summary/,report_envelope_summary,200 HTML
+church,/reports/by-group/,report_by_group,200 HTML
+church,/reports/dev-groups/,report_dev_groups,200 HTML
+church,/reports/dev-groups/email-all/,dev_groups_email_all,action
+church,/reports/dev-groups/excel/,dev_groups_excel,file or data
+church,/reports/dev-groups/unassigned/,dev_unassigned,200 HTML
+church,/reports/dev-groups/build/,dev_group_builder,200 HTML
+church,/reports/dev-groups/<int:pk>/members/,report_dev_group_members,200 HTML
+church,/reports/expenses/,report_expenses,200 HTML
+church,/reports/income-expenditure/,report_ie,200 HTML
+church,/reports/fund/<int:pk>/,report_fund,200 HTML
+church,/reports/fund/<int:pk>/members/,report_fund_members,200 HTML
+church,/reports/trust/,report_trust,200 HTML
+church,/reports/remittance/,report_remittance,200 HTML
+church,/reports/remittance/remit/,remit_trust,action
+church,/reports/member/<int:pk>/,report_member,200 HTML
+church,/reports/cashbook/,report_cashbook,200 HTML
+church,/reports/reconciliation/,report_reconciliation,200 HTML
+church,/reports/bank-position/,report_bank_position,200 HTML
+church,/reports/bank-position/opening/,report_bank_opening,action
+church,/reports/annual/,report_annual,200 HTML
+church,/reports/annual/historical/,historical_manage,200 HTML
+church,/reports/trust-monthly/,report_trust_monthly,200 HTML
+church,/reports/collections-summary/,report_collections_summary,200 HTML
+church,/reports/collections-detail/,report_collections_detail,200 HTML
+church,/reports/audit/,report_audit,200 HTML
+church,/reports/forecast/,report_forecast,200 HTML
+church,/reports/fund/<int:pk>/thank-sms/,fund_thank_sms,200 HTML
+church,/reports/trust/remittance/,remittance_dashboard,200 HTML
+church,/reports/trust/remittance/batch/new/,remittance_batch_create,action
+church,/reports/trust/remittance/batch/<int:pk>/,remittance_batch_detail,404 HTML
+church,/reports/trust/remittance/batch/<int:pk>/approve/,remittance_batch_approve,action
+church,/reports/trust/remittance/batch/<int:pk>/remit/,remittance_batch_remit,action
+church,/reports/trust/remittance/batch/<int:pk>/issue-payment/,remittance_batch_issue_payment,action
+church,/reports/trust/remittance/batches/,remittance_batch_list,200 HTML
+church,/reports/trust/remittance/calendar/,remittance_calendar,200 HTML
+church,/reports/trust/remittance/calendar/generate/,remittance_calendar_generate,action
+church,/reports/trust/remittance/calendar/<int:pk>/update/,remittance_deadline_update,action
+church,/reports/budget-vs-actual/,report_budget_vs_actual,200 HTML
+church,/reports/budget-board/,report_budget_board,200 HTML
+church,/reports/budget-document/,report_budget_document,200 HTML
+church,/reports/budget-review/,report_budget_review,200 HTML
+church,/reports/budget-estimates/,report_budget_estimates,200 HTML
+church,/reports/daily/,report_daily,200 HTML
+church,/reports/weekly/,report_weekly,200 HTML
+church,/reports/cash-flow/,report_cash_flow,200 HTML
+church,/reports/board-classic/,report_board_classic,200 HTML
+church,/reports/board-settings/,board_settings,200 HTML
+church,/reports/pastor/,report_pastor,200 HTML
+church,/reports/conference/,report_conference,200 HTML
+church,/reports/income-statement/,report_income_statement,200 HTML
+church,/reports/financial-position/,report_financial_position,200 HTML
+church,/reports/changes-in-net-assets/,report_changes_net_assets,200 HTML
+church,/reports/cash-flows/,report_cash_flows,200 HTML
+church,/reports/loans/,loan_reports,200 HTML
+church,/reports/loans/liability/,report_loan_liability,200 HTML
+church,/reports/loans/outstanding/,report_loans_outstanding,200 HTML
+church,/reports/loans/ageing/,report_loan_ageing,200 HTML
+church,/reports/loans/maturity/,report_loan_maturity,200 HTML
+church,/reports/loans/by-fund/,report_loans_by_fund,200 HTML
+church,/reports/loans/by-lender/,report_loans_by_lender,200 HTML
+church,/reports/loans/repayments/,report_loan_repayments,200 HTML
+church,/reports/loans/interest/,report_loan_interest,200 HTML
+church,/reports/loans/converted/,report_loans_converted,200 HTML
+church,/reports/loans/financing/,report_financing,200 HTML
+church,/loans/,loan_dashboard,200 HTML
+church,/loans/register/,loan_register,200 HTML
+church,/loans/new/,loan_new,200 HTML
+church,/loans/<int:pk>/,loan_detail,200 HTML
+church,/loans/<int:pk>/edit/,loan_edit,200 HTML
+church,/loans/<int:pk>/delete/,loan_delete,action
+church,/loans/<int:pk>/receipt/,loan_receipt,200 HTML
+church,/loans/<int:pk>/repay/,loan_repay,200 HTML
+church,/loans/<int:pk>/interest/,loan_interest,200 HTML
+church,/loans/<int:pk>/convert/,loan_convert,200 HTML
+church,/loans/<int:pk>/write-off/,loan_write_off,200 HTML
+church,/loans/<int:pk>/attach/,loan_attach,action
+church,/loans/from-transaction/<int:txn_id>/,loan_from_transaction,200 HTML
+church,/loans/lenders/,lender_list,200 HTML
+church,/loans/lenders/new/,lender_new,200 HTML
+church,/loans/lenders/<int:pk>/edit/,lender_edit,200 HTML
+church,/loans/lenders/matching/,lender_matching,200 HTML
+church,/loans/patterns/,loan_patterns,200 HTML
+church,/vendors/,vendor_list,200 HTML
+church,/vendors/new/,vendor_create,200 HTML
+church,/vendors/lookup/,vendor_lookup,non-screen or deferred
+church,/vendors/<int:pk>/,vendor_detail,200 HTML
+church,/vendors/<int:pk>/save/,vendor_save,200 HTML
+church,/vendors/<int:pk>/archive/,vendor_archive,action
+church,/vendors/<int:pk>/merge/,vendor_merge,action
+church,/benevolent/,benevolent_dashboard,200 HTML
+church,/benevolent/schemes/,benevolent_scheme_list,200 HTML
+church,/benevolent/schemes/new/,benevolent_scheme_new,200 HTML
+church,/benevolent/schemes/<int:pk>/,benevolent_scheme_detail,200 HTML
+church,/benevolent/schemes/<int:pk>/edit/,benevolent_scheme_edit,200 HTML
+church,/benevolent/schemes/<int:pk>/status/<str:action>/,benevolent_scheme_action,action
+church,/benevolent/schemes/<int:pk>/events/,benevolent_event_types,200 HTML
+church,/benevolent/schemes/<int:pk>/committee/,benevolent_committee_roster,200 HTML
+church,/benevolent/schemes/<int:pk>/committee/<int:seat_id>/<str:action>/,benevolent_committee_seat_action,action
+church,/benevolent/overrides/,benevolent_overrides_exceptions,200 HTML
+church,/benevolent/notifications/templates/,benevolent_notification_templates,200 HTML
+church,/benevolent/notifications/templates/<int:pk>/,benevolent_notification_template_edit,200 HTML
+church,/benevolent/notifications/history/,benevolent_notification_history,200 HTML
+church,/benevolent/search/members/,benevolent_member_search,non-screen or deferred
+church,/benevolent/search/memberships/,benevolent_membership_search,non-screen or deferred
+church,/benevolent/search/dependants/,benevolent_dependant_search,non-screen or deferred
+church,/benevolent/schemes/<int:pk>/policy/new/,benevolent_policy_new,200 HTML
+church,/benevolent/schemes/<int:pk>/policy/<int:policy_id>/,benevolent_policy_edit,200 HTML
+church,/benevolent/schemes/<int:pk>/policy/<int:policy_id>/rule/,benevolent_policy_rule,action
+church,/benevolent/schemes/<int:pk>/policy/<int:policy_id>/do/<str:action>/,benevolent_policy_action,action
+church,/benevolent/intake/,benevolent_intake_queue,200 HTML
+church,/benevolent/intake/<int:pk>/,benevolent_intake_item,200 HTML
+church,/benevolent/rules/,benevolent_rules,200 HTML
+church,/benevolent/allocation-test/,benevolent_allocation_test,200 HTML
+church,/benevolent/members/<int:pk>/adjustment/,benevolent_adjustment,action
+church,/benevolent/members/<int:pk>/refund/,benevolent_refund,action
+church,/benevolent/adjustments/<int:pk>/<str:action>/,benevolent_adjustment_decision,action
+church,/benevolent/registry/,benevolent_registry,200 HTML
+church,/benevolent/schemes/<int:pk>/register/,benevolent_register,200 HTML
+church,/benevolent/schemes/<int:pk>/import/,benevolent_bulk_import,200 HTML
+church,/benevolent/schemes/<int:pk>/import/contributions/,benevolent_bulk_import_contributions,200 HTML
+church,/benevolent/schemes/<int:pk>/import/cases/,benevolent_bulk_import_cases,200 HTML
+church,/benevolent/schemes/<int:pk>/sms/,benevolent_sms_center,200 HTML
+church,/benevolent/members/<int:pk>/lifecycle/<str:action>/,benevolent_membership_lifecycle,action
+church,/benevolent/members/<int:pk>/household/,benevolent_household,action
+church,/benevolent/members/<int:pk>/exemption/,benevolent_exemption,action
+church,/benevolent/members/<int:pk>/standing/,benevolent_standing_refresh,action
+church,/benevolent/exemptions/<int:pk>/<str:action>/,benevolent_exemption_decision,action
+church,/benevolent/members/,benevolent_membership_list,200 HTML
+church,/benevolent/schemes/<int:pk>/enrol/,benevolent_enrol,200 HTML
+church,/benevolent/members/<int:pk>/,benevolent_membership_detail,200 HTML
+church,/benevolent/contributions/,benevolent_contribution_list,200 HTML
+church,/benevolent/contributions/<int:pk>/reverse/,benevolent_contribution_reverse,action
+church,/benevolent/contributions/<int:pk>/correct/,benevolent_contribution_correct,200 HTML
+church,/benevolent/schemes/<int:pk>/reconcile/,benevolent_reconcile,200 HTML
+church,/benevolent/schemes/<int:pk>/position/,benevolent_fund_position,200 HTML
+church,/benevolent/fraud/,benevolent_fraud_scan,200 HTML
+church,/benevolent/tasks/,benevolent_task_list,200 HTML
+church,/benevolent/tasks/<int:pk>/resolve/,benevolent_task_resolve,action
+church,/benevolent/schemes/<int:pk>/contribute/,benevolent_contribute,200 HTML
+church,/benevolent/cases/,benevolent_case_list,200 HTML
+church,/benevolent/schemes/<int:pk>/cases/new/,benevolent_case_new,200 HTML
+church,/benevolent/cases/<int:pk>/edit/,benevolent_case_edit,200 HTML
+church,/benevolent/cases/<int:pk>/,benevolent_case_detail,200 HTML
+church,/benevolent/cases/<int:pk>/payout/,benevolent_case_payout,action
+church,/benevolent/cases/<int:pk>/fund-from-balance/,benevolent_case_fund_from_balance,action
+church,/benevolent/cases/<int:pk>/decide/<str:action>/,benevolent_case_decide,action
+church,/benevolent/cases/<int:pk>/funding-target/,benevolent_case_funding_target,action
+church,/benevolent/cases/<int:pk>/bereaved-decision/,benevolent_case_bereaved_decision,action
+church,/benevolent/cases/<int:pk>/action/<str:action>/,benevolent_case_action,action
+church,/benevolent/settings/,benevolent_settings,200 HTML
+church,/benevolent/profiles/,benevolent_profile_list,200 HTML
+church,/benevolent/profiles/<int:pk>/,benevolent_profile_detail,200 HTML
+church,/benevolent/schemes/<int:pk>/policy/<int:policy_id>/save-as-profile/,benevolent_profile_save_as,action
+church,/benevolent/wizard/,benevolent_wizard_start,200 HTML
+church,/benevolent/wizard/<int:step>/,benevolent_wizard,200 HTML
+church,/benevolent/cases/<int:pk>/vote/,benevolent_case_vote,action
+church,/benevolent/cases/<int:pk>/statement/,benevolent_case_statement,200 HTML
+church,/benevolent/cases/<int:pk>/levy/,benevolent_case_levy,200 HTML
+church,/benevolent/members/<int:pk>/admin/<str:action>/,benevolent_membership_admin,action
+church,/benevolent/api/schemes/,benevolent_api_schemes,file or data
+church,/benevolent/api/schemes/<int:pk>/,benevolent_api_scheme,file or data
+church,/benevolent/api/eligibility/,benevolent_api_eligibility,file or data
+church,/benevolent/api/cases/<int:pk>/,benevolent_api_case,file or data
+church,/benevolent/apply/,benevolent_public_apply,404 HTML
+church,/benevolent/applications/,benevolent_applications,200 HTML
+church,/benevolent/applications/<int:pk>/,benevolent_application_detail,404 HTML
+church,/benevolent/portal/accounts/,portal_admin_accounts,200 HTML
+church,/benevolent/portal/requests/,portal_admin_queue,200 HTML
+church,/benevolent/portal/requests/<int:pk>/,portal_admin_review,404 HTML
+portal,/portal/,portal_home,200 HTML
+portal,/portal/unavailable/,portal_unavailable,200 HTML
+portal,/portal/contributions/,portal_contributions,200 HTML
+portal,/portal/contributions/<int:pk>/receipt/,portal_receipt,403 HTML
+portal,/portal/statement/,portal_statement,200 HTML
+portal,/portal/giving/,portal_giving,200 HTML
+portal,/portal/giving/<int:pk>/receipt/,portal_gift_receipt,403 HTML
+portal,/portal/pledges/,portal_pledges,200 HTML
+portal,/portal/standing/,portal_standing,200 HTML
+portal,/portal/household/,portal_household,200 HTML
+portal,/portal/cases/,portal_cases,200 HTML
+portal,/portal/cases/<int:pk>/,portal_case_detail,403 HTML
+portal,/portal/requests/,portal_requests,200 HTML
+portal,/portal/requests/new/<str:kind>/,portal_request_new,record needed
+portal,/portal/requests/<int:pk>/,portal_request_detail,403 HTML
+portal,/portal/requests/<int:pk>/edit/,portal_request_edit,403 HTML
+portal,/portal/documents/,portal_documents,200 HTML
+portal,/portal/documents/<int:pk>/<str:action>/,portal_document_action,record needed
+portal,/portal/notifications/,portal_notifications,200 HTML
+portal,/portal/profile/,portal_profile,200 HTML
+church,/assets/,asset_list,200 HTML
+church,/assets/new/,asset_create,200 HTML
+church,/assets/<int:pk>/edit/,asset_edit,200 HTML
+church,/assets/<int:pk>/dispose/,asset_dispose,action
+church,/assets/<int:pk>/accumulate/,asset_accumulate,action
+church,/assets/capitalise/<int:pk>/,expense_capitalise,200 HTML
+church,/assets/board/,asset_board,200 HTML
+church,/assets/preflight/,asset_preflight,non-screen or deferred
+church,/assets/import/,asset_import,200 HTML
+church,/assets/<int:pk>/status/,asset_transition,action
+church,/assets/<int:pk>/assign/,asset_assign,action
+church,/assets/<int:pk>/checkin/,asset_checkin,action
+church,/assets/<int:pk>/transfer/,asset_transfer,action
+church,/assets/transfers/<int:pk>/decide/,asset_transfer_decide,action
+church,/assets/depreciation/,depreciation_rules,200 HTML
+church,/assets/depreciation/runs/,depreciation_runs,200 HTML
+church,/<int:pk>/,asset_detail,200 HTML
+church,/<int:pk>/attach/,asset_attachment_upload,action
+church,/<int:pk>/attach/<int:att>/delete/,asset_attachment_delete,action
+church,/ledger/accounts/,chart_of_accounts,200 HTML
+church,/ledger/trial-balance/,trial_balance,200 HTML
+church,/ledger/general-ledger/,general_ledger,200 HTML
+church,/ledger/journal/,journal,200 HTML
+church,/ledger/journal/archive/,journal_archive,200 HTML
+church,/ledger/journal/new/,manual_journal,200 HTML
+church,/ledger/reconciliation/,ledger_reconciliation,200 HTML
+church,/ledger/health/,ledger_health,200 HTML
+church,/ledger/reconciliation/fund/<int:pk>/,ledger_fund_variance,200 HTML
+church,/ledger/rebuild/,ledger_rebuild,action
+church,/ledger/accounts/new/,account_create,200 HTML
+church,/ledger/accounts/<int:pk>/edit/,account_edit,200 HTML
+church,/ledger/accounts/<int:pk>/delete/,account_delete,action
+church,/pledges/,pledge_dashboard,200 HTML
+church,/pledges/list/,pledge_list,200 HTML
+church,/pledges/import/,pledge_import,200 HTML
+church,/pledges/new/,pledge_create,200 HTML
+church,/pledges/<int:pk>/,pledge_detail,200 HTML
+church,/pledges/<int:pk>/edit/,pledge_edit,200 HTML
+church,/pledges/<int:pk>/match-aliases/,pledge_match_alias_add,action
+church,/pledges/<int:pk>/match-aliases/<int:alias_id>/delete/,pledge_match_alias_delete,action
+church,/pledges/<int:pk>/delete/,pledge_delete,action
+church,/pledges/approvals/,pledge_approvals,200 HTML
+church,/pledges/<int:pk>/approve/,pledge_approve,action
+church,/pledges/<int:pk>/match/,pledge_match,action
+church,/pledges/<int:pk>/remind/,pledge_remind,action
+church,/pledges/payment/<int:pk>/delete/,pledge_payment_delete,action
+church,/pledges/auto-match/,pledge_auto_match_all,200 HTML
+church,/pledges/reminders/,pledge_reminder_batch,200 HTML
+church,/pledges/message-preview/,pledge_message_preview,non-screen or deferred
+church,/pledges/campaigns/,pledge_campaign_list,200 HTML
+church,/pledges/campaigns/new/,pledge_campaign_create,200 HTML
+church,/pledges/campaigns/<int:pk>/,pledge_campaign_detail,200 HTML
+church,/pledges/campaigns/<int:pk>/import/,pledge_campaign_import,200 HTML
+church,/pledges/campaigns/<int:pk>/items/,pledge_campaign_items,200 HTML
+church,/pledges/campaigns/<int:pk>/edit/,pledge_campaign_edit,200 HTML
+church,/pledges/campaigns/<int:pk>/delete/,pledge_campaign_delete,action
+church,/pledges/report/,pledge_report,200 HTML
+church,/pledges/campaigns/<int:pk>/report/,pledge_campaign_report,200 HTML
+church,/pledges/member/<int:pk>/statement/,pledge_member_statement,200 HTML
+church,/pledges/suggestions/,pledge_suggestions,200 HTML
+church,/pledges/suggestions/<int:pk>/,pledge_suggestion_action,action
+church,/pledge/,public_pledge,404 HTML
+church,/pledge/<int:pk>/,public_pledge_campaign,404 HTML
+church,/pledge/thanks/,public_pledge_thanks,200 HTML
+church,/pledge/items/<str:token>/,public_item_pledge,record needed
+church,/pledge/items/<str:token>/thanks/,public_item_pledge_thanks,record needed
+leader,/leader/,leader_dashboard,200 HTML
+leader,/leader/department/<int:pk>/,leader_department_detail,200 HTML
+leader,/leader/department/<int:pk>/collections/,leader_collections,200 HTML
+leader,/leader/department/<int:pk>/expenses/,leader_expenses,200 HTML
+leader,/leader/department/<int:pk>/pledges/,leader_pledges,200 HTML
+leader,/leader/department/<int:pk>/pledges/import/,leader_pledge_import,200 HTML
+leader,/leader/pledges/approvals/,leader_pledge_approvals,200 HTML
+leader,/leader/members/search/,leader_member_search,200 data
+leader,/leader/advances/,leader_advances,200 HTML
+leader,/leader/budget/,leader_budget_proposals,200 HTML
+leader,/leader/budget/<int:pk>/,leader_budget_proposal,404 HTML
+leader,/leader/requests/,leader_requests,200 HTML
+leader,/leader/requests/<int:pk>/,leader_request_detail,404 HTML
+leader,/leader/advances/<int:pk>/,leader_advance_detail,200 HTML
+leader,/leader/loans/,leader_loans,200 HTML
+leader,/leader/loans/<int:pk>/,leader_loan_detail,200 HTML
+leader,/leader/group/<int:pk>/,leader_group_detail,200 HTML
+public-platform,/,root,200 HTML
+public-platform,/healthz/,platform_health,action
+public-platform,/platform/pay/<str:token>/<str:kind>/,platform_payment_callback,action
+public-platform,/signup/,signup_view,200 HTML
+public-platform,/signup/check/,signup_check,non-screen or deferred
+public-platform,/signup/confirm/<str:token>/,signup_confirm,record needed
+public-platform,/terms/,legal,200 HTML
+public-platform,/privacy/,legal,200 HTML
+public-platform,/dpa/,legal,200 HTML
+public-platform,/console/login/,login_view,200 HTML
+platform,/console/logout/,logout_view,action
+platform,/console/account/,account,200 HTML
+platform,/console/,dashboard,200 HTML
+platform,/console/churches/,churches,200 HTML
+platform,/console/churches/new/,church_new,200 HTML
+platform,/console/churches/new/check/,church_new_check,non-screen or deferred
+platform,/console/churches/<str:code>/,church_detail,200 HTML
+platform,/console/churches/<str:code>/do/<str:action>/,church_action,action
+platform,/console/churches/<str:code>/users/<int:pk>/,user_detail,200 HTML
+platform,/console/users/,users,200 HTML
+platform,/console/cases/,case_list,200 HTML
+platform,/console/cases/new/,case_new,200 HTML
+platform,/console/cases/<int:pk>/,case_detail,200 HTML
+platform,/console/cases/files/<int:pk>/,case_file,file or data
+platform,/console/jobs/<int:pk>/,job_detail,200 HTML
+platform,/console/jobs/<int:pk>/<str:key>/<str:action>/,job_step,record needed
+platform,/console/signups/,signups,200 HTML
+platform,/console/signups/<int:pk>/<str:action>/,signup_action,record needed
+platform,/console/billing/,invoices,200 HTML
+platform,/console/billing/invoices/<int:pk>/,invoice_detail,200 HTML
+platform,/console/billing/invoices/<int:pk>/pdf/,invoice_pdf,file or data
+platform,/console/billing/invoices/<int:pk>/<str:action>/,invoice_action,record needed
+platform,/console/billing/credit-notes/<int:pk>/pdf/,invoice_pdf,file or data
+platform,/console/billing/receipts/<int:pk>/pdf/,invoice_pdf,file or data
+platform,/console/billing/payments/,payments_list,200 HTML
+platform,/console/billing/reminders/,reminders,200 HTML
+platform,/console/billing/reports/,reports,200 HTML
+platform,/console/billing/settings/,billing_settings,200 HTML
+platform,/console/billing/settings/register-urls/,register_urls,action
+platform,/console/plans/,plans,200 HTML
+platform,/console/releases/,releases,200 HTML
+platform,/console/releases/runs/<int:pk>/,migration_run,200 HTML
+platform,/console/health/,health,200 HTML
+platform,/console/announcements/,announcements,200 HTML
+platform,/console/staff/,staff_list,200 HTML
+platform,/console/settings/,settings_view,200 HTML
+platform,/console/settings/offsite/,offsite_view,200 HTML
+platform,/console/audit/,audit_log,200 HTML
+reports,/reports/r/asset_disposals/,asset_disposals,200 HTML
+reports,/reports/r/depreciation_schedule/,depreciation_schedule,200 HTML
+reports,/reports/r/asset_movement/,asset_movement,200 HTML
+reports,/reports/r/asset_register/,asset_register,200 HTML
+reports,/reports/r/consistency_audit/,consistency_audit,200 HTML
+reports,/reports/r/benevolent_ageing_arrears_report/,benevolent_ageing_arrears_report,200 HTML
+reports,/reports/r/benevolent_arrears_report/,benevolent_arrears_report,200 HTML
+reports,/reports/r/benevolent_audit_report/,benevolent_audit_report,200 HTML
+reports,/reports/r/benevolent_benefit_payments_report/,benevolent_benefit_payments_report,200 HTML
+reports,/reports/r/benevolent_benefit_utilisation_report/,benevolent_benefit_utilisation_report,200 HTML
+reports,/reports/r/benevolent_case_report/,benevolent_case_report,200 HTML
+reports,/reports/r/benevolent_case_turnaround_report/,benevolent_case_turnaround_report,200 HTML
+reports,/reports/r/benevolent_committee_performance_report/,benevolent_committee_performance_report,200 HTML
+reports,/reports/r/benevolent_committee_report/,benevolent_committee_report,200 HTML
+reports,/reports/r/benevolent_contribution_compliance_report/,benevolent_contribution_compliance_report,200 HTML
+reports,/reports/r/benevolent_contribution_forecast_report/,benevolent_contribution_forecast_report,200 HTML
+reports,/reports/r/benevolent_contributions/,benevolent_contributions,200 HTML
+reports,/reports/r/benevolent_dependant_demographics_report/,benevolent_dependant_demographics_report,200 HTML
+reports,/reports/r/benevolent_financial_statement/,benevolent_financial_statement,200 HTML
+reports,/reports/r/benevolent_fraud_alerts_report/,benevolent_fraud_alerts_report,200 HTML
+reports,/reports/r/benevolent_fund_sustainability_report/,benevolent_fund_sustainability_report,200 HTML
+reports,/reports/r/benevolent_household_statistics_report/,benevolent_household_statistics_report,200 HTML
+reports,/reports/r/benevolent_member_case_matrix/,benevolent_member_case_matrix,200 HTML
+reports,/reports/r/benevolent_member_directory_report/,benevolent_member_directory_report,200 HTML
+reports,/reports/r/benevolent_membership_households/,benevolent_membership_households,200 HTML
+reports,/reports/r/benevolent_missing_documents_report/,benevolent_missing_documents_report,200 HTML
+reports,/reports/r/benevolent_overview/,benevolent_overview,200 HTML
+reports,/reports/r/benevolent_pending_approvals_report/,benevolent_pending_approvals_report,200 HTML
+reports,/reports/r/benevolent_rejected_reasons_report/,benevolent_rejected_reasons_report,200 HTML
+reports,/reports/r/benevolent_scheme_profitability_report/,benevolent_scheme_profitability_report,200 HTML
+reports,/reports/r/benevolent_case_contribution_status/,benevolent_case_contribution_status,200 HTML
+reports,/reports/r/board_report_v2/,board_report_v2,200 HTML
+reports,/reports/r/treasurer_report/,treasurer_report,200 HTML
+reports,/reports/r/budget_board_v2/,budget_board_v2,200 HTML
+reports,/reports/r/budget_document_v2/,budget_document_v2,200 HTML
+reports,/reports/r/budget_estimates_v2/,budget_estimates_v2,200 HTML
+reports,/reports/r/budget_review_v2/,budget_review_v2,200 HTML
+reports,/reports/r/bank_position_v2/,bank_position_v2,200 HTML
+reports,/reports/r/reconciliation_v2/,reconciliation_v2,200 HTML
+reports,/reports/r/cash_book_v2/,cash_book_v2,200 HTML
+reports,/reports/r/cash_flow_monthly_v2/,cash_flow_monthly_v2,200 HTML
+reports,/reports/r/forecast_v2/,forecast_v2,200 HTML
+reports,/reports/r/daily_v2/,daily_v2,200 HTML
+reports,/reports/r/weekly_v2/,weekly_v2,200 HTML
+reports,/reports/r/collections_detail_v2/,collections_detail_v2,200 HTML
+reports,/reports/r/collections_summary_v2/,collections_summary_v2,200 HTML
+reports,/reports/r/envelope_summary_v2/,envelope_summary_v2,200 HTML
+reports,/reports/r/envelope_sabbath_v2/,envelope_sabbath_v2,200 HTML
+reports,/reports/r/giving_by_group_v2/,giving_by_group_v2,200 HTML
+reports,/reports/r/monthly_v2/,monthly_v2,200 HTML
+reports,/reports/r/offering_summary_v2/,offering_summary_v2,200 HTML
+reports,/reports/r/pastor_v2/,pastor_v2,200 HTML
+reports,/reports/r/audit_log_v2/,audit_log_v2,200 HTML
+reports,/reports/r/expenses_v2/,expenses_v2,200 HTML
+reports,/reports/r/budget_vs_actual_v2/,budget_vs_actual_v2,200 HTML
+reports,/reports/r/cash_flow_v2/,cash_flow_v2,200 HTML
+reports,/reports/r/financial_statements_pack/,financial_statements_pack,200 HTML
+reports,/reports/r/income_statement_v2/,income_statement_v2,200 HTML
+reports,/reports/r/fund_balances_v2/,fund_balances_v2,200 HTML
+reports,/reports/r/financial_position_v2/,financial_position_v2,200 HTML
+reports,/reports/r/trial_balance_v2/,trial_balance_v2,200 HTML
+reports,/reports/r/dev_group_members_v2/,dev_group_members_v2,200 HTML
+reports,/reports/r/dev_groups_v2/,dev_groups_v2,200 HTML
+reports,/reports/r/fund_members_v2/,fund_members_v2,200 HTML
+reports,/reports/r/fund_ledger_v2/,fund_ledger_v2,200 HTML
+reports,/reports/r/financing_v2/,financing_v2,200 HTML
+reports,/reports/r/loan_ageing_v2/,loan_ageing_v2,200 HTML
+reports,/reports/r/loan_interest_v2/,loan_interest_v2,200 HTML
+reports,/reports/r/loan_liability_v2/,loan_liability_v2,200 HTML
+reports,/reports/r/loan_maturity_v2/,loan_maturity_v2,200 HTML
+reports,/reports/r/loan_repayments_v2/,loan_repayments_v2,200 HTML
+reports,/reports/r/loans_by_fund_v2/,loans_by_fund_v2,200 HTML
+reports,/reports/r/loans_by_lender_v2/,loans_by_lender_v2,200 HTML
+reports,/reports/r/loans_converted_v2/,loans_converted_v2,200 HTML
+reports,/reports/r/loans_outstanding_v2/,loans_outstanding_v2,200 HTML
+reports,/reports/r/member_statement_v2/,member_statement_v2,200 HTML
+reports,/reports/r/board_pack_demo/,board_pack_demo,200 HTML
+reports,/reports/r/fund_overview/,fund_overview,200 HTML
+reports,/reports/r/annual_v2/,annual_v2,200 HTML
+reports,/reports/r/income_expenditure_cash_v2/,income_expenditure_cash_v2,200 HTML
+reports,/reports/r/changes_net_assets_v2/,changes_net_assets_v2,200 HTML
+reports,/reports/r/conference_v2/,conference_v2,200 HTML
+reports,/reports/r/remittance_dashboard_v2/,remittance_dashboard_v2,200 HTML
+reports,/reports/r/remittance_v2/,remittance_v2,200 HTML
+reports,/reports/r/trust_v2/,trust_v2,200 HTML
+reports,/reports/r/trust_monthly_v2/,trust_monthly_v2,200 HTML
+public,/missing-screen/,missing,404 HTML

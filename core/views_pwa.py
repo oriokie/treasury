@@ -14,7 +14,7 @@ from django.views.generic import TemplateView
 
 from core.models import SiteConfig
 
-SW_VERSION = "treasury-v1"
+SW_VERSION = "treasury-v2"
 
 
 class ManifestView(View):

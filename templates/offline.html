@@ -1,11 +1,1 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>No connection</title>
-<style>body{font-family:system-ui,sans-serif;background:#f7f4ec;color:#1d2b26;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;text-align:center;padding:1.5rem}
-.card{max-width:22rem}h1{font-size:1.3rem;margin:.8rem 0 .4rem}p{color:#5b6b64}button{margin-top:1rem;padding:.65rem 1.2rem;border:0;border-radius:10px;background:#1f5f4f;color:#fff;font-size:1rem}</style>
-</head><body><div class="card">
-<img src="/static/icons/icon-192.png" width="72" height="72" alt="">
-<h1>You're offline</h1>
-<p>The treasury needs a connection to show your figures. Nothing is stored on this phone, so check your connection and try again.</p>
-<button onclick="location.reload()">Try again</button>
-</div></body></html>
+{% include "ui/recovery.html" with status="Connection lost" title="You're offline" guidance="Reconnect to the internet to load this page. If you lost the connection while saving, check the register before entering the transaction again." offline=True only %}
