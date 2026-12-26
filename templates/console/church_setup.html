@@ -14,8 +14,8 @@
     <form method="post" class="setup-form">{% csrf_token %}
       <input type="hidden" name="action" value="details">
       <label class="case-field"><span>Church name</span><input class="field" name="church_name" value="{{ cfg.church_name }}" required maxlength="120"></label>
-      <label class="case-field"><span>Field or conference</span><input class="field" name="field_name" value="{{ cfg.field_name }}" maxlength="120"></label>
-      <label class="case-field"><span>Address, for report letterheads</span><textarea class="field" name="church_address" rows="3">{{ cfg.church_address }}</textarea></label>
+      <label class="case-field"><span>Field or conference</span><input class="field" name="field_name" value="{{ cfg.field_name }}" required maxlength="120"></label>
+      <label class="case-field"><span>Address for report letterheads</span><textarea class="field" name="church_address" rows="3">{{ cfg.church_address }}</textarea><span class="help">Add the address to mark this step complete.</span></label>
       <button class="btn" type="submit">Save church details</button>
     </form></details>{% endif %}</div>
   {% if s.url %}<a class="btn{% if s.key != next_key %} btn-ghost{% endif %}" href="{{ s.url }}" aria-label="Open {{ s.title }}">Open</a>{% endif %}

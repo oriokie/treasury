@@ -256,7 +256,10 @@ class UserEditFontConsistencyTests(TestCase):
         self.assertIn(".usertabs .tab{font:inherit", css)
 
     def test_settings_tabs_also_fixed_for_full_system_consistency(self):
-        css = open("templates/settings.html").read()
+        from pathlib import Path
+        template = Path("templates/settings.html").read_text()
+        self.assertIn("{% static 'css/church-settings.css' %}", template)
+        css = Path("static/css/church-settings.css").read_text()
         self.assertIn(".settings-tabs .tab{font:inherit", css)
 
     def test_font_inherit_does_not_clobber_the_bold_weight(self):

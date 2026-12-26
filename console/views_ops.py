@@ -3,6 +3,7 @@ announcements, staff, settings; and the public signup and terms pages."""
 import datetime as dt
 
 from django.core.exceptions import ValidationError
+from django.core.validators import DomainNameValidator
 from django.db import transaction
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -10,6 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
 from django.core.paginator import Paginator
 
+from console import inputs
 from console.auth import audit, client_ip, staff_required
 from console.models import Announcement, PlatformSettings, StaffUser
 from console.views import church_or_404, done, page, post_only
@@ -255,8 +257,9 @@ def settings_view(request):
             return done("/console/settings/", "Choose a valid database setup. "
                         "Nothing was saved.", "error")
         for f in ("cpanel_token", "cloudflare_token"):
-            if request.POST.get(f):
-                setattr(ps, f, request.POST[f].strip())
+            value = request.POST.get(f, "").strip()
+            if value:
+                setattr(ps, f, value)
         from console.onboarding import clean_ip
         try:
             ps.server_ip = clean_ip(ps.server_ip)
@@ -267,17 +270,25 @@ def settings_view(request):
             setattr(ps, f, request.POST.get(f) == "1")
         ps.signup_plan_codes = request.POST.getlist("signup_plans")
         try:
-            ps.support_hours = max(1, min(24, int(request.POST.get("support_hours") or 2)))
-        except ValueError:
-            pass
-        for f in ("case_hours_normal", "case_hours_urgent"):
-            if (request.POST.get(f) or "").strip().isdecimal():
-                setattr(ps, f, max(1, min(720, int(request.POST[f]))))
-        try:
-            ps.full_clean(exclude=["offsite_config", "cpanel_token", "cloudflare_token"])
-        except ValidationError as exc:
-            return done("/console/settings/", " ".join(exc.messages) + " Nothing was saved.", "error")
-        ps.save(using="control")
+            for key, label, maximum in (("support_hours", "Support session length", 24),
+                                        ("case_hours_normal", "Normal case hours", 720),
+                                        ("case_hours_urgent", "Urgent case hours", 720)):
+                if key in request.POST:
+                    setattr(ps, key, inputs.count(
+                        request.POST[key], label, minimum=1, maximum=maximum))
+            if ps.product_domain and "product_domain" in request.POST:
+                ps.product_domain = ps.product_domain.lower().removesuffix(".")
+                DomainNameValidator(accept_idna=False, message=(
+                    "Use the product domain alone, such as example.org."))(ps.product_domain)
+            ps.full_clean(exclude=["offsite_config"])
+        except (ValidationError, ValueError) as exc:
+            error = " ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
+            return done("/console/settings/", error + " Nothing was saved.", "error")
+        # Background jobs and backups update this singleton too.
+        ps.save(using="control", update_fields=[
+            *TEXT, "signup_open", "auto_approve", "create_subdomain", "cloudflare_proxied",
+            "signup_plan_codes", "support_hours", "case_hours_normal", "case_hours_urgent",
+            "cpanel_token", "cloudflare_token", "updated_at"])
         audit(request, "platform.settings")
         return done("/console/settings/", "Saved.")
     return _settings_page(request, ps)
@@ -321,10 +332,15 @@ def offsite_view(request):
                 typed = {f.name: request.POST.get(f"{kind}-{f.name}", "")
                          for f in offsite_copy.fields(kind)} \
                     if kind in offsite_copy.KINDS else {}
+                keep = request.POST.get("keep_days")
+                if keep is not None:
+                    try:
+                        keep = inputs.count(keep, "Days to retain backups", minimum=3, maximum=365)
+                    except ValueError as exc:
+                        return done(back, str(exc) + " Nothing was saved.", "error")
                 offsite_copy.save(ps, kind, typed)
-                keep = (request.POST.get("keep_days") or "").strip()
-                if keep.isdecimal():
-                    ps.offsite_keep_days = max(3, min(365, int(keep)))
+                if keep is not None:
+                    ps.offsite_keep_days = keep
                     ps.save(using="control", update_fields=["offsite_keep_days", "updated_at"])
                 audit(request, "platform.offsite_saved", None, kind)
                 said = offsite_copy.test(ps)

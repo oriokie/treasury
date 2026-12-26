@@ -3,6 +3,7 @@ import datetime as dt
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_not_required
+from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -91,6 +92,7 @@ class SupportAccessView(TreasurerRequiredMixin, View):
         rows.sort(key=lambda r: r["at"], reverse=True)
         return rows[:self.MOST]
 
+    @transaction.atomic
     def post(self, request):
         from accounts.models import SupportGrant, log_user_admin_action
         if getattr(request, "support_session", None) is not None:
@@ -106,12 +108,16 @@ class SupportAccessView(TreasurerRequiredMixin, View):
             if hours not in GRANT_HOURS:
                 messages.error(request, "Choose how long support may make changes.")
                 return redirect("support_access")
+            note = request.POST.get("note", "").strip()
+            if len(note) > 300:
+                messages.error(request, "Shorten the support note to 300 characters.")
+                return redirect("support_access")
             SupportGrant.objects.filter(revoked_at__isnull=True, expires_at__gt=now) \
                 .update(revoked_at=now, revoked_by=request.user)
             grant = SupportGrant.objects.create(
                 granted_by=request.user, hours=hours,
                 expires_at=now + dt.timedelta(hours=hours),
-                note=request.POST.get("note", "")[:300])
+                note=note)
             log_user_admin_action(request.user, request.user, "SUPPORT_GRANTED",
                                   detail=f"For {hours} hours: {grant.note}"[:300],
                                   request=request)
@@ -151,14 +157,13 @@ class ChurchSetupView(TreasurerRequiredMixin, View):
              "done": bool(cfg.church_address), "url": None},
             {"key": "bank", "title": "Bank accounts",
              "text": "Add the church's bank and M-Pesa accounts, so statements can be imported.",
-             "done": BankAccount.objects.exists(), "url": reverse("bank_accounts")},
+             "done": BankAccount.objects.filter(active=True).exists(), "url": reverse("bank_accounts")},
             {"key": "funds", "title": "Funds",
-             "text": "A standard set of funds is ready, with Combined Offering and "
-                     "Thanksgiving split 50/50. Rename, add or remove funds to match "
-                     "your church.",
-             "done": True, "url": reverse("department_list")},
+             "text": "Check active funds and offering splits against your church’s records.",
+             "done": Department.objects.filter(active=True).exists(), "url": reverse("department_list")},
             {"key": "opening", "title": "Opening balances",
-             "text": "Enter each fund's balance on the day you start using Treasury.",
+             "text": "Check each fund’s original opening balance. If every balance was zero, "
+                     "leave the amounts at zero and finish setup when ready.",
              "done": opening, "url": reverse("department_list")},
             {"key": "people", "title": "Colleagues",
              "text": "Add your assistant treasurers, auditors and elders.",
@@ -187,14 +192,19 @@ class ChurchSetupView(TreasurerRequiredMixin, View):
             if not name:
                 messages.error(request, "Give the church's name.")
                 return redirect("church_setup")
-            cfg.church_name = name[:120]
-            cfg.field_name = request.POST.get("field_name", "").strip()[:120]
-            cfg.church_address = request.POST.get("church_address", "").strip()
-            cfg.save()
+            field = request.POST.get("field_name", cfg.field_name).strip()
+            if not field or len(name) > 120 or len(field) > 120:
+                messages.error(request, "Enter a church name and field or conference, "
+                                        "up to 120 characters each.")
+                return redirect("church_setup")
+            cfg.church_name = name
+            cfg.field_name = field
+            cfg.church_address = request.POST.get("church_address", cfg.church_address).strip()
+            cfg.save(update_fields=["church_name", "field_name", "church_address", "updated_at"])
             messages.success(request, "Saved.")
         elif request.POST.get("action") == "finish":
             cfg.setup_pending = False
-            cfg.save()
+            cfg.save(update_fields=["setup_pending", "updated_at"])
             messages.success(request, "Setup finished. Welcome to Treasury.")
             return redirect("/")
         return redirect("church_setup")

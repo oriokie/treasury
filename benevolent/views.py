@@ -10,6 +10,7 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -148,16 +149,34 @@ class SchemeFormView(BenevolentSetupMixin, View):
         form = SchemeForm(request.POST, instance=obj)
         if form.is_valid():
             scheme = form.save(commit=False)
-            if not scheme.pk:
+            new = not scheme.pk
+            if new:
                 scheme.created_by = request.user
             try:
                 scheme.full_clean(exclude=["slug"])
-                scheme.save()
+                with transaction.atomic():
+                    scheme.save()
+                    if new:
+                        from benevolent.models import BenevolentSettings
+                        from benevolent.services.profiles import apply_profile
+                        cfg = BenevolentSettings.get()
+                        if cfg.default_profile_id and not cfg.require_wizard_for_new_schemes:
+                            apply_profile(cfg.default_profile, scheme, user=request.user)
             except ValidationError as e:
                 for msg in e.messages:
                     form.add_error(None, msg)
             else:
                 messages.success(request, f"Scheme '{scheme.name}' saved.")
+                if new and cfg.require_wizard_for_new_schemes:
+                    from benevolent.views_config import SCHEME_KEY, SESSION_KEY
+                    request.session[SCHEME_KEY] = scheme.pk
+                    if request.session.get(SESSION_KEY):
+                        messages.info(request, "Check the existing wizard answers or restart "
+                                               "before creating a policy for this scheme.")
+                    return redirect("benevolent_wizard_start")
+                if new and cfg.default_profile_id:
+                    messages.info(request, "A draft policy was created from the default profile. "
+                                           "Review it before publishing.")
                 return redirect("benevolent_scheme_detail", pk=scheme.pk)
         return render(request, "benevolent/scheme_form.html",
                       {"form": form, "scheme": obj})

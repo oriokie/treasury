@@ -37,7 +37,7 @@
     <div class="form-row"><label for="scheme">Which scheme is this for?</label>
       <select class="field--select" name="scheme" id="scheme" required>
         <option value="">Choose a scheme…</option>
-        {% for s in schemes %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+        {% for s in schemes %}<option value="{{ s.id }}"{% if s.id == suggested_scheme %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
       </select>
       <div class="help">No scheme yet? <a class="link" href="{% url 'benevolent_scheme_new' %}">Create one first</a> — it needs a fund to hold its money.</div>
     </div>

@@ -408,6 +408,10 @@ class SettingsView(TreasurerRequiredMixin, View):
 
     def get(self, request):
         cfg = SiteConfig.get()
+        return self._render(request, cfg, SiteConfigForm(instance=cfg))
+
+    def _render(self, request, cfg, form):
+        from .settings_inputs import settings_revision
         from core.models import TelegramProfile
         from django.contrib.auth.models import User
         from core.roles import role_label
@@ -433,9 +437,7 @@ class SettingsView(TreasurerRequiredMixin, View):
             import datetime as _dt
             rows = _camp_goal_records(_dt.date.today().year)
             camp_progress = next((r for r in rows if r["kind"] == "Offering (trust)"), None)
-        # Bound once. The form carries several fund selectors, so building it
-        # twice ran every one of those querysets twice for the same result.
-        form = SiteConfigForm(instance=cfg)
+        from giving.services.contrib_link import absolute_url, callback_url
         from giving.services.contrib_link import payment_ready as contrib_payment_ready
         contrib_ready, contrib_ready_reason = contrib_payment_ready(cfg)
         from core.models import OffsiteBackup
@@ -445,47 +447,78 @@ class SettingsView(TreasurerRequiredMixin, View):
         from core.services.backup import web_restore_allowed
         return render(request, self.template_name, {
             "form": form, "platform_email": platform_fallback(cfg),
+            "settings_revision": request.POST.get("settings_revision") or settings_revision(form),
             "web_restore_allowed": web_restore_allowed(request.user),
             "offsite_level": offsite_level, "offsite_health": offsite_health,
             "unplaced_settings": _unplaced_setting_fields(form),
             "recent_sms": SmsLog.objects.all()[:10],
-            "cbs_webhook_url": request.build_absolute_uri(reverse("cbs_webhook")),
-            "stk_callback_url": request.build_absolute_uri(reverse("mpesa_stk_callback")),
-            "stk_giver_update_url": request.build_absolute_uri(reverse("stk_giver_update")),
+            "cbs_webhook_url": absolute_url(reverse("cbs_webhook"), request, cfg),
+            "stk_callback_url": callback_url(request, cfg),
+            "stk_giver_update_url": absolute_url(reverse("stk_giver_update"), request, cfg),
             "contrib_prompt_ready": contrib_ready,
             "contrib_prompt_reason": contrib_ready_reason,
-            "my_telegram_pin": mine.pin if mine else "",
+            "has_telegram_pin": bool(mine and mine.pin),
             "telegram_users": tg_users,
             "camp_offering_progress": camp_progress,
         })
 
     def post(self, request):
+        from urllib.parse import urlencode
+
+        from django.core.exceptions import ValidationError
+        from django.core.validators import validate_email
+        from django.db import transaction
+
+        from .modules import is_writable
+        from .settings_inputs import settings_revision
+
         cfg = SiteConfig.get()
         if "send_test" in request.POST:
             from core.services.sms import send_sms
-            to = request.POST.get("test_to", "").strip()
-            log = send_sms(to, "Test message from the church treasury system.", cfg)
-            messages.info(request, f"Test SMS: {log.get_status_display()} — {log.response[:120]}")
+            from members.models import normalize_phone
+            to = normalize_phone(request.POST.get("test_to"))
+            if not is_writable("messaging"):
+                messages.error(request, "Messaging is switched off or read-only.")
+            elif not to:
+                messages.error(request, "Enter a valid mobile number for the test SMS.")
+            else:
+                log = send_sms(to, "Test message from the church treasury system.", cfg)
+                messages.info(request, f"Test SMS: {log.get_status_display()} — {log.response[:120]}")
             return redirect(reverse("settings") + "?tab=sms")
-        if "test_email" in request.POST:
-            from core.services.email import test_email
-            form = SiteConfigForm(request.POST, instance=cfg)
+
+        # Lock a fresh row so two treasurers cannot pass a stale-page check
+        # together. Keep validation separate from the request's cached config.
+        # Release the lock before rendering or making any external test calls.
+        with transaction.atomic(using=cfg._state.db):
+            locked = SiteConfig.objects.select_for_update().get(pk=cfg.pk)
+            form = SiteConfigForm(request.POST, instance=locked)
+            revision = request.POST.get("settings_revision")
+            if revision and revision != settings_revision(form):
+                form.add_error(None, "Settings changed since you opened this page. Reload and review "
+                                     "the latest values before saving.")
+            if "test_llm" in request.POST and not is_writable("assistant"):
+                form.add_error(None, "Assistant is switched off or read-only.")
+            if "test_email" in request.POST:
+                from email.utils import parseaddr
+                to = (request.POST.get("email_test_to") or "").strip()
+                try:
+                    if not to:
+                        to = parseaddr(request.POST.get("email_from") or "")[1]
+                    validate_email(to)
+                except (ValueError, ValidationError):
+                    form.add_error(None, "Enter a valid recipient for the test email.")
             if form.is_valid():
                 cfg = form.save()
-            to = (request.POST.get("email_test_to") or cfg.email_from or "").strip()
+        if form.errors:
+            return self._render(request, cfg, form)
+        if "test_email" in request.POST:
+            from core.services.email import test_email
             ok, detail = test_email(to, cfg)
             (messages.success if ok else messages.error)(
                 request, f"Email test {'sent' if ok else 'failed'} — {detail}")
             return redirect(reverse("settings") + "?tab=email")
         if "test_llm" in request.POST:
             from core.services.assistant import test_llm
-            form = SiteConfigForm(request.POST, instance=cfg)
-            if form.is_valid():
-                cfg = form.save()
-            else:
-                messages.error(request, "Fix the highlighted settings before testing.")
-                return render(request, self.template_name,
-                              {"form": form, "recent_sms": SmsLog.objects.all()[:10]})
             ok, detail = test_llm(cfg)
             if ok:
                 messages.success(request, f"Assistant LLM is working — the model replied: "
@@ -495,28 +528,13 @@ class SettingsView(TreasurerRequiredMixin, View):
             return redirect(reverse("settings") + "?tab=assistant")
         if "test_daraja" in request.POST:
             from core.services.daraja import test_connection
-            form = SiteConfigForm(request.POST, instance=cfg)
-            if form.is_valid():
-                cfg = form.save()
-            else:
-                messages.error(request, "Fix the highlighted settings before testing.")
-                return render(request, self.template_name,
-                              {"form": form, "recent_sms": SmsLog.objects.all()[:10]})
             ok, detail = test_connection(cfg)
             (messages.success if ok else messages.error)(
                 request, f"Daraja {'connected' if ok else 'test failed'} — {detail}")
             return redirect(reverse("settings") + "?tab=channels")
-        form = SiteConfigForm(request.POST, instance=cfg)
-        if form.is_valid():
-            form.save()
-            messages.success(request, "Settings saved.")
-            tab = (request.POST.get("active_tab") or "").strip()
-            url = reverse("settings")
-            if tab:
-                url += f"?tab={tab}"
-            return redirect(url)
-        return render(request, self.template_name, {
-            "form": form, "recent_sms": SmsLog.objects.all()[:10]})
+        messages.success(request, "Settings saved.")
+        tab = (request.POST.get("active_tab") or "").strip()
+        return redirect(reverse("settings") + ("?" + urlencode({"tab": tab}) if tab else ""))
 
 
 class MemberSearchView(DataEntryRequiredMixin, View):
@@ -1574,21 +1592,27 @@ class TelegramSetPinView(ReadAccessMixin, View):
     def post(self, request):
         from core.models import TelegramProfile
         pin = (request.POST.get("pin") or "").strip()
-        if pin and (not pin.isdigit() or not (4 <= len(pin) <= 8)):
+        target = reverse("settings") + "?tab=telegram"
+        if request.POST.get("clear_pin"):
+            pin = ""
+        elif not pin:
+            messages.error(request, "Enter a new PIN or choose Remove my PIN.")
+            return redirect(target)
+        if pin and (not pin.isascii() or not pin.isdigit() or not (4 <= len(pin) <= 8)):
             messages.error(request, "PIN must be 4–8 digits.")
-            return redirect("settings")
+            return redirect(target)
         # personal PINs must be unique so the bot can identify the user
         if pin:
             clash = TelegramProfile.user_for_pin(pin)
             if clash and clash.id != request.user.id:
                 messages.error(request, "That PIN is already taken — choose another.")
-                return redirect("settings")
+                return redirect(target)
         prof, _ = TelegramProfile.objects.get_or_create(user=request.user)
         prof.pin = pin
         prof.save()
         messages.success(request, "Your Telegram PIN was updated."
                          if pin else "Your personal Telegram PIN was cleared.")
-        return redirect("settings")
+        return redirect(target)
 
 
 class BackupView(TreasurerRequiredMixin, View):
@@ -1974,7 +1998,8 @@ class AllocationPriorityView(TreasurerRequiredMixin, View):
         return {
             "stages": [ap.STAGE_BY_KEY[k] for k in order],
             "order": order,
-            "is_default": ap.is_default(cfg.allocation_priority),
+            "is_default": order == ap.default_order(),
+            "draft": order != ap.parse_order(cfg.allocation_priority),
             "problems": list(problems),
             "probe": probe,
             "probe_reference": request.POST.get("reference", "") or
@@ -1999,14 +2024,21 @@ class AllocationPriorityView(TreasurerRequiredMixin, View):
         action = request.POST.get("action") or "save"
 
         if action == "test":
+            # Preview the proposed order without saving. Keep the reference
+            # and every move when correcting a missing field.
+            keys = request.POST.getlist("order")
+            problems = ap.validate(keys) if keys else []
             ref = (request.POST.get("reference") or "").strip()
             if not ref:
-                messages.error(request, "Type a reference to test first.")
-                return render(request, self.template_name, self._context(request))
+                problems.append("Type a reference to test first.")
+            if problems:
+                order = ap.parse_order("\n".join(keys)) if keys else None
+                return render(request, self.template_name,
+                              self._context(request, order=order, problems=problems))
             probe = ap.explain(ref, name=request.POST.get("name", ""),
-                               phone=request.POST.get("phone", ""))
+                               phone=request.POST.get("phone", ""), order=keys)
             return render(request, self.template_name,
-                          self._context(request, probe=probe))
+                          self._context(request, order=keys, probe=probe))
 
         if action == "reset":
             cfg = SiteConfig.get()

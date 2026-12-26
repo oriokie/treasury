@@ -1,20 +1,20 @@
 {% extends 'base.html' %}{% load humanize %}
 {% block title %}Benevolent settings · {{ SITE_NAME }}{% endblock %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/settings-tools.css' %}">{% endblock %}
 {% block content %}
+<div class="settings-tools admin-sections">
 <div class="page-head"><div><h1>Benevolent settings</h1>
   <div class="sub">Accounting mappings, notifications, automation and defaults for the welfare schemes</div></div>
 <div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'benevolent_dashboard' %}">← Benevolent</a></div></div>
 
-<div class="alert alert-info u-mb">
-  <strong>Settings are not policy.</strong> Nothing on this page can change whether a claim qualifies or what it is
-  worth — that is what a <a class="link" href="{% url 'benevolent_scheme_list' %}">scheme's policy</a> decides, and it
-  is why a policy is versioned and frozen once a case is decided under it, while these settings can be changed freely.
-  Re-pointing an accounting mapping steers <em>future</em> postings only: every receipt and voucher already written
-  carries its own fund and category, so the past is safe by construction.
-</div>
+<p class="settings-hint">Changes to fund mappings affect future postings. Existing receipts and vouchers keep their original fund and category. Review eligibility under <a class="link" href="{% url 'benevolent_scheme_list' %}">scheme policies</a>.</p>
 
-<div class="settings-tabs" id="tabs">
-  <div class="st-group"><span class="st-grouplabel">Module</span>
+<label class="settings-chooser" for="settings-section">Settings section
+  <select class="field field--select" id="settings-section"></select>
+</label>
+<nav class="settings-nav" id="tabs" data-admin-sections aria-label="Benevolent settings">
+  <div class="st-group" style="display:contents"><span class="st-grouplabel sr-only">Benevolent settings</span>
     <button type="button" class="tab active" data-tab="accounting">Accounting</button>
     <button type="button" class="tab" data-tab="notifications">Notifications</button>
     <button type="button" class="tab" data-tab="automation">Automation</button>
@@ -23,20 +23,25 @@
     <button type="button" class="tab" data-tab="public">Public form</button>
     <button type="button" class="tab" data-tab="defaults">Defaults</button>
   </div>
-</div>
+</nav>
 
 <form method="post">{% csrf_token %}
+  {% if form.errors %}<div class="alert alert-danger" role="alert">
+    <strong>Review the highlighted fields before saving.</strong>
+    {{ form.non_field_errors }}
+    {% for f in form %}{% if f.errors %}<div><a class="link" href="#{{ f.auto_id }}" data-field-error="{{ f.auto_id }}">{{ f.label }}</a></div>{% endif %}{% endfor %}
+  </div>{% endif %}
   <input type="hidden" name="active_tab" id="activeTab" value="{{ request.GET.tab|default:'accounting' }}">
 
   <section class="tabpane active" data-pane="accounting">
     <div class="card"><div class="hd">Where benevolent money lands</div><div class="bd">
       <div class="form-grid">
-      {% for f in form %}{% if f.name in 'default_benefit_category registration_fee_fund separate_levy_tracking' %}
+      {% for f in form %}{% if f.name in 'default_benefit_category registration_fee_fund' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
-          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
+      <p class="help">Levies stay linked to their cases for reconciliation.</p>
       <p class="help u-mt">A contribution is an ordinary receipt on the scheme's fund; a benefit is an ordinary expense
         voucher charged to it. There is no separate benevolent accounting, which is why the ledger, the cash book, the
         bank reconciliation and the board pack all see this module's money with no special handling.</p>
@@ -45,13 +50,10 @@
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'block_overdrawn_payouts reserve_open_cases' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
-          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
-      <p class="help u-mt">These govern the fund-position view and the affordability warning shown when a benefit
-        voucher is raised. They change what the app WARNS about, never what the ledger records — the balance always
-        reflects every voucher already approved.</p>
+      <p class="help u-mt">Review the available balance before raising a voucher. Blocking overdrawn payouts prevents approval when the available amount falls short.</p>
     </div></div>
   </section>
 
@@ -59,7 +61,7 @@
     <div class="card"><div class="hd">What the treasury is told</div><div class="bd"><div class="form-grid">
       {% for f in form %}{% if f.name in 'notify_on_case_submitted notify_on_case_approved notify_on_case_rejected notify_on_payout_raised notify_on_levy_raised notify_on_funding_target_reached notify_on_committee_pending staff_channel' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
     </div></div></div>
     <div class="card u-mt"><div class="hd">What members and the committee are told</div><div class="bd">
@@ -70,7 +72,7 @@
     <div class="form-grid">
       {% for f in form %}{% if f.name in 'notify_member_registration notify_member_renewal_reminder notify_member_renewal_confirmed notify_member_arrears_reminder notify_member_case_received notify_member_case_decided notify_member_payout notify_member_status_change notify_committee_vote_needed member_channel reminder_min_gap_days' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
     </div>
     <p class="help u-mt">Email and SMS only ever go out if they are configured and switched on in the main
@@ -80,20 +82,16 @@
 
   <section class="tabpane" data-pane="automation">
     <div class="card"><div class="hd">Standing membership rules</div><div class="bd">
-      <p class="help u-mt-0">These apply the <em>policy's</em> rules to the membership register night by night — they
-        do not make rules of their own. Automation never overrides a person: a membership someone deliberately
-        suspended, withdrew or expelled is left completely alone, and every rule reinstates as readily as it demotes
-        (a member who clears their arrears goes back to active on the next run without anyone lifting a finger).</p>
+      <p class="help u-mt-0">The nightly job checks standing against the published policy. Suspensions, withdrawals and expulsions stay under an officer’s control.</p>
       <div class="form-grid u-mt">
-      {% for f in form %}{% if f.name in 'automation_enabled auto_refresh_arrears auto_flag_inactive auto_lapse_unrenewed auto_archive_cases arrears_reminder_days renewal_reminder_days' %}
+      {% for f in form %}{% if f.name in 'automation_enabled auto_flag_inactive auto_archive_cases arrears_reminder_days renewal_reminder_days' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
       <div class="u-mt">
-        <button class="btn btn-ghost btn-sm" name="run_automation" value="1">▶ Run it now and show me what it would do</button>
-        <span class="help u-inline">Runs the rules immediately, whatever the master switch says, and reports every change.
-          Do this before you trust a nightly job with your register.</span>
+        <button class="btn btn-ghost btn-sm" form="automation-action" name="run_automation" value="1">Run saved rules now</button>
+        <span class="help u-inline">Save edits first. This refreshes membership standing, creates review tasks, archives eligible cases and sends due reminders and retries, even when nightly automation is off.</span>
       </div>
       {% if cfg.automation_last_run %}
       <p class="help u-mt">Last run {{ cfg.automation_last_run|date:"d M Y H:i" }} — {{ cfg.automation_last_summary }}</p>
@@ -114,8 +112,7 @@
       <div class="form-grid u-mt">
       {% for f in form %}{% if f.name in 'auto_open_case_on_death case_beneficiary_default' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
-          {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
       <p class="help u-mt">For a draft to open automatically, the scheme must have exactly one event type marked as
@@ -134,7 +131,7 @@
       <div class="form-grid u-mt">
       {% for f in form %}{% if f.name in 'auto_allocate auto_allocate_threshold review_threshold fuzzy_name_threshold duplicate_window_days learn_allocation_rules' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
     </div></div>
@@ -145,9 +142,9 @@
         one. Identity and obligation are separate questions: an amount that matches what someone owes never counts
         towards recognising WHO they are, only what the payment is for, once identity is already confident.</p>
       <div class="form-grid u-mt">
-      {% for f in form %}{% if f.name in 'apportion_to_obligations auto_allocate_single_open_case review_overpayments review_multi_obligation_payments' %}
+      {% for f in form %}{% if f.name in form.obligation_fields %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
     </div></div>
@@ -167,7 +164,7 @@
       <div class="form-grid u-mt">
       {% for f in form %}{% if f.name in 'public_form_enabled public_form_scheme public_form_intro' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
     </div></div>
@@ -177,7 +174,7 @@
     <div class="card"><div class="hd">Where a new scheme starts</div><div class="bd"><div class="form-grid">
       {% for f in form %}{% if f.name in 'default_profile require_wizard_for_new_schemes' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
-          {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
+          {{ f.errors }}{% if f.help_text %}<div class="help" id="{{ f.auto_id }}_helptext">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
     </div>
     <p class="help u-mt">A default is a starting point, never a live rule: it seeds a <em>draft</em> policy, which a
@@ -190,40 +187,16 @@
   </section>
 
   <div class="btn-row u-mt"><button class="btn">Save settings</button></div>
+  <details class="u-mt">
+    <summary>Retired options</summary>
+    <p class="help">These previous values are kept for reference. Levies always stay linked to cases. The published policy determines standing for arrears and overdue renewals.</p>
+    {% for f in form %}{% if f.name in form.retired_fields %}
+      <label class="check-row">{{ f }} {{ f.label }}</label>
+    {% endif %}{% endfor %}
+  </details>
 </form>
 
-<script>
-function activateSettingsTab(name){
-  var btn=document.querySelector('#tabs .tab[data-tab="'+name+'"]');
-  if(!btn) return false;
-  document.querySelectorAll("#tabs .tab").forEach(x=>x.classList.remove("active"));
-  document.querySelectorAll(".tabpane").forEach(x=>x.classList.remove("active"));
-  btn.classList.add("active");
-  document.querySelectorAll('.tabpane[data-pane="'+name+'"]').forEach(x=>x.classList.add("active"));
-  var hidden=document.getElementById("activeTab"); if(hidden) hidden.value=name;
-  return true;
-}
-document.querySelectorAll("#tabs .tab").forEach(b=>b.addEventListener("click",()=>{
-  activateSettingsTab(b.dataset.tab);
-  try{ history.replaceState(null,'', '?tab='+b.dataset.tab); }catch(e){}
-}));
-(function(){
-  var want=new URLSearchParams(location.search).get("tab");
-  if(want) activateSettingsTab(want);
-})();
-</script>
-<style>
-.settings-tabs{display:flex;align-items:center;gap:.15rem;flex-wrap:wrap;padding:.4rem .5rem;margin-bottom:1.3rem;
-  background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-sm)}
-.st-group{display:flex;align-items:center;gap:.15rem}
-.st-grouplabel{display:none}
-.settings-tabs .tab{font:inherit;border:1px solid transparent;background:none;text-align:center;padding:.4rem .7rem;
-  color:var(--ink-soft,#555);cursor:pointer;border-radius:7px;font-weight:600;font-size:.82rem;white-space:nowrap;
-  transition:background .12s,color .12s}
-.settings-tabs .tab:hover{background:var(--accent-soft,#eef5f2);color:var(--forest,#1f5f4f)}
-.settings-tabs .tab.active{color:#fff;background:linear-gradient(180deg,var(--forest-2,#24705d),var(--forest,#1f5f4f));
-  border-color:var(--forest,#1f5f4f);box-shadow:0 1px 2px rgba(20,33,28,.15)}
-.tabpane{display:none}.tabpane.active{display:block}
-@media(max-width:760px){.settings-tabs{gap:.1rem;overflow-x:auto;flex-wrap:nowrap}.settings-tabs .tab{font-size:.78rem;padding:.35rem .55rem}}
-</style>
+<form id="automation-action" method="post" onsubmit="return confirm('Run saved rules now? This can send reminders, retry messages and archive settled cases.')">{% csrf_token %}</form>
+<script src="{% static 'js/admin-sections.js' %}"></script>
+</div>
 {% endblock %}

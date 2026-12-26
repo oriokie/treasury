@@ -2,9 +2,34 @@ import datetime as dt
 from django import forms
 
 from accounts.forms import StyledFormMixin
+from core.models import SiteConfig
 from departments.models import Department
 from members.models import Member
 from .models import Transaction, AllocationRule
+
+
+class AllocationSettingsForm(StyledFormMixin, forms.ModelForm):
+    """Only the controls shown here can change the church configuration."""
+
+    class Meta:
+        model = SiteConfig
+        fields = ["numbered_fund_families", "dev_group_builder_apply"]
+        widgets = {"numbered_fund_families": forms.Textarea(attrs={"rows": 6})}
+        labels = {"dev_group_builder_apply": "Allow the builder to apply group changes"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._style()
+
+    def clean_numbered_fund_families(self):
+        from giving.services.allocation import parse_fund_families
+        raw = self.cleaned_data["numbered_fund_families"]
+        for index, line in enumerate(raw.splitlines(), start=1):
+            if line.strip() and not parse_fund_families(line):
+                raise forms.ValidationError(
+                    f"Check line {index}. Include a prefix and a fund name with "
+                    "{n}, for example expense, exp = CAMP_{n}.")
+        return raw
 
 
 class CashEntryForm(StyledFormMixin, forms.ModelForm):

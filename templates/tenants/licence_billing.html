@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% load humanize %}
 {% block title %}Plan and billing · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Plan and billing</h1></div>
+<div class="page-head"><h1>Plan and billing</h1><a class="btn btn-sm btn-ghost" href="#planModules">Plan features</a></div>
 
 {% if licence.unlimited %}
 <section class="card plan-card" id="licenceSummary">
@@ -30,7 +30,7 @@
   <h2 id="dueHead">{{ due.title }}{% if due.when %}, {{ due.when }}{% endif %}</h2>
   <p class="due-sum"><small>{{ due.inv.currency }}</small> {{ due.left }}</p>
   <p class="due-sub">{% if due.of %}Left to pay of {{ due.of }} on invoice{% else %}Invoice{% endif %} <a href="{% url 'billing_invoice_pdf' due.inv.pk %}">{{ due.inv.number }}</a></p>
-  {% with b=due %}{% include "tenants/_how_to_pay.html" %}{% endwith %}
+  {% with b=due phone_prefix="due-" %}{% include "tenants/_how_to_pay.html" %}{% endwith %}
   {% if more_due > 0 %}<p class="pay-hint"><a href="#billingInvoices">{{ more_due }} more invoice{{ more_due|pluralize }} to pay</a></p>{% endif %}
 </section>
 {% else %}

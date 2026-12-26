@@ -6,21 +6,22 @@
 <section class="card access{% if grant %} is-open{% endif %}" id="supportGrant" aria-labelledby="accHead">
   <div class="access-top"><span class="access-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="{% if grant %}M8.5 10.5V7.8a3.5 3.5 0 0 1 6.7-1.4{% else %}M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7{% endif %}"/></svg></span>
   <div>{% if grant %}<h2 id="accHead">Support can make changes</h2>
-    <p>Until <b>{{ grant.expires_at|date:"j M Y H:i" }}</b>. Allowed by {{ grant.granted_by.get_full_name|default:grant.granted_by.username }}{% if grant.note %}, for: {{ grant.note }}{% endif %}.</p>
+    <p>Until <b>{{ grant.expires_at|date:"j M Y H:i T" }}</b>. Allowed by {{ grant.granted_by.get_full_name|default:grant.granted_by.username }}{% if grant.note %}, for: {{ grant.note }}{% endif %}.</p>
     {% else %}<h2 id="accHead">Support can look, but not change anything</h2>
     <p>If they ask to fix something for you, allow it for a few hours. It ends by itself.</p>{% endif %}</div></div>
-  {% if grant %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="revoke">
-    <button class="btn btn-danger" type="submit">Stop it now</button></form>
+  {% if SUPPORT_SELF %}<p class="muted">Only a church treasurer can change support access.</p>
+  {% elif grant %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="revoke">
+    <button class="btn btn-danger" type="submit">Revoke edit access</button></form>
   {% else %}<form method="post" class="access-form">{% csrf_token %}
     <input type="hidden" name="action" value="grant">
     <label class="case-field"><span>Allow changes for</span><select class="field" name="hours">{% for h in hours %}<option value="{{ h }}"{% if h == 4 %} selected{% endif %}>{% if h == 72 %}3 days{% else %}{{ h }} hour{{ h|pluralize }}{% endif %}</option>{% endfor %}</select></label>
-    <label class="case-field access-why"><span>What for (optional)</span><input class="field" name="note" maxlength="300" placeholder="Fix the June bank statement"></label>
-    <button class="btn" type="submit">Allow</button>
+    <label class="case-field access-why"><span>Reason for access (optional)</span><input class="field" name="note" maxlength="300" placeholder="Fix the June bank statement"></label>
+    <button class="btn" type="submit">Allow temporary edits</button>
   </form>{% endif %}
 </section>
 
 <section class="card plan-card" id="supportVisits" aria-labelledby="histHead">
-  <h2 id="histHead">History</h2>
+  <h2 id="histHead">Access history</h2>
   <ol class="history">{% for h in history %}<li class="h-{{ h.kind }}"><i aria-hidden="true"></i><div><b>{{ h.title }}</b>{% if h.detail %}<span>{{ h.detail }}</span>{% endif %}</div><time datetime="{{ h.at|date:'c' }}">{{ h.at|date:"j M Y H:i" }}</time></li>
   {% empty %}<li class="muted">Support has not visited yet. Every visit, and every sign-in they help with, is listed here.</li>{% endfor %}</ol>
   {% if history|length == most %}<p class="u-xs muted">The latest {{ most }} are shown.</p>{% endif %}

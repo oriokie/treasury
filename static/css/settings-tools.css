@@ -1,0 +1,64 @@
+/* Shared order controls, module choices and settings sections. */
+.settings-tools :is(.grid, .card, .bd, .form-row, .as-body, .ci-name, .check-row){min-width:0;overflow-wrap:anywhere}
+.settings-tools .hd{flex-wrap:wrap;gap:.5rem}
+.settings-tools .btn-row{flex-wrap:wrap}
+.settings-tools [hidden]{display:none!important}
+.settings-tools :is(.settings-hint, .settings-feedback){font-size:.875rem;color:var(--ink-soft);line-height:1.55}
+.settings-tools .settings-feedback:not(:empty){margin-block:.75rem;color:var(--forest-ink);font-weight:600}
+.settings-tools [data-settings-order],.settings-tools .col-list{list-style:none;margin:0;padding:0;counter-reset:position}
+.settings-tools [data-key]{display:flex;align-items:center;gap:.65rem;padding:.625rem .25rem;border-bottom:1px solid var(--line)}
+.settings-tools [data-key]:last-child{border-bottom:0}
+.settings-tools [data-key]:focus-within{background:var(--paper-2)}
+.settings-tools [data-settings-order]>li::before{counter-increment:position;content:counter(position);min-width:1.5rem;text-align:center;color:var(--muted);font-variant-numeric:tabular-nums;font-weight:600}
+.settings-tools .as-body,.settings-tools .ci-name{flex:1}
+.settings-tools :is(.as-move, .ci-move){display:flex;flex-direction:column;gap:.2rem;min-width:2.25rem}
+.settings-tools .bs-move{display:flex;gap:.25rem}
+.settings-tools [data-dir]{min-width:2.25rem;min-height:2.25rem;padding:.25rem;font-size:.78rem}
+.settings-tools [data-dir][aria-disabled="true"]{opacity:.42;cursor:default}
+.settings-tools [draggable="true"]{cursor:grab}
+.settings-tools .bs-item.dragging{opacity:.55}
+.settings-tools .bs-grip{color:var(--muted);letter-spacing:-2px}
+.settings-tools .row-hit td{background:var(--forest-soft);color:var(--forest-ink)}
+.settings-tools .filter-bar{display:flex;align-items:flex-end;gap:.7rem;flex-wrap:wrap}
+.settings-tools .filter-bar .f{flex:1 1 10rem;min-width:0}
+.settings-tools .filter-bar .field{width:100%}
+.settings-tools .filter-bar .lbl{display:block;margin-bottom:.35rem}
+.settings-tools .module-choices{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.3rem;min-width:0}
+.settings-tools .module-choices label{display:flex;align-items:center;gap:.4rem;padding:.5rem .6rem;border-radius:var(--radius-sm);border:1px solid var(--line);margin:0;cursor:pointer;white-space:nowrap}
+.settings-tools .module-choices label:has(:checked){background:var(--forest-soft);color:var(--forest-ink);border-color:var(--forest)}
+.settings-tools .module-choices label:has(:disabled){cursor:default}
+.settings-tools .module-choices input{margin:0}
+.settings-tools .module-state{width:21rem}
+.settings-tools .module-sheet th[scope="row"]{font-weight:600;text-align:left;white-space:normal}
+.settings-tools .settings-nav{display:flex;align-items:center;gap:.3rem;flex-wrap:wrap;padding:.4rem;margin-bottom:1rem;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius)}
+.settings-tools .settings-nav .tab{font:inherit;font-size:.9rem;font-weight:600;color:var(--ink-soft);border:none;padding:.6rem .8rem;background:none;border-radius:var(--radius-sm);cursor:pointer}
+.settings-tools .settings-nav .tab.active,.settings-tools .settings-nav .tab:hover{color:var(--forest-ink);background:var(--forest-soft)}
+.settings-tools.enhanced .tabpane:not(.active),.settings-tools .settings-chooser,.settings-tools:not(.enhanced) .settings-nav{display:none}
+.settings-tools .form-row:has(input[type=checkbox]){display:grid;grid-template-columns:1.2rem 1fr;align-content:start;column-gap:.5rem}
+.settings-tools .form-row:has(input[type=checkbox]) > *{grid-column:2}
+.settings-tools .form-row input[type=checkbox]{grid-area:1/1;margin:.15rem 0;width:1rem;height:1rem}
+.settings-tools .form-row label{cursor:pointer}
+.settings-tools .form-row:has(textarea){grid-column:1/-1}
+.settings-tools .form-row:has([aria-invalid=true]){border-left:3px solid var(--danger);padding-inline-start:.8rem}
+@media(max-width:850px){
+  .settings-tools .settings-nav{display:none}
+  .settings-tools.enhanced .settings-chooser{display:grid;gap:.4rem;margin-bottom:1rem}
+  .settings-tools .settings-chooser select{width:100%;min-height:2.75rem;font-size:1rem}
+  .settings-tools .module-sheet,.settings-tools .module-sheet :is(tbody,tr,td,th[scope=row]){display:block;width:100%;white-space:normal;min-width:0;height:auto}
+  .settings-tools .module-sheet tr{padding:.8rem 1rem;border-bottom:1px solid var(--line)}
+  .settings-tools .module-sheet :is(td,th[scope=row]){padding:.2rem 0;border:none}
+  .settings-tools .module-sheet thead{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+}
+@media(max-width:600px){
+  .settings-tools [data-key]{gap:.4rem}
+  .settings-tools .bs-grip,.settings-tools [data-settings-order]>li::before{display:none}
+  .settings-tools .filter-bar .f{flex:1 1 100%}
+  .settings-tools .bs-move{flex-direction:column}
+}
+@media(pointer:coarse){
+  .settings-tools [data-key] .btn,.settings-tools .module-choices label{min-height:2.75rem;min-width:2.75rem}
+}
+.settings-tools .as-body .muted{color:var(--ink-soft);font-size:.85rem;line-height:1.55}
+.settings-tools .as-body .muted b{color:var(--ink)}
+.settings-tools .as-body .muted.u-xs{color:var(--ink)}
+.settings-tools .dest-fields,.settings-tools .dest-choice,.settings-tools .form-grid{min-width:0}

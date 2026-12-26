@@ -1,0 +1,9 @@
+<li class="col-item" data-key="{{ c.key }}" data-label="{{ c.label }}">
+  <input type="hidden" name="columns" value="{{ c.key }}"{% if not chosen %} disabled{% endif %}>
+  <span class="ci-move"{% if not chosen %} hidden{% endif %}>{% include 'core/_settings_order_buttons.html' with label=c.label %}</span>
+  <span class="ci-name">{{ c.label }}
+    {% if c.trust %}<span class="pill pill-brass u-xs">Trust</span>{% endif %}
+    {% if c.is_development %}<span class="pill pill-grey u-xs">Development</span>{% endif %}</span>
+  {% if chosen %}<button type="button" class="btn btn-xs btn-ghost ci-drop" aria-label="Remove {{ c.label }}">Remove</button>
+  {% else %}<button type="button" class="btn btn-xs ci-add" aria-label="Add {{ c.label }}">Add</button>{% endif %}
+</li>

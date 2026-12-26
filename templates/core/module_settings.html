@@ -1,6 +1,9 @@
 {% extends 'base.html' %}
 {% block title %}Modules · {{ SITE_NAME }}{% endblock %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/settings-tools.css' %}">{% endblock %}
 {% block content %}
+<div class="settings-tools">
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
     <div>
@@ -27,33 +30,35 @@
 <div class="card">
   <div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:.6rem">
     <b>Modules</b>
-    <button class="btn btn-sm">Save</button>
+    <button class="btn btn-sm">Save modules</button>
   </div>
   <div class="bd" style="padding:0">
-  <table class="ledger">
-    <thead><tr><th scope="col">Module</th><th scope="col">What it covers</th><th scope="col" style="width:18rem">State</th></tr></thead>
+  <table class="ledger module-sheet">
+    <thead><tr><th scope="col">Module</th><th scope="col">What it covers</th><th scope="col" class="module-state">State</th></tr></thead>
     <tbody>
       <tr>
-        <td><b>{{ core.label }}</b></td>
+        <th scope="row">{{ core.label }}</th>
         <td class="muted">{{ core.blurb }}</td>
         <td><span class="pill pill-green">Always on</span></td>
       </tr>
       {% for r in rows %}
       <tr id="module-{{ r.module.key }}">
-        <td><b>{{ r.module.label }}</b>
+        <th scope="row">{{ r.module.label }}
           {% if r.effective != r.chosen %}<div class="u-mt-sm"><span class="pill pill-amber">{{ r.effective_label }} now</span></div>{% endif %}
-        </td>
+        </th>
         <td class="muted">{{ r.module.blurb }}
           {% if r.needs %}<div class="u-xs u-mt-sm">Needs: {{ r.needs|join:", " }}.{% if r.held_by %} Limited because {{ r.held_by|join:", " }} is not fully on.{% endif %}</div>{% endif %}
           {% if r.needed_by %}<div class="u-xs">Switching it off also switches off: {{ r.needed_by|join:", " }}.</div>{% endif %}
           {% if not r.licensed %}<div class="u-xs">{% if r.kept_readonly %}No longer in this church's plan, so it stays read-only to keep its history visible.{% else %}Not included in this church's plan.{% endif %} See <a href="{% url 'licence_billing' %}">Plan and billing</a>.</div>{% endif %}
         </td>
         <td>
+          <fieldset class="module-choices"><legend class="sr-only">{{ r.module.label }} state</legend>
           {% for value, label in states %}
-          <label style="margin-right:.8rem;white-space:nowrap">
+          <label>
             <input type="radio" name="state_{{ r.module.key }}" value="{{ value }}"
                    {% if r.chosen == value %}checked{% endif %}{% if not r.licensed %} disabled{% endif %}> {{ label }}</label>
           {% endfor %}
+          </fieldset>
         </td>
       </tr>
       {% endfor %}
@@ -61,6 +66,7 @@
   </table>
   </div>
 </div>
-<div class="btn-row u-mt"><button class="btn">Save</button></div>
+<div class="btn-row u-mt"><button class="btn">Save modules</button></div>
 </form>
+</div>
 {% endblock %}

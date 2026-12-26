@@ -38,13 +38,22 @@ class BoardReportSettingsView(TreasurerRequiredMixin, View):
         # ordering arrives as a list of keys; visibility as checkboxes
         order = request.POST.getlist("order")
         valid = dict(SiteConfig.BOARD_SECTIONS)
-        sections = []
-        for key in order:
-            if key in valid:
-                sections.append({"key": key,
-                                 "visible": bool(request.POST.get(f"visible_{key}"))})
-        cfg.board_config = {"sections": sections,
-                            "notes": (request.POST.get("notes") or "")[:4000]}
+        if not order or len(order) != len(set(order)) or set(order) - set(valid):
+            messages.error(request, "The section list has changed. Review the order and save again.")
+            return redirect("board_settings")
+        notes = request.POST.get("notes", "").replace("\r\n", "\n")
+        sections = [{"key": key, "visible": bool(request.POST.get(f"visible_{key}"))}
+                    for key in order]
+        # Older forms may omit newly added sections. Keep their visibility.
+        for current in cfg.board_settings()["sections"]:
+            if current["key"] not in order:
+                sections.append({"key": current["key"], "visible": current["visible"]})
+        if len(notes) > 4000:
+            messages.error(request, "Shorten the notes to 4,000 characters. Nothing was saved.")
+            return render(request, self.template_name, {
+                "sections": [{**s, "label": valid[s["key"]]} for s in sections],
+                "notes": notes})
+        cfg.board_config = {"sections": sections, "notes": notes}
         cfg.save(update_fields=["board_config"])
         messages.success(request, "Board report settings saved.")
         return redirect("board_settings")
