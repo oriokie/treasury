@@ -6,6 +6,12 @@
   const count = document.getElementById('reportCount');
   const empty = document.getElementById('rxEmpty');
 
+  // Include source details even when the reader has them collapsed.
+  const glossary = new Map();
+  document.querySelectorAll('.registry-entry').forEach(entry => {
+    glossary.set(entry, entry.dataset.search + ' ' + entry.textContent.toLowerCase());
+  });
+
   function filter() {
     const query = search.value.trim().toLowerCase();
     // The library's GET search uses a phrase. The directory accepts several keywords.
@@ -14,11 +20,14 @@
     groups.forEach(group => {
       let shown = 0;
       group.querySelectorAll('[data-search]').forEach(card => {
-        card.hidden = !words.every(word => card.dataset.search.includes(word));
+        const text = glossary.get(card) || card.dataset.search;
+        card.hidden = !words.every(word => text.includes(word));
         if (!card.hidden) shown++;
       });
       group.hidden = !shown;
       total += shown;
+      const badge = group.querySelector('[data-count]');
+      if (badge) badge.textContent = shown;
       const label = group.querySelector('.lib-cat .n');
       if (label) label.textContent = shown + (shown === 1 ? ' report' : ' reports');
     });

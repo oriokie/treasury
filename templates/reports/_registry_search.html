@@ -1,0 +1,17 @@
+{% load static %}
+<div class="report-finder no-print">
+  <label for="rxSearch">{{ search_label }}
+    <input id="rxSearch" type="search" class="field" autocomplete="off" aria-keyshortcuts="/" placeholder="{{ hint }}">
+  </label>
+  <label id="reportJump" hidden>Jump to a category
+    <select class="field field--select">
+      <option value="">Choose a category</option>
+      {% for category in by_category %}<option value="group-{{ forloop.counter }}">{{ category }}</option>{% endfor %}
+      {% if reports %}<option value="published-reports">Available reports</option>{% endif %}
+    </select>
+  </label>
+  <span role="status" class="muted" id="reportCount"></span>
+  <button type="button" class="btn btn-ghost btn-sm" data-clear-reports>Clear</button>
+</div>
+<div id="rxEmpty" class="rpt-empty" hidden>Nothing matched your search. Try a shorter name or clear the search.</div>
+<script defer src="{% static 'js/report-search.js' %}"></script>

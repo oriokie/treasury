@@ -1,0 +1,130 @@
+/* All standard reports, including the designer preview and saved statements.
+   Layout metadata is in twelfths. CSS grid accounts for the gutter so two
+   six-column statements really can sit side by side. */
+.statement-view {container:report / inline-size;--inset:clamp(.8rem, 1.6cqi, 1.35rem)}
+.statement-view .engine-cell,.statement-view .rpt-mast {scroll-margin-block-start:calc(var(--bar-size,4rem) + var(--banner-height,0px) + 1rem)}
+.statement-view .engine-cell {min-width:0;overflow-wrap:anywhere}
+.statement-view .hd h2 {flex:1;min-width:0}
+.statement-view .section-unit {font-size:.78rem;font-weight:600;letter-spacing:.04em;color:var(--muted)}
+.statement-view .statement-note {margin:0;padding:.75rem var(--inset);font-size:.84rem;line-height:1.55;border-top:1px solid var(--line);color:var(--muted)}
+.statement-view .statement-warning {background:var(--amber-soft);color:var(--amber);font-weight:600}
+.statement-view table.ledger tbody th[scope=row] {
+  position:static;white-space:normal;background:transparent;
+  font:inherit;text-align:left;letter-spacing:0;color:inherit;border-bottom:1px solid var(--line);
+}
+.statement-view table.ledger tbody tr.row-emph th {font-weight:700}
+.statement-view table.ledger tbody tr.row-grand th {font-weight:800;border-top:2px solid;border-bottom:3px double}
+.statement-view table.ledger .num {font-family:var(--font-body);font-variant-numeric:tabular-nums lining-nums;letter-spacing:0}
+.statement-view .kpi-band .stat .val {white-space:normal;word-break:normal;overflow-wrap:anywhere;font-family:var(--font-body);font-variant-numeric:tabular-nums}
+.statement-view .kpi-band .stat .ksh {margin-inline-end:.35em}
+.statement-view .engine-grid .rpt-empty {grid-column:1/-1}
+@media screen {
+  .statement-view .engine-grid {display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:1.15rem}
+  .statement-view .engine-cell {grid-column:span 12}
+  .statement-view .engine-cell:focus-visible {outline:2px solid var(--focus);outline-offset:3px;border-radius:var(--radius)}
+  .statement-view .rpt-mast {margin-bottom:1rem}
+  .statement-view .rpt-mast .rule {display:none}
+  .statement-view .rpt-mast h1 {font-size:clamp(1.4rem,2.45cqi,1.85rem);line-height:1.18;letter-spacing:-.032em}
+  .statement-view .report-heading .period {display:inline-block;margin:.55rem .75rem 0 0;font-weight:650;color:var(--forest-ink)}
+  .statement-view .rpt-filters-line {display:inline-flex}
+  .statement-view .filter-bar {
+    background:var(--paper);padding:.75rem var(--inset);
+    gap:.55rem .8rem;box-shadow:none;border-color:var(--line);
+  }
+  .statement-view .filter-bar .btn {min-height:2.7rem}
+  .statement-view .filter-bar .period-presets {gap:0;align-items:center}
+  .statement-view .filter-bar .period-presets .btn {border-color:transparent;box-shadow:none;background:transparent;font-weight:600}
+  .statement-view .filter-bar .period-presets .btn:hover {background:var(--forest-tint)}
+  .statement-view .section-index {display:flex;align-items:baseline;gap:0 1.15rem;flex-wrap:wrap;margin:.3rem 0 .9rem}
+  .section-index span {font-size:.74rem;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .section-index a,.report-top,.chart-values summary {color:var(--forest-ink);font-size:.86rem;font-weight:600;cursor:pointer;text-underline-offset:.22em}
+  .section-index a {display:inline-block;line-height:1.36;padding:.55rem 0;text-decoration:none;overflow-wrap:anywhere}
+  .section-index a:hover,.chart-values summary:hover {text-decoration:underline}
+  .report-top {display:inline-block;padding-block:1rem}
+  .statement-view .card {border-color:var(--line);box-shadow:var(--shadow-sm);border-radius:var(--radius);margin:0}
+  .statement-view .card .hd {
+    padding:.72rem var(--inset);background:var(--paper);border-bottom:1px solid var(--line);gap:.85rem;
+    align-items:center;min-height:3rem;
+  }
+  .statement-view .hd h2 {font:650 1.06rem/1.35 var(--font-body);letter-spacing:-.016em;color:var(--ink)}
+  .statement-view .ask-ai-link {font-size:.8rem;font-weight:550;color:var(--forest-ink);text-decoration:underline;text-underline-offset:.22rem;padding:.32rem 0}
+  .statement-view .ask-ai-link:hover {color:var(--ink)}
+  .statement-view .card .bd {padding:var(--inset)}
+  .statement-view .bd:has(> .table-wrap),.statement-view [data-kind=kpi] .card .bd {padding:0}
+  .statement-view .bd > .table-wrap {border-radius:0;border:0;box-shadow:none}
+  .statement-view .bd .table-wrap:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+  .statement-view .table-wrap {scrollbar-color:var(--field-line) var(--paper-2)}
+  .statement-view .table-wrap.more-right {box-shadow:inset -3px 0 var(--field-line)}
+  .statement-view .table-wrap.more-left {border-left:2px solid var(--field-line)}
+  .statement-view table.ledger {border-collapse:separate;border-spacing:0;font-size:.91rem}
+  .statement-view table.ledger :is(td,th) {padding:.59rem .83rem}
+  .statement-view table.ledger tr > :first-child {padding-inline-start:var(--inset)}
+  .statement-view table.ledger tr > :last-child {padding-inline-end:var(--inset)}
+  .statement-view table.ledger thead th {font:650 .8rem/1.3 var(--font-body);color:var(--forest-ink-2);background:var(--forest-tint);border-bottom:1px solid var(--line-strong)}
+  .statement-view table.ledger tr > :not(.num) {overflow-wrap:break-word}
+  .statement-view table.ledger .num.neg {color:var(--danger)}
+  .statement-view table.ledger tbody tr:not([class*="row-"]):nth-child(even) {background:var(--paper-2)}
+  .statement-view table.ledger tbody tr:is(:hover,:focus-within) {background:var(--forest-tint)}
+  .statement-view table.ledger tr.row-emph > :is(td,th) {background:var(--paper-2);border-top:1px solid var(--line-strong);font-weight:670}
+  .statement-view table.ledger tbody tr.row-heading > :is(td,th) {
+    background:var(--forest-tint);color:var(--forest-ink-2);border:0;
+    padding-block:.55rem;font-size:.74rem;font-weight:700;text-transform:uppercase;letter-spacing:.075em;
+  }
+  .statement-view table.ledger tbody tr.row-heading > :first-child {box-shadow:inset 3px 0 var(--brass-2)}
+  .statement-view table.ledger tbody tr.row-heading .cell-blank {color:transparent}
+  .statement-view table.ledger :is(tfoot tr.row-emph,tr.row-grand,tr.row-total) > :is(td,th) {
+    background:var(--forest-soft);border-block:1px solid var(--forest-ink);
+    border-bottom:3px double var(--forest-ink);font-size:.96rem;font-weight:730;
+  }
+  .statement-view .pin-label table.ledger tr > :first-child {
+    position:sticky;left:0;z-index:2;background-color:var(--paper);border-right:1px solid var(--line);
+    min-width:7.5rem;max-width:13rem;white-space:normal;overflow-wrap:anywhere;
+  }
+  .statement-view .pin-label table.ledger thead tr > :first-child {z-index:4;background:var(--forest-tint)}
+  .statement-view .pin-label table.ledger .row-emph > :first-child {background:var(--paper-2)}
+  .statement-view .pin-label table.ledger tfoot .row-emph > :first-child {background:var(--forest-soft)}
+  .statement-view .bd .kpi-band {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:1px;background:var(--line)}
+  .statement-view .kpi-band .stat {border:0;box-shadow:none;border-radius:0;padding:1rem var(--inset);background:var(--paper);min-width:0}
+  .statement-view .kpi-band .stat .val {font-size:clamp(1.17rem,2cqi,1.45rem);letter-spacing:-.02em;color:var(--forest-ink-2)}
+  .statement-view [data-kind=commentary] .card {box-shadow:none}
+  .statement-view [data-kind=commentary] .hd {border:0;padding-bottom:.15rem}
+  .statement-view [data-kind=commentary] .bd {color:var(--ink-soft);font-size:.94rem;line-height:1.68;padding-top:.5rem;max-width:96ch}
+  .statement-view [data-kind=info] .help {color:var(--ink-soft);font-size:.93rem}
+  .statement-view .chart-values summary {padding:.8rem 0}
+  @container report (min-width:60rem) {
+    .statement-view .engine-cell {grid-column:span var(--span,12)}
+  }
+  @container report (max-width:52rem) {
+    .statement-view .filter-bar .period-presets {margin-left:0}
+    .statement-view table.ledger :is(td,th) {padding:.54rem .65rem}
+    .statement-view table.ledger {font-size:.87rem}
+    .statement-view .pin-label table.ledger tr > :first-child {max-width:9rem}
+  }
+  @container report (max-width:35rem) {
+    .statement-view .section-index {flex-wrap:nowrap;overflow-x:auto;gap:.95rem;white-space:nowrap}
+    .statement-view .section-index a {padding:.75rem .1rem;outline-offset:-2px}
+    .statement-view .section-index span {display:none}
+    .statement-view .report-heading .rpt-actions {gap:.4rem}
+    .statement-view .filter-bar .period-presets {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+    .statement-view .filter-bar .period-presets:has(> :nth-child(3):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}
+    .statement-view .filter-bar .period-presets .btn {min-height:2.65rem;padding:.35rem}
+    .statement-view table.ledger tbody th[scope=row] {overflow-wrap:anywhere}
+    .statement-view .engine-grid {gap:.8rem}
+    .statement-view .card .hd {gap:.65rem}
+    .statement-view .hd h2 {font-size:1rem}
+  }
+}
+@media print {
+  .statement-view {container-type:normal;--inset:0}
+  .statement-view .engine-cell,.statement-view .table-wrap {overflow:visible!important}
+  .statement-view .card .hd {display:flex;align-items:baseline;justify-content:space-between;break-after:avoid}
+  .statement-view .card .hd h2 {color:#133d35}
+  .statement-view table.ledger tbody th[scope=row] {font-size:inherit;background:white!important;color:black!important;white-space:normal}
+  .statement-view table.ledger tr.row-heading {break-after:avoid}
+  .statement-view table.ledger tr.row-heading th {font-weight:bold}
+  .statement-view table.ledger tr.row-heading .cell-blank {color:transparent}
+  .statement-view table.ledger tr.row-emph,.statement-view .statement-note {break-before:avoid}
+  .statement-view .statement-note {padding:.35rem 0;font-size:8.5pt;color:#222}
+  .statement-view table.ledger tr > :not(.num) {white-space:normal;overflow-wrap:anywhere}
+  .statement-view table.ledger th.num {white-space:normal}
+}

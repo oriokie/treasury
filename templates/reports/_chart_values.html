@@ -1,0 +1,17 @@
+{% load treasury_extras report_display %}
+{% with values=s.extra.chart|chart_table %}
+{% if values %}
+<details class="chart-values no-print">
+  <summary>View chart values<span class="sr-only"> for {{ s.title }}</span></summary>
+  <div class="table-wrap" data-ledger-scroll>
+    <table class="ledger" aria-label="{{ s.title|default:report.title }} data">
+      <thead><tr><th scope="col">Category</th>{% for head in values.heads %}<th class="num" scope="col">{{ head }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for label, points in values.rows %}<tr>
+        <th scope="row">{{ label }}</th>
+        {% for value in points %}<td class="num">{{ value|money }}</td>{% endfor %}
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</details>
+{% endif %}
+{% endwith %}

@@ -487,10 +487,7 @@ registry.register(Report(
     key="financial_position_v2",
     accounting=True,
     title="Statement of financial position",
-    description="The full statement as at the period's end: current and fixed "
-                "assets, the trust liability split by receipt, borrowings "
-                "current and long-term, and the funds that make up net assets, "
-                "from registry metrics with commentary.",
+    description="Review assets, liabilities and fund balances at the selected date.",
     category="Financial statements",
     permission=_can_view_reports,
     resolve_period=_as_of_period,
@@ -866,11 +863,8 @@ registry.register(Report(
 registry.register(Report(
     key="financial_statements_pack",
     title="Financial Statements (full pack)",
-    description="The complete statutory set in one report — Income & "
-                "Expenditure, Statement of Financial Position, Statement of "
-                "Cash Flows, Statement of Fund Balances and the Trial Balance "
-                "— computed from one shared context so every statement "
-                "reconciles with the others.",
+    description="Review income and expenditure, financial position, cash flows, "
+                "fund balances and the trial balance for the same period.",
     category="Financial statements",
     permission=_can_view_reports,
     filters=[Filter("consolidated", "Consolidate sub-accounts", kind="bool",

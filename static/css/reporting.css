@@ -129,3 +129,30 @@
   .engine-cell .bd > table.ledger {display:table;overflow:visible}
   .engine-cell .table-wrap {max-height:none}
 }
+
+/* The reference pages stay readable even with long dotted metric names. */
+.registry-list h2 {display:flex;align-items:center;gap:.6rem;font-size:1.125rem;margin-bottom:.65rem}
+.registry-list h2 span {font:600 .82rem var(--font-body);color:var(--forest-ink);background:var(--forest-soft);padding:.18rem .58rem;border-radius:1rem}
+.registry-entry {
+  display:grid;grid-template-columns:minmax(12rem,32%) minmax(0,1fr);
+  gap:.75rem 1.5rem;padding:1.1rem 1.25rem;overflow-wrap:anywhere;
+}
+.registry-entry[hidden] {display:none}
+.registry-entry + .registry-entry {border-top:1px solid var(--line)}
+.registry-entry h3,.registry-entry p {margin:0;font-size:.94rem;line-height:1.5}
+.registry-entry h3 small {font-size:.72rem;color:var(--muted);font-weight:600;white-space:nowrap}
+.registry-entry code,.registry-usage {font-size:.8rem;color:var(--muted)}
+.registry-entry .registry-note {margin:.4rem 0;color:var(--muted);font-size:.86rem}
+.registry-entry summary {width:fit-content;cursor:pointer;color:var(--forest-ink);font-size:.84rem;font-weight:600;padding:.6rem 0}
+.registry-entry dl {margin:0;padding:.75rem 1rem;background:var(--paper-2);border-radius:var(--radius-sm)}
+.registry-entry dt {font-size:.82rem;font-weight:600}
+.registry-entry dd {margin:0}
+.registry-entry dd + dt {margin-top:.45rem}
+@media (max-width:760px) {
+  .registry-entry {grid-template-columns:1fr;gap:.5rem;padding:1rem}
+  .registry-entry summary {min-height:44px}
+}
+@media print {
+  .registry-entry {break-inside:avoid}
+  .registry-list .card {break-inside:auto}
+}
