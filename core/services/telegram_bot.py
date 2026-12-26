@@ -805,7 +805,7 @@ def handle_update(update):
         from core.models import TelegramProfile
         # personal PIN first (identifies the user), then the shared fallback PIN
         user = TelegramProfile.user_for_pin(text)
-        shared = (cfg.telegram_pin or "1234").strip()
+        shared = (cfg.telegram_pin or "").strip()
         if user or (text.strip() and text.strip() == shared):
             session.user = user
             session.authenticated_until = timezone.now() + dt.timedelta(

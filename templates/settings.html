@@ -1,8 +1,9 @@
 {% extends 'base.html' %}{% load static %}
 {% block title %}Settings · {{ SITE_NAME }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/church-settings.css' %}">{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>System configuration</h1><div class="sub">Manage church details, financial controls and communication settings.</div></div>
+  <div><h1>Church settings</h1><div class="sub">These settings apply to everyone at {{ CHURCH_NAME }}.</div></div>
   <a class="btn btn-ghost btn-sm" href="{% url 'preferences' %}">Appearance &amp; preferences</a>
 </div>
 {% if form.errors %}
@@ -17,43 +18,64 @@
 {% endif %}
 
 <div class="admin-sections settings-layout">
+<div class="settings-find" hidden>
+  <label for="findSetting" class="sr-only">Find a setting</label>
+  <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+  <input id="findSetting" type="search" autocomplete="off" class="field" placeholder="Find a setting or setup page" aria-controls="matchingSettings">
+  <span role="status" class="sr-only" id="settingsMatches"></span>
+  <div id="matchingSettings" hidden></div>
+</div>
 <label class="settings-chooser" for="settings-section">Settings section
   <select class="field field--select" id="settings-section"></select>
 </label>
 <nav class="settings-tabs" id="tabs" data-admin-sections aria-label="Settings sections">
   <div class="st-group"><span class="st-grouplabel">General</span>
-    <button type="button" class="tab active" data-tab="branding">Branding</button>
-    <button type="button" class="tab" data-tab="features">Features</button>
+    <button type="button" class="tab active" data-tab="branding">Church &amp; receipts</button>
+    <button type="button" class="tab" data-tab="features">Features &amp; defaults</button>
+  </div>
+  <div class="st-group"><span class="st-grouplabel">Finance</span>
+    <button type="button" class="tab" data-tab="banking">Banking &amp; funds</button>
+    {% if mod.payables %}<button type="button" class="tab" data-tab="cheques">Cheque printing</button>{% endif %}
     <button type="button" class="tab" data-tab="approvals">Approvals</button>
     {% if mod.pledges %}<button type="button" class="tab" data-tab="pledges">Pledges</button>{% endif %}
-    <button type="button" class="tab" data-tab="goals">Goals</button>
+    <button type="button" class="tab" data-tab="goals">Offering goals</button>
     <button type="button" class="tab" data-tab="sign">Signatories</button>
     {% if mod.assets %}<button type="button" class="tab" data-tab="assets">Assets</button>{% endif %}
   </div>
-  <div class="st-group"><span class="st-grouplabel">Messaging</span>
+  <div class="st-group"><span class="st-grouplabel">Communication</span>
     {% if mod.messaging %}<button type="button" class="tab" data-tab="sms">SMS</button>{% endif %}
     <button type="button" class="tab" data-tab="contrib">Contribution links</button>
-    <button type="button" class="tab" data-tab="channels">Channels</button>
+    <button type="button" class="tab" data-tab="channels">Payment channels</button>
     {% if mod.messaging %}<button type="button" class="tab" data-tab="telegram">Telegram</button>{% endif %}
     <button type="button" class="tab" data-tab="email">Email</button>
   </div>
   <div class="st-group"><span class="st-grouplabel">System</span>
+    <button type="button" class="tab" data-tab="security">Security &amp; alerts</button>
     {% if mod.assistant %}<button type="button" class="tab" data-tab="assistant">Assistant</button>{% endif %}
     <button type="button" class="tab" data-tab="setup">Setup pages</button>
     <button type="button" class="tab" data-tab="about">About &amp; updates</button>
-    {% if unplaced_settings %}<button type="button" class="tab" data-tab="other">Other</button>{% endif %}
+    {% if unplaced_settings %}<button type="button" class="tab" data-tab="other">Advanced</button>{% endif %}
   </div>
 </nav>
 
 <div class="settings-content">
 <form method="post">{% csrf_token %}
+  {# Implicit submit must save, never run receipt cleanup or contact a service. #}
+  <button type="submit" hidden>Save settings</button>
   <input type="hidden" name="active_tab" id="activeTab" value="{{ request.GET.tab|default:'branding' }}">
+  <input type="hidden" name="settings_revision" value="{{ settings_revision }}">
   <section class="tabpane active" data-pane="branding">
-    <div class="card"><div class="hd">Church identity and receipts</div><div class="bd"><div class="form-grid">
-      {% for f in form %}{% if f.name in 'church_name field_name church_address church_contact currency_symbol report_footer_note receipt_strip_strings receipt_message' %}
+    <div class="card"><div class="hd">Church details</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'church_name field_name church_address church_contact currency_symbol report_footer_note' %}
+        <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+        </div>
+      {% endif %}{% endfor %}
+    </div></div></div>
+    <div class="card"><div class="hd">Contribution receipts</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'receipt_strip_strings receipt_message' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
         {% if f.name == 'receipt_strip_strings' %}
-        <div class="u-mt-sm"><button type="submit" class="btn btn-sm btn-ghost"
+        <div class="u-mt-sm"><button type="submit" class="btn btn-sm btn-ghost" id="cleanReceipts"
             formaction="{% url 'clean_receipt_messages' %}" formmethod="post"
             onclick="return confirm('Re-clean every saved receipt message with the list above? Save the settings first if you just edited the list.')">
             Clean up saved messages</button>
@@ -65,11 +87,11 @@
 
   <section class="tabpane" data-pane="features">
     <div class="card"><div class="hd">Features and defaults</div><div class="bd"><div class="form-grid">
-      {% for f in form %}{% if f.name in 'inbox_enabled show_mpesa_ref enable_dev_groups auto_create_members envelope_auto_receipt trust_remit_due_day petty_cash_float' %}
+      {% for f in form %}{% if f.name in 'inbox_enabled show_mpesa_ref enable_dev_groups auto_create_members envelope_auto_receipt background_jobs_enabled' %}
         <div class="form-row"><div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
-      {% for f in form %}{% if f.name == 'receipt_bank_scope' or f.name == 'sabbath_confirm_scope' %}
+      {% for f in form %}{% if f.name in 'receipt_bank_scope sabbath_confirm_scope trust_remit_due_day petty_cash_float site_base_url' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
     </div></div></div>
@@ -202,7 +224,7 @@
             {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
         {% endif %}{% endfor %}
       </div>
-      {% if camp_offering_progress %}<div class="help u-mt-sm">Collected so far this year: <strong>{{ CURRENCY }} {{ camp_offering_progress.collected|floatformat:0 }}</strong> of {{ CURRENCY }} {{ camp_offering_progress.goal|floatformat:0 }} ({{ camp_offering_progress.pct }}%).</div>{% endif %}
+      {% if camp_offering_progress %}<div class="help u-mt-sm">Collected so far this year: <strong>{{ CURRENCY }} {{ camp_offering_progress.collected|floatformat:2 }}</strong> of {{ CURRENCY }} {{ camp_offering_progress.goal|floatformat:2 }} ({{ camp_offering_progress.pct }}%).</div>{% endif %}
       <a class="link u-mt-sm u-inline" href="{% url 'report_board_classic' %}">See full budget &amp; goal tracking →</a>
     </div></div>
   </section>
@@ -220,7 +242,7 @@
         <ol class="u-mt-sm" style="margin-left:1.2rem">
           <li>Enable <em>Contribution links</em> and choose the fund on this tab.</li>
           <li>On <button type="button" class="link" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer" onclick="document.querySelector('#tabs .tab[data-tab=channels]').click()">Channels</button>: enable <em>M-Pesa Daraja</em> and enter shortcode, consumer key/secret, and passkey.</li>
-          <li>On <button type="button" class="link" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer" onclick="document.querySelector('#tabs .tab[data-tab=telegram]').click()">Telegram</button>: set the public site address to <span class="mono">https://…</span> (Safaricom’s callback).</li>
+          <li>On <button type="button" class="link" style="background:none;border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer" onclick="document.querySelector('#tabs .tab[data-tab=features]').click()">Features</button>: set the public site address to <span class="mono">https://…</span> (Safaricom’s callback).</li>
         </ol>
       </div>
       <div class="form-grid">
@@ -231,14 +253,14 @@
           {% for e in f.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
       {% endif %}{% endfor %}
       </div>
-      <div class="help u-mt-sm">Safaricom calls <span class="mono">{{ stk_callback_url }}</span> when a PIN is entered. That address must be the public https site (the site address on the Telegram tab). The prompt itself uses the Daraja shortcode, passkey and keys on the Channels tab.</div>
+      <div class="help u-mt-sm">Safaricom calls <span class="mono">{{ stk_callback_url }}</span> when a PIN is entered. That address must be the public https site (the site address on the Features tab). The prompt itself uses the Daraja shortcode, passkey and keys on the Channels tab.</div>
     </div></div>
   </section>
   <section class="tabpane" data-pane="sms">
-    <div class="card"><div class="bd">
+    <div class="card"><div class="hd">SMS delivery</div><div class="bd">
       <div class="help u-mb-sm">Advanta bulk SMS (see <span class="mono">advantasms.com/bulksms-api</span>).</div>
       <div class="form-grid">
-      {% for f in form %}{% if f.name in 'sms_enabled sms_receipt_scope sms_include_breakdown sms_api_url sms_api_key sms_partner_id sms_shortcode sms_cost_per_message background_jobs_enabled sms_rate_per_minute sms_receipt_template queue_inquiry_phone queue_inquiry_sms_template' %}
+      {% for f in form %}{% if f.name in 'sms_enabled sms_receipt_scope sms_include_breakdown sms_api_url sms_api_key sms_partner_id sms_shortcode sms_cost_per_message sms_rate_per_minute sms_receipt_template queue_inquiry_phone queue_inquiry_sms_template' %}
         <div class="form-row">{% if f.field.widget.input_type == 'checkbox' %}<div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
           {% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
@@ -250,7 +272,7 @@
   </section>
 
   <section class="tabpane" data-pane="assistant">
-    <div class="card"><div class="bd">
+    <div class="card"><div class="hd">Assistant connection</div><div class="bd">
       <div class="info-panel">The assistant always answers from your live books via the built-in engine. Turn the LLM on to let it understand freer wording and explain figures in plain language — it still cannot change data. Prefer <strong>xAI (Grok)</strong> if you have an xAI API key (the model Cursor uses for Grok). <em>Groq</em> is a different service (fast Llama). Cursor itself does not issue an API key for this app.</div>
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'llm_enabled llm_provider llm_model llm_api_key llm_base_url' %}
@@ -268,8 +290,8 @@
         Groq: <span class="mono">llama-3.3-70b-versatile</span>.
         Leave the model blank to use the provider default. Paste your xAI key into API key, pick <b>xAI (Grok)</b>, Save &amp; test.</div>
       <div class="u-mt-sm">
-        <button class="btn btn-sm" name="test_llm" value="1">Save &amp; test assistant connection</button>
-        <span class="help u-ml-sm">Saves your settings, then makes one live call — the result (or the exact error) appears at the top.</span>
+        {% if mod_writable.assistant %}<button class="btn btn-sm" name="test_llm" value="1">Save &amp; test assistant connection</button>
+        <span class="help u-ml-sm">Saves your settings, then makes one live call — the result (or the exact error) appears at the top.</span>{% endif %}
       </div>
     </div></div>
   </section>
@@ -278,7 +300,7 @@
     <div class="card"><div class="bd">
       <div class="info-panel">Lets the treasurer use a Telegram chat to check figures and record expenses remotely. A PIN is required at the start of each chat session; expenses recorded here are saved as <strong>PENDING</strong> and must be approved in the web app.</div>
       <div class="form-grid">
-      {% for f in form %}{% if f.name in 'telegram_enabled telegram_bot_token telegram_pin telegram_session_minutes telegram_run_in_app site_base_url' %}
+      {% for f in form %}{% if f.name in 'telegram_enabled telegram_bot_token telegram_pin telegram_session_minutes telegram_run_in_app' %}
         <div class="form-row">{% if f.field.widget.input_type == 'checkbox' %}<div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>
           {% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}
           {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
@@ -314,7 +336,7 @@
           <tr><td class="mono">/lock · /cancel</td><td>Lock the chat session, or abandon the current entry</td></tr>
         </tbody>
       </table>
-      <div class="help u-mt-sm">A treasurer can also just type a question — e.g. <em>how much tithe in May?</em> Replies that relate to a report or record include a link straight to it in the web app when the site address (above) is set.</div>
+      <div class="help u-mt-sm">A treasurer can also just type a question — e.g. <em>how much tithe in May?</em> Replies that relate to a report or record include a link straight to it in the web app when the site address is set in Features.</div>
     </div></div>
 
     <div class="card"><div class="hd">Envelope entry from Telegram</div><div class="bd">
@@ -336,9 +358,12 @@
       <div class="info-panel">Each treasurer/assistant can have their <strong>own</strong> PIN. When someone enters their personal PIN in the bot, anything they record (e.g. an expense) is attributed to them. The shared PIN above still works as a fallback.</div>
       <div class="form-grid u-mt-sm">
         <div class="form-row"><label for="id_my_telegram_pin">My personal PIN</label>
-          <input type="text" name="pin" id="id_my_telegram_pin" form="telegram-pin-form" class="field mono" value="{{ my_telegram_pin }}" placeholder="e.g. 4827" inputmode="numeric">
-          <div class="help">Set a 4–8 digit PIN for yourself, or clear it to disable personal sign-in.</div></div>
-        <div class="form-row" style="align-self:end"><button class="btn" type="submit" form="telegram-pin-form">Save my PIN</button></div>
+          <input type="password" name="pin" id="id_my_telegram_pin" form="telegram-pin-form" class="field mono" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" autocomplete="new-password" {% if not mod_writable.messaging %}disabled{% endif %}>
+          <div class="help">{% if has_telegram_pin %}PIN saved. {% endif %}Enter a new 4–8 digit PIN to change it.</div></div>
+        {% if mod_writable.messaging %}<div class="btn-row">
+          <button class="btn" type="submit" form="telegram-pin-form">Save my PIN</button>
+          {% if has_telegram_pin %}<button class="btn btn-ghost" type="submit" form="telegram-pin-form" name="clear_pin" value="1" formnovalidate>Remove my PIN</button>{% endif %}
+        </div>{% endif %}
       </div>
       {% if telegram_users %}
       <table class="ledger compact u-mt"><thead><tr><th scope="col">User</th><th scope="col">Role</th><th scope="col">Personal PIN set?</th></tr></thead><tbody>
@@ -348,7 +373,7 @@
   </section>
 
   <section class="tabpane" data-pane="sign">
-    <div class="card"><div class="bd">
+    <div class="card"><div class="hd">Report signatories</div><div class="bd">
       <div class="help u-mb-sm">Names printed in the signature block of reports (e.g. the offering summary).</div>
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'sig_treasurer sig_pastor sig_elder' %}
@@ -359,10 +384,10 @@
   </section>
 
   <section class="tabpane" data-pane="assets">
-    <div class="card"><div class="bd">
+    <div class="card"><div class="hd">Asset defaults</div><div class="bd">
       {% if mod.assets %}<div class="info-panel">Default depreciation for assets without a category-specific rule. Set per-category rules on the <a class="link" href="{% url 'depreciation_rules' %}">depreciation rules</a> page.</div>{% endif %}
       <div class="form-grid">
-      {% for f in form %}{% if f.name in 'asset_depr_method asset_depr_rate' %}
+      {% for f in form %}{% if f.name in 'asset_depr_method asset_depr_rate capitalisation_threshold' %}
         <div class="form-row"><label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
       {% endif %}{% endfor %}
       </div>
@@ -380,7 +405,8 @@
       {% endif %}{% endfor %}
       </div>
       <div class="u-mt-sm">
-        <input name="email_test_to" class="field" placeholder="Send a test to (email)" style="max-width:280px;display:inline-block">
+        <label for="id_email_test_to">Test recipient</label>
+        <input id="id_email_test_to" name="email_test_to" inputmode="email" class="field" value="{{ request.POST.email_test_to }}" placeholder="Defaults to sender email" style="max-width:280px;display:inline-block">
         <button class="btn btn-sm" name="test_email" value="1">Save &amp; send test email</button>
       </div>
     </div></div>
@@ -396,7 +422,7 @@
       <p class="help">In-app notifications (the 🔔 bell) are always on. Email also requires your server's mail settings to be configured.</p>
     </div></div>
 
-    <div class="card u-mt"><div class="hd">WhatsApp receipts <span class="muted">(optional, for future use)</span></div><div class="bd">
+    <div class="card u-mt"><div class="hd">WhatsApp receipts</div><div class="bd">
       <div class="help u-mb-sm">Deliver giving receipts and reminders over WhatsApp Business (Twilio or Africa's Talking). Leave disabled until configured.</div>
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'whatsapp_enabled whatsapp_provider whatsapp_api_url whatsapp_api_key whatsapp_sender' %}
@@ -406,13 +432,13 @@
     </div></div>
 
     <div class="card u-mt"><div class="hd">M-Pesa Daraja (STK prompts)</div><div class="bd">
-      <div class="help u-mb-sm">Required for the <strong>Contribute now</strong> button on personal contribution links. Safaricom sends the phone prompt; money settles to your Co-op paybill/till and can appear on the bank feed below. Enable Daraja, enter credentials from the Daraja portal, set environment to Production for live gifts, and set the public https site address on the Telegram tab.</div>
+      <div class="help u-mb-sm">Required for the <strong>Contribute now</strong> button on personal contribution links. Safaricom sends the phone prompt; money settles to your Co-op paybill/till and can appear on the bank feed below. Enable Daraja, enter credentials from the Daraja portal, set environment to Production for live gifts, and set the public https site address on the Features tab.</div>
       {% if contrib_prompt_ready %}
       <div class="info-panel u-mb-sm"><strong>STK prompts ready.</strong> Contribution links can send a prompt.</div>
       {% else %}
       <div class="info-panel u-mb-sm" style="border-color:#c4a35a"><strong>STK prompts not ready.</strong>
         {% if contrib_prompt_reason %}{{ contrib_prompt_reason }}{% endif %}
-        Complete the fields below (and Contribution links + Telegram site address), then save.</div>
+        Complete the fields below (and Contribution links + site address in Features), then save.</div>
       {% endif %}
       <div class="form-grid">
       {% for f in form %}{% if f.name in 'daraja_enabled daraja_env daraja_txn_type daraja_shortcode daraja_consumer_key daraja_consumer_secret daraja_passkey' %}
@@ -422,7 +448,7 @@
       <hr class="u-divider">
       <div class="section-title">Callback Safaricom will call</div>
       <p class="mono u-mb-sm">{{ stk_callback_url }}</p>
-      <p class="help">Must be reachable on https. Derived from the public site address on the Telegram tab.</p>
+      <p class="help">Must be reachable on https. Derived from the public site address on the Features tab.</p>
       <div class="u-mt-sm">
         <button class="btn btn-sm" name="test_daraja" value="1">Save &amp; test Daraja connection</button>
         <span class="help u-ml-sm">Saves these fields, then asks Safaricom for an OAuth token.</span>
@@ -456,10 +482,10 @@
     </div></div>
 
 
-    <div class="card u-mt"><div class="hd">Allocation &amp; categories</div><div class="bd">
-      <p class="help u-mt-0">These moved to their own page, next to the allocation rules and development-group
-        patterns they belong with — rather than sitting here among bank accounts and opening balances that have
-        nothing to do with allocation.</p>
+  </section>
+  <section class="tabpane" data-pane="banking">
+    <div class="card"><div class="hd">Allocation &amp; categories</div><div class="bd">
+      <p class="help u-mt-0">Choose fund families and development group rules for incoming gifts.</p>
       <a class="btn btn-ghost btn-sm" href="{% url 'allocation_settings' %}">Open Allocation &amp; categories →</a>
     </div></div>
 
@@ -501,7 +527,7 @@
     <div class="setup-intro">
       <div>
         <h3 class="u-m-0">Setup pages</h3>
-        <p class="help u-m-0">Configuration you visit a few times a year, kept here rather than in the sidebar so the sidebar stays about the weekly work.</p>
+        <p class="help u-m-0">Open a dedicated page to change these settings. Save your changes here before leaving.</p>
       </div>
     </div>
 
@@ -656,10 +682,30 @@
     </div></div>
   </section>
 
+  <section class="tabpane" data-pane="cheques">
+    <div class="card"><div class="hd">Paper and alignment</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'cheque_width_mm cheque_height_mm cheque_offset_x_mm cheque_offset_y_mm' %}{% include 'core/_church_field.html' %}{% endif %}{% endfor %}
+    </div></div></div>
+    <div class="card"><div class="hd">Print positions in millimetres</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'cheque_date_x_mm cheque_date_y_mm cheque_payee_x_mm cheque_payee_y_mm cheque_words1_x_mm cheque_words1_y_mm cheque_words2_x_mm cheque_words2_y_mm cheque_amount_x_mm cheque_amount_y_mm' %}{% include 'core/_church_field.html' %}{% endif %}{% endfor %}
+    </div></div></div>
+    <div class="card"><div class="hd">Print options</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'cheque_font_pt cheque_ac_payee_only' %}{% include 'core/_church_field.html' %}{% endif %}{% endfor %}
+    </div></div></div>
+  </section>
+  <section class="tabpane" data-pane="security">
+    <div class="card"><div class="hd">Account protection</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'require_2fa_for_treasurers' %}{% include 'core/_church_field.html' %}{% endif %}{% endfor %}
+    </div></div></div>
+    <div class="card"><div class="hd">Application error alerts</div><div class="bd"><div class="form-grid">
+      {% for f in form %}{% if f.name in 'error_alerts_enabled error_alert_phone' %}{% include 'core/_church_field.html' %}{% endif %}{% endfor %}
+    </div></div></div>
+  </section>
+
   {% if unplaced_settings %}
   <section class="tabpane" data-pane="other">
-    <div class="card"><div class="hd">Other settings</div><div class="bd">
-      <div class="info-panel u-mb-sm">Additional settings for this church are saved along with the rest of the form.</div>
+    <div class="card"><div class="hd">Advanced settings</div><div class="bd">
+      <div class="info-panel u-mb-sm">For guided editing, use the Allocation priority and Envelope columns pages under Setup pages.</div>
       <div class="form-grid">
       {% for f in unplaced_settings %}
         <div class="form-row">{% if f.field.widget.input_type == 'checkbox' %}<div class="check-row">{{ f }} <label for="{{ f.id_for_label }}" class="u-m-0">{{ f.label }}</label></div>{% else %}<label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}{% endif %}{% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}</div>
@@ -669,7 +715,11 @@
   </section>
   {% endif %}
 
-  <div class="btn-row" id="saveRow"><button class="btn">Save settings</button></div>
+  <div id="saveRow" class="btn-row">
+    <span id="settingsState" role="status">{% if form.errors %}Review highlighted fields{% else %}Saves changes across all sections{% endif %}</span>
+    <button type="button" class="btn btn-ghost btn-sm" id="settingsUndo" hidden>Discard</button>
+    <button type="submit" class="btn">Save settings</button>
+  </div>
 </form>
 
 <div class="tabpane" data-pane="about" id="about-restore-pane">
@@ -697,10 +747,13 @@
 {% if mod.messaging %}<form method="post" id="telegram-pin-form" action="{% url 'telegram_set_pin' %}">{% csrf_token %}</form>{% endif %}
 
 <div class="card sms-tab-only u-mt" id="smsTestCard"><div class="hd">Send a test SMS</div><div class="bd">
+  {% if mod_writable.messaging %}
+  <p class="help">This sends a real message using your last saved SMS settings.</p>
   <form method="post" class="filters u-m-0">{% csrf_token %}
-    <div class="f"><label for="id_test_to">Phone number</label><input name="test_to" id="id_test_to" class="field" placeholder="07XXXXXXXX"></div>
+    <div class="f"><label for="id_test_to">Phone number</label><input type="tel" name="test_to" id="id_test_to" class="field" placeholder="07XXXXXXXX" required></div>
     <button class="btn btn-sm" name="send_test" value="1">Send test</button>
   </form>
+  {% endif %}
   <table class="ledger u-mt">
     <thead><tr><th scope="col">When</th><th scope="col">To</th><th scope="col">Status</th><th scope="col">Response</th></tr></thead>
     <tbody>
@@ -716,59 +769,5 @@
 </div>
 </div>
 <script src="{% static 'js/admin-sections.js' %}"></script>
-<style>
-.admin-sections:not(.enhanced) :is(.settings-tabs,.settings-chooser){display:none}
-.settings-layout.enhanced{display:grid;grid-template-columns:13.5rem minmax(0,1fr);gap:1.15rem;align-items:start}
-.settings-tabs{display:grid;gap:.7rem;padding:.75rem;background:var(--paper);border:1px solid var(--line);
-  border-radius:var(--radius);position:sticky;top:calc(var(--bar-size,4rem) + var(--banner-height,0px) + .75rem);
-  max-height:calc(100dvh - var(--bar-size,4rem) - var(--banner-height,0px) - 1.5rem);overflow-y:auto}
-.st-group{display:grid;gap:.12rem}
-.st-group + .st-group{border-top:1px solid var(--line);padding-top:.6rem}
-.st-grouplabel{font-size:.72rem;letter-spacing:.08em;font-weight:650;text-transform:uppercase;color:var(--muted);padding:.15rem .65rem}
-.settings-tabs .tab{font:inherit;border:0;background:none;text-align:left;padding:.45rem .65rem;
-  color:var(--ink-soft);cursor:pointer;border-radius:var(--radius-sm);font-weight:500;font-size:.86rem;min-height:2.2rem}
-.settings-tabs .tab:hover{background:var(--paper-2);color:var(--forest-ink)}
-.settings-tabs .tab.active{color:var(--forest-ink-2);background:var(--forest-soft);font-weight:650;box-shadow:inset 3px 0 var(--forest)}
-.settings-chooser,.settings-content [hidden]{display:none}
-.settings-content{min-width:0;overflow-wrap:anywhere}
-.settings-content .form-row{min-width:0;margin:0}
-.settings-content .form-grid{gap:1.3rem 1rem}
-.settings-content .form-grid .check-row{align-items:center}
-.settings-content .check-row label{cursor:pointer}
-.settings-content .form-row :is(textarea,select,input){max-width:100%}
-.settings-content [data-pane=branding] textarea{height:6rem;resize:vertical}
-.settings-content [aria-invalid=true]{border-color:var(--danger)}
-.settings-content .card .hd{font-weight:600}
-.settings-content .tabpane>*+*{margin-top:1rem}
-.settings-content #saveRow{padding-block:1rem;margin:0}
-.settings-layout .tabpane:not(.active),.settings-layout:not(.enhanced) #smsTestCard{display:none}
-@media(max-width:1120px){
-  .settings-layout.enhanced{display:block}
-  .settings-tabs{display:none}
-  .settings-chooser{display:grid;gap:.35rem;margin-bottom:1rem;font-size:.86rem;font-weight:600}
-  .settings-chooser .field{width:100%;margin:0;font-size:1rem;min-height:2.75rem}
-}
-.setup-intro{margin-bottom:1rem}
-.setup-group{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm);
-  padding:1rem 1.1rem 1.1rem;margin-bottom:1rem}
-.setup-grouphd{display:flex;align-items:center;gap:.7rem;margin-bottom:.85rem}
-.setup-grouphd h4{margin:0;font-size:1rem}
-.setup-grouphd p{margin:.1rem 0 0;font-size:.82rem;color:var(--muted,#6b7a74)}
-.setup-groupic{flex:0 0 auto;width:2.2rem;height:2.2rem;border-radius:10px;display:grid;place-items:center;font-size:1.1rem;
-  background:var(--forest-soft)}
-.setup-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:.6rem}
-.setup-tile{display:flex;align-items:center;gap:.7rem;padding:.75rem .85rem;border:1px solid var(--line);border-radius:10px;
-  background:var(--card-head,transparent);color:inherit;text-decoration:none;transition:border-color .12s,box-shadow .12s,transform .12s}
-.setup-tile:hover,.setup-tile:focus-visible{border-color:var(--forest-ink);box-shadow:0 2px 8px rgba(20,33,28,.08);transform:translateY(-1px)}
-.setup-tile:focus-visible{outline:2px solid var(--forest-ink);outline-offset:2px}
-.st-ic{flex:0 0 auto;width:2rem;height:2rem;border-radius:8px;display:grid;place-items:center;font-size:.95rem;
-  background:var(--paper);border:1px solid var(--line);color:var(--forest-ink)}
-.st-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
-.st-title{font-weight:600;color:var(--forest-ink)}
-.st-desc{font-size:.8rem;color:var(--muted,#6b7a74);line-height:1.35}
-.st-go{flex:0 0 auto;font-size:1.3rem;color:var(--muted,#6b7a74);transition:transform .12s,color .12s}
-.setup-tile:hover .st-go{transform:translateX(2px);color:var(--forest-ink)}
-@media(max-width:760px){.setup-group{padding:.85rem}.setup-tiles{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){.setup-tile,.st-go{transition:none}.setup-tile:hover{transform:none}}
-</style>
+<script src="{% static 'js/church-settings.js' %}"></script>
 {% endblock %}

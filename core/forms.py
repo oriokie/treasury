@@ -31,15 +31,7 @@ class SiteConfigForm(StyledFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self._style()
         self.fields["sms_api_key"].widget = forms.PasswordInput(
-            render_value=True, attrs={"class": "field"})
-        self.fields["llm_api_key"].widget = forms.PasswordInput(
-            render_value=True, attrs={"class": "field"})
-        self.fields["telegram_bot_token"].widget = forms.PasswordInput(
-            render_value=True, attrs={"class": "field"})
-        self.fields["daraja_passkey"].widget = forms.PasswordInput(
-            render_value=True, attrs={"class": "field"})
-        self.fields["daraja_consumer_secret"].widget = forms.PasswordInput(
-            render_value=True, attrs={"class": "field"})
+            attrs={"class": "field", "autocomplete": "new-password"})
         _env_help = self.fields["daraja_env"].help_text
         self.fields["daraja_env"] = forms.ChoiceField(
             label="Daraja environment",
@@ -47,31 +39,88 @@ class SiteConfigForm(StyledFormMixin, forms.ModelForm):
             initial=self.instance.daraja_env or "SANDBOX", required=False,
             help_text=_env_help)
         self.fields["daraja_env"].widget.attrs.update({"class": "field field--select"})
+        from django.db.models import Q
         from departments.models import Department
+        # A previously selected fund can be retired. Keep it visible until
+        # explicitly removed, without offering other inactive options.
+        active = Q(active=True)
         self.fields["contrib_fund"].queryset = (
-            Department.objects.filter(active=True).order_by("name"))
+            Department.objects.filter(active | Q(pk=self.instance.contrib_fund_id)).order_by("name"))
         self.fields["contrib_fund"].required = False
+        selected = [dept.pk for dept in self.initial.get("telegram_envelope_funds", [])]
         self.fields["telegram_envelope_funds"].queryset = (
-            Department.objects.filter(active=True).select_related("parent").order_by("name"))
+            Department.objects.filter(active | Q(pk__in=selected))
+            .select_related("parent").order_by("name"))
         self.fields["telegram_envelope_funds"].required = False
         # LCB department picker — local funds only
         self.fields["lcb_departments"].queryset = (
             Department.objects.filter(fund_type=Department.FundType.LOCAL)
-            .order_by("name"))
+            .select_related("parent").order_by("name"))
         self.fields["lcb_departments"].required = False
+        self.fields["whatsapp_provider"] = forms.ChoiceField(
+            label="WhatsApp provider", choices=[("TWILIO", "Twilio"),
+                                               ("AFRICASTALKING", "Africa’s Talking")],
+            initial="TWILIO", required=False, widget=forms.Select(attrs={"class": "field field--select"}))
         self.fields["asset_depr_method"] = forms.ChoiceField(
             label="Default depreciation method",
             choices=[("STRAIGHT", "Straight-line"), ("REDUCING", "Reducing balance"),
                      ("NONE", "Not depreciated")],
             initial=self.instance.asset_depr_method or "STRAIGHT", required=False)
-        self.fields["asset_depr_method"].widget.attrs.update({"class": "field--select"})
-        if "mb_code_group_history_months" in self.fields:
-            self.fields["mb_code_group_history_months"].widget.attrs.update(
-                {"min": 1, "max": 24, "step": 1})
+        self.fields["asset_depr_method"].widget.attrs.update({"class": "field field--select"})
+        from .settings_inputs import configure_inputs
+        configure_inputs(self)
 
-    def clean_mb_code_group_history_months(self):
-        n = self.cleaned_data.get("mb_code_group_history_months") or 6
-        return max(1, min(24, int(n)))
+    def clean_contrib_quick_amounts(self):
+        from giving.services.contrib_link import MAX_AMOUNT
+        value = self.cleaned_data["contrib_quick_amounts"]
+        if not value:
+            return value
+        amounts = [part.strip() for part in value.split(",")]
+        if len(amounts) > 6 or any(
+                not part.isascii() or not part.isdecimal() or not 1 <= int(part) <= MAX_AMOUNT
+                for part in amounts):
+            raise forms.ValidationError(
+                f"Enter up to six whole amounts from 1 to {MAX_AMOUNT}, separated by commas.")
+        return value
+
+    def clean(self):
+        from email.utils import parseaddr
+
+        from django.core.exceptions import ValidationError
+        from django.core.validators import validate_email
+
+        from .settings_inputs import clean_secrets
+
+        data = super().clean()
+        clean_secrets(self)
+        start, end = data.get("dev_live_period_start"), data.get("dev_live_period_end")
+        if start and end and end < start and not self.fields["dev_live_period_end"].disabled:
+            self.add_error("dev_live_period_end", "Choose a date on or after the start date.")
+        shared_pin = data.get("telegram_pin")
+        if not self.fields["telegram_pin"].disabled and shared_pin:
+            if (shared_pin != self.initial.get("telegram_pin") and
+                    (not shared_pin.isascii() or not shared_pin.isdigit() or len(shared_pin) < 4)):
+                self.add_error("telegram_pin", "Enter a shared PIN of 4–12 digits.")
+            elif (data.get("telegram_enabled") and shared_pin == "1234"
+                  and not self.initial.get("telegram_enabled")):
+                self.add_error("telegram_pin", "Replace or remove the default PIN before enabling Telegram.")
+        if data.get("email_from"):
+            try:
+                validate_email(parseaddr(data["email_from"])[1])
+            except (ValidationError, ValueError):
+                self.add_error("email_from", "Enter a valid sender email address.")
+        if data.get("backup_email"):
+            try:
+                for address in data["backup_email"].split(","):
+                    validate_email(address.strip())
+            except ValidationError:
+                self.add_error("backup_email", "Enter valid email addresses separated by commas.")
+        if data.get("email_use_ssl") and data.get("email_use_tls"):
+            self.add_error("email_use_tls", "Choose either STARTTLS or implicit SSL.")
+        if data.get("email_port") == 465 and not self.has_error("email_use_tls"):
+            # Match the implicit SSL used by the SMTP connection on port 465.
+            data.update(email_use_ssl=True, email_use_tls=False)
+        return data
 
 
 class UserPreferenceForm(StyledFormMixin, forms.ModelForm):

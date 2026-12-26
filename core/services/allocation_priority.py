@@ -376,6 +376,8 @@ def validate(keys):
     overridden with a shrug would be worse than a page that did not offer it.
     """
     problems = []
+    if any(k not in STAGE_BY_KEY for k in keys):
+        problems.append("Unknown allocation source. Reload the list and try again.")
     keys = [k for k in keys if k in STAGE_BY_KEY]
     if len(set(keys)) != len(keys):
         problems.append("A source appears more than once.")

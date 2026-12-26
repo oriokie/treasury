@@ -6,7 +6,7 @@ The money leaves the church through the EXISTING expense machinery, not a
 parallel path this module invented:
 
     approve_case()   records the DECISION. It moves no money and posts nothing.
-    record_payout()  creates a cashbook.Expense (category=BENEVOLENCE) on the
+    record_payout()  creates a cashbook.Expense with the benefit category on the
                      scheme's fund, in PENDING status, exactly as any other
                      claim is raised.
 
@@ -873,13 +873,23 @@ def cancel_case(case, *, user=None, reason=""):
 # Paying the benefit — through the ordinary expense route
 # ---------------------------------------------------------------------------
 
+def benefit_categories():
+    """Benefit payments must remain expenses, even with a custom category."""
+    from cashbook.models import Expense, ExpenseCategory, _LIABILITY_BUILTIN, category_choices
+    limit = Expense._meta.get_field("category").max_length
+    liabilities = _LIABILITY_BUILTIN.union(
+        ExpenseCategory.objects.filter(is_liability=True).values_list("code", flat=True))
+    return [(code, label) for code, label in category_choices()
+            if code not in liabilities and len(code) <= limit]
+
+
 @db_tx.atomic
 def record_payout(case, *, amount, date=None, user, payee_name="", method=None,
                   voucher_no="", note="", paid_from_petty_cash=False):
     """Raise the payment voucher for (part of) an approved benefit.
 
     Creates a cashbook.Expense in PENDING status on the scheme's fund with
-    category BENEVOLENCE. It is then approved and paid through the normal
+    the configured benefit category. It is then approved and paid through the normal
     expense workflow — this module does not, and must not, approve its own
     payments.
     """
@@ -905,12 +915,17 @@ def record_payout(case, *, amount, date=None, user, payee_name="", method=None,
             f"{case.number} (approved {case.approved_amount}, paid {case.paid_total}, "
             f"already on a pending voucher {case.committed_total}).")
 
+    from benevolent.models import BenevolentSettings
+    category = BenevolentSettings.get().default_benefit_category
+    if category not in dict(benefit_categories()):
+        raise ValidationError(
+            "Choose an active expense category for benefits in Benevolent settings.")
     payee = payee_name or case.beneficiary_display
     expense = Expense.objects.create(
         date=date, department=case.scheme.fund,
         description=f"{case.scheme.name} benefit {case.number} — {payee}"[:200],
         amount=amount,
-        category=Expense.Category.BENEVOLENCE,
+        category=category,
         funding_source=Expense.FundingSource.CONTRIBUTION,
         expenditure_type=Expense.ExpenditureType.RECURRENT,
         claimant=payee[:120],

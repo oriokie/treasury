@@ -1,7 +1,7 @@
 {# How to pay one invoice: b is a bill (tenants.plan_page.bill). #}
 {% if mpesa_on %}<form method="post" action="{% url 'billing_pay_now' b.inv.pk %}" class="pay-now">{% csrf_token %}
-  <label for="phone-{{ b.inv.pk }}">M-Pesa phone number</label>
-  <div class="pay-row"><input class="field" id="phone-{{ b.inv.pk }}" name="phone" type="tel" inputmode="tel" autocomplete="tel" value="{{ pay_phone }}" placeholder="0712 345 678" required><button class="btn btn-brass" type="submit">Pay now with M-Pesa</button></div>
+  <label for="{{ phone_prefix }}phone-{{ b.inv.pk }}">M-Pesa phone number</label>
+  <div class="pay-row"><input class="field" id="{{ phone_prefix }}phone-{{ b.inv.pk }}" name="phone" type="tel" inputmode="tel" autocomplete="tel" value="{{ pay_phone }}" placeholder="0712 345 678" required><button class="btn btn-brass" type="submit">Pay now with M-Pesa</button></div>
   <p class="pay-hint">A prompt comes to the phone. Enter your M-Pesa PIN there.</p>
 </form>{% endif %}
 <dl class="pay-ways">

@@ -1,14 +1,15 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
 {% block title %}Allocation priority · {{ SITE_NAME }}{% endblock %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/settings-tools.css' %}">{% endblock %}
 {% block content %}
+<div class="settings-tools">
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
     <div>
       <div class="eyebrow">Settings · {{ SITE_NAME }}</div>
       <h1>Allocation priority</h1>
-      <div class="desc">Seven different things can decide which fund a contribution belongs to.
-        This is the order they get to claim it — and where money ends up in the wrong fund,
-        this is usually why.</div>
+      <div class="desc">Test how a reference is assigned to a fund. Move the sources to compare outcomes before saving.</div>
     </div>
     <div class="rpt-actions no-print">
       <a class="btn btn-ghost btn-sm" href="{% url 'rule_list' %}">Allocation rules</a>
@@ -18,7 +19,7 @@
 </div>
 
 {% if problems %}
-<div class="panel panel-amber u-mb">
+<div class="panel panel-amber u-mb" role="alert">
   <b>That order was not saved.</b>
   {% for p in problems %}<div class="muted u-mt-sm">{{ p }}</div>{% endfor %}
 </div>
@@ -28,23 +29,24 @@
 allocation blind is how a church fixes one wrong fund and creates two more; the
 workflow this page is for is "type the reference that went astray, see who
 claimed it, reorder, check again".{% endcomment %}
-<div class="card u-mb"><div class="hd"><b>Why did this money go there?</b>
-  <span class="muted u-xs">— reads the live rules and changes nothing</span></div>
+<form method="post">{% csrf_token %}
+<div class="card u-mb"><div class="hd"><b>Test a reference</b>
+  <span class="muted u-xs">Uses the order below without saving it.</span></div>
 <div class="bd">
-  <form method="post" class="filter-bar">{% csrf_token %}
-    <input type="hidden" name="action" value="test">
+  <div class="filter-bar">
     <div class="f"><label class="lbl" for="ref">Reference on the statement</label>
       <input class="field" id="ref" name="reference" value="{{ probe_reference }}"
              placeholder="e.g. MB7K2M, PGAB12, CM9X4Q, DEVGR7"></div>
     <div class="f"><label class="lbl" for="pname">Payer name <span class="muted u-xs">(optional)</span></label>
       <input class="field" id="pname" name="name" value="{{ probe_name }}"></div>
     <div class="f"><label class="lbl" for="pphone">Phone <span class="muted u-xs">(optional)</span></label>
-      <input class="field" id="pphone" name="phone" value="{{ probe_phone }}"></div>
-    <button class="btn btn-sm">Test</button>
-  </form>
+      <input type="tel" class="field" id="pphone" name="phone" value="{{ probe_phone }}"></div>
+    <button class="btn btn-sm" name="action" value="test">Test</button>
+  </div>
 
   {% if probe %}
-  <div class="u-mt">
+  <div class="u-mt" data-probe-result>
+    {% if draft %}<div class="settings-feedback">Previewing an unsaved order</div>{% endif %}
     {% if probe.code.hit %}
     <div class="panel u-mb" style="border-left:3px solid var(--ink, #222)">
       <b>Match code — {{ probe.code.label }}</b>
@@ -69,7 +71,7 @@ claimed it, reorder, check again".{% endcomment %}
             <td>{{ row.campaign.name }}</td>
             <td>{{ row.fund|default:"—" }}</td>
             <td>{{ row.status }}</td>
-            <td class="num">{{ row.outstanding|money:0 }}</td>
+            <td class="num">{{ row.outstanding|money:2 }}</td>
             <td class="muted u-xs">{% if row.matchable %}matchable if same fund{% else %}—{% endif %}</td>
           </tr>
         {% endfor %}
@@ -118,27 +120,26 @@ claimed it, reorder, check again".{% endcomment %}
   {% endif %}
 </div></div>
 
-<form method="post">{% csrf_token %}
 <div class="card u-mb"><div class="hd" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
   <span><b>The order they are tried in</b>
     <span class="muted u-xs">— the first one that recognises a contribution decides its fund
       {% if not is_default %}· <span class="text-amber">changed from the built-in order</span>{% endif %}</span></span>
   <span class="btn-row">
-    <button class="btn btn-sm">Save this order</button>
+    <button class="btn btn-sm" name="action" value="save">Save this order</button>
     <button class="btn btn-ghost btn-sm" name="action" value="reset"
             onclick="return confirm('Restore the built-in allocation order?')">Restore default</button>
   </span>
 </div>
 <div class="bd u-pad-cell">
-  <ol class="alloc-order" id="allocOrder">
+  <div class="settings-feedback" role="status" data-order-status></div>
+  <ol class="alloc-order" id="allocOrder" data-settings-order>
   {% for s in stages %}
-    <li class="alloc-step{% if s.pinned %} is-pinned{% endif %}" data-key="{{ s.key }}">
+    <li class="alloc-step{% if s.pinned %} is-pinned{% endif %}" data-key="{{ s.key }}" data-label="{{ s.label }}">
       <input type="hidden" name="order" value="{{ s.key }}">
       <div class="as-move">
-        {% if s.pinned %}<span class="muted" title="{{ s.pinned_because }}">🔒</span>
+        {% if s.pinned %}<span class="muted" aria-hidden="true">—</span>
         {% else %}
-        <button type="button" class="btn btn-xs btn-ghost" data-dir="up" aria-label="Move {{ s.label }} earlier">▲</button>
-        <button type="button" class="btn btn-xs btn-ghost" data-dir="down" aria-label="Move {{ s.label }} later">▼</button>
+        {% include 'core/_settings_order_buttons.html' with label=s.label %}
         {% endif %}
       </div>
       <div class="as-body">
@@ -161,38 +162,6 @@ claimed it, reorder, check again".{% endcomment %}
 </div></div>
 </form>
 
-<style>
-.alloc-order{list-style:none;margin:0;padding:0;counter-reset:step}
-.alloc-step{display:flex;gap:.7rem;align-items:flex-start;padding:.6rem .2rem;
-  border-bottom:1px solid var(--line)}
-.alloc-step:last-child{border-bottom:0}
-.alloc-step.is-pinned{opacity:.85}
-.alloc-step::before{counter-increment:step;content:counter(step);
-  font-variant-numeric:tabular-nums;font-weight:600;color:var(--muted);
-  min-width:1.4rem;text-align:right}
-.as-move{display:flex;flex-direction:column;gap:.15rem;min-width:2.2rem}
-.as-body{flex:1}
-.row-hit td{background:var(--card-head)}
-</style>
-<script>
-(function(){
-  // Reordering moves the whole <li>, so the hidden input inside it travels with
-  // it and the posted order is simply the DOM order — no parallel list to keep
-  // in step with what is on screen.
-  var list = document.getElementById("allocOrder");
-  if(!list) return;
-  list.addEventListener("click", function(e){
-    var btn = e.target.closest("button[data-dir]");
-    if(!btn) return;
-    var li = btn.closest(".alloc-step");
-    var dir = btn.dataset.dir;
-    var sib = dir === "up" ? li.previousElementSibling : li.nextElementSibling;
-    // A pinned step is a wall, not a thing to swap with: stepping over it would
-    // put the mover on the wrong side of a boundary the server will refuse.
-    if(!sib || sib.classList.contains("is-pinned")) return;
-    if(dir === "up") list.insertBefore(li, sib); else list.insertBefore(sib, li);
-    btn.focus();
-  });
-})();
-</script>
+<script src="{% static 'js/settings-order.js' %}"></script>
+</div>
 {% endblock %}

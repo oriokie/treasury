@@ -1,0 +1,109 @@
+.admin-sections:not(.enhanced) :is(.settings-tabs,.settings-chooser){display:none}
+.settings-layout.enhanced{display:grid;grid-template-columns:14.25rem minmax(0,1fr);gap:1.15rem;align-items:start}
+.settings-tabs{display:grid;gap:.55rem;padding:.75rem;background:var(--paper);border:1px solid var(--line);
+  border-radius:var(--radius);position:sticky;top:calc(var(--bar-size,4rem) + var(--banner-height,0px) + .75rem);
+  max-height:calc(100dvh - var(--bar-size,4rem) - var(--banner-height,0px) - 1.5rem);overflow-y:auto}
+.st-group{display:grid;gap:.12rem}
+.st-group + .st-group{border-top:1px solid var(--line);padding-top:.6rem}
+.st-grouplabel{font-size:.72rem;letter-spacing:.08em;font-weight:650;text-transform:uppercase;color:var(--muted);padding:.15rem .65rem}
+.settings-tabs .tab{font:inherit;border:0;background:none;text-align:left;padding:.45rem .65rem;
+  color:var(--ink-soft);cursor:pointer;border-radius:var(--radius-sm);font-weight:500;font-size:.86rem;min-height:2.2rem}
+.settings-tabs .tab:hover{background:var(--paper-2);color:var(--forest-ink)}
+.settings-tabs .tab.active{color:var(--forest-ink-2);background:var(--forest-soft);font-weight:650;box-shadow:inset 3px 0 var(--forest)}
+.settings-chooser,.settings-content [hidden]{display:none}
+.settings-content{min-width:0;overflow-wrap:anywhere}
+.settings-content .form-row{min-width:0;margin:0}
+.settings-content .form-grid{gap:1.3rem 1rem}
+.settings-content .form-grid .check-row{align-items:center}
+.settings-content .check-row label{cursor:pointer}
+.settings-content .form-row :is(textarea,select,input){max-width:100%}
+.settings-content [data-pane=branding] textarea{height:6rem;resize:vertical}
+.settings-content [aria-invalid=true]{border-color:var(--danger)}
+.settings-content .card .hd{font-weight:600}
+.settings-content .tabpane>*+*{margin-top:1rem}
+.settings-content #saveRow{margin:1rem 0 0}
+.settings-layout.enhanced .tabpane:not(.active){display:none}
+@media(max-width:1120px){
+  .settings-layout.enhanced{display:block}
+  .settings-tabs{display:none}
+  .settings-chooser{display:grid;gap:.35rem;margin-bottom:1rem;font-size:.86rem;font-weight:600}
+  .settings-chooser .field{width:100%;margin:0;font-size:1rem;min-height:2.75rem}
+}
+.setup-intro{margin-bottom:1rem}
+.setup-group{background:var(--paper);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-sm);
+  padding:1rem 1.1rem 1.1rem;margin-bottom:1rem}
+.setup-grouphd{display:flex;align-items:center;gap:.7rem;margin-bottom:.85rem}
+.setup-grouphd h4{margin:0;font-size:1rem}
+.setup-grouphd p{margin:.1rem 0 0;font-size:.82rem;color:var(--muted,#6b7a74)}
+.setup-groupic{flex:0 0 auto;width:2.2rem;height:2.2rem;border-radius:10px;display:grid;place-items:center;font-size:1.1rem;
+  background:var(--forest-soft)}
+.setup-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:.6rem}
+.setup-tile{display:flex;align-items:center;gap:.7rem;padding:.75rem .85rem;border:1px solid var(--line);border-radius:10px;
+  background:var(--card-head,transparent);color:inherit;text-decoration:none;transition:border-color .12s,box-shadow .12s,transform .12s}
+.setup-tile:hover,.setup-tile:focus-visible{border-color:var(--forest-ink);box-shadow:0 2px 8px rgba(20,33,28,.08);transform:translateY(-1px)}
+.setup-tile:focus-visible{outline:2px solid var(--forest-ink);outline-offset:2px}
+.st-ic{flex:0 0 auto;width:2rem;height:2rem;border-radius:8px;display:grid;place-items:center;font-size:.95rem;
+  background:var(--paper);border:1px solid var(--line);color:var(--forest-ink)}
+.st-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.st-title{font-weight:600;color:var(--forest-ink)}
+.st-desc{font-size:.8rem;color:var(--muted,#6b7a74);line-height:1.35}
+.st-go{flex:0 0 auto;font-size:1.3rem;color:var(--muted,#6b7a74);transition:transform .12s,color .12s}
+.setup-tile:hover .st-go{transform:translateX(2px);color:var(--forest-ink)}
+@media(max-width:760px){.setup-group{padding:.85rem}.setup-tiles{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.setup-tile,.st-go{transition:none}.setup-tile:hover{transform:none}}
+
+/* Use the workspace palette, including personal theme and contrast choices. */
+.settings-layout [hidden]{display:none!important}
+.settings-layout{--settings-top:calc(var(--bar-size,4rem) + var(--banner-height,0px) + .75rem)}
+.settings-find{position:relative;grid-column:1/-1;display:flex;align-items:center;z-index:5}
+.settings-find svg{position:absolute;left:.9rem;color:var(--muted);pointer-events:none}
+.settings-find input.field{margin:0;padding-inline:2.65rem .7rem;background:var(--paper);min-height:2.8rem}
+#matchingSettings{position:absolute;inset:calc(100% + .25rem) 0 auto;max-height:min(45dvh,24rem);overflow:auto;
+ border:1px solid var(--line);border-radius:var(--radius);padding:.5rem;background:var(--paper);color:var(--muted);box-shadow:var(--shadow)}
+#matchingSettings button{display:flex;flex-wrap:wrap;gap:.25rem .75rem;justify-content:space-between;align-items:center;
+ width:100%;text-align:left;background:none;font:inherit;font-size:.9rem;border:0;border-radius:var(--radius-sm);padding:.75rem;
+ color:var(--ink);cursor:pointer}
+#matchingSettings button:is(:hover,:focus-visible){background:var(--forest-soft);color:var(--forest-ink)}
+#matchingSettings button small{color:var(--muted)}
+.settings-tabs .tab{display:flex;align-items:center;justify-content:space-between;line-height:1.25}
+.settings-tabs .has-change::after{content:"";width:.45rem;height:.45rem;background:var(--forest-ink);border-radius:50%}
+.settings-content,.settings-content :is([id],.hd,.form-row){scroll-margin-block:var(--settings-top) 6rem}
+.settings-content .form-grid{align-items:start}
+.settings-content .card>.hd{font-size:1rem;padding:1rem 1.2rem;background:var(--paper);letter-spacing:-.01em}
+.settings-content .card>.bd{padding:1.25rem}
+.settings-content .form-row label,.settings-content .check-row label{font-size:.87rem;line-height:1.35;color:var(--ink)}
+.settings-content .form-row .help,.settings-content .help{font-size:.82rem;line-height:1.48}
+.settings-content .form-row:has(>.check-row){border-inline-start:2px solid var(--line);padding-inline-start:.75rem}
+.settings-content .form-row:has(>.check-row input:checked){border-color:var(--forest)}
+.settings-content :is(.check-row,.lcb-picker,.check-grid) input[type=checkbox]{width:1.08rem;height:1.08rem;flex-shrink:0;accent-color:var(--forest);cursor:pointer}
+.settings-content .check-row label{padding-block:.25rem;margin-bottom:0}
+.settings-content :is(.form-row,.hd):focus-visible{outline:2px solid var(--forest-ink);outline-offset:2px}
+.settings-content .form-row .errorlist{color:var(--danger);font-size:.85rem;margin-top:.3rem}
+.settings-content .btn{white-space:normal;max-width:100%;height:auto;min-height:2.45rem}
+.settings-content .card .bd :is(.mono,code){white-space:normal;overflow-wrap:anywhere}
+.settings-content #saveRow{position:sticky;bottom:.45rem;z-index:4;background:var(--paper);border:1px solid var(--line);
+ box-shadow:var(--shadow-sm);border-radius:var(--radius);justify-content:flex-end;padding:.7rem .95rem}
+#settingsState{margin-right:auto;color:var(--muted);font-size:.84rem}
+#saveRow:has(#settingsUndo:not([hidden])){border-color:var(--forest)}
+.settings-content :is(#id_lcb_departments,#id_telegram_envelope_funds){display:grid;gap:.3rem;
+ grid-template-columns:repeat(auto-fill,minmax(min(14rem,100%),1fr));max-height:21rem;overflow:auto;padding:.35rem}
+.settings-content :is(.check-grid,.lcb-picker) label{display:flex;align-items:center;gap:.5rem;cursor:pointer;padding:.45rem .25rem;font-size:.86rem}
+.settings-content :is(.lcb-picker,.check-grid){max-height:none;display:block!important}
+.fund-filter{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;padding-block:.65rem;color:var(--muted);font-size:.82rem}
+.fund-filter .field{max-width:20rem;flex:1 1 12rem}
+.settings-content :is(th,td){overflow-wrap:anywhere}
+.settings-content .tabpane .btn-row{row-gap:.65rem}
+.settings-layout:not(.enhanced) .tabpane{display:block;margin-top:1rem}
+@media(max-width:1120px){.settings-find{margin-bottom:.85rem}}
+@media(max-width:700px){
+ .settings-content #saveRow{padding:.55rem;gap:.4rem;bottom:.25rem}
+ #settingsState{flex:1 1 5rem;font-size:.79rem}
+ .settings-content #saveRow .btn{padding-inline:.62rem;font-size:.84rem}
+ .settings-content .card>.bd,.settings-content .card>.hd{padding:1rem}
+ .settings-content input.field,.settings-content select.field,.settings-content textarea.field{font-size:1rem}
+ .settings-content .form-grid{grid-template-columns:1fr;gap:1rem}
+ .settings-content .form-row:has(>.check-row){padding-inline-start:.6rem}
+ .settings-content .form-row input[type=checkbox]{width:1.2rem;height:1.2rem}
+ .settings-content :is(.check-row,.btn){min-height:2.75rem}
+ .settings-content .check-row label{flex:1}
+}

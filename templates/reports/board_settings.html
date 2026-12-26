@@ -1,18 +1,23 @@
 {% extends 'base.html' %}
 {% block title %}Board report settings · {{ SITE_NAME }}{% endblock %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/settings-tools.css' %}">{% endblock %}
 {% block content %}
+<div class="settings-tools">
 <div class="page-head"><div><h1>Board report settings</h1>
   <div class="sub">Choose which sections appear, their order, and the notes shown on the report</div></div>
 <a class="btn btn-ghost btn-sm" href="{% url 'report_board_classic' %}">View board report</a></div>
 
 <form method="post"><div class="card"><div class="hd">Sections</div><div class="bd">
   {% csrf_token %}
-  <p class="help u-mt-0">Drag to reorder. Untick a section to hide it from the report.</p>
-  <ul class="board-sortable" id="sortable">
+  <p class="help u-mt-0">Drag rows or use the arrows to change the order. Clear a checkbox to hide a section.</p>
+  <div class="settings-feedback" role="status" data-order-status></div>
+  <ul class="board-sortable" id="sortable" data-settings-order>
     {% for s in sections %}
-    <li class="bs-item" draggable="true" data-key="{{ s.key }}">
+    <li class="bs-item" draggable="true" data-key="{{ s.key }}" data-label="{{ s.label }}">
       <span class="bs-grip" aria-hidden="true">⋮⋮</span>
       <label class="check-row u-grow"><input type="checkbox" name="visible_{{ s.key }}" class="form-check" {% if s.visible %}checked{% endif %}> {{ s.label }}</label>
+      <span class="bs-move">{% include 'core/_settings_order_buttons.html' with label=s.label %}</span>
       <input type="hidden" name="order" value="{{ s.key }}">
     </li>
     {% endfor %}
@@ -20,37 +25,13 @@
 </div></div>
 
 <div class="card u-mt"><div class="hd">Notes</div><div class="bd">
-  <p class="help u-mt-0">Optional notes printed at the foot of the board report (e.g. context for the meeting, caveats, or thanks).</p>
-  <textarea name="notes" aria-label="Notes for the board" class="field" rows="4" placeholder="Notes for the board…">{{ notes }}</textarea>
+  <p class="help u-mt-0">Notes appear in the selected position when the Notes section is enabled. Up to 4,000 characters.</p>
+  <textarea name="notes" maxlength="4000" aria-label="Notes for the board" class="field" rows="4" placeholder="Notes for the board…">{{ notes }}</textarea>
 </div></div>
 
 <div class="btn-row u-mt"><button class="btn">Save settings</button></div>
 </form>
 
-<style>
-.board-sortable{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem}
-.bs-item{display:flex;align-items:center;gap:.6rem;padding:.55rem .7rem;background:var(--paper);
-  border:1px solid var(--line);border-radius:8px;cursor:grab}
-.bs-item.dragging{opacity:.5}
-.bs-grip{color:var(--muted);cursor:grab;font-size:.9rem;letter-spacing:-2px}
-</style>
-<script>
-(function(){
-  var list=document.getElementById("sortable"), dragging=null;
-  list.querySelectorAll(".bs-item").forEach(function(it){
-    it.addEventListener("dragstart",function(){ dragging=it; it.classList.add("dragging"); });
-    it.addEventListener("dragend",function(){ it.classList.remove("dragging"); dragging=null; });
-  });
-  list.addEventListener("dragover",function(e){
-    e.preventDefault();
-    var after=null, items=[].slice.call(list.querySelectorAll(".bs-item:not(.dragging)"));
-    for(var i=0;i<items.length;i++){
-      var r=items[i].getBoundingClientRect();
-      if(e.clientY < r.top + r.height/2){ after=items[i]; break; }
-    }
-    if(!dragging) return;
-    if(after) list.insertBefore(dragging, after); else list.appendChild(dragging);
-  });
-})();
-</script>
+<script src="{% static 'js/settings-order.js' %}"></script>
+</div>
 {% endblock %}

@@ -308,6 +308,11 @@ def _numbered_fund_families():
     except Exception:
         from core.utils import log_exception as _lx; _lx('giving/services/allocation.py')
         return []
+    return parse_fund_families(raw)
+
+
+def parse_fund_families(raw):
+    """Use the same syntax for both the settings page and the importer."""
     families = []
     for line in raw.splitlines():
         if "=" not in line:
@@ -339,6 +344,11 @@ def _numbered_fund_families():
         plain.sort(key=len, reverse=True)
         prefixes = plain + regexes
         if prefixes:
+            # A regex that works alone may be invalid when embedded.
+            try:
+                re.compile(r"(?:%s)[ _-]*0*(?P<famnum>\d+)" % "|".join(prefixes))
+            except re.error:
+                continue
             families.append((prefixes, template))
     return families
 

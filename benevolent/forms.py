@@ -620,17 +620,19 @@ class SettingsForm(StyledFormMixin, forms.ModelForm):
     versioned and this is not.
     """
 
+    retired_fields = ("separate_levy_tracking", "auto_refresh_arrears", "auto_lapse_unrenewed")
+    obligation_fields = ("apportion_to_obligations", "auto_allocate_single_open_case",
+                         "review_overpayments", "review_multi_obligation_payments")
+    confidence_fields = ("auto_allocate_threshold", "review_threshold", "fuzzy_name_threshold")
+
     class Meta:
         model = BenevolentSettings
         exclude = ["automation_last_run", "automation_last_summary"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        from cashbook.models import Expense, ExpenseCategory
-        choices = list(Expense.Category.choices)
-        for ec in ExpenseCategory.objects.all():
-            if ec.code not in dict(choices):
-                choices.append((ec.code, ec.label))
+        from benevolent.services.cases import benefit_categories
+        choices = benefit_categories()
         self.fields["default_benefit_category"] = forms.ChoiceField(
             choices=choices, required=True,
             label="Benefit expense category",
@@ -639,7 +641,27 @@ class SettingsForm(StyledFormMixin, forms.ModelForm):
         self.fields["registration_fee_fund"].queryset = _local_funds()
         self.fields["registration_fee_fund"].required = False
         self.fields["default_profile"].required = False
+        # These historic flags no longer steer policy decisions or the ledger.
+        # Preserve stored values, but do not offer controls that would do nothing.
+        for key in self.retired_fields:
+            self.fields[key].disabled = True
+        self.fields["auto_flag_inactive"].help_text = (
+            "Suggest inactive memberships for review. Only an officer can change a status.")
+        self.fields["require_wizard_for_new_schemes"].help_text = (
+            "Open the Constitution Wizard after creating a scheme. "
+            "The wizard takes precedence over the default profile.")
+        self.fields["public_form_scheme"].queryset = BenevolentScheme.objects.filter(
+            status=BenevolentScheme.Status.ACTIVE)
+        for key in self.confidence_fields:
+            self.fields[key].widget.attrs.update(min=0, max=100)
         self._style()
+
+    def clean(self):
+        values = super().clean()
+        for key in self.confidence_fields:
+            if key in values and not 0 <= values[key] <= 100:
+                self.add_error(key, "Use a confidence score from 0 to 100.")
+        return values
 
 
 class PolicyProfileForm(StyledFormMixin, forms.ModelForm):

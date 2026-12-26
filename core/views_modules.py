@@ -47,16 +47,19 @@ class ModuleSettingsView(TreasurerRequiredMixin, View):
         cfg = SiteConfig.get()
         before = dict(cfg.module_states or {})
         licensed = modules.licensed_modules()
-        new = {}
+        new = before.copy()
         for m in modules.OPTIONAL:
-            # a module outside the licence has its choices disabled: keep
-            # what was stored for it
-            default = modules.ON if m.key in licensed else before.get(m.key, modules.ON)
-            value = request.POST.get(f"state_{m.key}", default)
-            if value not in modules.STATES:
-                value = modules.ON
-            if value != modules.ON:
-                new[m.key] = value
+            field = f"state_{m.key}"
+            if m.key not in licensed or field not in request.POST:
+                continue  # disabled or absent controls retain their stored state
+            submitted = request.POST.getlist(field)
+            if len(submitted) != 1 or submitted[0] not in modules.STATES:
+                messages.error(request, f"Choose one state for {m.label}. Nothing was saved.")
+                return redirect("module_settings")
+            if submitted[0] == modules.ON:
+                new.pop(m.key, None)
+            else:
+                new[m.key] = submitted[0]
         if new == before:
             messages.info(request, "No change to the modules.")
             return redirect("module_settings")

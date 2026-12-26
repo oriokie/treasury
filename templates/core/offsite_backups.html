@@ -1,6 +1,9 @@
 {% extends 'base.html' %}
 {% block title %}Backups · {{ SITE_NAME }}{% endblock %}
+{% load static %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/settings-tools.css' %}">{% endblock %}
 {% block content %}
+<div class="settings-tools">
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
     <div>
@@ -31,7 +34,7 @@
   <div class="hd">1. Where the backups go
     {% if cfg.tested_at %}<span class="pill pill-green">Connected</span>{% elif cfg.kind %}<span class="pill pill-amber">Not connected</span>{% endif %}</div>
   <div class="bd">
-    <fieldset class="dest-choices"><legend class="sr-only">Destination</legend>
+    <fieldset class="dest-choices" style="min-width:0"><legend class="sr-only">Destination</legend>
       {% for c in choices %}
       <label class="dest-choice"><input type="radio" name="kind" value="{{ c.key }}" {% if c.checked %}checked{% endif %} required>
         <span><b>{{ c.label }}</b><span class="muted u-small">{{ c.blurb }}</span></span></label>
@@ -83,15 +86,15 @@
     <div class="check-row u-mb-sm"><input type="checkbox" name="enabled" id="id_enabled" {% if cfg.enabled %}checked{% endif %}>
       <label for="id_enabled" class="u-m-0">Send a backup every night</label></div>
     <div class="form-grid">
-      <div class="form-row"><label for="id_hour">Time</label>
+      <div class="form-row"><label for="id_hour">Time ({% now "T" %})</label>
         <select class="field field--select" name="hour" id="id_hour">{% for h, label in hours %}<option value="{{ h }}" {% if h == cfg.hour %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
       <div class="form-row"><label for="id_keep">Backups to keep there</label>
-        <input class="field" type="number" min="3" max="365" name="keep" id="id_keep" value="{{ cfg.keep }}">
+        <input class="field" type="number" min="3" max="365" name="keep" required id="id_keep" value="{{ cfg.keep }}">
         <div class="help">Older ones are deleted after a new one arrives safely.</div></div>
     </div>
     <div class="check-row"><input type="checkbox" name="include_files" id="id_include_files" {% if cfg.include_files %}checked{% endif %}>
       <label for="id_include_files" class="u-m-0">Include uploaded files (receipts, slips, statements, documents)</label></div>
-    <div class="btn-row u-mt"><button class="btn" name="action" value="schedule">Save</button></div>
+    <div class="btn-row u-mt"><button class="btn" name="action" value="schedule">Save schedule</button></div>
   </div>
 </form>
 
@@ -101,7 +104,7 @@
       {% if newest and newest.kind == cfg.kind %}<input type="hidden" name="run" value="{{ newest.pk }}">
       <button class="btn btn-ghost btn-sm" name="action" value="check" title="Downloads the newest copy and opens it">Check the newest can be restored</button>{% endif %}
       <button class="btn btn-sm" name="action" value="send" {% if not cfg.tested_at or open_run %}disabled{% endif %}>{% if open_run %}Working…{% else %}Send one now{% endif %}</button></form></div>
-  <div class="table-wrap"><table class="ledger">
+  <div class="table-wrap" role="region" aria-label="Backup history" tabindex="0"><table class="ledger">
     <thead><tr><th scope="col">When</th><th scope="col">Result</th><th scope="col">Where</th><th scope="col" class="num">Size</th><th scope="col">Checked by opening it</th></tr></thead>
     <tbody>{% for r in runs %}<tr>
       <td class="mono">{{ r.created_at|date:"d M Y H:i" }}<div class="muted u-xs">{{ r.get_trigger_display }}{% if r.created_by %}, {{ r.created_by.username }}{% endif %}</div></td>
@@ -117,7 +120,7 @@
 <p class="help">The first copy at a new place, and then one a month, is downloaded again and opened to prove it can be restored. If a night's backup fails three times, treasurers get a notification.</p>
 
 <style>
-.dest-choices{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.6rem}
+.dest-choices{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(15rem,100%),1fr));gap:.6rem}
 .dest-choice{display:flex;gap:.6rem;align-items:flex-start;border:1px solid var(--line);border-radius:var(--radius-sm);padding:.7rem .8rem;cursor:pointer;margin:0}
 .dest-choice:has(input:checked){border-color:var(--forest);background:var(--forest-tint)}
 .dest-choice input{width:auto;margin-top:.2rem;accent-color:var(--forest)}
@@ -131,7 +134,13 @@
   var form=document.getElementById("destinationForm"); form.classList.add("js");
   function show(){
     var on=form.querySelector("input[name=kind]:checked"); var kind=on?on.value:"";
-    form.querySelectorAll(".dest-fields").forEach(function(d){d.classList.toggle("on",d.dataset.kind===kind);});
+    form.querySelectorAll(".dest-fields").forEach(function(d){
+      var chosen = d.dataset.kind === kind;
+      d.classList.toggle("on", chosen);
+      d.querySelectorAll("input,textarea,select,button").forEach(function(field){
+        field.disabled = !chosen;
+      });
+    });
     document.getElementById("destinationSave").style.display=kind?"":"none";
   }
   form.querySelectorAll("input[name=kind]").forEach(function(r){r.addEventListener("change",show);}); show();
@@ -150,4 +159,5 @@
   {% endif %}
 })();
 </script>
+</div>
 {% endblock %}

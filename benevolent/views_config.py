@@ -56,8 +56,8 @@ class BenevolentSettingsView(BenevolentSettingsMixin, View):
         cfg = BenevolentSettings.get()
 
         if "run_automation" in request.POST:
-            # a dry run a treasurer can trigger by hand and SEE the result of,
-            # before trusting a nightly job to do it unattended
+            # This applies the saved rules immediately. Keep its confirmation
+            # and submission separate from saving the settings form.
             result = scheme_svc.run_automation(force=True)
             if result["changed"]:
                 lines = "; ".join(
@@ -66,7 +66,7 @@ class BenevolentSettingsView(BenevolentSettingsMixin, View):
                     for c in result["changes"][:6])
                 messages.success(request, f"{result['summary']} {lines}")
             else:
-                messages.info(request, "Automation ran: nothing needed changing.")
+                messages.info(request, result["summary"])
             return redirect(reverse("benevolent_settings") + "?tab=automation")
 
         form = SettingsForm(request.POST, instance=cfg)
@@ -167,6 +167,7 @@ class ProfileSaveAsView(BenevolentSetupMixin, View):
 # ---------------------------------------------------------------------------
 
 SESSION_KEY = "benevolent_wizard"
+SCHEME_KEY = "benevolent_wizard_scheme"
 
 
 class WizardView(BenevolentSetupMixin, View):
@@ -186,6 +187,7 @@ class WizardView(BenevolentSetupMixin, View):
             cfg, lines, why = wizard_svc.build_config(answers)
             return render(request, "benevolent/wizard_review.html", {
                 "answers": answers, "config": cfg, "lines": lines, "why": why,
+                "suggested_scheme": request.session.get(SCHEME_KEY),
                 "summary": wizard_svc.summarise(answers),
                 "schemes": BenevolentScheme.objects.exclude(
                     status=BenevolentScheme.Status.CLOSED),
@@ -276,6 +278,7 @@ class WizardView(BenevolentSetupMixin, View):
                     messages.warning(request, "; ".join(e.messages))
 
         request.session.pop(SESSION_KEY, None)
+        request.session.pop(SCHEME_KEY, None)
         messages.success(
             request,
             f"Draft policy v{draft.version} created for {scheme.name}. Read it through — "

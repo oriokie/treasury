@@ -3,7 +3,9 @@ log, billing settings, plans and the reports (on screen and in Excel)."""
 import datetime as dt
 import secrets
 
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
+from django.core.validators import URLValidator, validate_email
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -243,36 +245,67 @@ def billing_settings(request):
             if f in request.POST:
                 setattr(s, f, request.POST.get(f, "").strip())
         for f in SECRET_FIELDS:
-            value = request.POST.get(f, "")
+            value = request.POST.get(f, "").strip()
             if value:                       # blank keeps the stored secret
-                setattr(s, f, value.strip())
+                setattr(s, f, value)
         for f in BOOL_FIELDS:
             setattr(s, f, request.POST.get(f) == "1")
         for f in MONEY_FIELDS:
+            if f not in request.POST:
+                continue
             text = (request.POST.get(f) or "0").strip()
             try:
                 setattr(s, f, inputs.amount(text, digits=5 if f == "vat_rate" else 12))
             except ValueError as exc:
                 errors.append(f"{f.replace('_', ' ')}. {exc}")
-        try:
-            s.invoice_days_before = inputs.count(
-                request.POST.get("invoice_days_before") or "30", "Days before invoice",
-                maximum=32767)
-            days = [int(x) for x in (request.POST.get("reminder_days") or "")
-                    .replace(" ", "").split(",") if x]
-            s.reminder_days = sorted(set(days))
-        except ValueError:
-            errors.append("the reminder days must be whole numbers separated by commas")
-        prices = {}
+        if "invoice_days_before" in request.POST:
+            try:
+                s.invoice_days_before = inputs.count(
+                    request.POST["invoice_days_before"], "Days before invoice",
+                    minimum=1, maximum=32767)
+            except ValueError as exc:
+                errors.append(str(exc))
+        if "reminder_days" in request.POST:
+            raw = request.POST["reminder_days"].strip()
+            try:
+                # Removing embedded spaces would turn “1 4” into day 14.
+                days = [int(part.strip()) for part in raw.split(",")] if raw else []
+                if "_" in raw:
+                    raise ValueError
+                s.reminder_days = sorted(set(days))
+            except ValueError:
+                errors.append("Use whole numbers separated by commas for reminder days.")
+        prices = dict(s.module_prices or {})
         for m in OPTIONAL:
             for term in ("monthly", "annual"):
-                text = (request.POST.get(f"module_{m.key}_{term}") or "").strip()
+                key = f"module_{m.key}_{term}"
+                if key not in request.POST:
+                    continue
+                text = request.POST[key].strip()
                 if text:
                     try:
                         prices.setdefault(m.key, {})[term] = str(inputs.amount(text))
                     except ValueError as exc:
                         errors.append(f"{m.label} {term} price. {exc}")
+                elif m.key in prices:
+                    prices[m.key].pop(term, None)
+                    if not prices[m.key]:
+                        prices.pop(m.key)
         s.module_prices = prices
+        for key, label, validate in (
+                ("business_email", "Invoice email", validate_email),
+                ("public_base_url", "Public address", URLValidator(schemes=["http", "https"])),
+                ("sms_api_url", "SMS address", URLValidator(schemes=["http", "https"]))):
+            if key in request.POST and getattr(s, key):
+                try:
+                    validate(getattr(s, key))
+                except ValidationError as exc:
+                    errors.append(f"{label}. {exc.messages[0]}")
+        try:
+            s.full_clean()
+        except ValidationError as exc:
+            for key, problems in exc.message_dict.items():
+                errors.append(f"{key.replace('_', ' ').capitalize()}. {' '.join(problems)}")
         if request.POST.get("new_callback_token") == "1" or not s.callback_token:
             import secrets
             s.callback_token = secrets.token_urlsafe(24)

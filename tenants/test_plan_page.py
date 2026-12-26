@@ -124,3 +124,16 @@ class BillTests(SimpleTestCase):
                          ("was due 5 Mar 2027", "Overdue", "red"))
         self.assertEqual(plan_page.bill(self._invoice(1, Invoice.PAID, left="0"), END)["label"],
                          "Paid")
+
+    def test_due_payment_and_invoice_list_have_independent_phone_labels(self):
+        from django.template.loader import render_to_string
+
+        due = plan_page.bill(self._invoice(12), END)
+        due["pay"] = True
+        html = render_to_string("tenants/licence_billing.html", {
+            "due": due, "bills": [due], "mpesa_on": True,
+            "user": SimpleNamespace(is_authenticated=True, username="treasurer"),
+        })
+        for name in ("due-phone-12", "phone-12"):
+            self.assertEqual(html.count(f'id="{name}"'), 1)
+            self.assertEqual(html.count(f'for="{name}"'), 1)

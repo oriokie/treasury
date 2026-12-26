@@ -3563,18 +3563,18 @@ class AllocationSettingsView(TreasurerRequiredMixin, View):
     template_name = "giving/allocation_settings.html"
 
     def get(self, request):
-        from core.forms import SiteConfigForm
+        from giving.forms import AllocationSettingsForm
         from core.models import SiteConfig
         return render(request, self.template_name,
-                      {"form": SiteConfigForm(instance=SiteConfig.get())})
+                      {"form": AllocationSettingsForm(instance=SiteConfig.get())})
 
     def post(self, request):
-        from core.forms import SiteConfigForm
+        from giving.forms import AllocationSettingsForm
         from core.models import SiteConfig
         cfg = SiteConfig.get()
-        form = SiteConfigForm(request.POST, request.FILES, instance=cfg)
+        form = AllocationSettingsForm(request.POST, instance=cfg)
         if form.is_valid():
-            form.save()
+            cfg.save(update_fields=[*form.Meta.fields, "updated_at"])
             messages.success(request, "Allocation settings saved.")
             return redirect("allocation_settings")
         messages.error(request, "Check the form.")
