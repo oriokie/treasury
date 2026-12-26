@@ -1254,6 +1254,7 @@ class UserPreference(models.Model):
         "forest": "#1f5f4f", "brass": "#b07d2c", "blue": "#2c5d86",
         "plum": "#6b3b6e", "teal": "#157f7b", "rust": "#a4502b",
         "indigo": "#3f4d9c", "slate": "#41565f",
+        "marine": "#145d82", "berry": "#89364c",
     }
 
     user = models.OneToOneField("auth.User", on_delete=models.CASCADE,
@@ -1378,9 +1379,15 @@ class UserPreference(models.Model):
 
     @property
     def accent_hex(self):
-        if self.accent == "custom" and self.accent_custom:
+        from core.appearance import HEX_COLOUR
+        if self.accent == "custom" and HEX_COLOUR.fullmatch(self.accent_custom or ""):
             return self.accent_custom
         return self.ACCENT_PRESETS.get(self.accent, self.ACCENT_PRESETS["forest"])
+
+    @property
+    def accent_fill(self):
+        from core.appearance import readable_fill
+        return readable_fill(self.accent_hex)
 
     def merged_widgets(self):
         """Saved widget order/visibility, reconciled with the current default set
@@ -1403,16 +1410,14 @@ class UserPreference(models.Model):
         return [w["key"] for w in self.merged_widgets() if w["visible"]]
 
     def reset_to_defaults(self):
-        f = self._meta
-        for name in ("theme", "accent", "accent_custom", "sidebar", "font_size",
-                     "layout_width", "card_style", "landing_page", "rows_per_page",
-                     "density", "high_contrast", "reduced_motion", "large_targets",
-                     "focus_indicators", "toasts_enabled", "toast_duration",
-                     "desktop_notifications"):
-            setattr(self, name, f.get_field(name).get_default())
+        # Reset every appearance, notification and table setting without
+        # overwriting unrelated favourites (including concurrent updates).
+        fields = [f for f in self._meta.concrete_fields
+                  if f.has_default() and f.name != "favourite_pages"]
+        for field in fields:
+            setattr(self, field.name, field.get_default())
         self.dashboard_widgets = [dict(w) for w in self.DEFAULT_WIDGETS]
-        self.table_state = {}
-        self.save()
+        self.save(update_fields=[f.name for f in fields] + ["updated_at"])
 
 
 class Organization(models.Model):

@@ -114,11 +114,12 @@
   toggle.addEventListener("click", () => {
     setSidebar(root.dataset.sidebar === "icon" ? (preferred === "compact" ? "compact" : "expanded") : "icon");
   });
-  document.querySelectorAll('[data-pref="sidebar"] [data-val]').forEach(button => {
-    button.addEventListener("click", () => {
-      preferred = button.dataset.val.toLowerCase();
-      setSidebar(preferred);
-    });
+  root.addEventListener("sidebarpreference", () => {
+    preferred = root.dataset.sidebar;
+    setSidebar(preferred);
+  });
+  document.querySelector('button[name="reset"]')?.form?.addEventListener("submit", event => {
+    if (!event.defaultPrevented && document.getElementById("prefForm")) write("nav-mode", null);
   });
   nav.querySelectorAll(".navgrp summary").forEach(summary => {
     summary.addEventListener("click", e => {

@@ -1,13 +1,16 @@
 {% extends 'base.html' %}{% load humanize static %}
 {% block title %}Appearance & Preferences · {{ SITE_NAME }}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/preferences.css' %}">{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Appearance &amp; Preferences</h1>
-  <div class="sub">Personalise your workspace — these settings follow your account on any device.</div></div>
-  <form method="post" class="u-inline" onsubmit="return confirm('Reset all your preferences to the defaults?')">
-    {% csrf_token %}<button name="reset" value="1" class="btn btn-ghost btn-sm">↺ Reset to defaults</button>
+  <div class="sub">Only your workspace changes. Your preferences follow your account across devices.</div></div>
+  <form method="post" class="u-inline" onsubmit="return confirm('Reset your preferences, dashboard layout and saved table views? Your favourites will stay.')">
+    {% csrf_token %}<button name="reset" value="1" class="btn btn-ghost btn-sm">Reset to defaults</button>
   </form>
 </div>
 
+{% if not form.errors %}
+<div id="prefEditor" hidden>
 <div class="pref-tabs" role="tablist" aria-label="Preference categories">
   <button class="pt active" data-pane="appearance" role="tab" id="tab-appearance" aria-controls="panel-appearance" aria-selected="true">Appearance</button>
   <button class="pt" data-pane="dashboard" role="tab" id="tab-dashboard" aria-controls="panel-dashboard" tabindex="-1" aria-selected="false">Dashboard</button>
@@ -16,53 +19,78 @@
   <button class="pt" data-pane="notify" role="tab" id="tab-notify" aria-controls="panel-notify" tabindex="-1" aria-selected="false">Notifications</button>
 </div>
 
-<form method="post" id="prefForm">{% csrf_token %}
-<p class="help no-print" id="liveNote">Changes apply instantly and save automatically. <span class="muted">No save button needed.</span></p>
+<form method="post" id="prefForm" data-url="{% url 'preference_update' %}">{% csrf_token %}
+<div class="pref-save no-print">
+  <span id="prefStatus" role="status">Changes save automatically.</span>
+  <span role="alert" id="prefError"></span>
+</div>
 
 <!-- APPEARANCE -->
 <section class="pref-pane" data-pane="appearance" role="tabpanel" id="panel-appearance" aria-labelledby="tab-appearance">
   <div class="card"><div class="bd">
-    <div class="pref-row"><div class="pl"><label>Theme</label><div class="ph">Light, dark, or follow your device.</div></div>
-      <div class="seg" data-pref="theme">
-        <button type="button" data-val="LIGHT" {% if pref.theme == 'LIGHT' %}class="on"{% endif %}>☀ Light</button>
-        <button type="button" data-val="DARK" {% if pref.theme == 'DARK' %}class="on"{% endif %}>☾ Dark</button>
-        <button type="button" data-val="SYSTEM" {% if pref.theme == 'SYSTEM' %}class="on"{% endif %}>⚙ System</button>
+    <h2>Workspace styles</h2>
+    <p class="help">Choose a starting point for colours, type and corners. Fine-tune any setting below.</p>
+    <div class="look-grid" role="group" aria-label="Workspace styles">
+      {% for key, options in looks.items %}
+      <button type="button" data-look="{{ key }}">
+        <span class="look-sample" aria-hidden="true"><span>Aa</span><i></i></span>
+        <span class="look-text"><strong>{{ key|capfirst }}</strong><small>{{ options.theme|lower|capfirst }} · {{ options.sidebar_style|lower|capfirst }}</small></span>
+      </button>
+      {% endfor %}
+    </div>
+  </div></div>
+  <div class="card u-mt"><h2 class="hd">Colour and navigation</h2><div class="bd">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-theme">Theme</span><div class="ph">Light, dark, or follow your device.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-theme" data-pref="theme">
+        <button type="button" data-val="LIGHT" {% if pref.theme == 'LIGHT' %}class="on"{% endif %}>Light</button>
+        <button type="button" data-val="DARK" {% if pref.theme == 'DARK' %}class="on"{% endif %}>Dark</button>
+        <button type="button" data-val="SYSTEM" {% if pref.theme == 'SYSTEM' %}class="on"{% endif %}>System</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Accent colour</label><div class="ph">Used for buttons, links and highlights.</div></div>
-      <div class="accent-picker" data-pref="accent">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-accent">Accent colour</span><div class="ph">Used for buttons, links and highlights.</div></div>
+      <div class="pref-colours">
+      <div class="accent-picker" role="group" aria-labelledby="pref-accent" data-pref="accent">
         {% for key, hex in accent_presets.items %}
         <button type="button" class="swatch {% if pref.accent == key %}on{% endif %}" data-val="{{ key }}" data-hex="{{ hex }}" style="--sw:{{ hex }}" title="{{ key|capfirst }}" aria-label="{{ key|capfirst }} accent"></button>
         {% endfor %}
-        <label class="swatch custom {% if pref.accent == 'custom' %}on{% endif %}" title="Custom colour">
-          <input type="color" id="accentCustom" value="{{ pref.accent_hex }}" aria-label="Custom accent colour">
-        </label>
+      </div>
+      <div class="custom-colour">
+        <label for="accentHex">Custom</label>
+        <input type="color" id="accentCustom" value="{{ pref.accent_hex }}" aria-label="Choose custom colour">
+        <input id="accentHex" class="field" value="{{ pref.accent_hex }}" pattern="#[0-9a-fA-F]{6}" required
+               aria-describedby="accentHint" spellcheck="false" autocomplete="off">
+        <button type="button" id="applyColour" class="btn btn-ghost btn-sm">Apply</button>
+      </div>
+      <span id="accentHint" class="ph">Use six hex digits after #. Pale colours darken for readability.</span>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Sidebar</label><div class="ph">How much of the navigation to show.</div></div>
-      <div class="seg" data-pref="sidebar">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-sidebar">Sidebar</span><div class="ph">Choose a desktop layout. Small screens use the navigation menu.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-sidebar" data-pref="sidebar">
         <button type="button" data-val="EXPANDED" {% if pref.sidebar == 'EXPANDED' %}class="on"{% endif %}>Expanded</button>
         <button type="button" data-val="COMPACT" {% if pref.sidebar == 'COMPACT' %}class="on"{% endif %}>Compact</button>
         <button type="button" data-val="ICON" {% if pref.sidebar == 'ICON' %}class="on"{% endif %}>Icon-only</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Sidebar colour</label><div class="ph">The colour treatment of the navigation sidebar.</div></div>
-      <div class="seg" data-pref="sidebar_style">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-sidebar_style">Sidebar colour</span><div class="ph">The colour treatment of the navigation sidebar.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-sidebar_style" data-pref="sidebar_style">
         <button type="button" data-val="FOREST" {% if pref.sidebar_style == 'FOREST' %}class="on"{% endif %}>Forest</button>
         <button type="button" data-val="MIDNIGHT" {% if pref.sidebar_style == 'MIDNIGHT' %}class="on"{% endif %}>Midnight</button>
         <button type="button" data-val="BRASS" {% if pref.sidebar_style == 'BRASS' %}class="on"{% endif %}>Brass</button>
         <button type="button" data-val="CHARCOAL" {% if pref.sidebar_style == 'CHARCOAL' %}class="on"{% endif %}>Charcoal</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Font size</label><div class="ph">Overall text size.</div></div>
-      <div class="seg" data-pref="font_size">
+  </div></div>
+  <div class="card u-mt"><h2 class="hd">Typography and figures</h2><div class="bd">
+    <div class="pref-specimen"><strong>Statement preview</strong><span>Sample payment</span><span class="num" data-sample-amount></span></div>
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-font_size">Font size</span><div class="ph">Overall text size.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-font_size" data-pref="font_size">
         <button type="button" data-val="SMALL" {% if pref.font_size == 'SMALL' %}class="on"{% endif %}>Small</button>
         <button type="button" data-val="MEDIUM" {% if pref.font_size == 'MEDIUM' %}class="on"{% endif %}>Medium</button>
         <button type="button" data-val="LARGE" {% if pref.font_size == 'LARGE' %}class="on"{% endif %}>Large</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Font family</label><div class="ph">The typeface used across the app.</div></div>
-      <div class="seg" data-pref="font_family">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-font_family">Font family</span><div class="ph">Web fonts use a local fallback when offline.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-font_family" data-pref="font_family">
         <button type="button" data-val="DEFAULT" {% if pref.font_family == 'DEFAULT' %}class="on"{% endif %}>Public Sans</button>
         <button type="button" data-val="SYSTEM" {% if pref.font_family == 'SYSTEM' %}class="on"{% endif %}>System</button>
         <button type="button" data-val="SERIF" {% if pref.font_family == 'SERIF' %}class="on"{% endif %}>Serif</button>
@@ -70,32 +98,34 @@
         <button type="button" data-val="MONO" {% if pref.font_family == 'MONO' %}class="on"{% endif %}>Mono</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Headings</label><div class="ph">Typeface for page titles and section headings.</div></div>
-      <div class="seg" data-pref="heading_font">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-heading_font">Headings</span><div class="ph">Typeface for page titles and section headings.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-heading_font" data-pref="heading_font">
         <button type="button" data-val="SERIF" {% if pref.heading_font == 'SERIF' %}class="on"{% endif %} style="font-family:'Fraunces',Georgia,serif">Serif</button>
         <button type="button" data-val="SANS" {% if pref.heading_font == 'SANS' %}class="on"{% endif %}>Sans</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Figures</label><div class="ph">How monetary amounts are set. Monospace keeps columns of numbers perfectly aligned.</div></div>
-      <div class="seg" data-pref="figure_font">
-        <button type="button" data-val="MONO" {% if pref.figure_font == 'MONO' %}class="on"{% endif %} style="font-family:'IBM Plex Mono',monospace">1,234.50</button>
-        <button type="button" data-val="BODY" {% if pref.figure_font == 'BODY' %}class="on"{% endif %}>1,234.50</button>
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-figure_font">Figures</span><div class="ph">How monetary amounts are set. Monospace keeps columns of numbers perfectly aligned.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-figure_font" data-pref="figure_font">
+        <button type="button" data-val="MONO" {% if pref.figure_font == 'MONO' %}class="on"{% endif %} style="font-family:'IBM Plex Mono',monospace">Mono</button>
+        <button type="button" data-val="BODY" {% if pref.figure_font == 'BODY' %}class="on"{% endif %}>Body text</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Negative figures</label><div class="ph">Accounting convention writes a negative in parentheses rather than with a minus sign. The brackets are real characters, so they survive Word, Excel, PDF and print.</div></div>
-      <div class="seg" data-pref="negatives">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-negatives">Negative figures</span><div class="ph">Choose a minus sign or accounting parentheses for negative amounts on supported statements.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-negatives" data-pref="negatives">
         <button type="button" data-val="MINUS" {% if pref.negatives == 'MINUS' %}class="on"{% endif %} style="font-family:'IBM Plex Mono',monospace">-1,234.50</button>
         <button type="button" data-val="PARENS" {% if pref.negatives == 'PARENS' %}class="on"{% endif %} style="font-family:'IBM Plex Mono',monospace">(1,234.50)</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Layout width</label><div class="ph">Constrain content or use the full screen.</div></div>
-      <div class="seg" data-pref="layout_width">
+  </div></div>
+  <div class="card u-mt"><h2 class="hd">Layout</h2><div class="bd">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-layout_width">Layout width</span><div class="ph">Constrain content or use the full screen.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-layout_width" data-pref="layout_width">
         <button type="button" data-val="BOXED" {% if pref.layout_width == 'BOXED' %}class="on"{% endif %}>Boxed</button>
         <button type="button" data-val="FULL" {% if pref.layout_width == 'FULL' %}class="on"{% endif %}>Full width</button>
       </div></div>
 
-    <div class="pref-row"><div class="pl"><label>Card corners</label><div class="ph">Rounded or square edges.</div></div>
-      <div class="seg" data-pref="card_style">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-card_style">Card corners</span><div class="ph">Rounded or square edges.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-card_style" data-pref="card_style">
         <button type="button" data-val="ROUNDED" {% if pref.card_style == 'ROUNDED' %}class="on"{% endif %}>Rounded</button>
         <button type="button" data-val="SQUARE" {% if pref.card_style == 'SQUARE' %}class="on"{% endif %}>Square</button>
       </div></div>
@@ -104,7 +134,7 @@
 
 <!-- DASHBOARD -->
 <section class="pref-pane" data-pane="dashboard" role="tabpanel" id="panel-dashboard" aria-labelledby="tab-dashboard" hidden>
-  <div class="card"><div class="hd">Dashboard widgets</div><div class="bd">
+  <div class="card"><h2 class="hd">Dashboard widgets</h2><div class="bd">
     <p class="help u-mt-0">Drag or use the arrows to reorder. Toggle to show or hide each section of your home dashboard.</p>
     <div role="status" class="help" id="widgetPosition"></div>
     <ul class="widget-list" id="widgetList">
@@ -130,102 +160,85 @@
 
 <!-- TABLES -->
 <section class="pref-pane" data-pane="tables" role="tabpanel" id="panel-tables" aria-labelledby="tab-tables" hidden>
-  <div class="card"><div class="bd">
-    <div class="pref-row"><div class="pl"><label for="rppInput">Rows per page</label><div class="ph">Default number of rows in long lists.</div></div>
-      <input type="number" id="rppInput" class="field" style="max-width:120px" value="{{ pref.rows_per_page }}" min="5" max="200" step="5" data-pref="rows_per_page"></div>
+  <div class="card"><h2 class="hd">Table defaults</h2><div class="bd">
+    <div class="pref-row"><div class="pl"><label for="rppInput">Rows per page</label><div class="ph">Show 5 to 200 rows on lists that support pagination.</div></div>
+      <input type="number" id="rppInput" class="field" style="max-width:120px" value="{{ pref.rows_per_page }}" required min="5" max="200" step="1" data-pref="rows_per_page"></div>
 
-    <div class="pref-row"><div class="pl"><label>Density</label><div class="ph">Row height in tables.</div></div>
-      <div class="seg" data-pref="density">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-density">Density</span><div class="ph">Row height in tables.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-density" data-pref="density">
         <button type="button" data-val="COMFORTABLE" {% if pref.density == 'COMFORTABLE' %}class="on"{% endif %}>Comfortable</button>
         <button type="button" data-val="COMPACT" {% if pref.density == 'COMPACT' %}class="on"{% endif %}>Compact</button>
       </div></div>
 
     {% include "ui/pref_toggle.html" with key="table_stripes" label="Row stripes" hint="Subtle alternating row shading to help the eye track across wide tables." on=pref.table_stripes %}
 
-    <div class="pref-row"><div class="pl"><label>Gridlines</label><div class="ph">Row lines only, or a full grid with column separators.</div></div>
-      <div class="seg" data-pref="table_grid">
+    <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-table_grid">Gridlines</span><div class="ph">Row lines only, or a full grid with column separators.</div></div>
+      <div class="seg" role="group" aria-labelledby="pref-table_grid" data-pref="table_grid">
         <button type="button" data-val="ROWS" {% if pref.table_grid == 'ROWS' %}class="on"{% endif %}>Rows only</button>
         <button type="button" data-val="GRID" {% if pref.table_grid == 'GRID' %}class="on"{% endif %}>Full grid</button>
       </div></div>
 
     {% include "ui/pref_toggle.html" with key="sticky_headers" label="Sticky table headers" hint="Keep column headings visible while scrolling long tables." on=pref.sticky_headers %}
+    <div class="table-wrap pref-table" role="region" tabindex="0" aria-label="Preview table settings">
+      <table class="ledger">
+        <caption>Sample transactions</caption>
+        <thead><tr><th scope="col">Entry</th><th scope="col" class="num">Amount</th></tr></thead>
+        <tbody>
+          <tr><td>Receipt</td><td class="num">2,500.00</td></tr>
+          <tr><td>Payment</td><td class="num" data-sample-amount></td></tr>
+          <tr><td>Interest</td><td class="num">12.50</td></tr>
+          <tr><td>Transfer</td><td class="num">500.00</td></tr>
+        </tbody>
+      </table>
+    </div>
     {% include "ui/help.html" with label="Which tables remember my settings?" hint="These display settings apply across the workspace. Tables with saved views can also keep their own columns, filters and sort order." only %}
   </div></div>
 </section>
 
 <!-- ACCESSIBILITY -->
 <section class="pref-pane" data-pane="access" role="tabpanel" id="panel-access" aria-labelledby="tab-access" hidden>
-  <div class="card"><div class="bd">
+  <div class="card"><h2 class="hd">Reading and interaction</h2><div class="bd">
     {% include "ui/pref_toggle.html" with key="high_contrast" label="High contrast" hint="Stronger colours and outlines for readability." on=pref.high_contrast %}
     {% include "ui/pref_toggle.html" with key="reduced_motion" label="Reduce motion" hint="Minimise animations and transitions." on=pref.reduced_motion %}
     {% include "ui/pref_toggle.html" with key="large_targets" label="Larger click targets" hint="Bigger buttons and tap areas." on=pref.large_targets %}
-    {% include "ui/pref_toggle.html" with key="focus_indicators" label="Visible keyboard focus" hint="Show a clear outline on the focused element." on=pref.focus_indicators %}
+    {% include "ui/pref_toggle.html" with key="focus_indicators" label="Enhanced keyboard focus" hint="Use a stronger outline in place of the browser’s standard focus style." on=pref.focus_indicators %}
   </div></div>
 </section>
 
 <!-- NOTIFICATIONS -->
 <section class="pref-pane" data-pane="notify" role="tabpanel" id="panel-notify" aria-labelledby="tab-notify" hidden>
-  <div class="card"><div class="bd">
+  <div class="card"><h2 class="hd">Notification delivery</h2><div class="bd">
     {% include "ui/pref_toggle.html" with key="toasts_enabled" label="Toast notifications" hint="Show brief pop-up messages for actions." on=pref.toasts_enabled %}
-    <div class="pref-row"><div class="pl"><label for="toastDur">Toast duration</label><div class="ph">How long a toast stays on screen.</div></div>
-      <div class="u-inline" style="gap:.5rem;align-items:center"><input type="number" id="toastDur" class="field" style="max-width:90px" value="{{ pref.toast_duration }}" min="2" max="30" data-pref="toast_duration"><span class="muted">seconds</span></div></div>
+    <div class="pref-row"><div class="pl"><label for="toastDur">Toast duration</label><div class="ph">Show success and information messages for 2 to 30 seconds. Warnings stay until dismissed.</div></div>
+      <div class="u-inline" style="gap:.5rem;align-items:center"><input type="number" id="toastDur" class="field" style="max-width:90px" value="{{ pref.toast_duration }}" required min="2" max="30" data-pref="toast_duration"><span class="muted">seconds</span></div></div>
     {% include "ui/pref_toggle.html" with key="desktop_notifications" label="Desktop notifications" hint="Show system notifications where your browser supports them." on=pref.desktop_notifications %}
-    <button type="button" class="btn btn-ghost btn-sm" id="testToast">Show a sample toast</button>
+    <p id="desktopState" class="help" role="status"></p>
+    <button type="button" class="btn btn-ghost btn-sm" id="testToast">Test notifications</button>
+    <p class="help" role="status" id="noticeResult"></p>
   </div></div>
 </section>
 
-<noscript><div class="card u-mt"><div class="bd"><p class="help u-mt-0">Live updates need JavaScript. Use this button to save.</p><button class="btn">Save preferences</button></div></div></noscript>
 </form>
-
-<style>
-.pref-tabs{display:flex;gap:.3rem;border-bottom:1.5px solid var(--line);margin:.6rem 0 1rem;flex-wrap:wrap}
-.pref-tabs .pt{background:none;border:none;padding:.5rem .85rem;font:inherit;font-weight:600;
-  color:var(--muted);cursor:pointer;border-bottom:2.5px solid transparent;margin-bottom:-1.5px;border-radius:6px 6px 0 0}
-.pref-tabs .pt:hover{color:var(--ink);background:var(--forest-tint)}
-.pref-tabs .pt.active{color:var(--forest-ink);border-bottom-color:var(--forest-ink)}
-.pref-row{display:flex;justify-content:space-between;align-items:center;gap:1rem;
-  padding:.85rem 0;border-bottom:1px solid var(--line)}
-.pref-row:last-child{border-bottom:none}
-.pref-row .pl label{font-weight:600;display:block}
-.pref-row .ph{font-size:.8rem;color:var(--muted);margin-top:.1rem}
-.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:var(--radius-sm);overflow:hidden;flex:none}
-.seg button{background:var(--paper);border:none;border-left:1px solid var(--line);padding:.45rem .8rem;
-  font:inherit;font-size:.84rem;cursor:pointer;color:var(--ink-soft)}
-.seg button:first-child{border-left:none}
-.seg button.on{background:var(--forest);color:#fff;font-weight:600}
-.accent-picker{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
-.accent-picker .swatch{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);
-  background:var(--sw,#ccc);cursor:pointer;padding:0;position:relative}
-.accent-picker .swatch.on{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
-.accent-picker .swatch.custom{display:grid;place-items:center;overflow:hidden;background:conic-gradient(red,orange,yellow,lime,cyan,blue,magenta,red)}
-.accent-picker .swatch.custom input{opacity:0;width:100%;height:100%;cursor:pointer}
-.widget-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem}
-.wl-item{display:flex;align-items:center;gap:.7rem;padding:.6rem .7rem;background:var(--paper-2);
-  border:1px solid var(--line);border-radius:var(--radius-sm);cursor:grab}
-.wl-item.dragging{opacity:.5;border-style:dashed}
-.wl-item.drop-target{border-color:var(--forest);box-shadow:var(--ring)}
-.wl-grip{color:var(--muted);font-size:1.1rem;cursor:grab}
-.wl-label{flex:1;font-weight:500}
-.switch{position:relative;display:inline-block;width:42px;height:24px;flex:none}
-.switch input{opacity:0;width:0;height:0}
-.switch .slider{position:absolute;inset:0;background:var(--line-strong);border-radius:999px;transition:background var(--t);cursor:pointer}
-.switch .slider::before{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;background:#fff;border-radius:50%;transition:transform var(--t);box-shadow:var(--shadow-sm)}
-.switch input:checked+.slider{background:var(--forest)}
-.switch input:checked+.slider::before{transform:translateX(18px)}
-.switch input:focus-visible+.slider{box-shadow:var(--ring)}
-.field--color{padding:.2rem;height:38px;width:54px;cursor:pointer}
-@media(max-width:620px){.pref-row{flex-direction:column;align-items:flex-start;gap:.5rem}}
-.seg{max-width:100%;flex-wrap:wrap}
-.seg button{min-height:var(--control)}
-.seg button:focus-visible{outline-offset:-4px!important}
-.wl-item [data-move]{min-width:36px;min-height:36px}
-.swatch.custom:focus-within{outline:3px solid var(--focus);outline-offset:3px}
-@media(max-width:700px){
-  .pref-row{align-items:stretch;flex-wrap:wrap;gap:.65rem}
-  .pref-row:has(.seg) .pl{width:100%}
-  .seg button{flex:auto;min-height:44px}
-  .wl-item{gap:.4rem}.wl-grip{display:none}.wl-label{min-width:0;overflow-wrap:anywhere}
-}
-</style>
+{{ initial_prefs|json_script:"initialPrefs" }}
+{{ looks|json_script:"workspaceLooks" }}
+</div>
+<noscript>
+{% endif %}
+<form method="post" class="card">{% csrf_token %}
+  <div class="bd">
+    <h2>Workspace preferences</h2>
+    <p>Save changes with the button below. Reordering dashboard widgets needs JavaScript.</p>
+    {{ form.non_field_errors }}
+    <div class="form-grid">
+      {% for field in form %}
+      <div class="form-row">
+        {{ field.label_tag }}{{ field }}{{ field.errors }}
+      </div>
+      {% endfor %}
+    </div>
+    <button class="btn u-mt">Save preferences</button>
+  </div>
+</form>
+{% if not form.errors %}</noscript>{% endif %}
 {% endblock %}
 {% block scripts %}<script src="{% static 'js/preferences.js' %}"></script>{% endblock %}

@@ -1789,14 +1789,17 @@ class PreferencesView(LoginRequiredMixin, View):
     template_name = "preferences.html"
 
     def get(self, request):
+        from core.appearance import LOOKS
         from core.models import UserPreference
         from core.forms import UserPreferenceForm
         pref = UserPreference.get_for(request.user)
+        form = UserPreferenceForm(instance=pref)
         return render(request, self.template_name, {
-            "form": UserPreferenceForm(instance=pref),
-            "pref": pref,
+            "form": form, "pref": pref,
             "widgets": pref.merged_widgets(),
             "accent_presets": UserPreference.ACCENT_PRESETS,
+            "looks": LOOKS,
+            "initial_prefs": {key: getattr(pref, key) for key in form.fields},
         })
 
     def post(self, request):
@@ -1812,9 +1815,9 @@ class PreferencesView(LoginRequiredMixin, View):
             form.save()
             messages.success(request, "Preferences saved.")
             return redirect("preferences")
-        return render(request, self.template_name, {
-            "form": form, "pref": pref, "widgets": pref.merged_widgets(),
-            "accent_presets": UserPreference.ACCENT_PRESETS})
+        # Render the bound full form, including its validation feedback.
+        pref.refresh_from_db()
+        return render(request, self.template_name, {"form": form, "pref": pref})
 
 
 class PreferenceUpdateView(LoginRequiredMixin, View):
@@ -1832,45 +1835,66 @@ class PreferenceUpdateView(LoginRequiredMixin, View):
     BOOLS = {"high_contrast", "reduced_motion", "large_targets",
              "focus_indicators", "toasts_enabled", "desktop_notifications",
              "table_stripes", "sticky_headers"}
-    INTS = {"rows_per_page", "toast_duration"}
 
     def post(self, request):
+        import json
         from django.http import JsonResponse
+        from core.appearance import LOOKS
+        from core.forms import UserPreferenceForm
         from core.models import UserPreference
+
         pref = UserPreference.get_for(request.user)
         key = request.POST.get("key", "")
-        # widget order / visibility
-        if key == "dashboard_widgets":
-            import json
-            try:
-                data = json.loads(request.POST.get("value", "[]"))
-                cleaned = [{"key": str(w["key"]), "visible": bool(w.get("visible", True))}
-                           for w in data if isinstance(w, dict) and w.get("key")]
-                pref.dashboard_widgets = cleaned
-                pref.save(update_fields=["dashboard_widgets", "updated_at"])
-                return JsonResponse({"ok": True})
-            except Exception:  # noqa: BLE001
-                from core.utils import log_exception as _lx; _lx("pref widget save")
-                return JsonResponse({"ok": False, "error": "bad data"}, status=400)
-        if key not in self.ALLOWED:
-            return JsonResponse({"ok": False, "error": "unknown key"}, status=400)
         raw = request.POST.get("value", "")
-        if key in self.BOOLS:
-            val = raw in ("1", "true", "True", "on", "yes")
-        elif key in self.INTS:
+
+        def invalid():
+            return JsonResponse({"ok": False, "error": "Invalid preference."}, status=400)
+
+        if key == "dashboard_widgets":
             try:
-                val = int(raw)
-            except (TypeError, ValueError):
-                return JsonResponse({"ok": False, "error": "not a number"}, status=400)
-            if key == "rows_per_page":
-                val = max(5, min(200, val))
-            if key == "toast_duration":
-                val = max(2, min(30, val))
+                data = json.loads(raw)
+            except (ValueError, RecursionError):
+                return invalid()
+            allowed = {w["key"] for w in UserPreference.DEFAULT_WIDGETS}
+            if not isinstance(data, list) or not data or len(data) > len(allowed):
+                return invalid()
+            cleaned = []
+            for w in data:
+                if (not isinstance(w, dict) or not isinstance(w.get("key"), str)
+                        or w["key"] not in allowed or type(w.get("visible", True)) is not bool):
+                    return invalid()
+                allowed.remove(w["key"])
+                cleaned.append({"key": w["key"], "visible": w.get("visible", True)})
+            pref.dashboard_widgets = cleaned
+            pref.save(update_fields=["dashboard_widgets", "updated_at"])
+            return JsonResponse({"ok": True})
+
+        if key == "look" and raw in LOOKS:
+            changes = LOOKS[raw]
+        elif key == "accent_custom":
+            # A picker or typed colour is one change. Never persist the
+            # selector separately from the colour it activates.
+            changes = {"accent": "custom", "accent_custom": raw}
+        elif key in self.ALLOWED:
+            if key in self.BOOLS:
+                if raw.lower() not in ("1", "true", "on", "yes", "0", "false", "off", "no"):
+                    return invalid()
+                raw = raw.lower() in ("1", "true", "on", "yes")
+            if key == "landing_page" and not raw:
+                return invalid()
+            changes = {key: raw}
         else:
-            val = raw[:32]
-        setattr(pref, key, val)
-        pref.save(update_fields=[key, "updated_at"])
-        return JsonResponse({"ok": True, "value": val})
+            return invalid()
+
+        # Reuse the full form's validation but bind only submitted fields.
+        # An unchecked checkbox on a different tab must keep its saved value.
+        form = UserPreferenceForm(changes, instance=pref)
+        form.fields = {k: form.fields[k] for k in changes}
+        if not form.is_valid():
+            return invalid()
+        pref.save(update_fields=[*changes, "updated_at"])
+        return JsonResponse({"ok": True, "value": getattr(pref, key) if key != "look" else raw,
+                             "values": form.cleaned_data, "fill": pref.accent_fill})
 
 
 class PostLoginRedirectView(LoginRequiredMixin, View):

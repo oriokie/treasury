@@ -194,7 +194,7 @@ table:is(.ledger,.table) th{text-align:left;padding:.7rem .9rem;
   border-bottom:1.5px solid var(--line-strong);font-size:.79rem;
   letter-spacing:.005em;color:var(--ink-soft);font-weight:650;white-space:nowrap}
 table:is(.ledger,.table) td{padding:.62rem .9rem;border-bottom:1px solid var(--line);vertical-align:middle}
-table:is(.ledger,.table) tbody tr:nth-child(even){background:rgba(31,95,79,.018)}
+table:is(.ledger,.table) tbody tr:nth-child(even){background:var(--paper-2)}
 table:is(.ledger,.table) tbody tr{transition:background .12s}
 table:is(.ledger,.table) tbody tr:is(:hover,:focus-within){background:var(--forest-tint)}
 table:is(.ledger,.table) tr:last-child td{border-bottom:none}
@@ -1135,7 +1135,7 @@ html[data-theme="dark"]{
   --parchment:#0e1b19; --paper:#172926; --paper-2:#20332f;
   --line:#2c3832; --line-strong:#3c4a43;
   --forest-soft:#15241d; --forest-tint:#14201b; --card-head:#222b26;
-  --forest-ink:color-mix(in srgb,var(--forest) 45%,#dff5ea); --forest-ink-2:color-mix(in srgb,var(--forest) 25%,#dff5ea);
+  --forest-ink:color-mix(in srgb,var(--forest) 32%,#dff5ea); --forest-ink-2:color-mix(in srgb,var(--forest) 25%,#dff5ea);
   --brass-soft:#2c2415; --danger-soft:#2e1c1a; --amber-soft:#2c2410; --amber:#d4a83a;
   --blue-soft:#16242e;
   --shadow-sm:0 1px 2px rgba(0,0,0,.4);
@@ -1149,7 +1149,7 @@ html[data-theme="dark"]{
     --parchment:#0e1b19; --paper:#172926; --paper-2:#20332f;
     --line:#2c3832; --line-strong:#3c4a43;
     --forest-soft:#15241d; --forest-tint:#14201b; --card-head:#222b26;
-    --forest-ink:color-mix(in srgb,var(--forest) 45%,#dff5ea); --forest-ink-2:color-mix(in srgb,var(--forest) 25%,#dff5ea);
+    --forest-ink:color-mix(in srgb,var(--forest) 32%,#dff5ea); --forest-ink-2:color-mix(in srgb,var(--forest) 25%,#dff5ea);
     --brass-soft:#2c2415; --danger-soft:#2e1c1a; --amber-soft:#2c2410; --amber:#d4a83a;
     --blue-soft:#16242e;
     --shadow-sm:0 1px 2px rgba(0,0,0,.4);
@@ -1217,6 +1217,7 @@ html[data-contrast="high"] a{text-decoration:underline}
 html[data-contrast="high"] .nav a.active{outline:2px solid var(--forest);outline-offset:-2px}
 
 /* ---- Accessibility: reduced motion ---- */
+html[data-motion="reduced"],
 html[data-motion="reduced"] *,
 html[data-motion="reduced"] *::before,
 html[data-motion="reduced"] *::after{
@@ -1455,7 +1456,11 @@ td.cell-blank{color:var(--line-strong)}
 
 /* ---- display preferences (v2.96): typography & table presentation ---- */
 /* Heading typeface: serif (Fraunces, default) or match the body face */
-html[data-headings="sans"]{--font-display:var(--font-body)}
+html[data-headings="serif"][data-fontfamily]{--font-display:"Fraunces",Georgia,serif}
+html[data-headings="sans"][data-fontfamily]{--font-display:var(--font-body)}
+html[data-headings="sans"]:is([data-fontfamily="serif"],[data-fontfamily="mono"]){
+  --font-display:system-ui,sans-serif}
+html[data-figures="body"]{--figures:var(--font-body)}
 /* Figures: tabular monospace (default) or the body face. tabular-nums is kept
    either way so columns of amounts still align digit-for-digit. */
 html[data-figures="body"] .mono,html[data-figures="body"] .num,
@@ -1470,7 +1475,16 @@ html[data-grid="grid"] table:is(.ledger,.table) th,html[data-grid="grid"] table:
 html[data-grid="grid"] table:is(.ledger,.table) th:last-child,
 html[data-grid="grid"] table:is(.ledger,.table) td:last-child{border-inline-end:none}
 /* Sticky table headers off */
-html[data-stickyhead="off"] table:is(.ledger,.table) th{position:static}
+html[data-stickyhead="off"] table:is(.ledger,.table) thead th{position:static}
+/* Keep horizontal labels pinned when vertical stickiness is off. */
+@media screen{
+  html[data-stickyhead="off"] .pin-label table.ledger thead th:first-child{top:auto}
+  html[data-figures="mono"] .statement-view table.ledger :is(td,th).num,
+  html[data-figures="mono"] .statement-view .kpi-band .stat .val{font-family:var(--figures)}
+  html[data-stripes="off"] .statement-view table.ledger tbody tr:not([class*="row-"]):nth-child(even){
+    background:transparent}
+  html[data-density="compact"] .statement-view table.ledger tr > :is(td,th){padding:.4rem .6rem}
+}
 
 /* ---------- Report statement rows ----------
    `.row-emph` marks every subtotal and every grand-total footer the report

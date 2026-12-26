@@ -168,3 +168,121 @@ class PaginationPrefTests(TestCase):
         req = RequestFactory().get("/transactions/"); req.user = u
         v = TransactionListView(); v.request = req
         self.assertEqual(v.get_paginate_by(None), 15)
+
+
+class PersonalSettingsTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("appearance", is_superuser=True)
+        self.user.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
+        self.client.force_login(self.user)
+        self.pref = UserPreference.get_for(self.user)
+
+    def update(self, key, value):
+        response = self.client.post("/preferences/update/", {"key": key, "value": value})
+        self.pref.refresh_from_db()
+        return response
+
+    def test_every_model_choice_saves_and_can_be_reloaded(self):
+        from core.views import PreferenceUpdateView
+        from core.forms import UserPreferenceForm
+        form = UserPreferenceForm(instance=self.pref)
+        self.assertSetEqual(set(form.fields), PreferenceUpdateView.ALLOWED)
+        for key, field in form.fields.items():
+            for value, _ in getattr(field, "choices", []):
+                if value in ("", "custom"):
+                    continue
+                with self.subTest(key=key, value=value):
+                    response = self.update(key, value)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["values"], {key: value})
+                    self.assertEqual(getattr(self.pref, key), value)
+
+    def test_rejects_unrecognised_or_malformed_choices(self):
+        for key, raw in (("theme", "other"), ("accent", "pink"), ("accent", "custom"),
+                         ("sidebar_style", "auto"), ("landing_page", "account_settings"),
+                         ("high_contrast", "maybe"), ("rows_per_page", "1.2"),
+                         ("look", "none"), ("toast_duration", "")):
+            with self.subTest(key=key):
+                self.assertEqual(self.update(key, raw).status_code, 400)
+        self.assertEqual(self.pref.accent, "forest")
+        self.assertEqual(self.pref.theme, "LIGHT")
+        self.assertEqual(self.pref.landing_page, "dashboard")
+
+    def test_custom_colour_is_saved_together_and_pale_fill_adjusted(self):
+        response = self.update("accent_custom", "#ffffFE")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.pref.accent, "custom")
+        self.assertEqual(self.pref.accent_hex, "#ffffFE")
+        self.assertNotEqual(self.pref.accent_fill, "#fffffe")
+        self.assertContains(self.client.get("/"), f'--pref-accent:{self.pref.accent_fill}')
+        self.assertEqual(response.json()["fill"], self.pref.accent_fill)
+        for value in ("#bad", "ff00ff", "#1234567", "#abxxab", ""):
+            self.assertEqual(self.update("accent_custom", value).status_code, 400)
+            self.assertEqual(self.pref.accent_hex, "#ffffFE")
+
+    def test_existing_invalid_colour_renders_safe_default(self):
+        self.pref.accent, self.pref.accent_custom = "custom", "invalid"
+        self.pref.save()
+        self.assertEqual(self.pref.accent_hex, UserPreference.ACCENT_PRESETS["forest"])
+        self.assertContains(self.client.get("/preferences/"), 'value="#1f5f4f"')
+
+    def test_looks_only_update_six_fields_of_current_user(self):
+        from core.appearance import LOOKS
+        other = UserPreference.get_for(User.objects.create_user("another"))
+        self.pref.high_contrast = True
+        self.pref.negatives = "PARENS"
+        self.pref.font_size = "LARGE"
+        self.pref.save()
+        for key, choices in LOOKS.items():
+            values = self.update("look", key).json()["values"]
+            self.assertEqual(values, choices)
+            self.assertEqual(len(values), 6)
+            self.assertTrue(all(getattr(self.pref, k) == v for k, v in choices.items()))
+            self.assertTrue(self.pref.high_contrast)
+            self.assertEqual(self.pref.negatives, "PARENS")
+            self.assertEqual(self.pref.font_size, "LARGE")
+        other.refresh_from_db()
+        self.assertEqual(other.theme, "LIGHT")
+        self.assertEqual(other.accent, "forest")
+
+    def test_reset_covers_typography_tables_and_sidebar_but_keeps_favourites(self):
+        self.pref.favourite_pages = [{"path": "/reports/", "title": "Reports"}]
+        self.pref.table_state = {"accounts": {"sort": "desc"}}
+        self.pref.save()
+        for k, value in (("look", "mulberry"), ("heading_font", "SANS"),
+                         ("negatives", "PARENS"), ("figure_font", "BODY"),
+                         ("table_grid", "GRID"), ("table_stripes", "false"),
+                         ("sticky_headers", "false")):
+            self.assertEqual(self.update(k, value).status_code, 200)
+        self.client.post("/preferences/", {"reset": "1"})
+        self.pref.refresh_from_db()
+        for name in ("sidebar_style", "font_family", "heading_font", "negatives",
+                     "figure_font", "table_grid", "table_stripes", "sticky_headers", "table_state"):
+            self.assertEqual(getattr(self.pref, name), self.pref._meta.get_field(name).get_default())
+        self.assertEqual(self.pref.favourite_pages[0]["path"], "/reports/")
+
+    def test_widget_rows_reject_duplicates_and_invalid_visibility(self):
+        before = self.pref.dashboard_widgets
+        for raw in ([], [{"key": "absent"}], [{"key": "kpis", "visible": "false"}],
+                    [{"key": "funds"}, {"key": "funds"}], [{"key": []}]):
+            self.assertEqual(self.update("dashboard_widgets", json.dumps(raw)).status_code, 400)
+            self.assertEqual(self.pref.dashboard_widgets, before)
+
+    def test_form_fallback_saves_and_explains_invalid_values(self):
+        page = self.client.get("/preferences/")
+        fields = page.context["form"].fields
+        for key in fields:
+            self.assertContains(page, f'name="{key}"')
+        data = {k: getattr(self.pref, k) for k in fields}
+        data.update(theme="DARK", accent="custom", accent_custom="#001172",
+                    high_contrast=True, rows_per_page=5)
+        response = self.client.post("/preferences/", data)
+        self.assertRedirects(response, "/preferences/")
+        self.pref.refresh_from_db()
+        self.assertEqual(self.pref.theme, "DARK")
+        self.assertEqual(self.pref.rows_per_page, 5)
+        self.assertEqual(self.pref.accent_hex, "#001172")
+        response = self.client.post("/preferences/", dict(data, accent_custom="bad", theme="LIGHT"))
+        self.assertContains(response, "Use a six-digit hex colour")
+        self.pref.refresh_from_db()
+        self.assertEqual(self.pref.theme, "DARK")
