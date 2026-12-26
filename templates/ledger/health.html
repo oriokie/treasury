@@ -2,19 +2,20 @@
 {% block title %}General ledger health · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="ws-head no-print"><div class="ws-titles"><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>General ledger health check</h1>
-  <div class="ws-sub">Proactive integrity monitoring — everything an audit would check by hand</div></div>
+  <div class="ws-sub">Review postings, voucher details and differences between funds and the ledger.</div></div>
   <div class="toolbar">
     <a class="btn btn-sm btn-ghost" href="{% url 'trial_balance' %}">Trial balance</a>
     <a class="btn btn-sm btn-ghost" href="{% url 'ledger_reconciliation' %}">Fund reconciliation</a>
     <a class="btn btn-sm btn-ghost" href="{% url 'journal_archive' %}">Journal archive</a>
-    {% if is_treasurer %}<form method="post" action="{% url 'ledger_rebuild' %}" style="display:inline" onsubmit="return confirm('Rebuild the general ledger from current source documents?')">{% csrf_token %}<button class="btn btn-sm">↻ Rebuild ledger</button></form>{% endif %}
+    {% if is_treasurer %}<form method="post" action="{% url 'ledger_rebuild' %}" style="display:inline" onsubmit="return confirm('Rebuild open periods from current sources? Locked vouchers and manual journals will be retained. Back up the books first.')">{% csrf_token %}<button class="btn btn-sm">↻ Rebuild ledger</button></form>{% endif %}
   </div>
 </div>
 
 {% if all_clear %}
-<div class="alert alert-green u-mb"><strong>✓ All clear.</strong> The trial balance balances, the accounting equation holds, every journal entry is balanced, every posted entry has a live source document, every eligible source document has been posted, and every fund ties to the ledger.</div>
+<div class="alert alert-green u-mb"><strong>✓ All clear.</strong> No differences found in the checks below. Manual journals still require review against the original documents.</div>
 {% else %}
-<div class="alert alert-amber u-mb"><strong>⚑ One or more checks below need attention.</strong> None of these block the application from working — they're flags for a treasurer to review, most commonly cleared by rebuilding the ledger (below) if the cause is a stale posting rather than missing data.</div>
+<div class="alert alert-amber u-mb"><strong>Review the items below.</strong>
+  {% if not chart_ready %}The chart of accounts needs setup. {% endif %}Compare the original records with the journal before making a correction. This check leaves your books unchanged.</div>
 {% endif %}
 
 <div class="kpi-grid u-mb">
@@ -37,10 +38,15 @@
     <div class="value">{{ orphan_journals|length }}</div>
     <div class="foot">Posted entry, source document gone</div>
   </div>
-  <div class="stat {% if not missing_source_documents.transactions and not missing_source_documents.expenses %}accent{% else %}warn{% endif %}">
+  <div class="stat {% if not missing_posting_count %}accent{% else %}warn{% endif %}">
     <div class="label">Missing postings</div>
-    <div class="value">{{ missing_posting_count }}</div>
+    <div class="value">{{ missing_posting_count }}{% if missing_capped %}+{% endif %}</div>
     <div class="foot">Should be posted, isn't</div>
+  </div>
+  <div class="stat {% if not source_review.count %}accent{% else %}warn{% endif %}">
+    <div class="label">Source differences</div>
+    <div class="value">{{ source_review.count }}</div>
+    <div class="foot">Posting dates, accounts, amounts and funds</div>
   </div>
   <div class="stat {% if not duplicate_postings %}accent{% else %}warn{% endif %}">
     <div class="label">Duplicate postings</div>
@@ -74,11 +80,11 @@
     <td>{{ je.source_type }} #{{ je.source_id }}</td><td>{{ je.memo }}</td>
     <td class="num">{{ je.lines.all|length }}</td></tr>{% endfor %}
   </tbody></table>
-  {% if is_treasurer %}<p class="help u-mt-sm">Rebuilding the ledger removes these — they refer to a document that's genuinely gone.</p>{% endif %}
+  {% if is_treasurer %}<p class="help u-mt-sm">Investigate missing source documents and preserve a backup before correcting the ledger.</p>{% endif %}
 </div></div>
 {% endif %}
 
-{% if missing_source_documents.transactions or missing_source_documents.expenses %}
+{% if missing_posting_count %}
 <div class="card u-mb"><div class="hd">Missing postings — should be in the ledger, isn't</div><div class="bd">
   {% if missing_source_documents.transactions %}<div class="section-title">Receipts</div>
   <table class="ledger"><thead><tr><th scope="col">Date</th><th scope="col">Fund</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead><tbody>
@@ -92,7 +98,25 @@
     <td>{{ e.department.name|sentence_fund }}</td><td>{{ e.description }}</td><td class="num mono">{{ e.amount|money }}</td>
     <td><a class="link" href="{% url 'expense_detail' e.id %}">View →</a></td></tr>{% endfor %}
   </tbody></table>{% endif %}
-  {% if is_treasurer %}<p class="help u-mt-sm">Rebuilding the ledger posts these.</p>{% endif %}
+  {% for label, rows in more_missing %}
+  <div class="section-title u-mt">{{ label }}</div>
+  <table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col">Date</th></tr></thead><tbody>
+    {% for row in rows %}<tr><td>{{ label }} #{{ row.pk }}</td><td>{% firstof row.date|date:"d M Y" row.run_date|date:"d M Y" row.disposed_on|date:"d M Y" %}</td></tr>{% endfor %}
+  </tbody></table>
+  {% endfor %}
+  {% if missing_capped %}<p class="help">Showing up to 200 records in each group.</p>{% endif %}
+</div></div>
+{% endif %}
+
+{% if source_review.count %}
+<div class="card u-mb"><div class="hd">Source differences</div><div class="bd">
+  <p class="help">A journal can balance and still use the wrong account or date. Compare these entries with the original documents. Account mappings may have changed since posting.</p>
+  <table class="ledger"><thead><tr><th scope="col">Voucher</th><th scope="col">Posting date</th><th scope="col">Source</th><th scope="col">Check</th></tr></thead><tbody>
+    {% for item in source_review.rows %}<tr class="row-warn"><td>{{ item.number }}</td>
+      <td>{{ item.date|date:"d M Y"|default:"—" }}</td><td>{{ item.kind|capfirst }}{% if item.source %} #{{ item.source }}{% endif %}</td>
+      <td>{{ item.reason }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% if source_review.count > 200 %}<p class="help">Showing the first 200 differences.</p>{% endif %}
 </div></div>
 {% endif %}
 

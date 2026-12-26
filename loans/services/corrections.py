@@ -53,7 +53,7 @@ def transaction_reverse_refusal(txn):
     from django.db import connection
     loan = (Loan.objects.select_for_update().get(pk=event.loan_id)
             if connection.in_atomic_block else event.loan)
-    if event.effective and loan.outstanding_principal < event.amount:
+    if event.effective and loan.principal_available(event.date) < event.amount:
         return (f"Loan {event.loan.number} has already settled part of this receipt. "
                 "Correct the settlements first so reversing the receipt cannot leave "
                 "a negative principal.")
@@ -92,7 +92,7 @@ def expense_decision_refusal(expense, action):
         from cashbook.models import Expense
         if expense.status not in (Expense.Status.APPROVED, Expense.Status.PAID):
             loan = Loan.objects.select_for_update().get(pk=event.loan_id)
-            if expense.amount > loan.outstanding_principal:
+            if expense.amount > loan.principal_available(event.date):
                 return (f"This would repay more than the outstanding principal of loan "
                         f"{loan.number}. Correct the payment first.")
     return None

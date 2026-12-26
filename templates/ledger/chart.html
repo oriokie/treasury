@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head"><div><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>Chart of accounts</h1><div class="sub">Assets · Liabilities · Equity · Income · Expenses</div></div>
 <div class="btn-row">{% if is_treasurer %}<a class="btn" href="{% url 'account_create' %}">+ New account</a>
-<form method="post" action="{% url 'ledger_rebuild' %}" class="u-inline">{% csrf_token %}<button class="btn btn-ghost btn-sm">⟳ Rebuild ledger</button></form>{% endif %}</div></div>
+<form method="post" action="{% url 'ledger_rebuild' %}" class="u-inline" onsubmit="return confirm('Rebuild open periods from current sources? Locked vouchers and manual journals will be retained. Back up the books first.')">{% csrf_token %}<button class="btn btn-ghost btn-sm">⟳ Rebuild ledger</button></form>{% endif %}</div></div>
 {% if not ready %}<div class="info-panel">The chart of accounts hasn't been built yet. {% if is_treasurer %}Click <strong>Rebuild ledger</strong> to create the built-in accounts and post the general ledger from existing records.{% endif %}</div>{% endif %}
 <div class="info-panel">Built-in accounts (marked <span class="pill pill-grey">core</span>) are wired into the posting engine — you can rename or deactivate them but not delete them or change their code/type. You can add your own accounts freely.</div>
 {% for g in groups %}

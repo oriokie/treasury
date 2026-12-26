@@ -54,6 +54,7 @@ from cashbook.services.treasury_position import (
 # Re-exported under their original private names so every call site (this
 # module's advance views, leaders/views.py) keeps working unchanged.
 from cashbook.services.advances import (
+    advance_amounts, available_onward, refresh_advance_status,
     advance_detail_ctx as _advance_detail_ctx,
     record_advance_expense as _record_advance_expense)
 
@@ -2224,6 +2225,16 @@ def _settle(obj, request):
     obligation_svc.settle(obj, user=request.user)
 
 
+def _payment_date(request):
+    raw = request.POST.get("paid_on")
+    if not raw:
+        return dt.date.today()
+    try:
+        return dt.date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError("Enter a valid payment date.")
+
+
 class PayableSettle(DataEntryRequiredMixin, View):
     """Pay a payable — all of it, or an instalment.
 
@@ -2247,7 +2258,7 @@ class PayableSettle(DataEntryRequiredMixin, View):
             # #139: paying a bill from the tin must fit in the float; checked
             # under the float lock and rolled back if it doesn't.
             with petty_float_lock():
-                on = _parse_date(request.POST.get("paid_on"))
+                on = _payment_date(request)
                 before = petty_guard.snapshot([on or dt.date.today()]) if petty else {}
                 expense = payable_svc.settle(
                     obj, amount=raw or None, user=request.user, on=on,
@@ -2292,8 +2303,12 @@ class PayableUnlinkPayment(TreasurerRequiredMixin, View):
     def post(self, request, pk):
         from .services import payables as payable_svc
 
-        expense = get_object_or_404(Expense, pk=pk)
-        payable = payable_svc.unlink_payment(expense, user=request.user)
+        expense = get_object_or_404(Expense, pk=pk, payable__isnull=False)
+        try:
+            payable = payable_svc.unlink_payment(expense, user=request.user)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("accruals")
         if payable is None:
             messages.error(request, "That payment is not linked to a payable.")
         else:
@@ -2316,7 +2331,7 @@ class AccrualSettle(DataEntryRequiredMixin, View):
         try:
             expense = obligation_svc.settle(
                 obj, amount=(request.POST.get("amount") or "").strip() or None,
-                user=request.user, on=_parse_date(request.POST.get("paid_on")),
+                user=request.user, on=_payment_date(request),
                 method=request.POST.get("method") or Expense.Method.BANK,
                 reference=request.POST.get("reference", ""))
         except (ValidationError, InvalidOperation) as exc:
@@ -2342,8 +2357,12 @@ class AccrualUnlinkPayment(TreasurerRequiredMixin, View):
     def post(self, request, pk):
         from .services import obligations as obligation_svc
 
-        expense = get_object_or_404(Expense, pk=pk)
-        obligation = obligation_svc.unlink_payment(expense, user=request.user)
+        expense = get_object_or_404(Expense, pk=pk, accrual__isnull=False)
+        try:
+            obligation = obligation_svc.unlink_payment(expense, user=request.user)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("accruals")
         if obligation is None:
             messages.error(request, "That payment is not linked to an accrual.")
         else:
@@ -2428,31 +2447,22 @@ class AdvanceCreate(AdvanceAccessMixin, View):
         return render(request, self.template_name, ctx)
 
     def post(self, request):
-        from decimal import Decimal, InvalidOperation
         from .models import StaffAdvance
         dept = Department.objects.filter(pk=request.POST.get("department")).first()
         try:
-            amount = Decimal(request.POST.get("amount") or "0")
-        except InvalidOperation:
-            amount = Decimal(0)
+            amount, charge = advance_amounts(request.POST.get("amount"), request.POST.get("bank_charge"))
+            issued = dt.date.fromisoformat(request.POST.get("date_issued") or dt.date.today().isoformat())
+        except (ValidationError, ValueError):
+            messages.error(request, "Check the advance amount, charge and issue date.")
+            return redirect("advance_new")
         name = (request.POST.get("staff_name") or "").strip()
         if not (dept and name and amount > 0):
             messages.error(request, "Staff name, fund and a positive amount are required.")
             return redirect("advance_new")
-        try:
-            issued = dt.date.fromisoformat(request.POST.get("date_issued"))
-        except (TypeError, ValueError):
-            issued = dt.date.today()
         if _block_if_locked(request, issued):
             return redirect("advance_new")
         from_petty = request.POST.get("from_petty_cash") in ("1", "on", "true")
         method = request.POST.get("method") or "CASH"
-        try:
-            charge = Decimal(request.POST.get("bank_charge") or "0")
-        except InvalidOperation:
-            charge = Decimal(0)
-        if charge < 0:
-            charge = Decimal(0)
         if from_petty:
             method = "CASH"   # petty cash is, by definition, cash
         # The float check and the write are one locked step (recommendation #3):
@@ -2506,34 +2516,32 @@ def apply_advance_edit(adv, post, user, *, allow_petty_toggle=True):
     """Apply an edit to an advance from POST data and keep everything in step
     (petty float recomputes from the live fields; the bank-charge expense is
     re-synced). Returns (ok, error_message)."""
-    from decimal import Decimal, InvalidOperation
     from .models import StaffAdvance
     name = (post.get("staff_name") or adv.staff_name).strip()
     dept = Department.objects.filter(pk=post.get("department")).first() or adv.department
+    from core.models import period_locked
     try:
-        amount = Decimal(post.get("amount") or adv.amount)
-    except InvalidOperation:
-        amount = adv.amount
-    try:
-        charge = Decimal(post.get("bank_charge") or "0")
-    except InvalidOperation:
-        charge = Decimal(0)
-    if amount <= 0:
-        return False, "Amount must be positive."
-    if charge < 0:
-        charge = Decimal(0)
-    try:
-        issued = dt.date.fromisoformat(post.get("date_issued"))
-    except (TypeError, ValueError):
-        issued = adv.date_issued
+        amount, charge = advance_amounts(post.get("amount") or adv.amount, post.get("bank_charge"))
+        issued = dt.date.fromisoformat(post.get("date_issued") or adv.date_issued.isoformat())
+    except (ValidationError, ValueError):
+        return False, "Check the advance amount, charge and issue date."
+    if period_locked(adv.date_issued) or period_locked(issued):
+        return False, "An advance cannot be moved into or out of a locked period."
+    if adv.topups.filter(date__lt=issued).exists() or adv.expenses.filter(date__lt=issued).exists():
+        return False, "An advance must be issued before its first top-up or expense."
+    if amount <= adv.topups_total or adv.amount - amount > available_onward(adv, adv.date_issued):
+        return False, "The issue must cover the spending and returns already recorded."
     from_petty = adv.from_petty_cash
     if allow_petty_toggle:
         from_petty = post.get("from_petty_cash") in ("1", "on", "true")
+    if (from_petty != adv.from_petty_cash or dept != adv.department) and (
+            adv.expenses.exists() or adv.topups.exists() or adv.returned_to_petty):
+        return False, "Correct the linked expenses, top-ups and returns before changing the fund or cash source."
     method = "CASH" if from_petty else (post.get("method") or adv.method)
     # validate petty float can still cover a petty advance (excluding this advance's
     # own current contribution so an unchanged edit doesn't false-trip)
     if from_petty:
-        avail = _petty_balance_asof(issued) + adv.petty_outstanding_asof(issued)
+        avail = _petty_balance_asof(issued) + adv.petty_cash_out_asof(issued)
         # The charge already booked for this advance is one of the petty
         # disbursements `petty_balance_asof` has taken out, and
         # `_sync_advance_charge` is about to replace it with the new one. Add it
@@ -2544,8 +2552,9 @@ def apply_advance_edit(adv, post, user, *, allow_petty_toggle=True):
         if old_charge is not None and old_charge.paid_from_petty_cash \
                 and old_charge.date <= issued:
             avail += old_charge.amount
-        still_out = (amount - adv.settled_asof(issued)
-                     - (adv.returned_to_petty or Decimal(0)))
+        still_out = amount - sum((t.amount for t in adv.topups.all() if t.date > issued), Decimal(0))
+        if adv.settled_on and adv.settled_on <= issued:
+            still_out -= adv.returned_to_petty
         refusal = _petty_float_refusal(issued, still_out, charge, available=avail)
         if refusal:
             return False, refusal
@@ -2560,15 +2569,7 @@ def apply_advance_edit(adv, post, user, *, allow_petty_toggle=True):
     adv.reference = (post.get("reference") or adv.reference)[:40]
     adv.save()
     _sync_advance_charge(adv, user)
-    # refresh status against the new amount
-    bal = adv.balance
-    if bal == 0 and adv.settled_total > 0:
-        adv.status = StaffAdvance.Status.SETTLED
-    elif adv.settled_total > 0:
-        adv.status = StaffAdvance.Status.PARTLY
-    elif adv.status in (StaffAdvance.Status.SETTLED, StaffAdvance.Status.PARTLY):
-        adv.status = StaffAdvance.Status.ISSUED
-    adv.save(update_fields=["status"])
+    refresh_advance_status(adv)
     return True, None
 
 
@@ -2599,7 +2600,10 @@ class AdvanceEdit(AdvanceAccessMixin, View):
             return redirect("advance_detail", pk=pk)
         from cashbook.services.locks import petty_float_lock
         with petty_float_lock():
-            adv.refresh_from_db()   # read inside the lock, not before it
+            adv.refresh_from_db(from_queryset=type(adv).objects.select_for_update())
+            if adv.status == "CLOSED" and not roles.is_treasurer(request.user):
+                messages.error(request, "A closed advance can only be amended by a treasurer.")
+                return redirect("advance_detail", pk=pk)
             ok, err = apply_advance_edit(adv, request.POST, request.user)
         if not ok:
             messages.error(request, err)
@@ -2609,11 +2613,14 @@ class AdvanceEdit(AdvanceAccessMixin, View):
 
 
 class AdvanceDelete(TreasurerRequiredMixin, View):
-    """Delete an advance end-to-end: its settling expenses and bank-charge expense
-    go with it, and the petty float recomputes automatically."""
+    """Delete an unused advance and its sending fee together."""
+    @db_tx.atomic
     def post(self, request, pk):
         from .models import StaffAdvance
-        adv = get_object_or_404(StaffAdvance, pk=pk)
+        adv = get_object_or_404(StaffAdvance.objects.select_for_update(), pk=pk)
+        if adv.topups.exists() or adv.returned_to_petty:
+            messages.error(request, "Correct the linked top-ups or returned cash before deleting this advance.")
+            return redirect("advance_detail", pk=pk)
         if _block_if_locked(request, adv.date_issued):
             return redirect("advance_detail", pk=pk)
         # an advance can only be deleted if nothing has been accounted against it
@@ -2761,8 +2768,6 @@ class AdvanceExpenseImportView(View):
 
     def post(self, request, pk):
         import openpyxl, datetime as _dt
-        from decimal import Decimal, InvalidOperation
-        from core.utils import block_if_locked
         adv, is_leader = self._get_advance(request, pk)
         if not adv:
             return redirect("dashboard")
@@ -2815,32 +2820,34 @@ class AdvanceExpenseImportView(View):
                     continue
             return None
 
-        def num(v):
-            try:
-                return Decimal(str(v)) if v not in (None, "") else Decimal(0)
-            except (InvalidOperation, TypeError):
-                return Decimal(0)
-
         plan, errors, total = [], [], Decimal(0)
         for i, r in enumerate(rows[1:], start=2):
             desc = (str(r[c_desc]).strip() if c_desc < len(r) and r[c_desc] else "")
             d = pdate(r[c_date]) if c_date < len(r) else None
-            amt = num(r[c_amt]) if c_amt < len(r) else Decimal(0)
-            charge = num(r[c_charge]) if c_charge is not None and c_charge < len(r) else Decimal(0)
-            if not desc and not d and amt <= 0:
+            if not any(cell not in (None, "") for cell in r):
+                continue
+            try:
+                amt, charge = advance_amounts(
+                    r[c_amt] if c_amt < len(r) else None,
+                    r[c_charge] if c_charge is not None and c_charge < len(r) else None)
+            except ValidationError:
+                errors.append(f"Row {i}: check the amount and charge.")
                 continue
             if not (desc and d and amt > 0):
                 errors.append(f"Row {i}: needs a date, description and positive amount.")
                 continue
             cat_raw = (str(r[c_cat]).strip().upper() if c_cat is not None
                        and c_cat < len(r) and r[c_cat] else "")
+            if cat_raw and cat_raw not in cat_labels:
+                errors.append(f"Row {i}: unknown expense category.")
+                continue
             category = cat_labels.get(cat_raw, Expense.Category.OTHER)
-            plan.append({"date": d, "desc": desc, "amount": amt,
+            plan.append({"row": i, "date": d, "desc": desc, "amount": amt,
                          "charge": charge, "category": category})
             total += amt + charge
 
-        if not plan:
-            messages.error(request, "No valid rows found. " + " ".join(errors[:3]))
+        if errors or not plan:
+            messages.error(request, "Nothing was imported. " + " ".join(errors[:3]))
             return redirect("advance_import", pk=pk)
 
         # the whole-batch balance cap: reject the import entirely if it exceeds
@@ -2854,47 +2861,32 @@ class AdvanceExpenseImportView(View):
         claimant = adv.staff_name
         if is_leader:
             claimant = request.user.get_full_name() or request.user.username
-        created = 0
-        for p in plan:
-            if block_if_locked(request, p["date"]):
-                continue
-            exp, err = _record_advance_expense(
-                adv, date=p["date"], desc=p["desc"], amount=p["amount"],
-                category=p["category"], user=request.user, claimant=claimant,
-                charge=p["charge"])
-            if exp:
-                created += 1
-        msg = f"{created} expense(s) imported onto the advance."
-        if errors:
-            msg += f" {len(errors)} row(s) skipped."
-        messages.success(request, msg)
+        with db_tx.atomic():
+            for p in plan:
+                _, err = _record_advance_expense(
+                    adv, date=p["date"], desc=p["desc"], amount=p["amount"],
+                    category=p["category"], user=request.user, claimant=claimant,
+                    charge=p["charge"])
+                if err:
+                    db_tx.set_rollback(True)
+                    messages.error(request, f"Nothing was imported. Row {p['row']}: {err}")
+                    return redirect("advance_import", pk=pk)
+        messages.success(request, f"{len(plan)} expense(s) imported onto the advance.")
         return redirect(back, pk=pk)
 
 
 class AdvanceAddExpense(AdvanceAccessMixin, View):
     """Record a receipt/expense that settles part of an advance."""
     def post(self, request, pk):
-        from decimal import Decimal, InvalidOperation
         from .models import StaffAdvance
         adv = get_object_or_404(StaffAdvance, pk=pk)
         try:
-            amount = Decimal(request.POST.get("amount") or "0")
-        except InvalidOperation:
-            amount = Decimal(0)
-        try:
-            charge = Decimal(request.POST.get("charge") or "0")
-        except InvalidOperation:
-            charge = Decimal(0)
-        if charge < 0:
-            charge = Decimal(0)
-        desc = (request.POST.get("description") or "").strip()
-        if not (desc and amount > 0):
-            messages.error(request, "A description and positive amount are required.")
+            amount, charge = advance_amounts(request.POST.get("amount"), request.POST.get("charge"))
+            d = dt.date.fromisoformat(request.POST.get("date") or dt.date.today().isoformat())
+        except (ValueError, ValidationError):
+            messages.error(request, "Check the amount, charge and date.")
             return redirect("advance_detail", pk=pk)
-        try:
-            d = dt.date.fromisoformat(request.POST.get("date"))
-        except (TypeError, ValueError):
-            d = dt.date.today()
+        desc = (request.POST.get("description") or "").strip()
         _exp, err = _record_advance_expense(adv, date=d, desc=desc, amount=amount,
             category=request.POST.get("category"), user=request.user, charge=charge)
         if err:
@@ -2912,32 +2904,30 @@ class AdvanceTopUpView(AdvanceAccessMixin, View):
     as an expense against the fund but not added to what the holder must
     account for (mirrors how the charge on the original issue is handled)."""
     def post(self, request, pk):
-        from decimal import Decimal, InvalidOperation
         from .models import StaffAdvance, AdvanceTopUp
         adv = get_object_or_404(StaffAdvance, pk=pk)
         if adv.status == StaffAdvance.Status.CLOSED:
             messages.error(request, "This advance is closed; issue a new one instead.")
             return redirect("advance_detail", pk=pk)
         try:
-            amount = Decimal(request.POST.get("amount") or "0")
-        except InvalidOperation:
-            amount = Decimal(0)
-        try:
-            charge = Decimal(request.POST.get("charge") or "0")
-        except InvalidOperation:
-            charge = Decimal(0)
-        if amount <= 0:
-            messages.error(request, "Enter a positive top-up amount.")
+            amount, charge = advance_amounts(request.POST.get("amount"), request.POST.get("charge"))
+            d = dt.date.fromisoformat(request.POST.get("date") or dt.date.today().isoformat())
+        except (ValueError, ValidationError):
+            messages.error(request, "Check the amount, charge and date.")
             return redirect("advance_detail", pk=pk)
-        try:
-            d = dt.date.fromisoformat(request.POST.get("date"))
-        except (TypeError, ValueError):
-            d = dt.date.today()
         if _block_if_locked(request, d):
             return redirect("advance_detail", pk=pk)
         from cashbook.services.locks import petty_float_lock
         with petty_float_lock():
-            adv.refresh_from_db()   # amount/status as they stand inside the lock
+            adv.refresh_from_db(from_queryset=StaffAdvance.objects.select_for_update())
+            if adv.status == StaffAdvance.Status.CLOSED or d < adv.date_issued:
+                messages.error(request, "Choose an open advance and a date on or after issue.")
+                return redirect("advance_detail", pk=pk)
+            try:
+                StaffAdvance._meta.get_field("amount").clean(adv.amount + amount, adv)
+            except ValidationError:
+                messages.error(request, "The new advance total would exceed the supported amount.")
+                return redirect("advance_detail", pk=pk)
             if adv.from_petty_cash:
                 refusal = _petty_float_refusal(d, amount, charge)
                 if refusal:
@@ -2980,11 +2970,16 @@ class AdvanceTopUpReverseView(TreasurerRequiredMixin, View):
     """Reverse a top-up on an advance: remove the top-up, decrement the advance
     total, and restore the source (the petty-cash float recovers automatically
     once the top-up no longer counts as outstanding)."""
+    @db_tx.atomic
     def post(self, request, pk, topup_id):
-        from decimal import Decimal
         from .models import StaffAdvance, AdvanceTopUp
-        adv = get_object_or_404(StaffAdvance, pk=pk)
+        adv = get_object_or_404(StaffAdvance.objects.select_for_update(), pk=pk)
         tu = get_object_or_404(AdvanceTopUp, pk=topup_id, advance=adv)
+        if adv.status == StaffAdvance.Status.CLOSED or tu.amount > available_onward(adv, tu.date):
+            messages.error(request, "This top-up is already accounted for or the advance is closed.")
+            return redirect("advance_detail", pk=pk)
+        if tu.charge_expense_id and _block_if_locked(request, tu.charge_expense.date):
+            return redirect("advance_detail", pk=pk)
         if _block_if_locked(request, tu.date):
             return redirect("advance_detail", pk=pk)
         amount = tu.amount
@@ -2995,6 +2990,7 @@ class AdvanceTopUpReverseView(TreasurerRequiredMixin, View):
             tu.charge_expense.delete()
             charge_note = " Its sending charge was removed too."
         tu.delete()
+        refresh_advance_status(adv)
         messages.success(request, f"Top-up of KSh {amount:,.2f} reversed. "
             f"New advance total KSh {adv.amount:,.2f}"
             + (" — the petty-cash float has been restored." if adv.from_petty_cash
@@ -3005,22 +3001,33 @@ class AdvanceTopUpReverseView(TreasurerRequiredMixin, View):
 class AdvanceClose(TreasurerRequiredMixin, View):
     @db_tx.atomic
     def post(self, request, pk):
-        from decimal import Decimal, InvalidOperation
         from .models import StaffAdvance
         adv = get_object_or_404(StaffAdvance.objects.select_for_update(), pk=pk)
         # Replaying a close must never move its settlement to a later period.
         if adv.status == StaffAdvance.Status.CLOSED:
             messages.info(request, "This advance has already been closed.")
             return redirect("advance_detail", pk=pk)
+        day = dt.date.today()
+        if _block_if_locked(request, day):
+            return redirect("advance_detail", pk=pk)
+        if (day < adv.date_issued or adv.topups.filter(date__gt=day).exists()
+                or adv.expenses.filter(date__gt=day).exists()):
+            messages.error(request, "An advance cannot close before its last movement.")
+            return redirect("advance_detail", pk=pk)
         if adv.from_petty_cash:
             try:
-                ret = Decimal(request.POST.get("returned_to_petty") or "0")
-            except InvalidOperation:
-                ret = Decimal(0)
+                ret = StaffAdvance._meta.get_field("returned_to_petty").clean(
+                    request.POST.get("returned_to_petty") or "0", adv)
+            except ValidationError:
+                messages.error(request, "Enter a valid cash return.")
+                return redirect("advance_detail", pk=pk)
+            if ret < 0 or ret > max(adv.balance, Decimal(0)):
+                messages.error(request, "The returned amount must be between zero and the remaining balance.")
+                return redirect("advance_detail", pk=pk)
             if ret > 0:
                 adv.returned_to_petty = ret
         adv.status = StaffAdvance.Status.CLOSED
-        adv.settled_on = dt.date.today()
+        adv.settled_on = day
         adv.note = (request.POST.get("note") or adv.note)[:1000]
         adv.save(update_fields=["status", "settled_on", "note", "returned_to_petty"])
         messages.success(request, "Advance closed." + (

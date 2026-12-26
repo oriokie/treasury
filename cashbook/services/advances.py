@@ -6,7 +6,6 @@ APPROVED+PAID expense (optionally with a linked transaction charge) against an
 advance and refreshes its status. Both are imported by leaders/views.py as well
 as cashbook/views.py, so they belong in a service module, not a view file.
 
-Extracted verbatim from cashbook/views.py — behaviour is unchanged.
 cashbook/views.py re-exports both under their original private names
 (`_advance_detail_ctx`, `_record_advance_expense`) so every existing call site
 and `from cashbook.views import ...` keeps working exactly as before.
@@ -14,8 +13,60 @@ and `from cashbook.views import ...` keeps working exactly as before.
 import datetime as dt
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
+
+from core.models import period_locked
 from core.utils import sabbath_week_of
-from cashbook.models import Expense
+from cashbook.models import Expense, StaffAdvance
+
+
+def advance_amounts(amount, charge=0):
+    """Validate both legs before booking either the holder's expense or the fee."""
+    amount = StaffAdvance._meta.get_field("amount").clean(str(amount), None)
+    charge = StaffAdvance._meta.get_field("bank_charge").clean(str(charge or 0), None)
+    if charge < 0:
+        raise ValidationError("A transaction charge cannot be negative.")
+    return amount, charge
+
+
+def available_onward(adv, on, exclude_ids=()):
+    """Smallest remaining balance from this day, allowing for later top-ups and spending."""
+    if on < adv.date_issued:
+        return Decimal(0)
+    movements = {on: adv.base_amount}
+    for day, amount in adv.topups.values_list("date", "amount"):
+        key = max(day, on)
+        movements[key] = movements.get(key, Decimal(0)) + amount
+    expenses = adv.expenses.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+    for day, amount in expenses.exclude(pk__in=exclude_ids).values_list("date", "amount"):
+        key = max(day, on)
+        movements[key] = movements.get(key, Decimal(0)) - amount
+    if adv.returned_to_petty:
+        key = max(on, adv.settled_on or on)
+        movements[key] = movements.get(key, Decimal(0)) - adv.returned_to_petty
+    balance = Decimal(0)
+    available = movements[on]
+    for day in sorted(movements):
+        balance += movements[day]
+        available = min(balance, available)
+    return available
+
+
+def refresh_advance_status(adv):
+    if adv.status == StaffAdvance.Status.CLOSED:
+        return
+    if adv.balance == 0:
+        adv.status = StaffAdvance.Status.SETTLED
+    elif adv.settled_total > 0:
+        adv.status = StaffAdvance.Status.PARTLY
+    else:
+        adv.status = StaffAdvance.Status.ISSUED
+    adv.save(update_fields=["status"])
+
+
+ADVANCE_CATEGORIES = [(key, label) for key, label in Expense.Category.choices
+                      if key not in (Expense.Category.REMITTANCE, Expense.Category.LOAN_REPAYMENT)]
 
 
 def advance_detail_ctx(adv, *, leader_mode=False, user=None):
@@ -62,12 +113,13 @@ def advance_detail_ctx(adv, *, leader_mode=False, user=None):
     return {
         "adv": adv, "expenses": adv.expenses.all(), "statement": rows,
         "to_account": running,   # >0 still to account; <0 reimburse staff
-        "categories": Expense.Category.choices,
+        "categories": ADVANCE_CATEGORIES,
         "today": dt.date.today().isoformat(), "leader_mode": leader_mode,
         "is_treasurer": bool(user and _is_tr(user)) and not leader_mode,
     }
 
 
+@transaction.atomic
 def record_advance_expense(adv, *, date, desc, amount, category, user, claimant=None,
                            charge=None):
     """Create an APPROVED+PAID expense that accounts for part of a staff advance,
@@ -78,16 +130,31 @@ def record_advance_expense(adv, *, date, desc, amount, category, user, claimant=
     Enforces that the total accounted (expense + its charge) cannot exceed the
     advance's remaining balance (#4): you can't account for more than was advanced.
     Returns (expense, error_message); expense is None when blocked."""
-    from cashbook.models import StaffAdvance
-    charge = charge or Decimal(0)
+    adv.refresh_from_db(from_queryset=StaffAdvance.objects.select_for_update())
+    if adv.status == StaffAdvance.Status.CLOSED:
+        return None, "This advance has been closed."
+    if not date or date < adv.date_issued:
+        return None, "The expense cannot be dated before the advance was issued."
+    lock = period_locked(date)
+    if lock:
+        return None, f"{lock} is locked. Choose an open expense date."
+    if not desc or not desc.strip():
+        return None, "An expense description is required."
+    if category and category not in dict(ADVANCE_CATEGORIES):
+        return None, "Choose a valid expense category for an advance."
+    try:
+        amount, charge = advance_amounts(amount, charge)
+    except ValidationError as exc:
+        return None, " ".join(exc.messages)
     needed = amount + charge
-    if needed > adv.balance:
+    available = available_onward(adv, date)
+    if needed > available:
         return None, (f"This would account for KSh {needed:,.2f}, but only "
-                      f"KSh {adv.balance:,.2f} is left on the advance. Reduce the "
-                      f"amount, or ask the treasurer to top up the advance first.")
+                      f"KSh {available:,.2f} is left on the advance for that date. "
+                      "Reduce the amount or ask the treasurer for a top-up.")
     exp = Expense.objects.create(
         date=date, sabbath_week=sabbath_week_of(date), department=adv.department,
-        description=desc, amount=amount,
+        description=desc[:200], amount=amount,
         category=category or Expense.Category.OTHER,
         claimant=(claimant or adv.staff_name), method=adv.method,
         status=Expense.Status.PAID, paid_date=date,
@@ -96,15 +163,10 @@ def record_advance_expense(adv, *, date, desc, amount, category, user, claimant=
     if charge and charge > 0:
         Expense.objects.create(
             date=date, sabbath_week=sabbath_week_of(date), department=adv.department,
-            description=f"Transaction charge — {desc}", amount=charge,
+            description=f"Transaction charge — {desc}"[:200], amount=charge,
             category=Expense.Category.BANK_CHARGE,
             claimant=(claimant or adv.staff_name), method=adv.method,
             status=Expense.Status.PAID, paid_date=date, paid_from_petty_cash=False,
             recorded_by=user, advance=adv, charge_for=exp, approved_by=user)
-    bal = adv.balance
-    if bal == 0:
-        adv.status = StaffAdvance.Status.SETTLED
-    elif adv.settled_total > 0:
-        adv.status = StaffAdvance.Status.PARTLY
-    adv.save(update_fields=["status"])
+    refresh_advance_status(adv)
     return exp, None

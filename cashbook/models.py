@@ -283,7 +283,7 @@ class ExpenseRefund(models.Model):
 
     def clean(self):
         from django.core.exceptions import ValidationError
-        if self.amount is None or self.amount <= 0:
+        if self.amount is None or not Decimal(self.amount).is_finite() or self.amount <= 0:
             raise ValidationError("Refund amount must be greater than zero.")
         if self.expense_id:
             from loans.services.corrections import expense_event
@@ -516,6 +516,9 @@ class FundTransfer(models.Model):
         # stale instance. The mirror and original flag must commit together.
         with transaction.atomic():
             current = FundTransfer.objects.select_for_update().get(pk=self.pk)
+            from core.models import period_locked
+            if period_locked(current.date):
+                raise ValueError("This transfer belongs to a locked period.")
             if current.is_reversed:
                 raise ValueError("This transfer has already been reversed.")
             if current.is_reversal:
@@ -857,6 +860,8 @@ class SettleableObligation(models.Model):
         evidence at all. Once payments exist they are the better record and the
         arithmetic decides, so a flag can never override a real figure.
         """
+        if on is not None and on < self.date:
+            return Decimal(0)
         paid = self.paid_asof(on)
         if not paid and self._flag_settled_asof(on):
             return Decimal("0")

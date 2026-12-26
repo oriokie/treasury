@@ -1492,7 +1492,7 @@ class DebitQueueView(DebitClassifyRequiredMixin, ListView):
     paginate_by = 50
 
     def get_queryset(self):
-        return (Transaction.objects.filter(
+        return (Transaction.objects.active().filter(
             direction=Transaction.Direction.DEBIT,
             channel=Transaction.Channel.BANK,
             allocation_status=Transaction.Status.REVIEW)
@@ -1553,6 +1553,12 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
     def post(self, request, pk):
         txn = get_object_or_404(
             Transaction.objects.select_for_update(), pk=pk, direction=Transaction.Direction.DEBIT)
+        # A double-click or a second operator must not expense a debit twice.
+        if (txn.allocation_status != Transaction.Status.REVIEW or txn.is_reversed
+                or txn.is_reversal or txn.channel != Transaction.Channel.BANK
+                or txn.amount <= 0):
+            messages.error(request, "This bank debit is no longer available for classification.")
+            return redirect("debit_queue")
         # a debit carries a date; resolving it posts an expense/transfer on that
         # date, so it must honour the period lock just like any other entry.
         if _block_if_locked(request, txn.date):
@@ -1596,15 +1602,15 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             # own share), so the payment is never forced onto a single fund.
             from cashbook.models import RemittanceBatch
             raw = (request.POST.get("batch") or "").strip()
-            batch = (RemittanceBatch.objects.filter(pk=raw).first()
+            batch = (RemittanceBatch.objects.select_for_update().filter(pk=raw).first()
                      if raw.isdigit() else None)
             if not batch:
                 messages.error(request, "Choose the remittance batch this payment settles.")
                 return redirect("debit_queue")
-            if batch.status == RemittanceBatch.Status.REMITTED:
-                messages.error(request, f"Batch {batch.batch_number} is already marked sent.")
+            if batch.status not in (RemittanceBatch.Status.DRAFT, RemittanceBatch.Status.APPROVED):
+                messages.error(request, f"Batch {batch.batch_number} is no longer available.")
                 return redirect("debit_queue")
-            if abs((batch.total_amount or Decimal(0)) - txn.amount) > Decimal("0.01"):
+            if batch.total_amount != txn.amount:
                 messages.error(request,
                     f"This debit is {txn.amount:,.2f} but batch {batch.batch_number} "
                     f"totals {batch.total_amount:,.2f}. Match it to the right batch, "
@@ -1614,12 +1620,20 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             from django.db import transaction as _db_transaction
             from reports.views import _repost_to_ledger
             with _db_transaction.atomic():
-                if self._would_restate_closed_expense(request, batch.expenses.select_for_update()):
+                vouchers = list(batch.expenses.select_for_update())
+                if self._would_restate_closed_expense(request, vouchers):
+                    return redirect("debit_queue")
+                if (sum((e.amount for e in vouchers), Decimal(0)) != txn.amount
+                        or any(e.bank_transaction_id or e.category != Expense.Category.REMITTANCE
+                               for e in vouchers)):
+                    messages.error(request, "Review the batch lines and any existing bank matches "
+                                            "before settling this remittance.")
                     return redirect("debit_queue")
                 batch.status = RemittanceBatch.Status.REMITTED
                 batch.remitted_at = _tz.now()
                 batch.save(update_fields=["status", "remitted_at"])
-                batch.expenses.update(status=Expense.Status.PAID, paid_date=txn.date)
+                batch.expenses.update(status=Expense.Status.PAID, paid_date=txn.date,
+                                      bank_transaction=txn)
                 _repost_to_ledger(batch.expenses.all())
                 txn.allocation_status = Transaction.Status.MANUAL
                 txn.raw_narration = (txn.raw_narration or "") + \
@@ -1632,17 +1646,17 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
 
         elif kind == "remittance":
             dept = _dept_from_post(request)
-            if not dept:
+            if not dept or dept.fund_type != Department.FundType.TRUST:
                 messages.error(request, "Choose the trust fund being remitted.")
                 return redirect("debit_queue")
-            # if there's a recent DRAFT/APPROVED remittance batch that hasn't been
-            # sent yet, link this expense to it — this is very likely the payment
-            # that settles it, and keeps the batch's status accurate.
+            # A new single-fund payment must never add to an unrelated batch,
+            # duplicate a pending voucher or alter an approved settlement.
             from cashbook.models import RemittanceBatch
-            recent_batch = (RemittanceBatch.objects
-                            .filter(status__in=[RemittanceBatch.Status.DRAFT,
-                                                RemittanceBatch.Status.APPROVED])
+            recent_batch = (RemittanceBatch.objects.select_for_update()
+                            .filter(status=RemittanceBatch.Status.DRAFT, total_amount=0)
                             .order_by("-created_at").first())
+            if recent_batch and recent_batch.expenses.exists():
+                recent_batch = None
             exp = Expense.objects.create(
                 date=txn.date, sabbath_week=sabbath_week_of(txn.date), department=dept,
                 description=(request.POST.get("description") or "Remittance to field")[:200],
@@ -1654,11 +1668,13 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             txn.allocation_status = Transaction.Status.MANUAL
             txn.save(update_fields=["department", "allocation_status"])
             if recent_batch:
+                recent_batch.total_amount = exp.amount
+                recent_batch.save(update_fields=["total_amount"])
                 messages.success(request, f"Recorded as a trust remittance for {dept.name} "
                     f"and linked to remittance batch {recent_batch.batch_number}.")
             else:
                 messages.success(request, f"Recorded as a trust remittance for {dept.name}. "
-                    "No open remittance batch was found to link it to.")
+                    "No empty draft batch was available.")
 
         elif kind == "match":
             ids = request.POST.getlist("expense")
@@ -1672,7 +1688,7 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
                 messages.error(request, "Choose at least one expense to match.")
                 return redirect("debit_queue")
             total = sum((e.amount for e in exps), Decimal(0))
-            if abs(total - txn.amount) > Decimal("0.01"):
+            if total != txn.amount:
                 messages.error(
                     request, f"The selected expense(s) total {total:,.2f} but the "
                              f"debit is {txn.amount:,.2f} — they must match.")
@@ -1729,7 +1745,7 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             if inst.bank_transaction_id:
                 messages.error(request, "That instrument is already cleared by another debit.")
                 return redirect("debit_queue")
-            if abs(inst.amount - txn.amount) > Decimal("0.01"):
+            if inst.amount != txn.amount:
                 messages.error(request,
                     f"The debit is {txn.amount:,.2f} but the instrument is "
                     f"{inst.amount:,.2f} — they must match.")

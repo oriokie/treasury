@@ -8,6 +8,7 @@ site keeps working exactly as before.
 """
 import datetime as dt
 
+from django.db import transaction
 from giving.models import Transaction
 from . import balances
 
@@ -53,18 +54,17 @@ def repost_to_ledger(expenses=None):
     Called with no argument it still rebuilds, so any caller that genuinely
     wants the whole ledger regenerated keeps that behaviour.
     """
-    try:
-        from ledger.services import posting
-        if not posting.chart_ready():
-            return
-        if expenses is None:
-            posting.rebuild()
-            return
+    from ledger.services import posting
+    if not posting.chart_ready():
+        return
+    if expenses is None:
+        posting.rebuild()
+        return
+    # Failure must also roll back the original batch status and expense
+    # update in the caller. Logging and continuing can leave partial journals.
+    with transaction.atomic(), posting.account_cache():
         for exp in expenses:
             posting.post_expense(exp)
-    except Exception:
-        from core.utils import log_exception as _lx
-        _lx("reports/services/remittance.py")
 
 
 def remittance_dashboard_rows(start=None, end=None):

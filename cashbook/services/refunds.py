@@ -75,17 +75,19 @@ def matching_refunds(txn):
             .order_by("-date", "-id"))
 
 
+def available_credits():
+    """Only a confirmed, unreceipted bank credit can fund a refund."""
+    from giving.models import Transaction
+    return Transaction.objects.active().filter(
+        channel=Transaction.Channel.BANK, direction=Transaction.Direction.CREDIT,
+        allocation_status=Transaction.Status.REVIEW, confirmed=True,
+        excluded_from_income=False, is_banking=False, manual_receipt=False,
+        processed_via_envelope=False, amount__gt=0)
+
+
 def queued_credits(amounts):
     """{amount: a bank credit waiting in the review queue for that amount}."""
-    from giving.models import Transaction
-    amounts = set(amounts)
-    if not amounts:
-        return {}
-    return {t.amount: t for t in Transaction.objects.filter(
-        amount__in=amounts, channel=Transaction.Channel.BANK,
-        direction=Transaction.Direction.CREDIT,
-        allocation_status=Transaction.Status.REVIEW,
-        is_reversal=False, is_reversed=False).order_by("date")}
+    return {t.amount: t for t in available_credits().filter(amount__in=set(amounts)).order_by("date")}
 
 
 @db_tx.atomic
@@ -93,11 +95,12 @@ def link_credit(txn, user, *, refund=None, expense=None):
     """Record the bank credit ``txn`` as a refund: either one already on file
     (``refund``) or a new one on ``expense``. Raises ValidationError."""
     from giving.models import Transaction
-    txn = Transaction.objects.select_for_update().get(pk=txn.pk)
-    if (txn.direction != Transaction.Direction.CREDIT or txn.is_reversal
-            or txn.is_reversed
-            or txn.allocation_status != Transaction.Status.REVIEW):
-        raise ValidationError("That bank credit is no longer waiting in the review queue.")
+    from core.models import period_locked
+    txn = available_credits().select_for_update().filter(pk=txn.pk).first()
+    if txn is None:
+        raise ValidationError("Choose a confirmed bank credit still waiting in the review queue.")
+    if period_locked(txn.date):
+        raise ValidationError("This bank credit belongs to a locked period.")
     if refund is None:
         # hold the expense so two refunds can't both take the same remainder
         expense = Expense.objects.select_for_update().get(pk=expense.pk)
@@ -108,6 +111,8 @@ def link_credit(txn, user, *, refund=None, expense=None):
             note=(txn.payer_name or "")[:200], recorded_by=user)
     else:
         refund = ExpenseRefund.objects.select_for_update().get(pk=refund.pk)
+        if period_locked(refund.date):
+            raise ValidationError("This refund belongs to a locked period.")
         if not refund.awaiting_bank_match or refund.amount != txn.amount:
             raise ValidationError("That refund doesn't match this bank credit.")
     refund.bank_transaction = txn

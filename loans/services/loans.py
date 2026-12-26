@@ -108,7 +108,8 @@ def possible_duplicate_lenders(name=None, phone=None, national_id=None, exclude_
 def loan_for_receipt(lender, fund, date, user=None, purpose=""):
     """The loan a new receipt belongs to: the lender's open loan on the same
     fund if one exists (a further drawdown), otherwise a new loan."""
-    loan = (Loan.objects.filter(lender=lender, fund=fund, status=Loan.Status.ACTIVE)
+    loan = (Loan.objects.filter(lender=lender, fund=fund, status=Loan.Status.ACTIVE,
+                                loan_date__lte=date)
             .order_by("-loan_date").first())
     if loan:
         return loan, False
@@ -131,7 +132,9 @@ def _require_open_period(date):
             f"loan entries dated in it.")
 
 
-def _require_editable(loan):
+def _require_editable(loan, date):
+    if not date or date < loan.loan_date:
+        raise ValidationError("A loan event cannot predate the loan.")
     if not loan.is_editable:
         raise ValidationError(
             f"{loan.number} is {loan.get_status_display().lower()} and can no "
@@ -159,10 +162,10 @@ def record_receipt(loan, *, date, amount, user=None, note="",
     """
     from giving.models import Transaction
     loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
-    _require_editable(loan)
+    _require_editable(loan, date)
     if enforce_period_lock:
         _require_open_period(date)
-    amount = Decimal(amount)
+    amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
     if amount <= 0:
         raise ValidationError("A loan receipt must be a positive amount.")
 
@@ -268,17 +271,18 @@ def _record_outgoing(loan, kind, *, date, amount, user, method, voucher_no,
     # any balance (including the loan) and keep it through the disbursement.
     with petty_float_lock() if paid_from_petty_cash else nullcontext():
         loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
-        _require_editable(loan)
+        _require_editable(loan, date)
         _require_open_period(date)
-        amount = Decimal(amount)
+        amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
         principal = kind == LoanTransaction.Kind.PRINCIPAL
         if amount <= 0:
             raise ValidationError("A repayment must be a positive amount." if principal
                                   else "An interest payment must be a positive amount.")
-        if principal and amount > loan.outstanding_principal:
+        available = loan.principal_available(date) if principal else None
+        if principal and amount > available:
             raise ValidationError(
                 f"Repayment of {amount} exceeds the outstanding principal "
-                f"({loan.outstanding_principal}) on {loan.number}.")
+                f"available ({available}) from {date} on {loan.number}.")
         if paid_from_petty_cash:
             if bank_transaction is not None:
                 raise ValidationError("A petty-cash payment cannot be linked to a bank debit.")
@@ -360,19 +364,22 @@ def _retire(loan, kind, *, date, amount, user, note, as_contribution):
     from core.models import service_sabbath_for
     from core.utils import sabbath_week_of
     loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
-    _require_editable(loan)
+    _require_editable(loan, date)
     _require_open_period(date)
     _require_different_approver(
         loan, user,
         "converting it to a donation" if kind == LoanTransaction.Kind.CONVERSION
         else "writing it off")
-    amount = Decimal(amount if amount is not None else loan.outstanding_principal)
+    if amount is None:
+        amount = loan.outstanding_principal
+    amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
     if amount <= 0:
         raise ValidationError("Amount must be positive.")
-    if amount > loan.outstanding_principal:
+    available = loan.principal_available(date)
+    if amount > available:
         raise ValidationError(
             f"{amount} exceeds the outstanding principal "
-            f"({loan.outstanding_principal}) on {loan.number}.")
+            f"available ({available}) from {date} on {loan.number}.")
     label = ("Loan converted to donation" if kind == LoanTransaction.Kind.CONVERSION
              else "Loan written off")
     with db_tx.atomic():

@@ -2,6 +2,7 @@
 package __init__ reproduces the original module namespace."""
 from decimal import Decimal
 from django.contrib import messages
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
@@ -284,12 +285,13 @@ class RemittanceBatchDetailView(ReportAccessMixin, TemplateView):
 
 class RemittanceBatchApproveView(TreasurerRequiredMixin, View):
     right = "manage_remittance"
+    @transaction.atomic
     def post(self, request, pk):
-        batch = get_object_or_404(RemittanceBatch, pk=pk)
+        batch = get_object_or_404(RemittanceBatch.objects.select_for_update(), pk=pk)
         if batch.status != RemittanceBatch.Status.DRAFT:
             messages.error(request, "Only a draft batch can be approved.")
             return redirect("remittance_batch_detail", pk=pk)
-        lock = _locked_period(batch.expenses.values_list("date", flat=True))
+        lock = _locked_period(batch.expenses.select_for_update().values_list("date", flat=True))
         if lock:
             _refuse_locked(request, lock, "approve this batch")
             return redirect("remittance_batch_detail", pk=pk)
@@ -306,8 +308,9 @@ class RemittanceBatchRemitView(TreasurerRequiredMixin, View):
     The instrument(s) are the settlement record for the trust liability;
     bank reconciliation later only flips them to Cleared (no extra journals)."""
     right = "manage_remittance"
+    @transaction.atomic
     def post(self, request, pk):
-        batch = get_object_or_404(RemittanceBatch, pk=pk)
+        batch = get_object_or_404(RemittanceBatch.objects.select_for_update(), pk=pk)
         if batch.status != RemittanceBatch.Status.APPROVED:
             messages.error(request, "Approve the batch before marking it sent.")
             return redirect("remittance_batch_detail", pk=pk)
@@ -319,7 +322,7 @@ class RemittanceBatchRemitView(TreasurerRequiredMixin, View):
         primary = batch.payment or (instruments[0] if instruments else None)
         paid_date = ((primary.date_issued if primary else None)
                      or _dt.date.today())
-        lock = _locked_period(list(batch.expenses.values_list("date", flat=True))
+        lock = _locked_period(list(batch.expenses.select_for_update().values_list("date", flat=True))
                               + [paid_date])
         if lock:
             _refuse_locked(request, lock, "mark this batch as sent")

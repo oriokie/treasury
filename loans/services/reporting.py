@@ -53,27 +53,7 @@ def filtered_loans(*, start=None, end=None, fund=None, lender=None,
 # ---- 1. Loan Liability Schedule --------------------------------------------
 
 def _outstanding_interest_asof(loan, as_of):
-    """Accrued-but-unpaid interest on one loan AS AT a date.
-
-    Loan.outstanding_interest answers the same question, but only ever for
-    today, and it is not safe to use from a dated report: it calls
-    accrued_interest() with no argument (so the accrual always runs to
-    date.today()) and subtracts interest_paid, which sums every interest
-    payment ever recorded with no date bound at all. Used in a schedule 'as at'
-    an earlier date, it charged the liability with interest that had not
-    accrued yet — a loan taken 800 days ago and never repaid reported the same
-    interest at any as-of date, so every prior-period and comparative Loan
-    Liability Schedule (and the report totals built from these rows)
-    overstated what the church actually owed on that date.
-
-    Both halves have to be bounded by the SAME date for the figure to mean
-    anything, which is all this does: accrued_interest() already takes as_of,
-    and Loan._sum() is the model's one implementation of "the effective
-    transactions of this kind up to a date" — the same helper outstanding_asof
-    is built from — so the dated interest-paid figure is taken from there
-    rather than re-summed here, where it could drift from the effectiveness
-    rules.
-    """
+    """Both accrual and payment must be bounded by the same reporting date."""
     return max(Decimal(0),
                loan.accrued_interest(as_of)
                - loan._sum(LoanTransaction.Kind.INTEREST, as_of))
@@ -85,7 +65,10 @@ def liability_schedule(loans=None, as_of=None):
     loans = loans if loans is not None else _prefetched()
     rows = []
     for l in loans:
+        if l.loan_date > as_of:
+            continue
         outstanding = l.outstanding_asof(as_of)
+        status = l.status_asof(as_of)
         interest_out = (_outstanding_interest_asof(l, as_of) if outstanding
                         else Decimal(0))
         days = None
@@ -95,14 +78,14 @@ def liability_schedule(loans=None, as_of=None):
             "loan": l, "number": l.number, "lender": l.lender.name,
             "fund": l.fund.name, "fund_id": l.fund_id,
             "loan_date": l.loan_date, "maturity_date": l.maturity_date,
-            "original_principal": l.principal_amount or l.received_total,
-            "received": l.received_total,
+            "original_principal": l.principal_amount or l._sum(LoanTransaction.Kind.RECEIPT, as_of),
+            "received": l._sum(LoanTransaction.Kind.RECEIPT, as_of),
             "outstanding_principal": outstanding,
             "outstanding_interest": interest_out,
             "total_outstanding": outstanding + interest_out,
             "interest_rate": l.interest_rate,
             "interest_method": l.get_interest_method_display(),
-            "status": l.get_status_display(), "status_code": l.status,
+            "status": Loan.Status(status).label, "status_code": status,
             "days_to_maturity": days,
             "overdue": bool(days is not None and days < 0 and outstanding > 0),
         })
@@ -123,6 +106,8 @@ def ageing(loans=None, as_of=None):
                for _, _, label in AGE_BUCKETS}
     rows = []
     for l in loans:
+        if l.loan_date > as_of:
+            continue
         outstanding = l.outstanding_asof(as_of)
         if outstanding <= 0:
             continue
@@ -146,6 +131,8 @@ def maturity_schedule(loans=None, as_of=None):
     loans = loans if loans is not None else _prefetched()
     rows = []
     for l in loans:
+        if l.loan_date > as_of:
+            continue
         if not l.maturity_date:
             continue
         outstanding = l.outstanding_asof(as_of)
@@ -168,12 +155,14 @@ def by_fund(loans=None, as_of=None):
     loans = loans if loans is not None else _prefetched()
     agg = {}
     for l in loans:
+        if l.loan_date > as_of:
+            continue
         row = agg.setdefault(l.fund_id, {
             "fund": l.fund, "count": 0, "received": Decimal(0),
             "repaid": Decimal(0), "outstanding": Decimal(0)})
         row["count"] += 1
-        row["received"] += l.received_total
-        row["repaid"] += l.principal_repaid
+        row["received"] += l._sum(LoanTransaction.Kind.RECEIPT, as_of)
+        row["repaid"] += l._sum(LoanTransaction.Kind.PRINCIPAL, as_of)
         row["outstanding"] += l.outstanding_asof(as_of)
     return sorted(agg.values(), key=lambda r: -r["outstanding"])
 
@@ -183,13 +172,15 @@ def by_lender(loans=None, as_of=None):
     loans = loans if loans is not None else _prefetched()
     agg = {}
     for l in loans:
+        if l.loan_date > as_of:
+            continue
         row = agg.setdefault(l.lender_id, {
             "lender": l.lender, "count": 0, "received": Decimal(0),
             "repaid": Decimal(0), "outstanding": Decimal(0),
             "is_member": bool(l.lender.member_id)})
         row["count"] += 1
-        row["received"] += l.received_total
-        row["repaid"] += l.principal_repaid
+        row["received"] += l._sum(LoanTransaction.Kind.RECEIPT, as_of)
+        row["repaid"] += l._sum(LoanTransaction.Kind.PRINCIPAL, as_of)
         row["outstanding"] += l.outstanding_asof(as_of)
     return sorted(agg.values(), key=lambda r: -r["outstanding"])
 
@@ -319,7 +310,10 @@ def loan_report(kind, *, start=None, end=None, fund=None, lender=None,
                 "writeoff_total": sum((t.amount for t in rows
                                        if t.kind == "WRITE_OFF"), Decimal(0))}
     loans = filtered_loans(start=start, end=end, fund=fund, lender=lender,
-                           status=status, loan_type=loan_type)
+                           loan_type=loan_type)
+    if status:
+        cutoff = as_of or _dt.date.today()
+        loans = [loan for loan in loans if loan.status_asof(cutoff) == status]
     if kind in ("liability", "outstanding"):
         rows = liability_schedule(loans, as_of=as_of)
         if kind == "outstanding":

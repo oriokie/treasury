@@ -2,15 +2,15 @@
 documents. The general ledger is a faithful projection of what users record:
 
   Local receipt      DR Cash            CR Income (by kind)
+  Unallocated bank   DR Cash            CR Receipts pending allocation
   Trust receipt      DR Cash            CR Trust funds payable        (a liability)
   Recurrent expense  DR Expense         CR Cash
   Capital expense    DR Fixed assets    CR Cash
   Trust remittance   DR Trust payable   CR Cash
   Opening balances   DR Cash (+assets)  CR Accumulated funds / Trust payable
 
-Inter-fund transfers are equity reclassifications that net to zero for the whole
-church, so they carry no general-ledger effect (their per-fund effect is shown in
-the fund reports). Bank DEBIT transactions are represented by their expense, so
+Inter-fund transfers move equity between two fund tags on the same control
+account, with zero net effect on the church. Bank DEBIT transactions are represented by their expense, so
 they are not posted twice.
 """
 import datetime as dt
@@ -93,6 +93,7 @@ def ensure_chart():
     for code, name, typ, key in CHART:
         Account.objects.get_or_create(
             system_key=key, defaults={"code": code, "name": name, "type": typ})
+    _suspense_account()
     existing_codes = set(Account.objects.values_list("code", flat=True))
     next_code = EXPENSE_BASE
     for val, label in Expense.Category.choices:
@@ -178,14 +179,18 @@ class UnbalancedEntryError(Exception):
     a mistake in one) silently corrupting the general ledger."""
 
 
-def _replace_entries(source_type, source_id=None, *, filter_kwargs=None, exclude_kwargs=None):
+def _replace_entries(source_type, source_id=None, *, filter_kwargs=None, exclude_kwargs=None, entries=None):
     """Delete the existing journal entry/entries for a source document so a
     fresh one can be posted — first archiving their current detail (if
     SiteConfig.archive_replaced_ledger_entries is on) so a correction never
     silently erases what the ledger said before it, even though the live
     ledger always reflects only the current, correct posting."""
-    qs = (JournalEntry.objects.filter(**filter_kwargs) if filter_kwargs is not None
-          else JournalEntry.objects.filter(source_type=source_type, source_id=source_id))
+    if entries is not None:
+        qs = entries
+    elif filter_kwargs is not None:
+        qs = JournalEntry.objects.filter(**filter_kwargs)
+    else:
+        qs = JournalEntry.objects.filter(source_type=source_type, source_id=source_id)
     if exclude_kwargs is not None:
         qs = qs.exclude(**exclude_kwargs)
     try:
@@ -234,8 +239,8 @@ def _write_entry(date, memo, source_type, source_id, lines):
     # Validate the values as they will be persisted. Balancing fractional
     # cents can become unbalanced once the database rounds individual lines;
     # non-finite or over-limit values cannot be stored at all. Existing
-    # source postings may carry signed opening balances, so allow negative
-    # values here (the manual-entry form independently forbids them).
+    # source amounts can be signed. Their posting helpers flip the sides
+    # before writing. The journal stores a magnitude on one side only.
     lines = list(lines)
     field = JournalLine._meta.get_field("debit")
     maximum = Decimal(10) ** (field.max_digits - field.decimal_places)
@@ -243,7 +248,7 @@ def _write_entry(date, memo, source_type, source_id, lines):
     for ln in lines:
         for amount in ln[1:3]:
             value = Decimal(amount)
-            if (not value.is_finite() or abs(value) >= maximum
+            if (not value.is_finite() or value < 0 or value >= maximum
                     or value != value.quantize(cent)):
                 raise UnbalancedEntryError(
                     f"Refusing an invalid journal amount ({source_type} #{source_id}): {value}")
@@ -256,6 +261,8 @@ def _write_entry(date, memo, source_type, source_id, lines):
             f"Refusing a journal with fewer than two lines ({source_type} #{source_id})")
     total_debit = sum((ln[1] for ln in lines), Decimal(0))
     total_credit = sum((ln[2] for ln in lines), Decimal(0))
+    if not total_debit and not total_credit:
+        raise UnbalancedEntryError("A journal must move a nonzero amount.")
     if total_debit != total_credit:
         raise UnbalancedEntryError(
             f"Refusing to post an unbalanced entry ({source_type} #{source_id}): "
@@ -272,8 +279,10 @@ def _write_entry(date, memo, source_type, source_id, lines):
 def _post_pair(date, memo, stype, sid, debit_acct, credit_acct, amount, dept=None):
     """Post a simple two-line entry; negative amounts flip the sides (reversals).
     Both lines are tagged with the fund the entry concerns."""
-    if not debit_acct or not credit_acct or amount == 0:
+    if amount == 0:
         return None
+    if not debit_acct or not credit_acct:
+        raise UnbalancedEntryError(f"Missing account for {stype} #{sid}. Check the chart of accounts.")
     a = abs(amount)
     if amount > 0:
         lines = [(debit_acct, a, Decimal(0), dept), (credit_acct, Decimal(0), a, dept)]
@@ -297,25 +306,42 @@ def _is_trust(dept):
 
 
 
+def _suspense_account():
+    """Create the pending-bank liability on new and pre-existing charts.
+
+    A church may already use 2500. Keep every existing code and historical
+    posting untouched. Serialize the first use on the cash account because
+    system_key itself need not be unique for custom accounts.
+    """
+    key = "UNALLOCATED_RECEIPTS"
+    account = _acct(key)
+    if account is not None:
+        return account
+    with db_tx.atomic():
+        Account.objects.select_for_update().get(system_key="CASH")
+        current = Account.objects.select_for_update().filter(system_key=key).first()
+        if current:
+            return current
+        used = set(Account.objects.filter(code__startswith="2").values_list("code", flat=True))
+        for code in range(2500, 3000):
+            if str(code) not in used:
+                return Account.objects.create(
+                    code=str(code), name="Bank receipts pending allocation",
+                    type=Account.Type.LIABILITY, system_key=key)
+    raise UnbalancedEntryError("No free liability code for pending bank receipts (2500–2999).")
+
+
 def _is_loan_receipt(txn):
-    """True if this credit is indexed as a loan receipt. Loan receipts are
-    always excluded_from_income, so the reverse-relation lookup is only paid
-    on that rare subset — ordinary receipts never trigger a query."""
+    """A loan receipt is excluded from income and linked to its loan.
+
+    Resolve the persisted link even when a caller still holds a bank credit
+    fetched before the loan event was indexed. Let database errors roll back
+    a repost instead of silently recognizing debt as income.
+    """
     if not getattr(txn, "excluded_from_income", False):
         return False
-    try:
-        return txn.loan_receipt is not None
-    except Exception:  # noqa: BLE001 — no related LoanTransaction
-        return False
-
-
-def _is_expense_refund(txn):
-    """True if this credit is an expense refund arriving at the bank. Its cash
-    is posted once, by post_refund, so the credit itself carries no journal."""
-    if not getattr(txn, "excluded_from_income", False):
-        return False
-    from cashbook.models import ExpenseRefund
-    return ExpenseRefund.objects.filter(bank_transaction_id=txn.pk).exists()
+    from loans.models import LoanTransaction
+    return LoanTransaction.objects.filter(receipt_transaction_id=txn.pk).exists()
 
 
 @db_tx.atomic
@@ -328,14 +354,10 @@ def post_transaction(txn, *, _replaced=False):
     INC_OTHER entry for every memo it creates.
     """
     from giving.models import Transaction
+    from .receipts import postable_receipt
     if not _replaced:
         _replace_entries("transaction", txn.pk)
-    if (txn.direction != Transaction.Direction.CREDIT or not txn.confirmed
-            or txn.is_reversed or txn.is_reversal):
-        return
-    # Banking already-receipted cash moves it to the bank account. The
-    # original receipt owns the sole debit to the combined CASH account.
-    if txn.is_banking or txn.is_bank_memo or _is_expense_refund(txn):
+    if not postable_receipt(txn):
         return
     cash = _acct("CASH")
     dept = txn.department
@@ -344,6 +366,11 @@ def post_transaction(txn, *, _replaced=False):
         credit = _acct("LOANS_PAYABLE") or _acct("PAYABLES")
     elif _is_trust(dept):
         credit = _acct("TRUST_PAYABLE")
+    elif (dept is None and txn.channel == Transaction.Channel.BANK
+          and not txn.excluded_from_income and not txn.processed_via_envelope):
+        # The financial position carries unassigned bank money as cash and
+        # an equal liability. Allocation replaces this pair with the real fund.
+        credit = _suspense_account()
     else:
         credit = _acct(_income_key_for(dept)) if dept else _acct("INC_OTHER")
     who = txn.payer_name or txn.reference or "Receipt"
@@ -369,57 +396,38 @@ def repost_transactions(txns):
                 post_transaction(t, _replaced=True)
 
 
+def _expense_account(exp):
+    """Debited on approval, credited on return of the same funds."""
+    from cashbook.models import Expense
+    if exp.category == Expense.Category.REMITTANCE:
+        return _acct("TRUST_PAYABLE")
+    if exp.category == Expense.Category.LOAN_REPAYMENT:
+        return _acct("LOANS_PAYABLE") or _acct("PAYABLES")
+    if exp.expenditure_type == Expense.ExpenditureType.CAPITAL:
+        # Until linked to a register asset, the voucher is work in progress.
+        if exp.capitalized_asset_id:
+            return _acct("FIXED_ASSETS")
+        return _acct("CWIP") or _acct("FIXED_ASSETS")
+    return _acct(f"EXP_{exp.category}") or _acct("EXP_OTHER")
+
+
 @db_tx.atomic
 def post_expense(exp):
-    from cashbook.models import Expense
     _replace_entries("expense", exp.pk)
-    if exp.status not in (Expense.Status.APPROVED, Expense.Status.PAID):
-        return
-    cash = _acct("CASH")
-    if exp.category == Expense.Category.REMITTANCE:
-        debit = _acct("TRUST_PAYABLE")
-    elif exp.category == Expense.Category.LOAN_REPAYMENT:
-        # settling loan principal reduces the liability, not an expense
-        debit = _acct("LOANS_PAYABLE") or _acct("PAYABLES")
-    elif exp.expenditure_type == Expense.ExpenditureType.CAPITAL:
-        # Capital spend already capitalised into a register asset posts to the
-        # fixed-asset control account (the delta-based asset opening nets this
-        # out, so there is no double count with the register). Capital spend not
-        # yet linked to an asset is held in CWIP (capital work-in-progress),
-        # awaiting capitalisation through the Acquisition workflow (EAM §9.3).
-        # Either way it is never an operating expense.
-        if getattr(exp, "capitalized_asset_id", None):
-            debit = _acct("FIXED_ASSETS")
-        else:
-            debit = _acct("CWIP") or _acct("FIXED_ASSETS")
-    else:
-        debit = _acct(f"EXP_{exp.category}") or _acct("EXP_OTHER")
-    _post_pair(exp.date, f"{exp.get_category_display()}: {exp.description}",
-               "expense", exp.pk, debit, cash, exp.amount, exp.department)
+    if exp.affects_balance:
+        _post_pair(exp.date, f"{exp.get_category_display()}: {exp.description}",
+                   "expense", exp.pk, _expense_account(exp), _acct("CASH"),
+                   exp.amount, exp.department)
 
 
 @db_tx.atomic
 def post_refund(ref):
-    """An expense refund: cash returned to a fund, reversing part of the original
-    expense. Mirrors post_expense with the sides flipped (DR Cash, CR Expense)."""
-    from cashbook.models import Expense
+    """Return cash on the refund date, crediting the original expense account."""
     _replace_entries("refund", ref.pk)
     exp = ref.expense
-    if exp.status not in (Expense.Status.APPROVED, Expense.Status.PAID):
-        return
-    cash = _acct("CASH")
-    if exp.category == Expense.Category.REMITTANCE:
-        exp_acct = _acct("TRUST_PAYABLE")
-    elif exp.category == Expense.Category.LOAN_REPAYMENT:
-        exp_acct = _acct("LOANS_PAYABLE") or _acct("PAYABLES")
-    elif exp.expenditure_type == Expense.ExpenditureType.CAPITAL:
-        exp_acct = _acct("FIXED_ASSETS") if getattr(exp, "capitalized_asset_id", None) \
-            else (_acct("CWIP") or _acct("FIXED_ASSETS"))
-    else:
-        exp_acct = _acct(f"EXP_{exp.category}") or _acct("EXP_OTHER")
-    # negative amount flips the pair: DR Cash, CR Expense
-    _post_pair(ref.date, f"Refund: {exp.description}", "refund", ref.pk,
-               exp_acct, cash, -ref.amount, exp.department)
+    if exp.affects_balance:
+        _post_pair(ref.date, f"Refund: {exp.description}", "refund", ref.pk,
+                   _acct("CASH"), _expense_account(exp), ref.amount, exp.department)
 
 
 @db_tx.atomic
@@ -427,18 +435,22 @@ def post_transfer(tr):
     """Inter-fund transfer: an equity reclassification between two funds. Net zero
     for the whole church, but moves the fund-balance claim from source to
     destination (tagged by fund so the ledger reconciles to the fund reports)."""
-    from cashbook.models import FundTransfer  # noqa
     _replace_entries("transfer", tr.pk)
     accum = _acct("ACCUM_FUNDS")
     if not accum or tr.amount == 0:
         return
+    # The entry form requires positive amounts. A signed legacy transfer
+    # must still reconcile with its source and destination in fund reports.
     a = abs(tr.amount)
-    _entry(tr.date, f"Transfer {tr.source.name} → {tr.destination.name}",
+    source, destination = tr.source, tr.destination
+    if tr.amount < 0:
+        source, destination = destination, source
+    _entry(tr.date, f"Transfer {source.name} → {destination.name}",
            "transfer", tr.pk,
-           [(accum, a, Decimal(0), tr.source),          # DR source fund equity
-            (accum, Decimal(0), a, tr.destination)])     # CR destination fund equity
+           [(accum, a, Decimal(0), source), (accum, Decimal(0), a, destination)])
 
 
+@db_tx.atomic
 def post_opening():
     """A single dated entry establishing brought-forward balances, with one
     cash line and one equity/liability line per fund (fund-tagged)."""
@@ -482,6 +494,7 @@ def _asset_opening_date():
     return dt.date(min(years, default=dt.date.today().year), 1, 1)
 
 
+@db_tx.atomic
 def post_asset_opening():
     """Establish the fixed-asset control accounts so they equal the register
     (the subsidiary ledger) as at the opening date — 'opening balances only',
@@ -502,13 +515,13 @@ def post_asset_opening():
         return
     d0 = _asset_opening_date()
 
-    def _bal(acct):
+    def _bal(acct, through):
         # Only what is already posted AS AT the opening date. The register's
         # cost is temporal on acquisition, so the opening's target is what was
         # owned at d0; netting against later postings (a payment for an asset
         # bought after d0) would cancel out the very entries that are supposed
         # to bring those later assets on. The two halves move together.
-        agg = (JournalLine.objects.filter(account=acct, entry__date__lte=d0)
+        agg = (JournalLine.objects.filter(account=acct, entry__date__lte=through)
                .exclude(entry__source_type="asset_opening")
                .aggregate(d=Sum("debit"), c=Sum("credit")))
         return _stored_cents(agg["d"]) - _stored_cents(agg["c"])
@@ -517,10 +530,11 @@ def post_asset_opening():
     # accumulated depreciation is brought in as at the day BEFORE the opening
     # date (prior-period end); the first monthly run (the opening month) then
     # adds that month's charge, so opening + runs ties to the register exactly.
-    target_accdep = Decimal(metrics.accumulated_depreciation(d0 - dt.timedelta(days=1)) or 0)
-    delta_cost = target_cost - _bal(cost_acct)
+    prior = d0 - dt.timedelta(days=1)
+    target_accdep = Decimal(metrics.accumulated_depreciation(prior) or 0)
+    delta_cost = target_cost - _bal(cost_acct, d0)
     # accumulated depreciation is a credit-balance (contra-asset): balance = credits - debits
-    existing_accdep = -_bal(accdep)
+    existing_accdep = -_bal(accdep, prior)
     delta_accdep = target_accdep - existing_accdep
     if delta_cost == 0 and delta_accdep == 0:
         return
@@ -533,8 +547,9 @@ def post_asset_opening():
                       delta_accdep if delta_accdep > 0 else Decimal(0), None))
     # balancing figure to capital fund (net book value brought in)
     net = delta_cost - delta_accdep
-    lines.append((capital, -net if net < 0 else Decimal(0),
-                  net if net > 0 else Decimal(0), None))
+    if net:
+        lines.append((capital, -net if net < 0 else Decimal(0),
+                      net if net > 0 else Decimal(0), None))
     _entry(d0, "Fixed-asset opening balances (register)", "asset_opening", None, lines)
 
 
@@ -583,7 +598,7 @@ def post_disposal(asset):
     cost_acct = _acct("FIXED_ASSETS"); accdep_acct = _acct("ACCUM_DEPRECIATION")
     gain_acct = _acct("ASSET_DISPOSAL_GAIN"); loss_acct = _acct("ASSET_DISPOSAL_LOSS")
     if not (cost_acct and accdep_acct):
-        return None
+        raise UnbalancedEntryError("Missing asset control account for disposal.")
     cost = Decimal(asset.cost or 0)
     accdep = Decimal(asset.accumulated_depreciation(asset.disposed_on) or 0)
     fund = asset.disposal_fund
@@ -636,7 +651,12 @@ def post_asset_transfer(tr):
     # a real reallocation. Both legs are equity, so it stays balanced either way.
     if not (tr.from_fund_id or tr.to_fund_id):
         return None
-    amount = Decimal(tr.asset.net_book_value(tr.date) or 0)
+    if tr.asset.disposed and tr.asset.disposed_on == tr.date:
+        # An approved move happened before this same-day disposal. Rebuild
+        # needs the carrying amount immediately before derecognition.
+        amount = tr.asset.cost - tr.asset.accumulated_depreciation(tr.date)
+    else:
+        amount = Decimal(tr.asset.net_book_value(tr.date) or 0)
     if not amount:
         return None
 
@@ -646,7 +666,7 @@ def post_asset_transfer(tr):
 
     src, dst = _equity(tr.from_fund), _equity(tr.to_fund)
     if not (src and dst):
-        return None
+        raise UnbalancedEntryError("Missing equity account for asset transfer.")
     return _entry(tr.date, f"Asset transfer: {tr.asset.name}"[:200],
                   "asset_transfer", tr.pk,
                   [(src, amount, Decimal(0), tr.from_fund),
@@ -686,7 +706,7 @@ def post_acquisition(acq):
     equity_key = "DESIGNATED_FUNDS" if _is_trust(fund) else "CAPITAL_FUND"
     equity = _acct(equity_key) or _acct("ACCUM_FUNDS")
     if not (cost_acct and equity):
-        return None
+        raise UnbalancedEntryError("Missing asset or equity account for donation.")
     who = acq.donor_name or acq.asset.name
     return _entry(acq.date, f"Donated asset: {who}"[:200], "asset_acq", acq.pk,
                   [(cost_acct, amount, Decimal(0), fund),
@@ -695,44 +715,47 @@ def post_acquisition(acq):
 
 @db_tx.atomic
 def rebuild():
-    """Regenerate the entire general ledger from the source documents."""
+    """Regenerate open periods. Preserve manual entries and all locked vouchers."""
+    from .rebuild_scope import RebuildScope
     from giving.models import Transaction
     from cashbook.models import Expense, FundTransfer, ExpenseRefund
     ensure_chart()
     # A rebuild replaces postings just as a correction does. Keep manual
     # adjustments and retain each superseded voucher when archiving is on.
-    _replace_entries(None, filter_kwargs={}, exclude_kwargs={"source_type": "manual"})
-    post_opening()
-    for t in Transaction.objects.filter(direction=Transaction.Direction.CREDIT, confirmed=True):
+    scope = RebuildScope()
+    _replace_entries(None, entries=scope.replaceable())
+    rebuild_opening = scope.opening_is_open(_asset_opening_date())
+    if rebuild_opening:
+        post_opening()
+    credits = Transaction.objects.filter(direction=Transaction.Direction.CREDIT, confirmed=True)
+    for t in scope.sources(credits, "transaction"):
         post_transaction(t)
-    for e in Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID]):
+    vouchers = Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
+    for e in scope.sources(vouchers, "expense"):
         post_expense(e)
-    for r in ExpenseRefund.objects.select_related("expense"):
+    for r in scope.sources(ExpenseRefund.objects.select_related("expense"), "refund"):
         post_refund(r)
-    for tr in FundTransfer.objects.all():
+    for tr in scope.sources(FundTransfer.objects.all(), "transfer"):
         post_transfer(tr)
     from assets.models import Acquisition, AssetTransfer
     # Donated assets bring value in without cash; post them before the opening so
     # its delta nets them (exactly as it nets capital expenses).
-    for acq in Acquisition.objects.select_related("asset", "fund"):
+    for acq in scope.sources(Acquisition.objects.select_related("asset", "fund"), "asset_acq"):
         post_acquisition(acq)
     # Inter-fund asset moves are equity-only, so they neither disturb the control
     # accounts nor the reconciliation.
-    for tr in (AssetTransfer.objects.filter(status=AssetTransfer.Status.APPROVED)
-               .select_related("asset", "from_fund", "to_fund")):
+    transfers = (AssetTransfer.objects.filter(status=AssetTransfer.Status.APPROVED)
+                 .select_related("asset", "from_fund", "to_fund"))
+    for tr in scope.sources(transfers, "asset_transfer"):
         post_asset_transfer(tr)
-    # Asset opening runs AFTER the expense and acquisition postings so its
-    # self-reconciling delta nets against any capital spend already capitalised
-    # to the control account (a capital expense linked to a register asset, or a
-    # donation), leaving FIXED_ASSETS equal to the register — never double-counted.
-    post_asset_opening()
     from assets.models import FixedAsset, DepreciationRun
     # Disposals remove assets that were live at the opening date at their disposal
     # date, so the register (temporal) and ledger agree before and after disposal.
-    for a in FixedAsset.objects.filter(disposed=True, disposed_on__isnull=False):
+    disposals = FixedAsset.objects.filter(disposed=True, disposed_on__isnull=False)
+    for a in scope.sources(disposals, "asset_disposal", "disposed_on"):
         post_disposal(a)
-    for run in DepreciationRun.objects.select_for_update().exclude(
-            status=DepreciationRun.Status.DRAFT):
+    runs = DepreciationRun.objects.select_for_update().exclude(status=DepreciationRun.Status.DRAFT)
+    for run in scope.sources(runs, "asset_depr", "run_date"):
         # Deleting the prior journal cleared the run's SET_NULL reference.
         # Link the replacement without changing the approval or posting time.
         entry = post_depreciation_run(run)
@@ -741,6 +764,11 @@ def rebuild():
         if entry is not None:
             run.journal = entry
             run.save(update_fields=["journal"])
+    # The opening cost target already excludes assets disposed of on day
+    # one. Include their credits in the comparison or their cost disappears
+    # twice. Depreciation uses the preceding day on both sides instead.
+    if rebuild_opening:
+        post_asset_opening()
     return JournalEntry.objects.count()
 
 

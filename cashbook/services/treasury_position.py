@@ -160,10 +160,7 @@ def outstanding_petty_advances_total(as_of=None):
             StaffAdvance.objects.filter(
                 from_petty_cash=True, date_issued__lte=as_of
             ).prefetch_related("topups", "expenses"), as_of):
-        try:
-            total += adv.petty_outstanding_asof(as_of)
-        except Exception:  # noqa: BLE001
-            continue
+        total += adv.petty_outstanding_asof(as_of)
     return total
 
 
@@ -190,7 +187,9 @@ def outstanding_advances_total(as_of=None):
         settled = (adv.expenses.filter(
             status__in=[Expense.Status.APPROVED, Expense.Status.PAID],
             date__lte=as_of).aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        bal = advanced - settled
+        returned = (adv.returned_to_petty if adv.settled_on and
+                    adv.settled_on <= as_of else Decimal(0))
+        bal = advanced - settled - returned
         if bal > 0:
             total += bal
     return total
