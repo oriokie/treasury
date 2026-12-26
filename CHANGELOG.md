@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.5
+
+Automated patch release covering: Verify the settings tab font through the page’s linked stylesheet; Improve church and console settings, guard edits and verify field persistence; Make personal settings reliable and add four editable appearance presets; Match liability commentary to the dated statement including unreceipted trust; Flag missing and stale opening journals before year-end sign-off; Check the reconciled cash book and preserve asset and import history across year-end; Connect report components to accessible examples and metric definitions; Keep the registry search shortcut local and preserve normal typing (+3 more).
+
 ## 3.67.4
 
 Automated patch release covering: Use singular and plural classification prompts for the bank debit queue; Explicitly associate the mobile settings selector with its visible label; Match receipt, fund and fallback action captions to dashboard counts; Preserve the sign-in landmark hook on the shared authentication layout; Use accounting terms in six reports and match dashboard labels to their counts; Preserve wizard answers and separate payable, accrual and prepayment controls; Verify the receipt cleanup label and its explicit POST destination; Link field labels, separate repeated form IDs and render pledge and policy inputs once (+17 more).
