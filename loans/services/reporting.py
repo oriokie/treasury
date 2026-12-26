@@ -12,6 +12,7 @@ Two audiences share this module:
     is presented consistently everywhere.
 """
 import datetime as _dt
+from copy import copy
 from decimal import Decimal
 
 from django.db.models import Q
@@ -52,6 +53,42 @@ def filtered_loans(*, start=None, end=None, fund=None, lender=None,
 
 # ---- 1. Loan Liability Schedule --------------------------------------------
 
+def _terms_at_close(loans, as_of):
+    """Use the contract on file at final sign-off for a closed year.
+
+    An extension agreed later must not move debt between current and
+    long-term on the signed balance sheet. Keep the transaction cache and
+    use the existing audit history only for contract terms. Legacy loans
+    without a recorded version retain their available terms.
+    """
+    from core.models import YearEndClose
+
+    close = (YearEndClose.effective().filter(year__gte=as_of.year)
+             .order_by("year").first())
+    if not close:
+        return loans
+    moment = close.confirmed_at or close.closed_at
+    loans = list(loans)
+    fields = ("loan_date", "maturity_date", "interest_method",
+              "interest_rate", "principal_amount")
+    history = (Loan.history.model.objects
+               .filter(id__in=[loan.pk for loan in loans], history_date__lte=moment)
+               .order_by("id", "-history_date", "-history_id")
+               .values("id", *fields))
+    versions = {}
+    for row in history.iterator(chunk_size=1000):
+        versions.setdefault(row["id"], row)
+    result = []
+    for loan in loans:
+        version = versions.get(loan.pk)
+        if version:
+            loan = copy(loan)
+            for field in fields:
+                setattr(loan, field, version[field])
+        result.append(loan)
+    return result
+
+
 def _outstanding_interest_asof(loan, as_of):
     """Both accrual and payment must be bounded by the same reporting date."""
     return max(Decimal(0),
@@ -64,7 +101,7 @@ def liability_schedule(loans=None, as_of=None):
     as_of = as_of or _dt.date.today()
     loans = loans if loans is not None else _prefetched()
     rows = []
-    for l in loans:
+    for l in _terms_at_close(loans, as_of):
         if l.loan_date > as_of:
             continue
         outstanding = l.outstanding_asof(as_of)
@@ -130,7 +167,7 @@ def maturity_schedule(loans=None, as_of=None):
     as_of = as_of or _dt.date.today()
     loans = loans if loans is not None else _prefetched()
     rows = []
-    for l in loans:
+    for l in _terms_at_close(loans, as_of):
         if l.loan_date > as_of:
             continue
         if not l.maturity_date:
@@ -245,7 +282,8 @@ def outstanding_liability(as_of=None, split_current=True):
     as_of = as_of or _dt.date.today()
     horizon = as_of + _dt.timedelta(days=365)
     current = long_term = Decimal(0)
-    for l in _prefetched().filter(loan_date__lte=as_of):
+    loans = _prefetched().filter(loan_date__lte=as_of)
+    for l in _terms_at_close(loans, as_of):
         bal = l.outstanding_asof(as_of)
         if bal <= 0:
             continue
@@ -295,8 +333,12 @@ def loan_report(kind, *, start=None, end=None, fund=None, lender=None,
     loans and ignore status, as the pages always did."""
     as_of = as_of or _dt.date.today()
     if kind in ("repayments", "interest"):
-        loans = filtered_loans(fund=fund, lender=lender, status=status,
-                               loan_type=loan_type)
+        loans = filtered_loans(fund=fund, lender=lender, loan_type=loan_type)
+        if status:
+            # Histories use the end of the transaction range. The registry
+            # can supply today's date as as_of for an earlier period.
+            cutoff = end or as_of
+            loans = [loan for loan in loans if loan.status_asof(cutoff) == status]
         fn = repayment_history if kind == "repayments" else interest_history
         rows = fn(start, end, loans)
         return {"rows": rows, "total": sum((t.amount for t in rows), Decimal(0))}

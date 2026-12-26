@@ -58,6 +58,49 @@ class LoanCutoffTests(TestCase):
                 self.assertEqual((row["count"], row["received"], row["repaid"], row["outstanding"]),
                                  (1, D("1000.25"), D("200.01"), D("800.24")))
 
+    def test_status_in_repayment_and_interest_histories_uses_period_end(self):
+        svc.record_receipt(self.loan, date=self.loan.loan_date, amount=100, user=self.user)
+        svc.record_repayment(self.loan, date=DEC, amount=20, user=self.user)
+        svc.record_interest(self.loan, date=DEC, amount="5.17", user=self.user)
+        svc.record_repayment(self.loan, date=JAN, amount=80, user=self.user)
+        for kind, due in (("repayments", D(20)), ("interest", D("5.17"))):
+            with self.subTest(kind=kind):
+                # The registry supplies today's date as as_of even for histories.
+                filters = dict(start=DEC, end=DEC, as_of=JAN)
+                active = reporting.loan_report(kind, status=Loan.Status.ACTIVE, **filters)
+                self.assertEqual(active["total"], due)
+                completed = reporting.loan_report(kind, status=Loan.Status.COMPLETED, **filters)
+                self.assertEqual(completed["total"], 0)
+        january = reporting.loan_report("repayments", start=JAN, end=JAN,
+                                         status=Loan.Status.COMPLETED)
+        self.assertEqual(january["total"], 80)
+
+    def test_post_close_renegotiation_leaves_december_interest_and_maturity_intact(self):
+        from core.models import FundCarryForward, YearEndClose
+        from django.urls import reverse
+
+        self.loan.maturity_date = date(2027, 6, 1)
+        self.loan.save()
+        svc.record_receipt(self.loan, date=self.loan.loan_date, amount=100, user=self.user)
+        previous = reporting.loan_report("liability", as_of=DEC)
+        close = YearEndClose.objects.create(year=2026, closed_by=self.user)
+        FundCarryForward.objects.create(close=close, department=self.fund, closing_balance=100)
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("loan_edit", args=[self.loan.pk]), {
+            "lender": self.loan.lender_id, "loan_type": self.loan.loan_type,
+            "fund": self.fund.pk, "status": self.loan.status, "principal_amount": "200",
+            "interest_rate": "15.25", "interest_method": "SIMPLE",
+            "loan_date": self.loan.loan_date, "maturity_date": "2029-06-01",
+        })
+        self.assertRedirects(response, reverse("loan_detail", args=[self.loan.pk]))
+        self.assertEqual(reporting.loan_report("liability", as_of=DEC), previous)
+        self.assertEqual(reporting.loan_report("maturity", as_of=DEC)["current_total"], 100)
+        self.assertEqual(reporting.outstanding_liability(DEC)["current"], 100)
+        self.assertEqual(reporting.outstanding_liability(JAN)["long_term"], 100)
+        self.assertEqual(reporting.liability_schedule(as_of=JAN)[0]["interest_rate"], D("15.25"))
+        close.delete()
+        self.assertEqual(reporting.outstanding_liability(DEC)["long_term"], 100)
+
     def test_backdating_repayment_conversion_or_receipt_reversal_must_not_overdraw(self):
         first = svc.record_receipt(self.loan, date=DEC, amount=100, user=self.user)
         svc.record_repayment(self.loan, date=JAN, amount=80, user=self.user)

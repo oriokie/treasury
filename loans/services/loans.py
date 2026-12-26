@@ -147,7 +147,7 @@ def record_receipt(loan, *, date, amount, user=None, note="",
                    mpesa_ref="", payer_name="", payer_phone="",
                    raw_narration="", bank_account=None, statement_import=None,
                    existing_transaction=None, into_petty_cash=False,
-                   enforce_period_lock=True):
+                   enforce_period_lock=True, hold_for_confirmation=False):
     """Loan money in. Creates (or adopts) the fund credit and indexes it.
     The credit is excluded_from_income: it raises the fund's available cash
     and the bank reconciliation exactly like any bank credit, but never its
@@ -199,7 +199,9 @@ def record_receipt(loan, *, date, amount, user=None, note="",
             channel=channel or Transaction.Channel.BANK,
             direction=Transaction.Direction.CREDIT, amount=amount,
             department=loan.fund, excluded_from_income=True,
-            allocation_status=Transaction.Status.MANUAL,
+            confirmed=not hold_for_confirmation,
+            allocation_status=(Transaction.Status.AUTO if hold_for_confirmation
+                               else Transaction.Status.MANUAL),
             reference=(f"LOAN {loan.number}")[:60],
             payer_name=(payer_name or loan.lender.name)[:120],
             payer_phone=(payer_phone or loan.lender.phone or "")[:12],
@@ -479,7 +481,11 @@ def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
     (or open a new one), and record the receipt. One shared implementation so
     the statement importer and the live webhook can never drift apart.
 
-    Returns the created LoanTransaction."""
+    Confirmation holds the original bank credit. Keep the automatic loan
+    link, so confirmation posts a liability and never a gift. The event
+    is ineffective until its source credit is confirmed.
+    """
+    from core.models import SiteConfig
     lender, _how = match_or_create_lender(name, phone)
     loan, _created = loan_for_receipt(
         lender, pattern.fund, date,
@@ -489,7 +495,8 @@ def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
         payer_name=name or "", payer_phone=phone or "",
         core_ref=core_ref, bank_receipt=bank_receipt, mpesa_ref=mpesa_ref,
         raw_narration=raw_narration or "", bank_account=bank_account,
-        statement_import=statement_import)
+        statement_import=statement_import,
+        hold_for_confirmation=SiteConfig.get().require_import_confirmation)
 
 
 # ---- Departmental visibility (leaders & department-scoped staff) ------------

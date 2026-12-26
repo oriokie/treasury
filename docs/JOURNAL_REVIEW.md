@@ -50,6 +50,20 @@ schedule before journal recognition. Allocation of a confirmed receipt
 replaces its temporary liability posting. A receipt reversal removes the
 recognized amount. An inter-fund reversal adds an equal transfer back.
 
+## Loans across December and January
+
+When confirmation is required, check the held bank receipt against the
+loan and its fund. Confirm it once. It then increases cash and principal
+together. A reversal that would leave negative principal needs review.
+
+For repayment and interest histories, the status filter uses the last
+day of the selected period. Closing a loan in January leaves December's
+active-loan history intact. Closed-year liability and maturity reports
+read the recorded loan terms at final sign-off. A legacy loan with no
+history at that time uses the available terms. Check it against the
+signed agreement and keep the original schedule. Accrued interest is
+indicative. Interest expense follows the posted payment.
+
 ## Upgrade checks
 
 There is no automatic rewrite of prior journals. Review earlier unassigned

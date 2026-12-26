@@ -786,7 +786,9 @@ class Transaction(models.Model):
                     cfg = SiteConfig.get()
                     # A gift with no fund and no existing pledge link (a bank
                     # memo) has nothing for matching to keep or drop.
-                    relevant = (Transaction.objects.filter(pk__in=ids).filter(
+                    # A held loan is released through the same review page
+                    # as a gift. It must never fulfil a member's pledge.
+                    relevant = (Transaction.objects.filter(pk__in=ids, loan_receipt__isnull=True).filter(
                         models.Q(department__isnull=False)
                         | models.Q(pledge_payments__isnull=False)
                         | models.Q(pledge_suggestions__isnull=False)).distinct())

@@ -71,7 +71,7 @@ class ImportStatusView(ReadAccessMixin, DetailView):
         from giving.models import Transaction as _T
         ctx = super().get_context_data(**kwargs)
         base = _T.objects.filter(statement_import=self.object)
-        ctx["auto_pending"] = base.filter(confirmed=False).count()
+        ctx["auto_pending"] = base.active().filter(confirmed=False).count()
         # The rows this import actually created, so "View" opens the entries
         # that were added rather than only their counts. Capped — a very large
         # statement should not render ten thousand rows into one page — with the
@@ -894,14 +894,15 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
     template_name = "statements/auto_review.html"
 
     def _held(self, imp):
-        qs = Transaction.objects.filter(confirmed=False)
+        qs = Transaction.objects.active().filter(confirmed=False)
         return (qs.filter(statement_import=imp) if imp is not None
                 else qs.filter(statement_import__isnull=True))
 
     def get(self, request, pk=None):
         imp = get_object_or_404(StatementImport, pk=pk) if pk else None
         rows = (self._held(imp)
-                .select_related("department", "dev_group").order_by("date", "id"))
+                .select_related("department", "dev_group", "loan_receipt__loan")
+                .order_by("date", "id"))
         from departments.models import Department, split_component_dept_ids
         from django.db.models import Q
         comp_ids = set(split_component_dept_ids())
@@ -913,11 +914,20 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
             "imp": imp, "rows": rows, "funds": funds,
             "comp_ids": comp_ids, "count": rows.count()})
 
+    @db_tx.atomic
     def post(self, request, pk=None):
         imp = get_object_or_404(StatementImport, pk=pk) if pk else None
         from departments.models import Department, split_component_dept_ids
+        from loans.models import LoanTransaction
         comp_ids = set(split_component_dept_ids())
-        rows = list(self._held(imp))
+        rows = list(self._held(imp).select_for_update().order_by("pk"))
+        # Lock the source before checking its linked event. A simultaneous
+        # bank reversal must not let a stale confirmation revive the credit.
+        events = {event.receipt_transaction_id: event for event in
+                  LoanTransaction.objects.select_for_update().select_related("loan").filter(
+                      receipt_transaction__in=self._held(imp)).order_by("loan_id", "pk")}
+        loans = {}
+        conflicts = 0
         only = set(request.POST.getlist("confirm"))     # ids ticked, if any
         confirm_all = request.POST.get("confirm_all")
         locked_dates = blocked_reasons((t.date for t in rows), check_sabbath=False)
@@ -933,9 +943,19 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
                 continue
             dirty = False
             new_dept = request.POST.get(f"dept_{t.id}")
-            # never re-point a split component from this screen — it's part of a
-            # configured split and must stay put.
-            if (new_dept and str(t.department_id) != new_dept
+            event = events.get(t.pk)
+            if event:
+                if not (confirm_all or str(t.id) in only):
+                    continue
+                if (event.loan.fund_id != t.department_id or event.amount != t.amount
+                        or event.date != t.date or not t.excluded_from_income
+                        or t.direction != Transaction.Direction.CREDIT
+                        or (new_dept and str(t.department_id) != new_dept)):
+                    conflicts += 1
+                    continue
+                loans[event.loan_id] = event.loan
+            # A split component or linked loan must remain on its original fund.
+            elif (new_dept and str(t.department_id) != new_dept
                     and t.department_id not in comp_ids):
                 d = funds.get(new_dept)
                 if d:
@@ -951,9 +971,14 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
         # One bulk write, then the same side effects a save() fires (history,
         # general-ledger posting, pledge matching) — the rows now affect balances.
         try:
-            Transaction.bulk_save_changed(
-                touched, fields, user=request.user,
-                reason="Confirmed from held-gifts review")
+            with db_tx.atomic():
+                Transaction.bulk_save_changed(
+                    touched, fields, user=request.user,
+                    reason="Confirmed from held-gifts review")
+                # Bulk updates skip the post_save loan-status receiver. An
+                # earlier draw could have been paid off during this hold.
+                for loan in loans.values():
+                    loan.refresh_status()
         except Exception:
             from core.utils import log_exception as _lx; _lx('statements/views.py')
             messages.error(request, "The entries could not be confirmed — nothing was changed.")
@@ -961,6 +986,9 @@ class AutoAllocationReviewView(DataEntryRequiredMixin, View):
                             else "statement_detail", **({} if imp is None else {"pk": pk}))
         messages.success(request, f"Confirmed {changed} auto-allocated entr"
                                   f"{'y' if changed == 1 else 'ies'}. They now affect balances.")
+        if conflicts:
+            messages.warning(request, f"{conflicts} loan receipt(s) left on hold. "
+                             "Check the linked loan, date, fund and amount before confirming.")
         if locked:
             messages.warning(request, f"{locked} entr{'y was' if locked == 1 else 'ies were'} "
                                       "left held because their period is locked.")
@@ -975,7 +1003,7 @@ class AutoAllocationExcelView(DataEntryRequiredMixin, View):
         import openpyxl
         from django.http import HttpResponse
         imp = get_object_or_404(StatementImport, pk=pk)
-        rows = (Transaction.objects.filter(statement_import=imp, confirmed=False)
+        rows = (Transaction.objects.active().filter(statement_import=imp, confirmed=False)
                 .select_related("department").order_by("date", "id"))
         wb = openpyxl.Workbook()
         ws = wb.active

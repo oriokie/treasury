@@ -197,7 +197,8 @@ def site_context(request):
                        direction=Transaction.Direction.DEBIT,
                        channel=Transaction.Channel.BANK),
             # Feed gifts held for confirmation (no import batch to own them).
-            "held": Q(confirmed=False, statement_import__isnull=True),
+            "held": Q(confirmed=False, statement_import__isnull=True,
+                      is_reversed=False, is_reversal=False),
             # STK / bank gifts with no member — exclude financing & dismissals.
             "nameless": Q(channel=Transaction.Channel.BANK,
                           direction=Transaction.Direction.CREDIT,

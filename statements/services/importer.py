@@ -550,7 +550,7 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
         # same question the same way (`ingest._reversal_counterpart`), using the
         # bank's bare Core Ref before any storage suffix. Rows of THIS file are
         # excluded: they were already weighed by the in-file pairing.
-        from statements.services.ingest import _reversal_counterpart
+        from statements.services.ingest import _reversal_counterpart, _reverse_prior_bank_entry
         reversal_of = _reversal_counterpart(
             date=row["date"], amount=abs(_amt), direction=_dir,
             mpesa_ref=mref_up, raw_narration=row["raw_narration"],
@@ -811,12 +811,7 @@ def _run_import(import_obj, path_or_bytes, filename, bank_account=None,
                     if unconfigured_split:
                         unconfigured_split_ids.add(txn.pk)
                     if reversal_of is not None:
-                        # the earlier half: saving it withdraws its journal
-                        # entry through the ledger's post_save (see ingest.py)
-                        reversal_of.is_reversed = True
-                        reversal_of.reversed_at = timezone.now()
-                        reversal_of.save(update_fields=["is_reversed",
-                                                        "reversed_at"])
+                        _reverse_prior_bank_entry(reversal_of)
                         reversals_linked += 1
 
                     if ben_scheme is not None and txn.confirmed:

@@ -466,8 +466,10 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         ctx["importers"] = (User.objects.filter(statementimport__isnull=False)
                            .distinct().order_by("username"))
         # summary stats for the filtered set (header cards)
-        from django.db.models import Sum, Count, Q as _Q
+        from django.db.models import Sum, Count, Min, Max, Q as _Q
+        from django.urls import reverse
         qs = self.get_queryset()
+        held = _Q(confirmed=False, is_reversed=False, is_reversal=False)
         signed = Transaction.signed_cash_case()
         agg = qs.aggregate(
             credits=Sum(signed, filter=_Q(direction="CREDIT")),
@@ -477,8 +479,18 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
             # Held money is not "in review" — the rules allocated it
             # confidently and the confirmation setting kept it back. It was
             # counted in neither card, so it sat here looking settled.
-            held=Count("id", filter=_Q(confirmed=False)),
-            held_total=Sum("amount", filter=_Q(confirmed=False)))
+            held=Count("id", filter=held),
+            held_total=Sum("amount", filter=held),
+            held_imports=Count("statement_import_id", filter=held),
+            first_import=Min("statement_import_id", filter=held),
+            last_import=Max("statement_import_id", filter=held))
+        # A feed and each import have separate confirmation screens.
+        # Only offer a shared shortcut if every held row goes to one screen.
+        if agg["held"] and not agg["held_imports"]:
+            ctx["held_url"] = reverse("held_gifts_review")
+        elif (agg["held"] and agg["held_imports"] == agg["held"]
+              and agg["first_import"] == agg["last_import"]):
+            ctx["held_url"] = reverse("statement_auto_review", args=[agg["first_import"]])
         ctx["sum_credits"] = agg["credits"] or 0
         ctx["sum_debits"] = -(agg["debits"] or 0)
         ctx["sum_net"] = ctx["sum_credits"] - ctx["sum_debits"]
