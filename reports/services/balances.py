@@ -142,6 +142,15 @@ def transfers_out_by_department(start=None, end=None):
     return {r["source"]: (r["total"] or Decimal(0)) for r in qs}
 
 
+def opening_cash_position(start=None, end=None):
+    """All funds brought forward into the requested period, including prior years."""
+    import datetime as dt
+    from departments.models import current_cash_position, total_opening_cash_position
+    if not start or start == dt.date.min:
+        return total_opening_cash_position()
+    return current_cash_position(start - dt.timedelta(days=1))
+
+
 def brought_forward_map(dept_ids, start):
     """Opening (brought-forward) balance for a set of departments as of `start`:
     each fund's founding opening_balance plus all net movement (receipts −
@@ -834,9 +843,8 @@ def bank_position(as_of=None):
     represented by a bank DEBIT row. The bank's figure is the closing running
     balance of the most recent imported statement.
 
-    ``as_of`` bounds the movement window; when None, the most recent
-    statement's last date is used (the view's original behaviour), or all
-    movements if no statement exists.
+    ``as_of`` bounds the movement window. Without it, use the latest
+    statement ending by today, or today if no statement exists.
 
     NOTE (recommendation #9): the figure depends on
     ``SiteConfig.opening_bank_balance`` being configured; while it is at its
@@ -851,10 +859,12 @@ def bank_position(as_of=None):
     cfg = SiteConfig.get()
     opening = cfg.opening_bank_balance or Decimal(0)
 
+    # A later import is never evidence of an earlier bank balance, even
+    # when the register and live feed have no rows for that date.
     stmt = (StatementImport.objects.exclude(status="PURGED")
-            .exclude(stmt_closing_balance__isnull=True)
-            .order_by("-stmt_last_date", "-uploaded_at").first())
-    cutoff = as_of or (stmt.stmt_last_date if stmt else None)
+            .filter(stmt_closing_balance__isnull=False, stmt_last_date__lte=as_of or today)
+            .order_by("-stmt_last_date", "-uploaded_at", "-pk").first())
+    cutoff = as_of or (stmt.stmt_last_date if stmt else today)
 
     bank = _txn().filter(channel=Transaction.Channel.BANK,
                                       confirmed=True, is_reversal=False,
@@ -869,13 +879,15 @@ def bank_position(as_of=None):
     # (i.e. entered directly with method=Bank, not resolved from the debit
     # queue). These are real outflows from the bank account and must reduce the
     # system bank balance, otherwise it overstates the cash at bank. Expenses
-    # linked to a bank_transaction are excluded — they're already in `debits`.
+    # linked to a debit dated by the cutoff are already in the debit total.
+    # A later match cannot erase a direct payment from an earlier period.
+    # Use the payment date for bank movement, falling back to the voucher
+    # date only when older paid vouchers have no recorded payment date.
     from cashbook.models import Expense
     bank_exp_qs = _exp().filter(
-        method=Expense.Method.BANK, status=Expense.Status.PAID,
-        bank_transaction__isnull=True)
-    if cutoff:
-        bank_exp_qs = bank_exp_qs.filter(date__lte=cutoff)
+        Q(bank_transaction__isnull=True) | Q(bank_transaction__date__gt=cutoff),
+        Q(paid_date__lte=cutoff) | Q(paid_date__isnull=True, date__lte=cutoff),
+        method=Expense.Method.BANK, status=Expense.Status.PAID)
     bank_expenses = bank_exp_qs.aggregate(s=Sum("amount"))["s"] or Decimal(0)
     system_balance = opening + credits - debits - bank_expenses
 
@@ -889,23 +901,10 @@ def bank_position(as_of=None):
     # asked; the latest import is kept only as the fallback for an account whose
     # statements carry no balance column at all.
     from statements.services import register as register_svc
-    # The date to ask the bank about is not the same as the window used to sum
-    # our own movements. `cutoff` is None when nothing has been imported, which
-    # for movements means "everything" — but asking the bank for its balance as
-    # at nothing returns nothing, so a church running the live feed and no
-    # statement imports saw no bank balance at all, despite one arriving with
-    # every transaction.
-    balance_on = as_of or cutoff or today
-    reg = register_svc.balance_asof(balance_on)
-    live = register_svc.live_balance_asof(balance_on)
+    reg = register_svc.balance_asof(cutoff)
+    live = register_svc.live_balance_asof(cutoff)
 
-    # Both are the bank's own word, arriving by different routes: the register
-    # from an imported statement, the live figure pushed with each transaction.
-    # Whichever is nearer the date asked about wins — a register balance three
-    # weeks old should not beat a same-day one from the bank itself, and the
-    # live feed is usually ahead because it does not wait on anybody importing
-    # anything. The last import stays as the fallback for an account whose
-    # statements carry no balance column and which has no live feed.
+    # Compare only dated figures, preferring the register on a tie.
     candidates = [(reg["as_at"], reg["balance"], "register", reg),
                   (live["as_at"], live["balance"], "live", live)]
     candidates = [c for c in candidates if c[0] is not None and c[1] is not None]
@@ -920,9 +919,11 @@ def bank_position(as_of=None):
         statement_balance = stmt.stmt_closing_balance if stmt else None
         statement_date = stmt.stmt_last_date if stmt else None
         balance_source = "last_import" if stmt else "none"
-        balance_stale_days = None
+        balance_stale_days = ((cutoff - statement_date).days
+                              if statement_date else None)
         cleared_balance = None
-        balance_note = reg["reason"] or live["reason"]
+        balance_note = (f"Statement balance at {statement_date:%d %b %Y}."
+                        if statement_date else reg["reason"] or live["reason"])
 
     return {
         "balance_source": balance_source,

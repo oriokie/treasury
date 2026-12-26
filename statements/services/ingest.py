@@ -16,6 +16,7 @@ from giving.models import Transaction, SplitFund, UnconfiguredSplitError
 from giving.services.allocation import allocate
 from members.services.matching import match_or_create_member
 from statements.models import BankAccount
+from statements.services.periods import require_open_periods
 from statements.services.importer import _resolve   # reuse, never diverge
 
 logger = logging.getLogger(__name__)
@@ -212,6 +213,10 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
         date=date, amount=amount, direction=direction, mpesa_ref=mpesa_ref,
         raw_narration=raw_narration, bank_account=bank_account,
         core_ref=core_ref, receipt=bank_receipt_sent)
+
+    # Deduplicate first. Even an open January event cannot withdraw a
+    # posted December credit if December has been closed.
+    require_open_periods(date, reversal_of.date if reversal_of else None)
 
     # avoid the core_ref UNIQUE collision when a batch shares one core_ref —
     # storage only; reversal pairing above already used the bank's original.

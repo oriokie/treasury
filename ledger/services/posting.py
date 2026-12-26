@@ -461,19 +461,25 @@ def post_opening():
             lines.append((equity, -ob, Decimal(0), d))
     if not lines:
         return
-    from giving.models import Transaction
-    first = Transaction.objects.order_by("date").values_list("date", flat=True).first()
-    d0 = dt.date((first.year if first else dt.date.today().year), 1, 1)
-    _entry(d0, "Opening balances brought forward", "opening", None, lines)
+    _entry(_asset_opening_date(), "Opening balances brought forward", "opening", None, lines)
 
 
 def _asset_opening_date():
-    """The go-live date for the asset register in the ledger — aligned with the
-    cash opening (1 Jan of the first transaction year) so the two opening
-    entries sit together."""
+    """The common cash and asset opening, at the start of the first book year.
+
+    A first year can have only expenses or founding balances. Neither the first
+    receipt in January nor a later rebuild can move that opening into year two.
+    """
+    from cashbook.models import Expense, FundTransfer
+    from core.models import YearEndClose
     from giving.models import Transaction
-    first = Transaction.objects.order_by("date").values_list("date", flat=True).first()
-    return dt.date((first.year if first else dt.date.today().year), 1, 1)
+    dates = [model.objects.order_by("date").values_list("date", flat=True).first()
+             for model in (Transaction, Expense, FundTransfer)]
+    years = [day.year for day in dates if day]
+    first_closed = YearEndClose.effective().order_by("year").values_list("year", flat=True).first()
+    if first_closed:
+        years.append(first_closed)
+    return dt.date(min(years, default=dt.date.today().year), 1, 1)
 
 
 def post_asset_opening():
@@ -738,7 +744,13 @@ def rebuild():
     return JournalEntry.objects.count()
 
 
-def fund_balance_from_ledger(dept):
+def _lines_through(end):
+    """The inclusive book date is shared by both sides of a reconciliation."""
+    qs = JournalLine.objects.all()
+    return qs.filter(entry__date__lte=end) if end else qs
+
+
+def fund_balance_from_ledger(dept, end=None):
     """The fund's balance computed purely from the general ledger, on the same
     basis as the fund reports (so the two tie out exactly — the proof the ledger
     is a complete, authoritative system of record).
@@ -749,20 +761,20 @@ def fund_balance_from_ledger(dept):
     """
     from django.db.models import Sum
     if _is_trust(dept):
-        agg = (JournalLine.objects.filter(department=dept, account__system_key="TRUST_PAYABLE")
+        agg = (_lines_through(end).filter(department=dept, account__system_key="TRUST_PAYABLE")
                .aggregate(d=Sum("debit"), c=Sum("credit")))
         return _stored_cents(agg["c"]) - _stored_cents(agg["d"])
-    cash = (JournalLine.objects.filter(department=dept, account__system_key="CASH")
+    cash = (_lines_through(end).filter(department=dept, account__system_key="CASH")
             .aggregate(d=Sum("debit"), c=Sum("credit")))
     cash_net = _stored_cents(cash["d"]) - _stored_cents(cash["c"])
-    tr = (JournalLine.objects.filter(department=dept, account__system_key="ACCUM_FUNDS",
+    tr = (_lines_through(end).filter(department=dept, account__system_key="ACCUM_FUNDS",
                                      entry__source_type="transfer")
           .aggregate(d=Sum("debit"), c=Sum("credit")))
     transfer_net = _stored_cents(tr["c"]) - _stored_cents(tr["d"])
     return cash_net + transfer_net
 
 
-def fund_balances_from_ledger_bulk(dept_ids):
+def fund_balances_from_ledger_bulk(dept_ids, end=None):
     """Same computation as fund_balance_from_ledger(), for many departments at
     once. Used by the Health Check / reconciliation report, which need every
     fund's ledger balance together — calling the single-department version in
@@ -783,18 +795,18 @@ def fund_balances_from_ledger_bulk(dept_ids):
 
     out = {did: Decimal(0) for did in dept_ids}
     if trust_ids:
-        rows = (JournalLine.objects.filter(department_id__in=trust_ids,
+        rows = (_lines_through(end).filter(department_id__in=trust_ids,
                     account__system_key="TRUST_PAYABLE")
                 .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
         for r in rows:
             out[r["department_id"]] = _stored_cents(r["c"]) - _stored_cents(r["d"])
     if local_ids:
-        cash_rows = (JournalLine.objects.filter(department_id__in=local_ids,
+        cash_rows = (_lines_through(end).filter(department_id__in=local_ids,
                         account__system_key="CASH")
                      .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
         cash_map = {r["department_id"]: _stored_cents(r["d"]) - _stored_cents(r["c"])
                     for r in cash_rows}
-        tr_rows = (JournalLine.objects.filter(department_id__in=local_ids,
+        tr_rows = (_lines_through(end).filter(department_id__in=local_ids,
                         account__system_key="ACCUM_FUNDS", entry__source_type="transfer")
                    .values("department_id").annotate(d=Sum("debit"), c=Sum("credit")))
         tr_map = {r["department_id"]: _stored_cents(r["c"]) - _stored_cents(r["d"])
@@ -804,11 +816,11 @@ def fund_balances_from_ledger_bulk(dept_ids):
     return out
 
 
-def accounting_equation():
+def accounting_equation(end=None):
     """Entity-level Assets = Liabilities + Equity (+ retained income − expense)."""
     from django.db.models import Sum
     def _net(types, credit_normal):
-        agg = (JournalLine.objects.filter(account__type__in=types)
+        agg = (_lines_through(end).filter(account__type__in=types)
                .aggregate(d=Sum("debit"), c=Sum("credit")))
         d, c = _stored_cents(agg["d"]), _stored_cents(agg["c"])
         return (c - d) if credit_normal else (d - c)
@@ -878,7 +890,7 @@ def ledger_for(account, start=None, end=None):
     return rows
 
 
-def fund_variance_detail(dept):
+def fund_variance_detail(dept, end=None):
     """Explain why a fund's engine balance differs from its ledger balance.
 
     The engine balance is computed from current source records (transactions,
@@ -894,12 +906,17 @@ def fund_variance_detail(dept):
     from cashbook.models import Expense
 
     issues = []
+    sources = Transaction.objects.all()
+    expenses = Expense.objects.all()
+    if end:
+        sources = sources.filter(date__lte=end)
+        expenses = expenses.filter(date__lte=end)
 
     # ---- transactions: compare engine contribution vs ledger posting ----
     # What the ledger currently holds per transaction, for THIS fund.
     ledger_txn = {}
     if _is_trust(dept):
-        rows = (JournalLine.objects.filter(department=dept,
+        rows = (_lines_through(end).filter(department=dept,
                 entry__source_type="transaction",
                 account__system_key="TRUST_PAYABLE")
                 .values("entry__source_id", "debit", "credit"))
@@ -908,7 +925,7 @@ def fund_variance_detail(dept):
             ledger_txn[sid] = ledger_txn.get(sid, Decimal(0)) \
                 + (r["credit"] or Decimal(0)) - (r["debit"] or Decimal(0))
     else:
-        rows = (JournalLine.objects.filter(department=dept,
+        rows = (_lines_through(end).filter(department=dept,
                 entry__source_type="transaction", account__system_key="CASH")
                 .values("entry__source_id", "debit", "credit"))
         for r in rows:
@@ -918,8 +935,7 @@ def fund_variance_detail(dept):
 
     # every transaction currently allocated to this fund (engine's view)
     seen = set()
-    for t in Transaction.objects.filter(department=dept,
-                                        direction=Transaction.Direction.CREDIT):
+    for t in sources.filter(department=dept, direction=Transaction.Direction.CREDIT):
         seen.add(t.pk)
         excluded = t.excluded_from_income and not _is_loan_receipt(t)
         engine_amt = (Decimal(0) if (t.is_reversal or t.is_reversed
@@ -941,7 +957,7 @@ def fund_variance_detail(dept):
     for src_id, ledger_amt in ledger_txn.items():
         if src_id in seen or ledger_amt == 0:
             continue
-        t = Transaction.objects.filter(pk=src_id).first()
+        t = sources.filter(pk=src_id).first()
         if t and t.department_id == dept.id:
             continue
         moved_to = (t.department.name if t and t.department_id else "—") if t else "(deleted)"
@@ -957,7 +973,7 @@ def fund_variance_detail(dept):
 
     # ---- expenses: engine vs ledger ----
     ledger_exp = {}
-    erows = (JournalLine.objects.filter(department=dept,
+    erows = (_lines_through(end).filter(department=dept,
              entry__source_type="expense", account__system_key="CASH")
              .values("entry__source_id", "debit", "credit"))
     for r in erows:
@@ -965,7 +981,7 @@ def fund_variance_detail(dept):
         ledger_exp[sid] = ledger_exp.get(sid, Decimal(0)) \
             + (r["credit"] or Decimal(0)) - (r["debit"] or Decimal(0))
     seen_e = set()
-    for x in Expense.objects.filter(department=dept):
+    for x in expenses.filter(department=dept):
         seen_e.add(x.pk)
         engine_amt = (x.amount if x.status in (Expense.Status.APPROVED,
                                                Expense.Status.PAID) else Decimal(0))

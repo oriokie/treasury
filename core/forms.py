@@ -3,6 +3,12 @@ from accounts.forms import StyledFormMixin
 from .models import SiteConfig
 
 
+def opening_cash_locked():
+    """Changing a founding balance would restate every completed year."""
+    from .models import YearEndClose
+    return YearEndClose.objects.filter(lines__isnull=False).exists()
+
+
 class SiteConfigForm(StyledFormMixin, forms.ModelForm):
     class Meta:
         model = SiteConfig
@@ -30,6 +36,15 @@ class SiteConfigForm(StyledFormMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._style()
+        self.opening_cash_locked = opening_cash_locked()
+        for name, help_text in {
+            "opening_bank_balance": "Bank balance before the first recorded transaction.",
+            "opening_cash_on_hand": "Cash still to be banked when records began.",
+            "opening_unremitted_trust": "Unremitted trust funds when records began.",
+        }.items():
+            self.fields[name].help_text = help_text
+            self.fields[name].disabled = self.opening_cash_locked
+        self.fields["opening_bank_balance_confirmed"].disabled = self.opening_cash_locked
         self.fields["sms_api_key"].widget = forms.PasswordInput(
             render_value=True, attrs={"class": "field"})
         self.fields["llm_api_key"].widget = forms.PasswordInput(

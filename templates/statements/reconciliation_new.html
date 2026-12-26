@@ -22,21 +22,28 @@
   var bal  = form.querySelector('[name="bank_balance"]');
   var note = document.getElementById("recBalNote");
   if(!date || !bal) return;
-  var touched = false;
+  var touched = {{ form.is_bound|yesno:"true,false" }};
+  var pending = 0;
   bal.addEventListener("input", function(){ touched = true; });
   date.addEventListener("change", function(){
+    var ticket = ++pending;
+    if(!touched) bal.value = "";
+    note.textContent = "";
     if(!date.value) return;
     fetch("{{ balance_url }}?date=" + encodeURIComponent(date.value),
           {credentials: "same-origin"})
       .then(function(r){ return r.json(); })
       .then(function(d){
+        if(ticket !== pending) return;
         // Never overwrite a figure the treasurer typed themselves.
         if(!touched) bal.value = d.balance || "";
         note.textContent = d.note
           ? d.note + ((d.ok && !touched) ? " Overwrite it if your statement says otherwise." : "")
           : "No bank balance is on record for that date — enter the closing balance from your statement.";
       })
-      .catch(function(){ /* a failed suggestion just leaves the field alone */ });
+      .catch(function(){
+        if(ticket === pending) note.textContent = "Balance unavailable. Check the amount against your statement.";
+      });
   });
 })();
 </script>

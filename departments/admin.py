@@ -9,6 +9,12 @@ class DepartmentAdmin(admin.ModelAdmin):
     list_filter = ("fund_type", "category", "active", "parent")
     search_fields = ("name",)
 
+    def get_readonly_fields(self, request, obj=None):
+        from core.models import YearEndClose
+        if YearEndClose.objects.exists():
+            return ("opening_balance", "fund_type", "parent") if obj else ("opening_balance",)
+        return super().get_readonly_fields(request, obj)
+
 
 @admin.register(DevelopmentGroup)
 class DevelopmentGroupAdmin(admin.ModelAdmin):

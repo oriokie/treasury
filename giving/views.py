@@ -1022,6 +1022,13 @@ class QueueInquirySmsSendView(AllocateRequiredMixin, View):
         return redirect("queue")
 
 
+def _unlocked_transactions(rows):
+    """Filter a mixed queue or import batch by the actual posting dates."""
+    from core.models import blocked_reasons
+    locked = blocked_reasons((t.date for t in rows), check_sabbath=False)
+    return [t for t in rows if t.date not in locked]
+
+
 class FetchUnallocatedView(AllocateRequiredMixin, View):
     """Item 5: pull credits that still need a fund — sitting in the ledger without
     a department but not currently in the review queue — into the queue so they
@@ -1037,8 +1044,14 @@ class FetchUnallocatedView(AllocateRequiredMixin, View):
             excluded_from_income=False).exclude(
             allocation_status=Transaction.Status.REVIEW)
 
+    @db_tx.atomic
     def post(self, request):
-        n = self.pending_qs().update(allocation_status=Transaction.Status.REVIEW)
+        rows = list(self.pending_qs().select_for_update().only("pk", "date"))
+        pending = _unlocked_transactions(rows)
+        if len(rows) != len(pending):
+            messages.warning(request, "Contributions in locked periods were left unchanged.")
+        n = self.pending_qs().filter(pk__in=[t.pk for t in pending]).update(
+            allocation_status=Transaction.Status.REVIEW)
         if n:
             messages.success(request,
                 f"Fetched {n} unallocated contribution(s) from the ledger into the queue.")
@@ -1051,13 +1064,24 @@ class ClaimResolveView(AllocateRequiredMixin, View):
     """Claim + resolve a review item; optionally remember the rule."""
 
     def post(self, request, pk):
-        txn = get_object_or_404(Transaction, pk=pk,
-                                allocation_status=Transaction.Status.REVIEW,
-                                direction=Transaction.Direction.CREDIT)
-
-        # --- excess petty cash deposited to the bank (cash-location move) ---
+        pending = Transaction.objects.active().filter(
+            allocation_status=Transaction.Status.REVIEW,
+            direction=Transaction.Direction.CREDIT,
+            processed_via_envelope=False, manual_receipt=False, is_banking=False)
+        # Petty cash takes the float lock before starting its own transaction.
         if request.POST.get("kind") == "petty_to_bank":
-            return self._petty_to_bank(request, txn)
+            return self._petty_to_bank(request, get_object_or_404(pending, pk=pk))
+
+        try:
+            with db_tx.atomic():
+                txn = get_object_or_404(pending.select_for_update(), pk=pk)
+                if _block_if_locked(request, txn.date):
+                    return redirect("queue")
+                return self._allocate(request, txn, pending)
+        except BulkPostingError:
+            return _bulk_posting_failed(request, "queue")
+
+    def _allocate(self, request, txn, pending):
 
         # --- split allocation: one bank gift meant for several funds ---
         if request.POST.get("split") == "1":
@@ -1158,13 +1182,19 @@ class ClaimResolveView(AllocateRequiredMixin, View):
                 defaults={"department": dept, "split_fund": None,
                           "source": AllocationRule.Source.LEARNED},
             )
-            # apply to all other queued items with the same reference
-            similar = Transaction.objects.filter(
-                allocation_status=Transaction.Status.REVIEW,
-                reference__iexact=txn.reference,
-            ).exclude(pk=txn.pk)
-            resolved_similar = similar.update(
-                department=dept, allocation_status=Transaction.Status.LEARNED)
+            # A learned rule may span a year boundary. Apply it only to open
+            # credits and keep their history and journal postings in sync.
+            similar = list(pending.select_for_update().filter(
+                reference__iexact=txn.reference).exclude(pk=txn.pk).order_by("pk"))
+            eligible = _unlocked_transactions(similar)
+            if len(eligible) != len(similar):
+                messages.warning(request, "Similar contributions in locked periods were left unchanged.")
+            for other in eligible:
+                other.department = dept
+                other.allocation_status = Transaction.Status.LEARNED
+            resolved_similar = Transaction.bulk_save_changed(
+                eligible, ["department", "allocation_status"], user=request.user,
+                reason="Applied a learned allocation rule")
 
         msg = f"Allocated to {dept.name}."
         if resolved_similar:
@@ -1366,6 +1396,15 @@ from django.views.generic import UpdateView
 from .forms import TransactionEditForm
 
 
+def _locked_split(request, siblings):
+    """An edited split can have posting dates on both sides of the close."""
+    from core.models import blocked_reasons
+    blocked = blocked_reasons((t.date for t in siblings), check_sabbath=False)
+    if blocked:
+        messages.error(request, next(iter(blocked.values())))
+    return bool(blocked)
+
+
 class TransactionUpdateView(DataEntryRequiredMixin, UpdateView):
     model = Transaction
     form_class = TransactionEditForm
@@ -1389,6 +1428,8 @@ class TransactionUpdateView(DataEntryRequiredMixin, UpdateView):
             return redirect("transaction_list")
         # did the "manual receipt" box change on this save? (reversible both ways)
         changed_manual = "manual_receipt" in form.changed_data
+        if changed_manual and _locked_split(self.request, form.instance.split_siblings()):
+            return redirect("transaction_list")
         new_value = form.instance.manual_receipt
         response = super().form_valid(form)
         # Keep pledge payment links honest after a manual edit (reallocate,
@@ -1495,9 +1536,23 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
     """Classify one debit as a bank charge, a general expense, a float
     withdrawal, or a match to an existing expense."""
 
+    @staticmethod
+    def _would_restate_closed_expense(request, expenses):
+        # An approved voucher is already charged to its fund. Paying it
+        # later is legitimate. A pending voucher would be a new charge
+        # on its original date, even when the debit is in an open month.
+        for exp in expenses:
+            if exp.status == Expense.Status.REJECTED:
+                messages.error(request, "A rejected expense cannot be paid.")
+                return True
+            if exp.status == Expense.Status.PENDING and _block_if_locked(request, exp.date):
+                return True
+        return False
+
+    @db_tx.atomic
     def post(self, request, pk):
         txn = get_object_or_404(
-            Transaction, pk=pk, direction=Transaction.Direction.DEBIT)
+            Transaction.objects.select_for_update(), pk=pk, direction=Transaction.Direction.DEBIT)
         # a debit carries a date; resolving it posts an expense/transfer on that
         # date, so it must honour the period lock just like any other entry.
         if _block_if_locked(request, txn.date):
@@ -1559,6 +1614,8 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             from django.db import transaction as _db_transaction
             from reports.views import _repost_to_ledger
             with _db_transaction.atomic():
+                if self._would_restate_closed_expense(request, batch.expenses.select_for_update()):
+                    return redirect("debit_queue")
                 batch.status = RemittanceBatch.Status.REMITTED
                 batch.remitted_at = _tz.now()
                 batch.save(update_fields=["status", "remitted_at"])
@@ -1605,7 +1662,12 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
 
         elif kind == "match":
             ids = request.POST.getlist("expense")
-            exps = list(Expense.objects.filter(pk__in=ids))
+            exps = list(Expense.objects.select_for_update().filter(pk__in=ids))
+            if self._would_restate_closed_expense(request, exps):
+                return redirect("debit_queue")
+            if any(exp.bank_transaction_id and exp.bank_transaction_id != txn.pk for exp in exps):
+                messages.error(request, "A selected expense already has a different bank debit.")
+                return redirect("debit_queue")
             if not exps:
                 messages.error(request, "Choose at least one expense to match.")
                 return redirect("debit_queue")
@@ -1627,7 +1689,12 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             # for the reconciliation trail — no duplicate records, and
             # historical reconciliations pick the right date automatically.
             from cashbook.services.payments import clear_for_bank_debit
-            cleared_insts = clear_for_bank_debit(txn, request.user, exps)
+            try:
+                cleared_insts = clear_for_bank_debit(txn, request.user, exps)
+            except ValidationError as exc:
+                db_tx.set_rollback(True)
+                messages.error(request, " ".join(exc.messages))
+                return redirect("debit_queue")
             dept_ids = {e.department_id for e in exps}
             if len(dept_ids) == 1:
                 txn.department = exps[0].department
@@ -2167,15 +2234,12 @@ class MarkProcessedImportView(DataEntryRequiredMixin, View):
                 seen.add(pk)
                 unique_ids.append(pk)
 
-        from core.models import PeriodLock
-        locked_months = set(PeriodLock.objects.values_list("year", "month"))
         locked = 0
         for i in range(0, len(unique_ids), self._APPLY_CHUNK):
             chunk = unique_ids[i:i + self._APPLY_CHUNK]
             with db_tx.atomic():
-                txns = list(Transaction.objects.filter(pk__in=chunk))
-                open_txns = [t for t in txns
-                             if (t.date.year, t.date.month) not in locked_months]
+                txns = list(Transaction.objects.select_for_update().filter(pk__in=chunk))
+                open_txns = _unlocked_transactions(txns)
                 locked += len(txns) - len(open_txns)
                 txns = open_txns
                 # Cascade off: the plan already resolved the full split group.
@@ -2684,15 +2748,12 @@ class TransactionReverseView(TreasurerRequiredMixin, View):
             messages.error(request, refusal)
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
         try:
-            t.reverse(request.user, reason=(request.POST.get("reason") or "").strip())
+            with db_tx.atomic():
+                t.reverse(request.user, reason=(request.POST.get("reason") or "").strip())
+                removed_envelope = self._delete_linked_envelope(t, request.user)
         except ValueError as exc:
             messages.error(request, str(exc))
             return redirect(request.META.get("HTTP_REFERER") or "transaction_list")
-
-        # If this ledger entry came from an envelope, reverse the rest of that
-        # envelope's entries too and DELETE the envelope receipt (rather than
-        # leaving it struck through in the list).
-        removed_envelope = self._delete_linked_envelope(t, request.user)
 
         if removed_envelope:
             messages.success(request, "Entry reversed and its envelope receipt removed "
@@ -2711,12 +2772,12 @@ class TransactionReverseView(TreasurerRequiredMixin, View):
                or Envelope.objects.filter(bank_transaction=txn).first())
         if env is None:
             return False
+        from core.models import period_locked
+        if period_locked(env.date):
+            raise ValueError("The linked envelope belongs to a locked period.")
         for st in env.linked_transactions:
             if st and st.pk != txn.pk and not st.is_reversed and not st.is_reversal:
-                try:
-                    st.reverse(user, reason=f"Envelope #{env.receipt_no} reversed")
-                except ValueError:
-                    pass
+                st.reverse(user, reason=f"Envelope #{env.receipt_no} reversed")
         env.delete()   # cascades EnvelopeLine rows; reversed ledger entries remain
         return True
 
@@ -2799,16 +2860,11 @@ class TransactionShiftSabbathView(TreasurerRequiredMixin, View):
         direction = request.POST.get("dir", "next")
         current = t.service_sabbath or sabbath_of(t.date)
         new = current + _dt.timedelta(days=7 if direction == "next" else -7)
-        # don't allow shifting into a locked period
-        try:
-            from core.models import period_locked
-            if period_locked(new) or period_locked(current):
-                messages.error(request, "That Sabbath falls in a locked period — "
-                                        "unlock it first.")
-                return redirect(request.META.get("HTTP_REFERER", reverse("transaction_list")))
-        except Exception:
-            from core.utils import log_exception as _lx; _lx('giving/views.py')
-            pass
+        from core.models import blocked_reasons
+        blocked = blocked_reasons([t.date, current, new], check_sabbath=False)
+        if blocked:
+            messages.error(request, next(iter(blocked.values())))
+            return redirect(request.META.get("HTTP_REFERER", reverse("transaction_list")))
         t.service_sabbath = new
         t.sabbath_week = sabbath_week_of(new)
         t.save(update_fields=["service_sabbath", "sabbath_week"])
@@ -2857,6 +2913,14 @@ class SabbathConfirmQueueView(DataEntryRequiredMixin, View):
             qs = qs.filter(id__in=ids)
         else:
             qs = qs.none()
+        from core.models import blocked_reasons
+        rows = list(qs.values_list("pk", "date", "service_sabbath"))
+        blocked = blocked_reasons((d for _, day, sab in rows for d in (day, sab)),
+                                  check_sabbath=False)
+        if blocked:
+            messages.warning(request, "Contributions in locked periods were left unchanged.")
+            qs = qs.exclude(pk__in=[pk for pk, day, sab in rows
+                                   if day in blocked or sab in blocked])
         n = 0
         if action == "keep":
             n = qs.update(sabbath_confirm_pending=False)
@@ -3127,6 +3191,8 @@ class CashEntryDeleteView(DataEntryRequiredMixin, View):
                            + " and ".join(blockers) + ". Reverse it at the ledger instead.")
             return redirect("cash_list")
         siblings = list(txn.split_siblings()) + [txn]
+        if _locked_split(request, siblings):
+            return redirect("cash_list")
         from loans.services.corrections import transaction_reclassification_refusal
         for sibling in siblings:
             refusal = transaction_reclassification_refusal(sibling)
@@ -3318,11 +3384,12 @@ class TransactionBulkReverseView(TreasurerRequiredMixin, View):
                 skipped += 1
                 continue
             try:
-                t.reverse(request.user, reason=reason)
+                with db_tx.atomic():
+                    t.reverse(request.user, reason=reason)
+                    TransactionReverseView._delete_linked_envelope(t, request.user)
             except ValueError:
                 skipped += 1
                 continue
-            TransactionReverseView._delete_linked_envelope(t, request.user)
             done += 1
         msg = f"{done} entr{'y' if done == 1 else 'ies'} reversed (contra postings kept for audit)."
         if skipped:

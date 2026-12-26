@@ -135,8 +135,11 @@ def outstanding_bank_advances_total(as_of=None):
                            Decimal(0))
         settled = sum((e.amount for e in adv.expenses.all()
                        if e.status in paid and e.date <= as_of), Decimal(0))
-        bal = ((adv.amount or Decimal(0)) - topups_after - settled
-               - (adv.returned_to_petty or Decimal(0)))
+        # A return happens on settlement. A later return cannot reduce
+        # the amount held by the staff member at an earlier cutoff.
+        returned = (adv.returned_to_petty if adv.settled_on and
+                    adv.settled_on <= as_of else Decimal(0))
+        bal = (adv.amount or Decimal(0)) - topups_after - settled - returned
         if bal > 0:
             total += bal
     return total
@@ -356,4 +359,8 @@ def unexpired_prepayments_total(as_of=None):
     as at a date — an asset (a future benefit already paid for)."""
     from cashbook.models import Prepayment
     as_of = as_of or _dt.date.today()
-    return sum((p.unexpired(as_of) for p in Prepayment.objects.all()), Decimal(0))
+    # A benefit may begin months after payment. The asset first exists on
+    # the payment date, even when no part of the benefit has expired yet.
+    from reports.services import asat
+    paid = asat.base(Prepayment).filter(date__lte=as_of)
+    return sum((p.unexpired(as_of) for p in paid), Decimal(0))

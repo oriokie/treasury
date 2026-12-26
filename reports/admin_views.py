@@ -469,6 +469,36 @@ class ScheduleToggleView(TreasurerRequiredMixin, View):
 # Snapshot history / versioning
 # ===========================================================================
 
+class StatementCopyView(ReportAccessMixin, TemplateView):
+    """Render only the saved rows, even if the period has since reopened."""
+    template_name = "reports/engine_report.html"
+
+    def get_context_data(self, **kwargs):
+        from django.http import Http404
+        from core.reporting import registry
+        from reports.models import ReportSnapshot
+        from reports.services import statement_copies as copies
+
+        snap = get_object_or_404(ReportSnapshot, pk=kwargs["pk"],
+                                 finalised=True, schema_version=2)
+        report = registry.get(snap.report_key)
+        if not copies.permitted(self.request.user, report):
+            raise Http404
+        header = snap.payload.get("statement", {})
+        if (header.get("key") != snap.report_key
+                or snap.checksums.get("payload") != copies.fingerprint(snap.payload)):
+            raise Http404("This copy could not be verified.")
+        sections = [copies.replay(s) for s in snap.payload["sections"]]
+        return {
+            "saved_copy": snap, "preview_mode": True,
+            "report": header, "sections": sections,
+            "print_filters": header["filters"], "print_period": header["end"],
+            "print_wide": any(len(s.columns) > 7 for s in sections),
+            "CHURCH_NAME": header["church"], "FIELD_NAME": header["field"],
+            "CURRENCY": header["currency"],
+        }
+
+
 class SnapshotHistoryView(ReportAccessMixin, TemplateView):
     template_name = "reports/snapshot_history.html"
 
@@ -479,7 +509,19 @@ class SnapshotHistoryView(ReportAccessMixin, TemplateView):
         qs = ReportSnapshot.objects.all()
         if key:
             qs = qs.filter(report_key=key)
-        ctx["snapshots"] = qs[:100]
+        from django.core.paginator import Paginator
+        from core.reporting import registry
+        from reports.services import statement_copies as copies
+        page = Paginator(qs.order_by("-generated_at", "-pk"), 50).get_page(
+            self.request.GET.get("page"))
+        allowed = {}
+        for snap in page:
+            if snap.schema_version == 2 and snap.finalised:
+                if snap.report_key not in allowed:
+                    allowed[snap.report_key] = copies.permitted(
+                        self.request.user, registry.get(snap.report_key))
+                snap.can_open = allowed[snap.report_key]
+        ctx["snapshots"] = page
         ctx["report_key"] = key
         ctx["report_keys"] = list(ReportSnapshot.objects.values_list(
             "report_key", flat=True).distinct())

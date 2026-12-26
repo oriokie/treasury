@@ -327,10 +327,9 @@ metrics.register(Metric(
 
 metrics.register(Metric(
     "opening_cash_position", "Opening cash position (all funds)", "Balance",
-    "Sum of every fund's brought-forward opening balance.",
-    "departments.models.total_opening_cash_position", inputs="—"),
-    lambda: __import__("departments.models", fromlist=["x"])
-        .total_opening_cash_position())
+    "All funds at the start of the period, including prior movements.",
+    "reports.services.balances.opening_cash_position", inputs="start, end"),
+    lambda start=None, end=None: _b().opening_cash_position(start, end))
 
 
 # ---- Expenses -------------------------------------------------------------
@@ -531,7 +530,7 @@ metrics.register(Metric(
     "bank_position", "Bank position (system vs statement)", "Balance",
     "The system's bank balance (opening bank balance + confirmed bank credits "
     "− confirmed bank debits − direct bank-paid expenses) compared with the "
-    "latest imported statement's closing balance, with the difference. "
+    "latest bank figure on or before the cutoff, with the difference. "
     "Returns a dict: opening, opening_configured, bank_credits, bank_debits, "
     "bank_expenses, system_balance, statement_balance, statement_date, "
     "difference.",
@@ -703,7 +702,7 @@ def _asset_accdep_total(as_of=None):
 
 
 def _asset_depreciation_expense(start=None, end=None):
-    """Depreciation charged over the period.
+    """Depreciation charged for the inclusive period [start, end].
 
     Includes assets disposed of during the period, charged up to the day they
     left: they were in use until then, so their depreciation belongs to the
@@ -717,6 +716,11 @@ def _asset_depreciation_expense(start=None, end=None):
     from core.models import SiteConfig
     cfg = SiteConfig.get()
     end = end or _dt.date.today()
+    if start and start > end:
+        return Decimal(0)
+    # The engine charges a full month from its first day. Subtracting
+    # the 1 January figure would lose January in every annual statement.
+    opening_at = start - _dt.timedelta(days=1) if start and start > _dt.date.min else None
     left = m.FixedAsset.objects.filter(disposed=True, disposed_on__isnull=False,
                                        disposed_on__lte=end)
     if start:
@@ -726,7 +730,8 @@ def _asset_depreciation_expense(start=None, end=None):
     for a in list(_assets_live_at(end)) + list(left):
         stop = min(end, a.disposed_on) if (a.disposed and a.disposed_on) else end
         close = a.accumulated_depreciation(stop, rules=rules, cfg=cfg)
-        openv = a.accumulated_depreciation(start, rules=rules, cfg=cfg) if start else Decimal(0)
+        openv = (a.accumulated_depreciation(opening_at, rules=rules, cfg=cfg)
+                 if opening_at else Decimal(0))
         total += (close - openv)
     return total
 
@@ -774,7 +779,7 @@ metrics.register(Metric(
 metrics.register(Metric(
     "depreciation_expense", "Depreciation charge (period)", "Expense",
     "Depreciation charged over the period (accumulated depreciation at end "
-    "less at start, per live asset).",
+    "less the balance before the first day, including assets disposed during the period).",
     "core.metrics._asset_depreciation_expense", inputs="start, end"),
     lambda start=None, end=None: _asset_depreciation_expense(start, end))
 
@@ -1289,11 +1294,11 @@ register_forwarding_metrics((
      "KES"),
     ("cash_book", "Cash book", "Balance",
      "Cash-effective receipts and approved / paid expenses in date order "
-     "with a running balance from zero.",
+     "with the opening cash balance and the running balance.",
      "reports.services.cash_reports.cash_book", "start, end", "KES"),
     ("bank_reconciliation_summary", "Bank reconciliation summary", "Balance",
      "Bank-channel credits and debits, bank lines in review, and the latest "
-     "statement reconciliation with its adjustments and variance.",
+     "statement reconciliation on or before period end with its adjustments and variance.",
      "reports.services.cash_reports.reconciliation_summary", "start, end",
      "KES"),
     ("income_expense_by_fund", "Income and expenses by fund", "Income",
@@ -1313,7 +1318,7 @@ register_forwarding_metrics((
     ("bank_position_report", "Bank position with explanations", "Balance",
      "bank_position plus the live cleared balance and, when the system and "
      "the bank disagree, the bank lines most likely to explain the gap.",
-     "reports.services.cash_reports.bank_position_report", "—", "KES"),
+     "reports.services.cash_reports.bank_position_report", "as_of", "KES"),
     ("cash_forecast", "Cash forecast", "Balance",
      "Projected cash position at 30 days, a quarter and a year: giving "
      "run-rate, pledges due, recurring and discretionary spending.",

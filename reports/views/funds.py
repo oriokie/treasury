@@ -137,10 +137,21 @@ class BankOpeningBalanceView(TreasurerRequiredMixin, View):
         if amount.as_tuple().exponent < -2 or abs(amount) >= Decimal("1e12"):
             messages.error(request, "Enter the balance to at most two decimal places.")
             return redirect(report_url("report_bank_position"))
-        cfg = SiteConfig.get()
-        cfg.opening_bank_balance = amount
-        cfg.opening_bank_balance_confirmed = True
-        cfg.save()
+        from django.db import transaction
+        from core.forms import opening_cash_locked
+        with transaction.atomic():
+            cfg, _ = SiteConfig.objects.select_for_update().get_or_create(pk=1)
+            if opening_cash_locked():
+                messages.error(request, "A completed year-end close protects the "
+                                        "original opening bank balance.")
+                return redirect(report_url("report_bank_position"))
+            if cfg.opening_bank_balance_confirmed or cfg.opening_bank_balance:
+                messages.info(request, "The opening bank balance is already set. "
+                                       "Use Settings to correct the original amount.")
+                return redirect(report_url("report_bank_position"))
+            cfg.opening_bank_balance = amount
+            cfg.opening_bank_balance_confirmed = True
+            cfg.save(update_fields=["opening_bank_balance", "opening_bank_balance_confirmed"])
         messages.success(request, f"Opening bank balance set to {amount:,.2f}. "
                                   "The system bank balance below now starts from it.")
         return redirect(report_url("report_bank_position"))

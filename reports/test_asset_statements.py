@@ -113,6 +113,35 @@ class IncomeExpenditureAssetTests(StatementBase):
         self.assertEqual(ctx["net_after_noncash"],
                          ctx["net"] + ctx["donated_assets"] - ctx["depreciation"])
 
+    def test_january_and_december_depreciation_belong_to_their_own_year(self):
+        from core.reporting import ReportContext
+        from reports.asset_reports import DepreciationScheduleSection
+        from reports.services.cash_reports import cash_income_expenditure
+        from reports.services.net_assets import changes_in_net_assets
+
+        year = self.year - 2  # two completed years, including a January rollover
+        first = dt.date(year, 1, 1)
+        last = dt.date(year, 12, 31)
+        jan = dt.date(year + 1, 1, 1)
+        year_two_end = dt.date(year + 1, 12, 31)
+        van = self._asset("Van", "12000", first)  # 10% yearly, 100 per month
+        for start, end in ((first, last), (jan, year_two_end)):
+            self.assertEqual(metrics.depreciation_expense(start, start), Decimal("100"))
+            self.assertEqual(metrics.depreciation_expense(start, end), Decimal("1200"))
+            self.assertEqual(cash_income_expenditure(start, end)["depreciation"], Decimal("1200"))
+            self.assertEqual(changes_in_net_assets(start, end)["prop"]["depr"], Decimal("1200"))
+        self.assertEqual(metrics.depreciation_expense(last, last), Decimal(0))
+        self.assertEqual(metrics.depreciation_expense(first, year_two_end), Decimal("2400"))
+
+        van.disposed, van.disposed_on = True, jan
+        van.save()
+        ctx = ReportContext.for_period(first, last)
+        row = DepreciationScheduleSection().build(ctx).rows[0].cells
+        self.assertEqual(row["name"], "Van")
+        self.assertEqual(row["charge"], Decimal("1200"))
+        self.assertEqual(metrics.net_book_value(last), Decimal("10800"))
+        self.assertEqual(metrics.depreciation_expense(jan, year_two_end), Decimal("100"))
+
     def test_depreciation_is_not_projected_past_today(self):
         """An annual period that has not finished must not show a full year of
         depreciation beside income that only runs to date."""
@@ -143,7 +172,8 @@ class ChangesInNetAssetsTests(StatementBase):
         self._asset("Old pews", "500000", dt.date(self.year - 3, 1, 1))
         self._post_everything()
         p = self._movement()
-        expected = metrics.depreciation_expense(dt.date(self.year - 1, 12, 31), dt.date.today())
+        expected = (metrics.accumulated_depreciation(dt.date.today())
+                    - metrics.accumulated_depreciation(dt.date(self.year - 1, 12, 31)))
         self.assertEqual(p["depr"], expected)
 
     def test_a_donated_asset_is_an_addition_not_negative_depreciation(self):

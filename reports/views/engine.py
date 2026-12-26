@@ -34,6 +34,31 @@ class EngineReportView(ReportAccessMixin, TemplateView):
     """
     template_name = "reports/engine_report.html"
 
+    def post(self, request, key):
+        """Check a fresh rendering against the figures on the review screen."""
+        from django.core.exceptions import PermissionDenied
+        from django.contrib import messages
+        from django.shortcuts import redirect
+        from core.reporting import registry
+        from reports.services import statement_copies as copies
+        from reports.services.snapshots import create_snapshot
+
+        report = registry.get(key)
+        if not copies.permitted(request.user, report):
+            raise PermissionDenied
+        rendered = report.render(request)
+        self._annotate_narrative(rendered, key)
+        ctx = rendered.context
+        statement = copies.capture(rendered)
+        if (not ctx.end or (ctx.start and ctx.start > ctx.end)
+                or request.POST.get("reviewed") != copies.fingerprint(statement)):
+            messages.error(request, "The dates, filters or figures have changed. "
+                           "Review the updated report before saving a copy.")
+            return redirect(request.get_full_path())
+        snapshot = create_snapshot(rendered, user=request.user, formats=(),
+                                   reviewed_statement=statement)
+        return redirect("snapshot_statement", pk=snapshot.pk)
+
     def get(self, request, key):
         from django.core.exceptions import PermissionDenied
         from django.http import Http404, JsonResponse
@@ -68,6 +93,7 @@ class EngineReportView(ReportAccessMixin, TemplateView):
         if request.GET.get("deps") == "json":
             return JsonResponse(build_dependency_map(rendered).as_dict())
 
+        from reports.services import statement_copies as copies
         church = SiteConfig.get().church_name
         export = request.GET.get("export")
         if export:
@@ -98,7 +124,7 @@ class EngineReportView(ReportAccessMixin, TemplateView):
             if renderer is not None:
                 out = renderer.render(rendered, church=church, request=request)
                 if isinstance(out, dict):        # print renderer returns ctx
-                    out["querystring"] = request.GET.urlencode()
+                    out["querystring"] = copies.fixed_query(request, rendered)
                     out["dep_map"] = build_dependency_map(rendered)
                     out["chart_json"] = self._chart_json(rendered)
                     out.update(self._grouped_context(rendered))
@@ -106,13 +132,19 @@ class EngineReportView(ReportAccessMixin, TemplateView):
                         out, template=self._template_for(report))
                 return out
 
+        ctx = rendered.context
+        reviewed = None
+        if (ctx.end and (not ctx.start or ctx.start <= ctx.end)
+                and copies.permitted(request.user, report)):
+            reviewed = copies.fingerprint(copies.capture(rendered))
         return self.render_to_response({
+            "statement_review": reviewed,
             "report": report,
             "rendered": rendered,
             "actions_html": self._actions_html(request, report, rendered),
             "sections": rendered.sections,
             "filters": rendered.filters,
-            "querystring": request.GET.urlencode(),
+            "querystring": copies.fixed_query(request, rendered),
             "dep_map": build_dependency_map(rendered),
             "chart_json": self._chart_json(rendered),
             "is_favourite": self._is_favourite(request, key),

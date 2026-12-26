@@ -92,13 +92,14 @@ registry.register(Report(
                     rows=lambda d, f: [{
                         "date": x.date, "fund": x.department.name if x.department
                         else "", "desc": x.description,
-                        "status": x.get_status_display(), "amount": x.amount,
+                        "status": ("Unpaid at period end" if x.status == "PAID"
+                                   else x.get_status_display()), "amount": x.amount,
                         "_url": rc.url("expense_detail", _args=[x.pk])}
                         for x in d["outstanding"]],
                     total=lambda d, f: {"date": "", "fund": "TOTAL",
                                         "amount": _sum(d["outstanding"], "amount")},
-                    note="Every claim pending approval or approved but not "
-                         "yet paid, whatever its date.",
+                    note="Claims dated through the period end and still unpaid "
+                         "then, including earlier claims paid later.",
                     layout=_order(40, 70)),
     ],
 ))
@@ -198,8 +199,8 @@ def _attr(obj, *path):
 registry.register(Report(
     key="cash_book_v2",
     title="Cash book",
-    description="Receipts and payments for the period in date order with a "
-                "running balance — the Cash Book on the report registry.",
+    description="Follow receipts and payments from the opening balance "
+                "to the closing balance for the selected period.",
     category="Cash & bank",
     permission=rc.can_view_reports,
     default_period=rc.this_month,
@@ -216,9 +217,9 @@ registry.register(Report(
                             "credit": _sum(d["entries"], "credit"),
                             "debit": _sum(d["entries"], "debit"),
                             "balance": d["closing"]},
-        note="Confirmed receipts (bank lines already counted on an envelope "
-             "excluded) and approved or paid expenses. The balance runs from "
-             "zero at the start of the period.")],
+        note="The previous closing balance carries forward automatically. "
+             "Receipts exclude bank lines already counted on an envelope. "
+             "Payments include approved and paid expenses.")],
 ))
 
 
@@ -336,9 +337,14 @@ def _recon_pairs(d, f):
                   ("Balance per bank statement", rec.bank_balance),
                   ("Add: adjustments", d["rec_add_total"]),
                   ("Less: adjustments", d["rec_sub_total"]),
-                  ("Computed book balance", d["rec_computed_book"], "subtotal"),
-                  ("Balance per cash book", rec.book_balance or Decimal(0)),
-                  ("Variance", d["rec_variance"], "grand")]
+                  ("Computed book balance", d["rec_computed_book"], "subtotal")]
+        if rec.book_balance is None:
+            pairs.append(("Cash book balance not entered", None, "heading"))
+        else:
+            pairs += [("Balance per cash book", rec.book_balance),
+                      ("Variance", d["rec_variance"], "grand")]
+    else:
+        pairs.append(("No reconciliation through this date", None, "heading"))
     return pairs
 
 
@@ -351,12 +357,12 @@ def _recon_items(d, f):
 registry.register(Report(
     key="reconciliation_v2",
     title="Bank reconciliation",
-    description="Bank receipts and payments for the period, the bank lines "
-                "still in review, and the latest statement reconciliation — "
-                "the Reconciliation page on the report registry.",
+    description="Compare bank activity and items in review with the latest "
+                "reconciliation dated on or before the period end.",
     category="Cash & bank",
     permission=rc.can_view_reports,
-    default_period=rc.this_month,
+    default_period=rc.month_to_date,
+    resolve_period=rc.date_filter_period("as_of", rc.year_to_date),
     sections=[
         MetricTable("reconciliation_summary", "Reconciliation",
                     "bank_reconciliation_summary", kind="keyvalue",
@@ -413,13 +419,12 @@ registry.register(Report(
     actions_template="reports/actions/bank_position.html",
     actions=ra.bank_position,
     title="Bank position",
-    description="Does the system's bank balance agree with the bank? The "
-                "system balance, the bank's figure, the difference and the "
-                "lines most likely to explain it — the Bank Position page on "
-                "the report registry (as at today).",
+    description="Compare the bank balance in Treasury with the latest bank "
+                "figure on or before the period end and review any difference.",
     category="Cash & bank",
     permission=rc.can_view_reports,
-    period_from_request=False,
+    default_period=_today,
+    resolve_period=rc.date_filter_period("as_of"),
     sections=[
         MetricTable("bank_position_summary", "Bank position",
                     "bank_position_report", kind="keyvalue", rows=_bank_pairs,

@@ -262,6 +262,18 @@ class EnvelopeSabbathEntriesView(ReadAccessMixin, View):
         })
 
 
+def _locked_links(envelopes):
+    """Bank receipts can fall in January for transactions dated December."""
+    from core.models import blocked_reasons
+    ids = [e.pk for e in envelopes]
+    pairs = list(Envelope.objects.filter(pk__in=ids, bank_transaction__isnull=False)
+                 .values_list("pk", "bank_transaction__date"))
+    pairs.extend(Envelope.objects.filter(pk__in=ids, lines__transaction__isnull=False)
+                 .values_list("pk", "lines__transaction__date"))
+    blocked = blocked_reasons([date for _, date in pairs], check_sabbath=False)
+    return {pk: blocked[date] for pk, date in pairs if date in blocked}
+
+
 def _move_envelope_to_sabbath(env, new_date):
     """Move one envelope (and its linked cash transactions / ledger posts) to
     ``new_date``. Shared by the single-row and bulk reassign views so a bulk
@@ -270,7 +282,9 @@ def _move_envelope_to_sabbath(env, new_date):
     env.sabbath_week = sabbath_week_of(new_date)
     env.save(update_fields=["date", "sabbath_week"])
     # keep any linked cash transactions in step
-    linked = list(Transaction.objects.filter(envelope_lines__envelope=env))
+    # Moving the receipt must never re-date a real bank statement line.
+    linked = list(Transaction.objects.filter(
+        envelope_lines__envelope=env, channel=Transaction.Channel.ENVELOPE))
     Transaction.objects.filter(pk__in=[t.pk for t in linked]).update(
         date=new_date, sabbath_week=env.sabbath_week)
     # bulk .update() bypasses the post_save signal that posts to the general
@@ -330,8 +344,9 @@ class EnvelopeReassignView(DataEntryRequiredMixin, View):
         except (TypeError, ValueError):
             messages.error(request, "Pick a valid Sabbath date.")
             return redirect("envelope_list")
+        linked_lock = _locked_links([env]).get(env.pk)
         for when in (env.date, new_date):
-            why = entry_blocked(when)
+            why = linked_lock or entry_blocked(when)
             if why:
                 messages.error(request, f"Receipt {env.receipt_no} was not moved — {why}")
                 return redirect(_safe_next_url(
@@ -415,8 +430,11 @@ class EnvelopeBulkReassignView(DataEntryRequiredMixin, View):
             messages.error(request, f"Nothing was moved — {blocked[new_date]}")
             return self._back(request)
         already = [e for e in envs if e.date == new_date]
-        frozen = [e for e in envs if e.date != new_date and e.date in blocked]
-        to_move = [e for e in envs if e.date != new_date and e.date not in blocked]
+        locked = _locked_links(envs)
+        frozen, to_move = [], []
+        for env in envs:
+            if env.date != new_date:
+                (frozen if env.date in blocked or env.pk in locked else to_move).append(env)
         if frozen:
             messages.warning(
                 request,
@@ -1630,6 +1648,15 @@ class EnvelopeMonthExcelView(ReadAccessMixin, View):
         return resp
 
 
+def _locked_bank_receipts(rows):
+    """A receipt and its bank transaction can belong to different periods."""
+    from core.models import blocked_reasons
+    pairs = [(t.pk, date) for t in rows
+             for date in (t.date, t.service_sabbath or sabbath_of(t.date))]
+    blocked = blocked_reasons((date for _, date in pairs), check_sabbath=False)
+    return {pk: blocked[date] for pk, date in pairs if date in blocked}
+
+
 class EnvelopeReceiptOneBankView(DataEntryRequiredMixin, View):
     """Receipt a SINGLE bank transaction (and any split siblings of the same contribution)
     as an envelope, on demand — the per-entry counterpart to the bulk monthly
@@ -1652,7 +1679,8 @@ class EnvelopeReceiptOneBankView(DataEntryRequiredMixin, View):
                     and txn.department_id and not txn.processed_via_envelope
                     and not txn.manual_receipt
                     and not txn.sabbath_confirm_pending
-                    and not txn.is_reversed and not txn.is_reversal)
+                    and not txn.is_reversed and not txn.is_reversal
+                    and not _locked_bank_receipts([txn]))
         nums = []
         for r in Envelope.objects.values_list("receipt_no", flat=True):
             d = "".join(ch for ch in str(r) if ch.isdigit())
@@ -1664,9 +1692,8 @@ class EnvelopeReceiptOneBankView(DataEntryRequiredMixin, View):
 
     @db_tx.atomic
     def post(self, request, pk):
-        from core.models import period_locked
         from core.utils import sabbath_of as _sof
-        txn = get_object_or_404(Transaction, pk=pk)
+        txn = get_object_or_404(Transaction.objects.active().select_for_update(), pk=pk)
 
         if txn.channel != Transaction.Channel.BANK or \
                 txn.direction != Transaction.Direction.CREDIT:
@@ -1686,16 +1713,12 @@ class EnvelopeReceiptOneBankView(DataEntryRequiredMixin, View):
         if txn.sabbath_confirm_pending:
             messages.error(request, "Confirm this contribution's Sabbath before receipting it.")
             return redirect("transaction_list")
-        lk = period_locked(txn.service_sabbath or txn.date)
-        if lk:
-            messages.error(request, f"{lk} is locked — reopen the period first.")
-            return redirect("transaction_list")
 
         # gather split siblings of the same gift so the receipt covers the full
         # amount — but never pull in a sibling that is already receipted (flagged)
         # or already has an envelope record, so we can't double-receipt a part.
         base_ref = ((txn.core_ref or "").split("-S")[0] or txn.mpesa_ref or str(txn.id))
-        siblings = list(Transaction.objects.filter(
+        siblings = list(Transaction.objects.active().filter(
             channel=Transaction.Channel.BANK,
             direction=Transaction.Direction.CREDIT,
             processed_via_envelope=False, manual_receipt=False,
@@ -1706,7 +1729,11 @@ class EnvelopeReceiptOneBankView(DataEntryRequiredMixin, View):
         txns = [t for t in siblings
                 if ((t.core_ref or "").split("-S")[0] or t.mpesa_ref or str(t.id)) == base_ref] or [txn]
 
-        # "mark only" — the envelope was already written/typed by hand, so just flag
+        locked = _locked_bank_receipts([txn, *txns])
+        if locked:
+            messages.error(request, next(iter(locked.values())))
+            return redirect("transaction_list")
+
         # "mark only" — the envelope was already written/typed by hand, so flag
         # the bank entry as a MANUAL RECEIPT (paper): keep it out of the review
         # queue and the receipt-bank-giving pull WITHOUT creating a system
@@ -1806,7 +1833,7 @@ class EnvelopePullBankView(DataEntryRequiredMixin, View):
         else:
             period_q = (_Q(service_sabbath__year=year, service_sabbath__month=month) |
                         _Q(service_sabbath__isnull=True, date__year=year, date__month=month))
-        eligible = (Transaction.objects.filter(
+        eligible = (Transaction.objects.active().filter(
             channel=Transaction.Channel.BANK,
             direction=Transaction.Direction.CREDIT,
             allocation_status__in=[Transaction.Status.AUTO, Transaction.Status.LEARNED,
@@ -1830,7 +1857,14 @@ class EnvelopePullBankView(DataEntryRequiredMixin, View):
         # not share mpesa_ref-vs-core_ref keying — normalise to the core_ref base
         # first so every part of one gift lands in the same envelope.
         groups = defaultdict(list)
-        for t in eligible.select_related("department", "member"):
+        rows = list(eligible.select_related("department", "member"))
+        locked = _locked_bank_receipts(rows)
+        if locked:
+            messages.warning(request, f"Skipped {len(locked)} bank contribution(s) "
+                                      "because the transaction or receipt period is locked.")
+        for t in rows:
+            if t.pk in locked:
+                continue
             base_ref = ((t.core_ref or "").split("-S")[0] or t.mpesa_ref or str(t.id))
             groups[(t.date, t.payer_name, base_ref)].append(t)
 
@@ -2232,7 +2266,7 @@ class EnvelopeUpdateView(DataEntryRequiredMixin, View):
         from departments.models import DevelopmentGroup
         env = get_object_or_404(Envelope, pk=pk)
         from core.models import entry_blocked
-        _why = entry_blocked(env.date)
+        _why = entry_blocked(env.date) or _locked_links([env]).get(env.pk)
         if _why:
             messages.error(request, _why)
             return redirect("envelope_detail", pk=pk)
@@ -2316,11 +2350,12 @@ def _reverse_envelope(env):
 class EnvelopeDeleteView(DataEntryRequiredMixin, View):
     """Delete an envelope entered in error. Removes the cash ledger entries it
     created; for a bank envelope it unlinks (but keeps) the bank deposit row."""
+    @db_tx.atomic
     def post(self, request, pk):
         from envelopes.models import Envelope
         env = get_object_or_404(Envelope, pk=pk)
         from core.models import entry_blocked
-        _why = entry_blocked(env.date)
+        _why = entry_blocked(env.date) or _locked_links([env]).get(env.pk)
         if _why:
             messages.error(request, _why)
             return redirect(f"{reverse('envelope_list')}?date={env.date.isoformat()}")
@@ -2378,7 +2413,11 @@ class EnvelopeReversalView(TreasurerRequiredMixin, View):
             return redirect(f"{reverse('envelope_reverse')}?date={raw}&channel={channel}")
         removed = count = 0
         with db_tx.atomic():
-            for env in self._filtered(date, channel):
+            batch = list(self._filtered(date, channel))
+            if _locked_links(batch):
+                messages.error(request, "A linked payment belongs to a locked period. No receipts were reversed.")
+                return redirect("envelope_reverse")
+            for env in batch:
                 removed += _reverse_envelope(env)
                 count += 1
         messages.success(request, f"Reversed {count} envelope{'' if count == 1 else 's'} "
@@ -2552,12 +2591,12 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
         sab = request.POST.get("date", "")
         applied = 0
         from django.db.models import Q as _Q
-        from core.models import PeriodLock
-        locked_months = set(PeriodLock.objects.values_list("year", "month"))
+        from core.models import PeriodLocks
+        locks = PeriodLocks()
         skipped_locked = 0
 
         def _is_locked(t):
-            return bool(t.date) and (t.date.year, t.date.month) in locked_months
+            return locks.covers(t.date)
 
         def _exclude_credit(t):
             # A receipted bank credit is the same money as an envelope (which is
@@ -2607,6 +2646,9 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
             env = Envelope.objects.filter(pk=eid).first()
             if not env or env.channel == Envelope.Channel.BANK:
                 continue
+            if _is_locked(env):
+                skipped_locked += 1
+                continue
             env.channel = Envelope.Channel.BANK
             env.save(update_fields=["channel"])
             to_bank += 1
@@ -2621,7 +2663,7 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
             txn = Transaction.objects.filter(pk=txn_id).first()
             if not env or not txn:
                 continue
-            if _is_locked(txn):
+            if _is_locked(txn) or _is_locked(env):
                 skipped_locked += 1
                 continue
             changed = False
@@ -2653,6 +2695,6 @@ class ReconcileApplyView(DataEntryRequiredMixin, View):
             messages.info(request, "Nothing was selected.")
         if skipped_locked:
             messages.warning(
-                request, f"{skipped_locked} bank credit(s) were left untouched because "
-                         "their period is locked — unlock it in Controls to reconcile them.")
+                request, f"{skipped_locked} reconciliation change(s) skipped because "
+                         "the bank credit or envelope is in a locked period.")
         return redirect(f"{reverse('sabbath_reconcile')}?date={sab}")

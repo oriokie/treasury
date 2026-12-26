@@ -2,7 +2,7 @@
 {% block title %}Historical years · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Historical comparison years</h1>
-  <div class="sub">Prior-year totals for trend comparison. Closed years are captured automatically; add earlier years (e.g. 2025) by hand here.</div></div>
+  <div class="sub">Prior-year totals for trend comparison. Closed years are captured automatically and remain read-only. Add earlier years by hand or from Excel.</div></div>
   <a class="btn btn-ghost" href="{% report_url 'report_annual' %}">← Back to annual report</a></div>
 
 <div class="card u-mt"><div class="hd">Monthly history <span class="muted">(for month-on-month trends)</span></div><div class="bd">
@@ -14,25 +14,25 @@
   <form id="imp" method="post" enctype="multipart/form-data" style="display:none" class="u-mb">{% csrf_token %}
     <input type="hidden" name="action" value="import">
     <div class="row" style="display:flex;gap:.5rem;align-items:center">
-      <input type="file" name="file" accept=".xlsx" required class="field">
+      <input type="file" aria-label="Monthly history workbook" name="file" accept=".xlsx" required class="field">
       <button class="btn btn-sm">Import</button>
     </div>
-    <div class="help">Columns: Year · Month (1–12) · Collection · Trust fund · Expenditure. Re-importing a month overwrites it.</div>
+    <div class="help">Columns: Year · Month (1–12) · Collection · Trust fund · Expenditure. Re-importing a month replaces its figures. Closed years are skipped.</div>
   </form>
 
   {% if month_rows %}
   {% for r in month_rows %}
-  <details class="hist-year"><summary><strong>{{ r.year }}</strong> · {{ r.count }}/12 months · collection {{ r.collection|money:0 }} · trust {{ r.trust_fund|money:0 }} · exp {{ r.expenditure|money:0 }}</summary>
+  <details class="hist-year"><summary><strong>{{ r.year }}</strong>{% if r.year in closed_years %} · Closed{% endif %} · {{ r.count }}/12 months · collection {{ r.collection|money:0 }} · trust {{ r.trust_fund|money:0 }} · exp {{ r.expenditure|money:0 }}</summary>
   <table class="ledger compact u-mt-sm"><thead><tr><th scope="col">Month</th><th scope="col" class="num">Collection</th><th scope="col" class="num">Trust fund</th><th scope="col" class="num">Expenditure</th><th scope="col"></th></tr></thead><tbody>
     {% for m in r.cells %}{% if m %}<tr>
       <td>{{ m.month_label }}</td>
       <td class="num mono">{{ m.collection|money:0 }}</td>
       <td class="num mono">{{ m.trust_fund|money:0 }}</td>
       <td class="num mono">{{ m.expenditure|money:0 }}</td>
-      <td class="u-right"><form method="post" class="u-inline" onsubmit="return confirm('Delete this month?');">{% csrf_token %}<input type="hidden" name="action" value="delete_month"><input type="hidden" name="pk" value="{{ m.pk }}"><button class="link link-danger">✕</button></form></td>
+      <td class="u-right">{% if r.year not in closed_years %}<form method="post" class="u-inline" onsubmit="return confirm('Delete this month?');">{% csrf_token %}<input type="hidden" name="action" value="delete_month"><input type="hidden" name="pk" value="{{ m.pk }}"><button class="link link-danger" aria-label="Remove {{ m.month_label }} {{ r.year }}">✕</button></form>{% endif %}</td>
     </tr>{% endif %}{% endfor %}
   </tbody></table>
-  <div class="btn-row u-mt-sm"><form method="post" onsubmit="return confirm('Delete ALL historical data for {{ r.year }} (the year total and every month)?');">{% csrf_token %}<input type="hidden" name="action" value="delete_year_all"><input type="hidden" name="year" value="{{ r.year }}"><button class="btn btn-xs btn-ghost link-danger">Delete all {{ r.year }} data</button></form></div>
+  {% if r.year not in closed_years %}<div class="btn-row u-mt-sm"><form method="post" onsubmit="return confirm('Delete ALL historical data for {{ r.year }} (the year total and every month)?');">{% csrf_token %}<input type="hidden" name="action" value="delete_year_all"><input type="hidden" name="year" value="{{ r.year }}"><button class="btn btn-xs btn-ghost link-danger">Delete all {{ r.year }} data</button></form></div>{% endif %}
   </details>
   {% endfor %}
   {% endif %}
@@ -59,9 +59,9 @@
       <td class="num mono">{{ h.trust_fund|money }}</td>
       <td class="num mono">{{ h.expenditure|money }}</td>
       <td class="help">{{ h.note }}</td>
-      <td><form method="post" class="u-m-0" onsubmit="return confirm('Remove {{ h.year }}?');">{% csrf_token %}
+      <td>{% if h.year in closed_years %}<span class="pill pill-green">Closed</span>{% else %}<form method="post" class="u-m-0" onsubmit="return confirm('Remove {{ h.year }}?');">{% csrf_token %}
         <input type="hidden" name="action" value="delete"><input type="hidden" name="pk" value="{{ h.pk }}">
-        <button class="link link-danger">✕</button></form></td>
+        <button class="link link-danger" aria-label="Remove {{ h.year }}">✕</button></form>{% endif %}</td>
     </tr>
   {% empty %}<tr><td colspan="6" class="empty">No historical years yet.</td></tr>{% endfor %}
   </tbody></table>

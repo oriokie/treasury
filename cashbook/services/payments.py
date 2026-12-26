@@ -111,6 +111,32 @@ def apply_event(inst, event, user=None, *, on=None, comment="",
         raise ValidationError(
             "The cleared date cannot be before the issue date.")
 
+    # Clearing in January changes the January register. Backdating that
+    # event into locked December, or issuing with a locked, pre-filled
+    # cheque date, would also change the earlier reconciliation.
+    from core.models import blocked_reasons
+    dates = [on]
+    if event == "ISSUE":
+        dates.append(inst.date_issued)
+    if (inst.source_kind == PaymentInstrument.SourceKind.PETTY_CASH
+            and event in ("CANCEL", "VOID", "REVERSE", "REJECT")):
+        # Cancellation deletes the float top-up. Protect its posting date.
+        from cashbook.models import PettyCashTopUp
+        dates.extend(PettyCashTopUp.objects.filter(instrument=inst)
+                     .values_list("date", flat=True))
+    blocked = blocked_reasons(dates, check_sabbath=False)
+    if blocked:
+        raise ValidationError(next(iter(blocked.values())))
+
+    if event == "CLEAR":
+        from cashbook.models import Expense
+        for exp in inst.all_expenses:
+            if exp.status not in (Expense.Status.APPROVED, Expense.Status.PAID):
+                raise ValidationError("Only approved vouchers can be settled by a payment.")
+            if (bank_transaction is not None and exp.bank_transaction_id
+                    and exp.bank_transaction_id != bank_transaction.pk):
+                raise ValidationError("This voucher is already linked to a different debit.")
+
     from_status = inst.status
     fields = ["status"]
     inst.status = new_status
@@ -257,6 +283,7 @@ def clear_for_bank_debit(txn, user, expenses=None):
     return cleared
 
 
+@db_tx.atomic
 def auto_clear_cheques_for_debits(txns, user):
     """Clear outstanding cheques the bank has now shown as debited.
 
@@ -300,10 +327,19 @@ def auto_clear_cheques_for_debits(txns, user):
             if inst.amount != txn.amount:
                 # the number matches but the money does not — leave it for a human
                 continue
-            apply_event(inst, "CLEAR", user=user, on=txn.date,
-                        bank_transaction=txn,
-                        comment=f"Cleared automatically: the bank's statement shows "
-                                f"this cheque debited on {txn.date:%d %b %Y}.")
+            expenses = inst.all_expenses
+            if expenses and sum(e.amount for e in expenses) != txn.amount:
+                # A part payment is not proof that every voucher is settled.
+                continue
+            try:
+                apply_event(inst, "CLEAR", user=user, on=txn.date,
+                            bank_transaction=txn,
+                            comment=f"Cleared automatically: the bank's statement shows "
+                                    f"this cheque debited on {txn.date:%d %b %Y}.")
+            except ValidationError:
+                # Leave the cheque and debit open for review, including if
+                # a voucher has since been returned for approval.
+                continue
             # Settle the expense(s) the cheque paid and resolve the debit, so a
             # cheque that reconciles exactly leaves the debit queue instead of
             # sitting there asking to be classified by hand. Only when a fund is
@@ -311,7 +347,7 @@ def auto_clear_cheques_for_debits(txns, user):
             # with no linked expense still clears for the trail, but its debit
             # stays in the queue so a fund is not left uncharged.
             depts = set()
-            for exp in inst.all_expenses:
+            for exp in expenses:
                 if exp.bank_transaction_id is None:
                     exp.bank_transaction = txn
                 if exp.status != Expense.Status.PAID:

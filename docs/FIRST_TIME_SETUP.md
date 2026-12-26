@@ -110,19 +110,48 @@ You are now ready to record. Two ways in:
 
 ---
 
-## 9. Year end — the other one-way door
+## 9. Closing the first year
 
-**Reports → Year-end close.**
+**Balances roll over automatically.** Each fund opens on 1 January with its
+founding balance plus all receipts, payments, refunds and transfers through
+31 December. Do not enter those opening amounts again. January work can start
+while the treasurers finish the December review.
 
-Closing a year says: *this history is final.* It:
+1. Enter every December item using its correct date. Review outstanding
+   approvals, unallocated gifts, advances, trust remittances and transfers.
+2. Complete **Banking → Bank reconciliation** for the statement dated
+   **31 December**. Compare it with the actual bank statement, explain
+   outstanding items and confirm a zero difference.
+3. In **Administration → Period locks & controls**, select December's
+   **Checklist** before locking the month. Follow **Check ledger at 31 Dec**
+   to compare the fund report with the general ledger. Check for differences
+   and resolve or document them before closing.
+4. Save the year’s statements, reconciliation and any supporting schedules.
+   A treasurer with export permission can choose **Save dated copy** on
+   supported statements. Check the dates, filters and figures first. Open
+   **Reports → Report library → Snapshots** to print the saved figures later.
+   If the live figures change during review, check them again before saving.
+   Keep original exports for reports without that action. Pause data entry
+   and imports while the last checks and the close are in progress.
+   At **Year-end close & carry-forward**, check the year and each fund.
+   Sub-accounts have their own lines. Compare a consolidated parent with the
+   sum of the parent and all its sub-accounts.
+5. Close only after the last entries for 31 December have been recorded.
+   The close becomes available on that date and can be completed later.
+   With dual approval, a different treasurer confirms the figures. If the
+   proposed balances change or the proposal predates the per-fund review
+   feature, the initiator or an administrator must cancel it and start again.
+   Cancelling a proposal keeps existing monthly locks.
+6. Confirm the year shows **Closed**. Check the saved closing balances against
+   the next year's openings and retain the original exports with the records.
 
-* locks the period against further edits,
-* **freezes every founding balance**, permanently,
-* and carries nothing forward by hand, because every subsequent opening balance
-  was already being calculated from the founding figures.
-
-Do not close a year until you are satisfied the year is right. Reopening is
-possible but is an event, not a routine.
+Closing protects the founding balances, locks the twelve months and blocks
+backdating into earlier years. A date filter alone does not lock entries.
+A correction to an open period can change a later report for that period.
+For a genuine correction to a closed year, an administrator must re-open
+affected years starting with the latest. Re-opening removes that year's
+close record and all its monthly locks. Keep the original exports, document
+the correction, reconcile again and close the affected years in date order.
 
 ---
 
@@ -130,6 +159,6 @@ possible but is an event, not a routine.
 
 1. **Founding balances.** They are the foundation the whole history is computed
    from. Wrong here is wrong everywhere, silently.
-2. **The first year-end close.** It makes the above permanent.
+2. **The first year-end close.** Correcting it later requires a formal reopening.
 
 Everything else can be corrected as you go, and is designed to be.

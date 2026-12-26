@@ -27,6 +27,7 @@ from giving.models import Transaction
 from statements.models import BankEvent
 from statements.services.parser import parse_narration
 from statements.services.ingest import ingest_event
+from statements.services.periods import LockedBankPeriod
 from statements.services.register import bank_account_for_acct_no
 from statements.services.stk_giver import (
     apply_pending_for, apply_to_bank_event, parse_stk_giver, store_or_apply_update,
@@ -252,6 +253,14 @@ class CbsEventWebhookView(View):
                 core_ref=txn_id, bank_receipt=parsed.get("receipt", "") or
                 str(payload.get("PaymentRef") or ""),
                 mpesa_ref=parsed.get("receipt", ""), bank_account=bank_account)
+        except LockedBankPeriod as exc:
+            # A retry cannot open an accounting period. Keep the full event
+            # and surface it to the treasurer in the feed log for review.
+            evt.status = BankEvent.Status.FAILED
+            evt.error = (f"No entry posted. {exc.messages[0]} "
+                         "Review the statement and any reversal before importing it.")[:300]
+            evt.save(update_fields=["status", "error"])
+            return _reply("200", "Received for review. No entry posted.", 200)
         except Exception as exc:  # noqa: BLE001
             evt.status = BankEvent.Status.FAILED
             evt.error = f"{type(exc).__name__}: {exc}"[:300]

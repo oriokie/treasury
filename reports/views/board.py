@@ -57,7 +57,6 @@ class BoardReportView(PeriodMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         from core.services.assistant import board_report_narrative
-        from cashbook.views import open_payables_total, open_accruals_total
         from django.db.models.functions import ExtractYear
         ctx = super().get_context_data(**kwargs)
         s, e = ctx["start"], ctx["end"]
@@ -99,28 +98,22 @@ class BoardReportView(PeriodMixin, TemplateView):
                                      "total": r["t"]} for r in ie_cats]
 
         # ---- Statement of financial position (period end) ----
-        income_all = (Transaction.objects.confirmed_credits()
-                      .filter(excluded_from_income=False, date__lte=e)
-                      .aggregate(t=Sum("amount"))["t"] or Decimal(0))
-        payments_all = spend.total(end=e)
-        opening = (cfg.opening_bank_balance + cfg.opening_cash_on_hand
-                   - cfg.opening_unremitted_trust)
-        cash_bank = opening + income_all - payments_all
-        payables = open_payables_total()
-        accruals = open_accruals_total()
-        asset_nbv = Decimal(0)
-        try:
-            from assets.models import FixedAsset
-            asset_nbv = sum((a.net_book_value(e) for a in FixedAsset.objects.filter(disposed=False)),
-                            Decimal(0))
-        except Exception:
-            from core.utils import log_exception as _lx; _lx('reports/views.py')
-            asset_nbv = Decimal(0)
-        trust_liab = ctx["trust_outstanding"]
-        total_assets = cash_bank + asset_nbv
-        total_liab = trust_liab + payables + accruals
+        # Use the same dated balances as the full statement. January activity
+        # must not move a December position or change its comparative years.
+        advances = _metrics.staff_advances_outstanding(e)
+        cash_bank = ctx["totals"]["closing"] - advances
+        pending = _metrics.pending_receipts_total(e)
+        prepaid = _metrics.prepayments_unexpired(e)
+        asset_nbv = _metrics.net_book_value(e)
+        payables = _metrics.payables_outstanding(e)
+        accruals = _metrics.accruals_outstanding(e)
+        loans = _metrics.loans_outstanding(e)["total"]
+        trust_liab = sum((r["closing"] for r in ctx["trust_rows"]), Decimal(0))
+        total_assets = cash_bank + advances + pending + prepaid + asset_nbv
+        total_liab = trust_liab + payables + accruals + loans + pending
         ctx["sofp"] = {
             "cash_bank": cash_bank, "asset_nbv": asset_nbv, "total_assets": total_assets,
+            "advances": advances, "pending": pending, "prepaid": prepaid, "loans": loans,
             "trust_liab": trust_liab, "payables": payables, "accruals": accruals,
             "total_liab": total_liab, "net_assets": total_assets - total_liab,
         }
@@ -136,7 +129,7 @@ class BoardReportView(PeriodMixin, TemplateView):
         def _ytd_filter(qs):
             # keep rows whose (month, day) falls on/before the current cutoff
             from django.db.models.functions import ExtractMonth, ExtractDay
-            return (qs.annotate(_m=ExtractMonth("date"), _dd=ExtractDay("date"))
+            return (qs.filter(date__lte=e).annotate(_m=ExtractMonth("date"), _dd=ExtractDay("date"))
                     .filter(Q(_m__lt=cutoff_month)
                             | Q(_m=cutoff_month, _dd__lte=cutoff_day)))
 
@@ -152,7 +145,7 @@ class BoardReportView(PeriodMixin, TemplateView):
                       .values("yr").annotate(total=Sum("amount"))):
                 exp_y[r["yr"]] = exp_y.get(r["yr"], Decimal(0)) + sign * r["total"]
         from core.models import HistoricalYear
-        hist = {h.year: h for h in HistoricalYear.objects.all()}
+        hist = {h.year: h for h in HistoricalYear.objects.filter(year__lte=e.year)}
         years = sorted(set(inc_y) | set(exp_y) | set(hist))
         ctx["trend_ytd_label"] = ytd_label
         trend = []

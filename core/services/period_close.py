@@ -6,7 +6,6 @@ months) but every item is surfaced so closing is a deliberate decision, not
 an accident."""
 import calendar
 import datetime as dt
-from decimal import Decimal
 
 
 def period_close_checklist(year, month):
@@ -19,12 +18,16 @@ def period_close_checklist(year, month):
     from statements.models import BankReconciliation
     rec = (BankReconciliation.objects.filter(
                statement_date__year=year, statement_date__month=month)
-           .order_by("-statement_date").first())
+           .order_by("-statement_date", "-pk").first())
+    reconciled = bool(rec and rec.statement_date == end and rec.is_reconciled)
     items.append({
         "key": "bank_reconciliation", "label": "Bank reconciliation complete",
-        "ok": bool(rec and rec.is_reconciled),
+        "ok": reconciled,
         "detail": (f"Reconciliation dated {rec.statement_date:%d %b %Y} balances "
-                   "(difference is zero)." if rec and rec.is_reconciled else
+                   "(difference is zero)." if reconciled else
+                   f"The latest reconciliation is dated {rec.statement_date:%d %b %Y}. "
+                   f"Check the statement through {end:%d %b %Y}."
+                   if rec and rec.statement_date != end else
                    f"Reconciliation dated {rec.statement_date:%d %b %Y} does not "
                    "yet balance." if rec else
                    "No bank reconciliation has been recorded for this month."),
@@ -61,9 +64,10 @@ def period_close_checklist(year, month):
     from cashbook.services.treasury_position import advances_open_asof
     open_advances = [
         a for a in advances_open_asof(
-            StaffAdvance.objects.filter(date_issued__lte=end), end)
-        if (a.amount - a.settled_asof(end)
-            - (a.returned_to_petty or Decimal(0))) > 0]
+            StaffAdvance.objects.filter(date_issued__lte=end).prefetch_related("topups"), end)
+        if (a.amount - sum(t.amount for t in a.topups.all() if t.date > end)
+            - a.settled_asof(end)
+            - (a.returned_to_petty if a.settled_on and a.settled_on <= end else 0)) > 0]
     items.append({
         "key": "advances", "label": "Advances cleared or explained",
         "ok": not open_advances,
@@ -120,7 +124,7 @@ def period_close_checklist(year, month):
 
     # 7. Statement of Fund Balances reconciles
     from ledger.services.health import funds_out_of_balance
-    out = funds_out_of_balance()
+    out = funds_out_of_balance(end=end)
     items.append({
         "key": "fund_balances", "label": "Statement of Fund Balances reconciles",
         "ok": not out,
@@ -132,9 +136,9 @@ def period_close_checklist(year, month):
     # 8. Cash book equals bank plus cash on hand
     items.append({
         "key": "cashbook_equals_bank", "label": "Cash book equals bank plus cash on hand",
-        "ok": bool(rec and rec.is_reconciled),
+        "ok": reconciled,
         "detail": (f"The bank reconciliation confirms the cash book agrees with "
-                   "the bank statement plus cash/petty cash on hand." if rec and rec.is_reconciled else
+                   "the bank statement plus cash/petty cash on hand." if reconciled else
                    "This is confirmed by a balanced bank reconciliation (see item 1) "
                    "— none is available yet for this month."),
     })

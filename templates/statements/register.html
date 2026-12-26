@@ -10,8 +10,8 @@
     </div>
     <div class="rpt-actions no-print"><div class="btn-row no-print">
   {% if can_enter_data %}<a class="btn btn-sm" href="{% url 'bank_register_import' %}">⬆ Import statement</a>{% endif %}
-  <a class="btn btn-ghost btn-sm" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}export=xlsx">⤓ Excel</a>
-  <a class="btn btn-ghost btn-sm" href="?{{ request.GET.urlencode }}{% if request.GET %}&amp;{% endif %}export=csv">⤓ CSV</a>
+  <a class="btn btn-ghost btn-sm" href="?account={{ account.id }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}&amp;q={{ q|urlencode }}&amp;export=xlsx">⤓ Excel</a>
+  <a class="btn btn-ghost btn-sm" href="?account={{ account.id }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}&amp;q={{ q|urlencode }}&amp;export=csv">⤓ CSV</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'bank_register_exceptions' %}{% if account %}?account={{ account.id }}{% endif %}">Exceptions{% if summary.open_exceptions %} <span class="pill pill-red u-xs">{{ summary.open_exceptions }}</span>{% endif %}</a>
 </div></div>
   </div>
@@ -26,12 +26,13 @@
   money or touches a fund balance — it is the <em>bank's</em> record, kept independently so the two can be checked
   against each other. Importing here is always safe to repeat: a line already held is skipped.</div>
 
+<p class="help">Statement totals{% if start %} from {{ start|date:"d M Y" }}{% endif %}{% if end %} through {{ end|date:"d M Y" }}{% endif %}{% if not start and not end %} for all dates{% endif %}. Search narrows the lines shown.</p>
 <div class="grid cols-4 u-mb">
-  <div class="stat"><div class="lbl">Lines held</div><div class="val mono">{{ summary.lines|intcomma }}</div>
+  <div class="stat"><div class="lbl">Statement lines</div><div class="val mono">{{ summary.lines|intcomma }}</div>
     <div class="foot">{% if summary.first_date %}{{ summary.first_date|date:"d M Y" }} – {{ summary.last_date|date:"d M Y" }}{% endif %}</div></div>
   <div class="stat accent"><div class="lbl">Credits</div><div class="val mono">{{ summary.credits|money }}</div></div>
   <div class="stat brass"><div class="lbl">Debits</div><div class="val mono">{{ summary.debits|money }}</div></div>
-  <div class="stat {% if summary.open_exceptions %}warn{% endif %}"><div class="lbl">Open exceptions</div>
+  <div class="stat {% if summary.open_exceptions %}warn{% endif %}"><div class="lbl">Open exceptions · all dates</div>
     <div class="val mono">{{ summary.open_exceptions }}</div>
     <div class="foot"><a class="link" href="{% url 'bank_register_exceptions' %}?account={{ account.id }}">Review</a></div></div>
 </div>

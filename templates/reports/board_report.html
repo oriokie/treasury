@@ -32,16 +32,7 @@
   </div></div>
   {% if bvis.position %}<div class="card"><div class="hd">Statement of financial position (period end)</div><div class="bd">
     <table class="ledger compact"><tbody>
-      <tr class="section-row"><td colspan="2"><strong>Assets</strong></td></tr>
-      <tr><td>Cash and bank</td><td class="num mono">{{ sofp.cash_bank|money }}</td></tr>
-      {% if sofp.asset_nbv %}<tr><td>Fixed assets (net book value)</td><td class="num mono">{{ sofp.asset_nbv|money }}</td></tr>{% endif %}
-      <tr class="total-row"><td><strong>Total assets</strong></td><td class="num mono"><strong>{{ sofp.total_assets|money }}</strong></td></tr>
-      <tr class="section-row"><td colspan="2"><strong>Liabilities</strong></td></tr>
-      <tr><td>Trust funds to remit</td><td class="num mono">{{ sofp.trust_liab|money }}</td></tr>
-      {% if sofp.payables %}<tr><td>Payables</td><td class="num mono">{{ sofp.payables|money }}</td></tr>{% endif %}
-      {% if sofp.accruals %}<tr><td>Accruals</td><td class="num mono">{{ sofp.accruals|money }}</td></tr>{% endif %}
-      <tr class="total-row"><td><strong>Total liabilities</strong></td><td class="num mono"><strong>{{ sofp.total_liab|money }}</strong></td></tr>
-      <tr class="grand-row"><td><strong>Net assets / funds</strong></td><td class="num mono"><strong>{{ sofp.net_assets|money }}</strong></td></tr>
+      {% include "reports/_board_position_rows.html" %}
     </tbody></table>
   </div></div>{% endif %}
 </div>
@@ -49,13 +40,7 @@
 {% elif key == 'position' %}
 {% if not bvis.income_exp %}<div class="board-h">Statement of financial position (period end)</div>
 <div class="table-wrap u-narrow-md"><table class="ledger compact"><tbody>
-  <tr class="section-row"><td colspan="2"><strong>Assets</strong></td></tr>
-  <tr><td>Cash and bank</td><td class="num mono">{{ sofp.cash_bank|money }}</td></tr>
-  {% if sofp.asset_nbv %}<tr><td>Fixed assets (net book value)</td><td class="num mono">{{ sofp.asset_nbv|money }}</td></tr>{% endif %}
-  <tr class="total-row"><td><strong>Total assets</strong></td><td class="num mono"><strong>{{ sofp.total_assets|money }}</strong></td></tr>
-  <tr class="section-row"><td colspan="2"><strong>Liabilities</strong></td></tr>
-  <tr><td>Trust funds to remit</td><td class="num mono">{{ sofp.trust_liab|money }}</td></tr>
-  <tr class="grand-row"><td><strong>Net assets / funds</strong></td><td class="num mono"><strong>{{ sofp.net_assets|money }}</strong></td></tr>
+  {% include "reports/_board_position_rows.html" %}
 </tbody></table></div>{% endif %}
 
 {% elif key == 'funds' %}

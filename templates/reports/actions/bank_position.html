@@ -4,17 +4,22 @@ warn when the imported statement's own running balance is broken.{% endcomment %
 {% if not opening_configured %}
 <div class="alert alert-amber u-mb no-print" id="openingPrompt" role="status">
   <div>
+    {% if opening_locked %}
+    <div class="alert-title">Original opening bank balance unconfirmed</div>
+    <div>A completed year-end close protects this figure. Verify the original statement before relying on any difference.</div>
+    {% else %}
     <div class="alert-title">Set the opening bank balance first</div>
-    <div>The system bank balance below starts from the bank's balance at the start of the year, which hasn't been set. Until it is, the difference includes that whole opening amount and isn't a real gap.</div>
+    <div>Enter the balance immediately before the first bank transactions recorded in Treasury. Set this once. Treasury carries the balance forward automatically each year.</div>
     {% if can_set_opening %}
     <form method="post" action="{% url 'report_bank_opening' %}" class="u-mt-sm" style="display:flex;gap:.5rem;align-items:flex-end;flex-wrap:wrap">{% csrf_token %}
-      <div class="form-row u-m-0"><label for="openingBankBalance">Bank balance at the start of the year ({{ CURRENCY }})</label>
+      <div class="form-row u-m-0"><label for="openingBankBalance">Original opening bank balance ({{ CURRENCY }})</label>
         <input class="field mono" id="openingBankBalance" type="text" inputmode="decimal" name="opening_bank_balance" value="{{ opening|floatformat:2 }}" required></div>
       <button class="btn btn-save">Save opening balance</button>
     </form>
-    <div class="help u-mt-sm">If the balance really was zero, save 0 and this note goes away. You can change it later in <a href="{% url 'settings' %}?tab=channels#opening-cash">Settings</a>.</div>
+    <div class="help u-mt-sm">If the balance was zero, save 0. Correct an original entry in <a href="{% url 'settings' %}?tab=channels#opening-cash">Settings</a>.</div>
     {% else %}
     <div class="help u-mt-sm">Ask a treasurer to set it on this page or in Settings.</div>
+    {% endif %}
     {% endif %}
   </div>
 </div>

@@ -140,7 +140,8 @@ class CashBookTests(RefundReportBase):
         lines = [e for e in r["entries"] if e["desc"].startswith("Refund: ")]
         self.assertEqual([(e["desc"], e["credit"]) for e in lines],
                          [("Refund: Camp food", D(800)), ("Refund: Item", D(500))])
-        self.assertEqual(r["closing"], D(10000) - D(7000) + D(1300))
+        self.assertEqual(r["opening"], D(40000))  # two funds opened with 20,000 each
+        self.assertEqual(r["closing"] - r["opening"], D(10000) - D(7000) + D(1300))
 
     def test_a_refund_banked_and_matched_counts_once(self):
         before = cash_reports.cash_book(S, E)["closing"]

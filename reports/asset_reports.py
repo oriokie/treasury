@@ -97,7 +97,7 @@ class AssetMovementSection(Section):
         closing = metrics.net_book_value(as_at)
         additions = metrics.asset_additions_at_cost(start, as_at)
         donated = metrics.donated_assets(start, as_at)
-        depr = metrics.depreciation_expense(day_before, as_at) if day_before else Decimal(0)
+        depr = metrics.depreciation_expense(start, as_at)
         disposals = metrics.disposed_carrying_value(start, as_at)
         # additions already include donated assets (they joined the register too)
         purchased = additions - donated
@@ -163,7 +163,8 @@ class DepreciationScheduleSection(Section):
                 rules.get(a.category).rate if rules.get(a.category) else None)
             basis = f"{method or '—'}{f' {rate}%' if rate else ''}"
             rows.append(Row(cells={
-                "name": a.name + (" (disposed)" if a.disposed else ""),
+                "name": a.name + (" (disposed)" if a.disposed and a.disposed_on
+                                   and a.disposed_on <= as_at else ""),
                 "basis": basis, "cost": Decimal(a.cost or 0),
                 "opening": openv, "charge": charge, "closing": close,
                 "nbv": Decimal(a.cost or 0) - close}, url=f"/{a.pk}/"))

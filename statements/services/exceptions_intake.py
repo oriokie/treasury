@@ -45,6 +45,7 @@ from django.utils import timezone
 
 from giving.models import Transaction
 from statements.models_register import RegisterException
+from statements.services.periods import require_open_periods
 
 
 # The dispositions, and which exception kinds each one is valid for.
@@ -116,6 +117,10 @@ def take_to_books(exc, *, disposition, user, account, note="",
             f"{DISPOSITIONS[disposition]} does not fit this "
             f"{'credit' if _is_credit(exc) else 'debit'} exception.")
 
+    # Linking an explanation records no money. All other dispositions post
+    # on the bank line's date, even if the exception is resolved next year.
+    if disposition != ALREADY_BOOKED:
+        require_open_periods(exc.line.date if exc.line else exc.date)
     if disposition == NEW_MOVEMENT:
         return _to_review_queue(exc, user=user, account=account, note=note)
     if disposition == BANKING:

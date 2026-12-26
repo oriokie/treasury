@@ -14,6 +14,11 @@
   <button class="btn btn-ghost btn-sm" onclick="window.print()">⎙ Print</button>
 </div></div>
 
+{% if locked %}
+<p class="info-panel"><strong>Period locked</strong> · This worksheet shows the saved figures for {{ rec.statement_date|date:"d M Y" }}. Printing and exporting use those same figures.</p>
+{% else %}
+<p class="help no-print">This month is open. Adjustments can refresh when the books change. Lock the period after completing the reconciliation to preserve these figures.</p>
+{% endif %}
 <div class="recon-kpis no-print">
   <div class="rk"><div class="l">Bank statement</div><div class="v">{{ rec.bank_balance|money }}</div></div>
   <div class="rk"><div class="l">Adjusted bank</div><div class="v">{{ rec.adjusted_balance|money }}</div></div>
@@ -29,13 +34,13 @@
       {% for it in additions %}<tr>
         <td class="indent">{{ it.description|default:it.get_kind_display }}</td>
         <td class="num mono">{{ it.amount|money }}</td>
-        <td class="num act no-print">{% if can_enter_data and not it.auto %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn btn-xs btn-ghost">✕</button></form>{% elif it.auto %}<span class="muted u-xs">auto</span>{% endif %}</td>
+        <td class="num act no-print">{% if can_enter_data and not locked and not it.auto %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn btn-xs btn-ghost">✕</button></form>{% elif it.auto %}<span class="muted u-xs">auto</span>{% endif %}</td>
       </tr>{% endfor %}{% endif %}
       {% if subtractions %}<tr class="grp-row"><td colspan="3">Less</td></tr>
       {% for it in subtractions %}<tr>
         <td class="indent">{% if it.kind == 'UNPRESENTED' and it.auto and mod.payables %}<a class="link" href="{% url 'payment_outstanding' %}?as_of={{ rec.statement_date|date:'Y-m-d' }}" title="The payments behind this figure, as at the statement date">{{ it.description|default:it.get_kind_display }}</a>{% else %}{{ it.description|default:it.get_kind_display }}{% endif %}</td>
         <td class="num mono row-debit">({{ it.amount|money }})</td>
-        <td class="num act no-print">{% if can_enter_data and not it.auto %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn btn-xs btn-ghost">✕</button></form>{% elif it.auto %}<span class="muted u-xs">auto</span>{% endif %}</td>
+        <td class="num act no-print">{% if can_enter_data and not locked and not it.auto %}<form method="post" class="u-inline">{% csrf_token %}<input type="hidden" name="action" value="delete_item"><input type="hidden" name="item_id" value="{{ it.id }}"><button class="btn btn-xs btn-ghost">✕</button></form>{% elif it.auto %}<span class="muted u-xs">auto</span>{% endif %}</td>
       </tr>{% endfor %}{% endif %}
       <tr class="total-row"><td><strong>Adjusted bank balance</strong></td><td class="num mono"><strong>{{ rec.adjusted_balance|money }}</strong></td><td></td></tr>
       <tr><td>Balance as per cash book</td><td class="num mono">{{ rec.book_balance|money }}</td><td></td></tr>
@@ -59,7 +64,7 @@
   {% endif %}
 </div></div>
 
-{% if can_enter_data %}
+{% if can_enter_data and not locked %}
 <div class="card no-print u-narrow-md u-mt"><div class="hd">Manual item</div><div class="bd">
   <form method="post" class="filters" style="margin:0;align-items:flex-end">{% csrf_token %}
     <input type="hidden" name="action" value="add_item">

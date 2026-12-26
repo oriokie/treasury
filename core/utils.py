@@ -86,6 +86,8 @@ def parse_period(request):
             return dt.date(today.year, q_start_month, 1), today
         if preset == "year":
             return dt.date(today.year, 1, 1), today
+        if preset == "previous_year":
+            return dt.date(today.year - 1, 1, 1), dt.date(today.year - 1, 12, 31)
         if preset == "all":
             return dt.date(2000, 1, 1), today
     start_raw = request.GET.get("start")
@@ -100,8 +102,9 @@ def parse_period(request):
             return None
 
     if start_raw or end_raw:
-        start = _d(start_raw) or today.replace(day=1)
         end = _d(end_raw) or today
+        # An end-only bookmark must still select December in January.
+        start = _d(start_raw) or end.replace(day=1)
         return start, end
 
     if year:

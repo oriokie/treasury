@@ -1,10 +1,11 @@
 from django.contrib import admin
+from core.admin_periods import DatedAdminMixin
 from simple_history.admin import SimpleHistoryAdmin
 from .models import Transaction, AllocationRule
 
 
 @admin.register(Transaction)
-class TransactionAdmin(SimpleHistoryAdmin):
+class TransactionAdmin(DatedAdminMixin, SimpleHistoryAdmin):
     list_display = ("date", "channel", "direction", "amount", "department",
                     "member", "allocation_status", "core_ref")
     list_filter = ("channel", "direction", "allocation_status", "department")

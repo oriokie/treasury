@@ -64,7 +64,7 @@ def changes_in_net_assets(start, end):
     additions = _m.asset_additions_at_cost(s, as_at)
     # the charge runs from the opening position (the day before the period),
     # because that is the date the opening net book value is stated at
-    depr = _m.depreciation_expense(day_before, as_at) if as_at >= s else Decimal(0)
+    depr = _m.depreciation_expense(s, as_at)
     disposals = _m.disposed_carrying_value(s, as_at)
     # every line is now a real figure, so the movement is a genuine check
     # rather than one line absorbing whatever is left over

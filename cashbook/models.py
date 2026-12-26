@@ -1006,7 +1006,7 @@ class Prepayment(models.Model):
         import datetime as _dt
         from decimal import Decimal as _D
         as_of = as_of or _dt.date.today()
-        if self.months <= 0:
+        if self.months <= 0 or (self.date and as_of < self.date):
             return _D(0)
         months_elapsed = ((as_of.year - self.start_date.year) * 12
                           + (as_of.month - self.start_date.month))
@@ -1636,7 +1636,10 @@ class PaymentInstrument(models.Model):
         from django.db.models import Q
         qs = qs if qs is not None else cls.objects.all()
         qs = qs.filter(date_issued__isnull=False, date_issued__lte=as_of)
-        qs = qs.exclude(status=cls.Status.DRAFT)
+        # Drafts can already contain a proposed issue date. Approval or
+        # preparation alone cannot make an unissued cheque outstanding.
+        qs = qs.exclude(status__in=[cls.Status.DRAFT, cls.Status.APPROVED,
+                                    cls.Status.PREPARED])
         # cleared by then — or legacy cleared with no date recorded
         qs = qs.exclude(Q(date_cleared__isnull=False, date_cleared__lte=as_of)
                         | Q(status=cls.Status.CLEARED, date_cleared__isnull=True))

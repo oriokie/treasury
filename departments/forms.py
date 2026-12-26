@@ -55,9 +55,13 @@ class DepartmentForm(StyledFormMixin, forms.ModelForm):
             last = YearEndClose.objects.order_by("-year").first()
             f.disabled = True
             f.help_text = (
-                f"Locked: {last.year} has been closed, so the history this figure "
-                f"underpins is final. Each year's opening balance is calculated "
-                f"from it — nothing is carried forward by hand.")
+                f"Locked for the {last.year} year-end close. Each year's opening "
+                f"balance is calculated automatically.")
+            if self.instance.pk:
+                for key in ("fund_type", "parent"):
+                    self.fields[key].disabled = True
+                    self.fields[key].help_text = (
+                        "Locked to preserve how this fund is reported in closed years.")
         else:
             f.help_text = (
                 "What this fund held on the day the church started using this "

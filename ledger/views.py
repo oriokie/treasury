@@ -5,6 +5,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from django.contrib import messages
+from django.http import HttpResponseBadRequest
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views import View
 
@@ -158,6 +159,12 @@ class LedgerHealthView(ReadAccessMixin, View):
         return render(request, self.template_name, r)
 
 
+def _reconciliation_end(request):
+    """Keep the existing all-entries view on a bare visit."""
+    end = request.GET.get("end")
+    return dt.date.fromisoformat(end) if end else None
+
+
 class ReconciliationReportView(ReadAccessMixin, View):
     """Proves the general ledger ties to the fund reports: per fund, the balance
     per the fund engine vs the balance per the GL, plus the entity equation."""
@@ -167,7 +174,11 @@ class ReconciliationReportView(ReadAccessMixin, View):
         from decimal import Decimal
         from departments.models import Department
         from reports.services import balances
-        eng = {r["department"].id: r for r in balances.department_summary(None, None, consolidated=False)}
+        try:
+            end = _reconciliation_end(request)
+        except ValueError:
+            return HttpResponseBadRequest("Use a valid as-at date (YYYY-MM-DD).")
+        eng = {r["department"].id: r for r in balances.department_summary(None, end, consolidated=False)}
         # Include historical funds: even an inactive fund with no source
         # movements may have a stray ledger-only balance.
         funds = list(Department.objects.order_by("is_trust", "name"))
@@ -178,7 +189,7 @@ class ReconciliationReportView(ReadAccessMixin, View):
         # queries per fund, 258 on a 59-fund register. The health check next
         # door has always used the bulk helper and stays flat, which is what
         # made the difference visible.
-        gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in funds])
+        gl_balances = posting.fund_balances_from_ledger_bulk([d.id for d in funds], end=end)
         rows, diffs = [], Decimal(0)
         for d in funds:
             engine_bal = posting._stored_cents(eng.get(d.id, {}).get("closing"))
@@ -189,20 +200,21 @@ class ReconciliationReportView(ReadAccessMixin, View):
                 continue
             rows.append({"fund": d, "engine": engine_bal, "ledger": gl_bal,
                          "diff": diff, "ok": diff == 0, "is_trust": d.is_trust})
-        eq = posting.accounting_equation()
+        eq = posting.accounting_equation(end=end)
         if request.GET.get("export") in ("csv", "xlsx"):
             from reports.exports import csv_response, xlsx_response
             from core.models import SiteConfig
             header = ["Fund", "Type", "Per fund report", "Per general ledger", "Difference"]
             data = [[r["fund"].name, "Trust" if r["is_trust"] else "Local",
                      r["engine"], r["ledger"], r["diff"]] for r in rows]
+            name = "ledger_reconciliation" + (f"_{end}" if end else "")
+            title = "General ledger reconciliation" + (f" as at {end:%d %b %Y}" if end else "")
             if request.GET.get("export") == "xlsx":
-                return xlsx_response("ledger_reconciliation.xlsx", header, data,
-                    title="General ledger reconciliation",
+                return xlsx_response(name + ".xlsx", header, data, title=title,
                     church=SiteConfig.get().church_name)
-            return csv_response("ledger_reconciliation.csv", header, data)
+            return csv_response(name + ".csv", header, data)
         return render(request, self.template_name, {
-            "rows": rows, "all_tie": diffs == 0, "eq": eq,
+            "end": end, "rows": rows, "all_tie": diffs == 0, "eq": eq,
             "ready": posting.chart_ready()})
 
 
@@ -215,15 +227,19 @@ class FundVarianceView(ReadAccessMixin, View):
         from decimal import Decimal
         from departments.models import Department
         from reports.services import balances
+        try:
+            end = _reconciliation_end(request)
+        except ValueError:
+            return HttpResponseBadRequest("Use a valid as-at date (YYYY-MM-DD).")
         dept = get_object_or_404(Department, pk=pk)
         eng = {r["department"].id: r
-               for r in balances.department_summary(None, None, consolidated=False)}
+               for r in balances.department_summary(None, end, consolidated=False)}
         engine_bal = posting._stored_cents(eng.get(dept.id, {}).get("closing"))
-        gl_bal = posting.fund_balance_from_ledger(dept)
-        issues = posting.fund_variance_detail(dept)
+        gl_bal = posting.fund_balance_from_ledger(dept, end=end)
+        issues = posting.fund_variance_detail(dept, end=end)
         explained = sum((i["amount"] for i in issues), Decimal(0))
         return render(request, self.template_name, {
-            "dept": dept, "engine": engine_bal, "ledger": gl_bal,
+            "end": end, "dept": dept, "engine": engine_bal, "ledger": gl_bal,
             "diff": engine_bal - gl_bal, "issues": issues,
             "explained": explained,
             "unexplained": (engine_bal - gl_bal) - explained})

@@ -1,4 +1,5 @@
 from django.contrib import admin
+from core.admin_periods import DatedAdminMixin
 from .models import Account, JournalEntry, JournalLine
 
 
@@ -15,7 +16,7 @@ class LineInline(admin.TabularInline):
 
 
 @admin.register(JournalEntry)
-class JournalEntryAdmin(admin.ModelAdmin):
+class JournalEntryAdmin(DatedAdminMixin, admin.ModelAdmin):
     list_display = ("date", "memo", "source_type", "source_id")
     list_filter = ("source_type",)
     inlines = [LineInline]

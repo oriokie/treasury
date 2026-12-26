@@ -3003,10 +3003,15 @@ class AdvanceTopUpReverseView(TreasurerRequiredMixin, View):
 
 
 class AdvanceClose(TreasurerRequiredMixin, View):
+    @db_tx.atomic
     def post(self, request, pk):
         from decimal import Decimal, InvalidOperation
         from .models import StaffAdvance
-        adv = get_object_or_404(StaffAdvance, pk=pk)
+        adv = get_object_or_404(StaffAdvance.objects.select_for_update(), pk=pk)
+        # Replaying a close must never move its settlement to a later period.
+        if adv.status == StaffAdvance.Status.CLOSED:
+            messages.info(request, "This advance has already been closed.")
+            return redirect("advance_detail", pk=pk)
         if adv.from_petty_cash:
             try:
                 ret = Decimal(request.POST.get("returned_to_petty") or "0")
@@ -3159,9 +3164,9 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
         type_col = next((i for i, h in enumerate(header)
                          if h.startswith("new type")), None)
 
-        from core.models import PeriodLock
+        from core.models import PeriodLocks
         from .services.refunds import locked_refund_refusal
-        locked_months = set(PeriodLock.objects.values_list("year", "month"))
+        locks = PeriodLocks()
         updated = unchanged = bad = missing = typed = locked = 0
         bad_rows = []
         for row in ws.iter_rows(min_row=2, values_only=True):
@@ -3175,8 +3180,7 @@ class ExpenseRecategorizeView(TreasurerRequiredMixin, View):
             if not exp:
                 missing += 1
                 continue
-            if ((exp.date.year, exp.date.month) in locked_months
-                    or (locked_months and locked_refund_refusal(exp))):
+            if locks.covers(exp.date) or (locks.months and locked_refund_refusal(exp)):
                 locked += 1
                 continue
             dirty = []
@@ -4899,10 +4903,21 @@ class ChequeRegisterView(PaymentViewMixin, View):
         from .services.payments import apply_event
         P = request.POST
         picked = set(P.getlist("pick"))
+        from core.models import blocked_reasons
         created = 0
         for row in self.import_candidates():
             k = row["key"]
             if k not in picked:
+                continue
+            on = None
+            if P.get(f"st_{k}") == "CLEARED":
+                try:
+                    on = dt.date.fromisoformat(P.get(f"on_{k}") or "")
+                except ValueError:
+                    on = row["cleared"] or row["issued"]
+                on = max(on, row["issued"]) if row["issued"] else on
+            if blocked_reasons([row["issued"], on], check_sabbath=False):
+                messages.warning(request, f"Skipped cheque {row['number']} in a locked period.")
                 continue
             number = (P.get(f"num_{k}") or row["number"]).strip()[:40]
             inst = PaymentInstrument(
@@ -4925,12 +4940,7 @@ class ChequeRegisterView(PaymentViewMixin, View):
                 user=request.user,
                 comment="Imported from records (an older cheque entered before "
                         "the payment register)")
-            if P.get(f"st_{k}") == "CLEARED":
-                try:
-                    on = dt.date.fromisoformat(P.get(f"on_{k}") or "")
-                except ValueError:
-                    on = row["cleared"] or inst.date_issued
-                on = max(on, inst.date_issued) if inst.date_issued else on
+            if on:
                 apply_event(inst, "CLEAR", request.user, on=on,
                             comment="Marked cleared during import from records")
             created += 1
