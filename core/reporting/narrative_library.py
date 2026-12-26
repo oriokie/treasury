@@ -437,13 +437,22 @@ class LiabilityPositionNarrative(Narrative):
 
     def generate(self, ctx, cfg):
         before = list(ctx.metrics_used())
-        to_remit = _n(ctx.trust_to_remit())
+        # An amount ready for remittance only covers receipted trust.
+        # The statement also owes amounts already allocated but unreceipted.
+        trust = sum((_n(r["closing"]) for r in ctx.fund_summary()
+                     if r.get("is_trust")), Decimal(0))
         loans = ctx.loans_outstanding(ctx.end)
         loan_total = _n(loans.get("total")) if isinstance(loans, dict) else _n(loans)
-        total = to_remit + loan_total
-        parts = [f"Liabilities comprise {kes(to_remit)} of trust funds payable to "
-                 f"the conference and {kes(loan_total)} of outstanding loans — "
-                 f"{kes(total)} in total."]
+        amounts = [
+            ("Trust funds payable", trust),
+            ("Outstanding loans", loan_total),
+            ("Accounts payable", _n(ctx.metric("payables_outstanding", ctx.end))),
+            ("Accrued expenses", _n(ctx.metric("accruals_outstanding", ctx.end))),
+            ("Unallocated receipts", _n(ctx.metric("pending_receipts_total", ctx.end))),
+        ]
+        total = sum((amount for label, amount in amounts), Decimal(0))
+        parts = [f"Total liabilities are {kes(total)}."]
+        parts.extend(f"{label} amount to {kes(amount)}." for label, amount in amounts if amount)
         return self.result(ctx, " ".join(parts), before=before)
 
 

@@ -77,3 +77,26 @@ class ReportSectionsTests(RegistryCase, TestCase):
         self.assertIn(example.key, examples(page))
         with patch.object(section, "visible_to", return_value=False):
             self.assertNotIn(example.key, examples(self.client.get(url)))
+
+    def test_liability_commentary_matches_the_table_including_unreceipted_trust(self):
+        import datetime as dt
+
+        from cashbook.models import Accrual, Payable
+        from giving.models import Transaction
+
+        day = dt.date(2026, 12, 31)
+        for fund, amount in [(self.tithe, "34.99"), (None, "10.25")]:
+            Transaction.objects.create(
+                date=day, department=fund, amount=Decimal(amount), direction="CREDIT",
+                confirmed=True, channel="BANK", allocation_status="MANUAL" if fund else "REVIEW")
+        Payable.objects.create(department=self.lcb, date=day, amount=Decimal("170"),
+                               vendor="Hall supplier", description="Chairs", recorded_by=self.u)
+        Accrual.objects.create(department=self.lcb, date=day, amount=Decimal("50"),
+                               description="Water", recorded_by=self.u)
+        statement = self.render("financial_position_v2", as_of=day)
+        cells = self.kv(statement.sections[0])
+        self.assertEqual(cells["TOTAL LIABILITIES"], Decimal("1965.24"))
+        text = self.section(statement, "narrative_liability_position").extra["text"]
+        self.assertIn("Total liabilities are KES 1,965.24.", text)
+        self.assertIn("Trust funds payable amount to KES 1,734.99.", text)
+        self.assertIn("Unallocated receipts amount to KES 10.25.", text)
