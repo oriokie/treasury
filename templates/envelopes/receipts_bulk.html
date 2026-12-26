@@ -1,4 +1,4 @@
-{% load humanize treasury_extras %}<!doctype html><html><head><meta charset="utf-8">
+{% load humanize treasury_extras %}<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8">
 <title>Receipts — {{ sabbath|date:"d M Y" }}</title>
 <style>
   *{box-sizing:border-box}
@@ -34,6 +34,19 @@
   body.etr .rc-church{font-size:11pt}
   body.etr td,body.etr .rc-meta{font-size:8pt}
 
+  @media screen and (max-width:760px){
+    .a4-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .toolbar{position:static}
+    .toolbar a,.toolbar button{min-height:44px}
+    .rcpt{min-width:0;overflow-wrap:anywhere}
+    .rc-h,.rc-meta{flex-wrap:wrap;gap:.35rem}
+  }
+  @media screen and (max-width:540px){
+    .a4-grid{grid-template-columns:minmax(0,1fr)}
+    .a4-grid .rcpt{padding:1rem}
+    .a4-grid td,.rc-meta,.rc-no{font-size:.83rem;line-height:1.4}
+    .rc-msg,.rc-field{font-size:.75rem}
+  }
   @media print{
     .toolbar{display:none}
     body{background:#fff}

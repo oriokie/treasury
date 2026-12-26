@@ -45,8 +45,8 @@
       <input class="field" type="date" name="effective_from" id="eff" value="{{ today|date:'Y-m-d' }}" required>
       <div class="help">A case is decided by the policy in force on the day the <em>event</em> happened — so this date matters.</div>
     </div>
-    <div class="form-row"><label>Also save these rules as a reusable profile?</label>
-      <input class="field" type="text" name="profile_name" placeholder="e.g. Our church's benevolent constitution 2026">
+    <div class="form-row"><label for="profile-name">Reusable profile name (optional)</label>
+      <input class="field" type="text" name="profile_name" id="profile-name" placeholder="e.g. Our church's benevolent constitution 2026">
       <label class="u-mt-sm"><input type="checkbox" name="save_profile" value="1"> Save it to the profile library</label>
       <div class="help">So the next scheme — or the next church — can start from what you have just worked out.</div>
     </div>

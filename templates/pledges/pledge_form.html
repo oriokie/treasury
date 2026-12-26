@@ -42,7 +42,7 @@ this number; the form should not be the one place that hides it.{% endcomment %}
 
   <details class="form-sec" {% if obj.frequency or obj.end_date %}open{% endif %}>
     <summary class="form-sec-h">Schedule <span class="muted u-xs">— optional, monthly unless you say otherwise</span></summary>
-    {% for field in form %}{% if field.name in "frequency,installment_amount,start_date,end_date" %}
+    {% for field in form %}{% if field.name == "frequency" or field.name == "installment_amount" or field.name == "start_date" or field.name == "end_date" %}
       <div class="form-row u-my-sm">
         <label for="{{ field.id_for_label }}">{{ field.label }}</label>
         {{ field }}

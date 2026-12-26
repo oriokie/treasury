@@ -8,7 +8,7 @@
 {% endblock %}
 {% block portal_content %}
 <form method="get" class="filter-bar no-print u-mb">
-  <select class="field" name="year"><option value="">All years</option>
+  <select class="field" name="year" aria-label="Contribution statement year"><option value="">All years</option>
     {% for y in years %}<option value="{{ y }}" {% if year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
   </select>
   <button class="btn btn-sm">Show</button>

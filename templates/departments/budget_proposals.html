@@ -10,7 +10,7 @@
   </div><div class="rule"></div>
 </div>
 <form method="get" class="filter-bar no-print u-mb">
-  <select class="field" name="status" onchange="this.form.submit()">
+  <select class="field" name="status" aria-label="Proposal status" onchange="this.form.submit()">
     {% for v, l in statuses %}<option value="{{ v }}" {% if status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
     <option value="all" {% if status == 'all' %}selected{% endif %}>All</option></select>
 </form>

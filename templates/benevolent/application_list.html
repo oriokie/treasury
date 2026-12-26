@@ -11,7 +11,7 @@
   process as anyone enrolled at the desk.</div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <select class="field--select" name="status">
+  <select class="field--select" name="status" aria-label="Application status">
     {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
     <option value="" {% if not f_status %}selected{% endif %}>All</option>
   </select>

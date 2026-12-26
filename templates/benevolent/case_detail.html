@@ -38,6 +38,7 @@
 {% endif %}
 {% if can.manage_benevolent %}
 <form method="post" action="{% url 'benevolent_case_funding_target' case.id %}" class="u-mt btn-row">{% csrf_token %}
+  <label class="sr-only" for="{{ funding_target_form.amount.id_for_label }}">{{ funding_target_form.amount.label }}</label>
   {{ funding_target_form.amount }}
   <button class="btn btn-ghost btn-sm">{% if case.funding_target %}Change target{% else %}Set a target{% endif %}</button>
 </form>

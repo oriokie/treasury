@@ -24,8 +24,8 @@
   <form method="post" class="u-section-top">
     {% csrf_token %}
     <div class="form-row u-my-sm">
-      <label>References</label>
-      <textarea name="refs_text" class="field" rows="8"
+      <label for="processed-refs-text">References</label>
+      <textarea name="refs_text" id="processed-refs-text" class="field" rows="8"
         placeholder="One per line, or separated by commas / spaces&#10;UER2Q5NF2W&#10;AC0C40FD2E26&#10;THX9K2…"></textarea>
     </div>
     <button class="btn">Review matches</button>
@@ -44,8 +44,8 @@
   </div>
   <form method="post" enctype="multipart/form-data" class="u-section-top">
     {% csrf_token %}
-    <div class="form-row u-my-sm"><label>Reference + amount file (.csv or .xlsx)</label>
-      <input type="file" name="file" class="field" accept=".csv,.xlsx,.xls" required></div>
+    <div class="form-row u-my-sm"><label for="processed-file">Reference + amount file (.csv or .xlsx)</label>
+      <input type="file" name="file" id="processed-file" class="field" accept=".csv,.xlsx,.xls" required></div>
     <button class="btn">Upload &amp; review</button>
     <a class="btn btn-ghost" href="{% url 'transaction_list' %}">Cancel</a>
   </form>

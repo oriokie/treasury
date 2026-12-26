@@ -29,7 +29,7 @@
   <label class="bulk-bar-lbl"><input type="checkbox" id="bulkAll"> All on page</label>
   <span class="bulk-count muted"><span id="bulkN">0</span> selected</span>
   <div class="du-sticky-grp pos-rel" style="min-width:200px;flex:1 1 200px">
-    <input id="bulkGrpSearch" class="field" autocomplete="off" placeholder="Shared group for selection…">
+    <input id="bulkGrpSearch" aria-label="Shared group for selection" class="field" autocomplete="off" placeholder="Shared group for selection…">
     <div class="ac-box" id="bulkGrpAc"></div>
     <select name="dev_group" id="bulkGrp" class="field--select" hidden aria-hidden="true">
       <option value="">—</option>
@@ -54,7 +54,7 @@
 <div class="du-list">
 {% for t in items %}
 <article class="du-card" data-txn="{{ t.id }}">
-  <label class="du-check no-print"><input type="checkbox" class="bulk-check" name="txn" value="{{ t.id }}" form="bulk-assign"></label>
+  <label class="du-check no-print"><input type="checkbox" class="bulk-check" name="txn" aria-label="Select transaction {{ t.id }}" value="{{ t.id }}" form="bulk-assign"></label>
   <input type="hidden" class="pick-grp" name="pick_grp" value="{% if t.suggested_group %}{{ t.suggested_group.id }}{% endif %}" form="bulk-assign" data-txn="{{ t.id }}">
   <div class="du-info">
     <div class="du-amt-row">
@@ -77,7 +77,7 @@
   </div>
   <div class="du-pick">
     <div class="combo">
-      <input type="text" class="field combo-input" placeholder="Group №…" autocomplete="off"
+      <input type="text" class="field combo-input" aria-label="Group for transaction {{ t.id }}" placeholder="Group №…" autocomplete="off"
              value="{% if t.suggested_group %}{{ t.suggested_group.label }}{% endif %}">
       <input type="hidden" class="combo-value" value="{% if t.suggested_group %}{{ t.suggested_group.id }}{% endif %}">
       <div class="combo-list" role="listbox" hidden></div>

@@ -19,8 +19,8 @@
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
       <div class="filters" style="border:none;background:none;padding:0;margin:.5rem 0">
-        <div class="f"><label>Budget year</label><input type="number" name="year" value="{{ APP_YEAR|default:2026 }}" class="field" style="width:120px"></div>
-        <div class="f grow"><label>Spreadsheet (.xlsx)</label><input type="file" name="file" class="field" accept=".xlsx" required></div>
+        <div class="f"><label for="funds-year">Budget year</label><input type="number" name="year" id="funds-year" value="{{ APP_YEAR|default:2026 }}" class="field" style="width:120px"></div>
+        <div class="f grow"><label for="funds-file">Spreadsheet (.xlsx)</label><input type="file" name="file" id="funds-file" class="field" accept=".xlsx" required></div>
       </div>
       <button class="btn">Upload &amp; review</button>
     </form>
@@ -57,7 +57,7 @@
       <td class="num mono">{{ p.pinc|money:0 }}</td>
       <td class="num mono">{{ p.pexp|money:0 }}</td>
       <td>
-        <select name="map_{{ forloop.counter0 }}" class="field--select map-select" data-row="{{ forloop.counter0 }}" style="min-width:230px">
+        <select name="map_{{ forloop.counter0 }}" aria-label="Match fund, row {{ forloop.counter }}" class="field--select map-select" data-row="{{ forloop.counter0 }}" style="min-width:230px">
           {% if p.match_id %}<option value="dept:{{ p.match_id }}" selected>✓ {{ p.match_name }}{% if p.score < 1 %} (likely){% endif %}</option>{% endif %}
           <optgroup label="Map to existing department">
             {% for c in candidates %}<option value="dept:{{ c.id }}" {% if p.match_id == c.id and p.score == 1 %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
@@ -66,9 +66,9 @@
           <option value="skip" {% if not p.match_id %}selected{% endif %}>— Skip this row —</option>
         </select>
         <div class="create-opts" id="create-opts-{{ forloop.counter0 }}" style="display:none;margin-top:.35rem;gap:.3rem;flex-wrap:wrap">
-          <select name="ftype_{{ forloop.counter0 }}" class="field--select u-w-auto">{% for v,l in fund_types %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
-          <select name="cat_{{ forloop.counter0 }}" class="field--select u-w-auto">{% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
-          <select name="parent_{{ forloop.counter0 }}" class="field--select u-w-auto"><option value="">No parent (top-level fund)</option>{% for c in candidates %}<option value="{{ c.id }}">↳ under {{ c.name }}</option>{% endfor %}</select>
+          <select name="ftype_{{ forloop.counter0 }}" aria-label="Fund type, row {{ forloop.counter }}" class="field--select u-w-auto">{% for v,l in fund_types %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+          <select name="cat_{{ forloop.counter0 }}" aria-label="Category, row {{ forloop.counter }}" class="field--select u-w-auto">{% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+          <select name="parent_{{ forloop.counter0 }}" aria-label="Parent fund, row {{ forloop.counter }}" class="field--select u-w-auto"><option value="">No parent (top-level fund)</option>{% for c in candidates %}<option value="{{ c.id }}">↳ under {{ c.name }}</option>{% endfor %}</select>
         </div>
       </td>
     </tr>
@@ -133,7 +133,7 @@ document.querySelectorAll(".map-select").forEach(function(s){
         {% if l.dept_id %}<strong>{{ l.dept_match }}</strong>{% if l.dept_name != l.dept_match %} <span class="muted u-xs">({{ l.dept_name }})</span>{% endif %}
         {% else %}
           <strong class="text-danger">{{ l.dept_name }}</strong>
-          <select name="dept_{{ forloop.counter0 }}" class="field--select" style="margin-top:.25rem;min-width:200px">
+          <select name="dept_{{ forloop.counter0 }}" aria-label="Department, row {{ forloop.counter }}" class="field--select" style="margin-top:.25rem;min-width:200px">
             <option value="">— skip this line —</option>
             <option value="create">➕ Create “{{ l.dept_name }}”</option>
             {% for c in candidates %}<option value="dept:{{ c.id }}">{{ c.name }}</option>{% endfor %}
@@ -150,7 +150,7 @@ document.querySelectorAll(".map-select").forEach(function(s){
         {% elif l.src_id %}{{ l.src_match }}
         {% else %}
           <strong class="text-danger">{{ l.src_name }}</strong>
-          <select name="src_{{ forloop.counter0 }}" class="field--select" style="margin-top:.25rem;min-width:180px">
+          <select name="src_{{ forloop.counter0 }}" aria-label="Source, row {{ forloop.counter }}" class="field--select" style="margin-top:.25rem;min-width:180px">
             <option value="">— own funds —</option>
             <option value="create">➕ Create “{{ l.src_name }}”</option>
             {% for c in candidates %}<option value="dept:{{ c.id }}">{{ c.name }}</option>{% endfor %}

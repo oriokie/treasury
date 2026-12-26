@@ -6,7 +6,7 @@
     <div class="ws-sub">Bank giving vs envelopes counted for {{ sabbath|date:"j M Y" }}</div></div>
   <form method="get" class="btn-row u-items-end">
     <a class="btn btn-ghost btn-sm" href="{% url 'envelope_list' %}">← Envelopes</a>
-    <input type="date" name="date" value="{{ sabbath|date:'Y-m-d' }}" class="field u-w-auto">
+    <input type="date" name="date" aria-label="Sabbath date" value="{{ sabbath|date:'Y-m-d' }}" class="field u-w-auto">
     <button class="btn btn-sm">Show</button>
   </form>
 </div>

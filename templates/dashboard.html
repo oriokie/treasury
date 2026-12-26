@@ -44,7 +44,11 @@
   {% include "ui/stat.html" with label="Expenses" prefix=CURRENCY value=totals.expenses_operating|money accent="warn" foot="Approved & paid · excl. trust remittances" %}
   {% include "ui/stat.html" with label="Trust to remit" prefix=CURRENCY value=trust_to_remit|money accent="brass" foot="All trust funds (incl. tithe) → conference" href=remit_url %}
   {% include "ui/stat.html" with label="Closing balance" prefix=CURRENCY value=totals.closing|money foot="Opening + receipts − expenses" %}
-  {% if missing_receipts_count %}{% include "ui/stat.html" with label="Awaiting receipts" prefix=CURRENCY value=missing_receipts_value|money accent="warn" foot=missing_receipts_count|stringformat:"s"|add:" expense(s) with no document" href="/expenses/missing-receipts/" %}{% endif %}
+  {% if missing_receipts_count %}
+    {% with noun=missing_receipts_count|pluralize:" expense, expenses" %}
+      {% include "ui/stat.html" with label="Awaiting receipts" prefix=CURRENCY value=missing_receipts_value|money accent="warn" foot=missing_receipts_count|stringformat:"s"|add:noun|add:" without receipts" href="/expenses/missing-receipts/" %}
+    {% endwith %}
+  {% endif %}
   {% if live_balance %}{% include "ui/stat.html" with label="Bank balance (live feed)" prefix=CURRENCY value=live_balance.balance|money accent="accent" foot=live_balance.at|date:"d M H:i" href="/statements/feed-log/" %}{% endif %}
 </div>{% endif %}
 
@@ -73,10 +77,10 @@
 {% if queue_count or debit_count or pending_expenses or dup_count %}{% if not attention or "attention" not in widget_visible %}
 <div class="alert alert-brass">
   <span class="alert-title">Needs attention:</span>
-  {% if queue_count %}<a class="pill pill-amber" href="{% url 'queue' %}">⚑ {{ queue_count }} giving item(s) to allocate</a>{% endif %}
-  {% if debit_count %}<a class="pill pill-amber" href="{% url 'debit_queue' %}">⚑ {{ debit_count }} bank debit(s) to classify</a>{% endif %}
-  {% if pending_expenses %}<a class="pill pill-brass" href="{% url 'expense_list' %}?status=PENDING">⊟ {{ pending_expenses }} expense(s) to approve</a>{% endif %}
-  {% if dup_count %}<a class="pill pill-red" href="{% url 'member_duplicates' %}">☺ {{ dup_count }} possible duplicate(s)</a>{% endif %}
+  {% if queue_count %}<a class="pill pill-amber" href="{% url 'queue' %}">⚑ {{ queue_count }} giving item{{ queue_count|pluralize }} to allocate</a>{% endif %}
+  {% if debit_count %}<a class="pill pill-amber" href="{% url 'debit_queue' %}">⚑ {{ debit_count }} bank debit{{ debit_count|pluralize }} to classify</a>{% endif %}
+  {% if pending_expenses %}<a class="pill pill-brass" href="{% url 'expense_list' %}?status=PENDING">⊟ {{ pending_expenses }} expense{{ pending_expenses|pluralize }} to approve</a>{% endif %}
+  {% if dup_count %}<a class="pill pill-red" href="{% url 'member_duplicates' %}">☺ {{ dup_count }} possible duplicate{{ dup_count|pluralize }}</a>{% endif %}
 </div>
 {% endif %}{% endif %}
 
@@ -92,7 +96,7 @@
 </div>{% endif %}
 
 {% if "funds" in widget_visible %}<div data-w="funds" style="order:{{ widget_order.funds }}">
-<div class="sec-h">Local funds <span class="muted">— {{ local_rows|length }} fund(s)</span>
+<div class="sec-h">Local funds <span class="muted">— {{ local_rows|length }} fund{{ local_rows|length|pluralize }}</span>
   <button type="button" class="btn btn-sm btn-ghost no-print toolbar right" onclick="downloadLocalFundsPng()" title="Download this table as a PNG image">⤓ PNG</button>
 </div>
 <div class="table-wrap u-mb-lg">

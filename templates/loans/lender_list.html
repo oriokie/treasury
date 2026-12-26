@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'base.html' %}{% load humanize treasury_extras l10n %}
 {% block title %}Lenders · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Lenders</h1><div class="sub">Whoever lent the church money — members, visitors, institutions. Never assumed to be a member.</div></div>
@@ -8,16 +8,16 @@
   <a class="btn btn-ghost btn-sm" href="{% url 'loan_dashboard' %}">← Loans</a></div></div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input class="field" name="q" value="{{ q }}" placeholder="Name or phone…" style="max-width:240px">
+  <input class="field" name="q" aria-label="Find lender" value="{{ q }}" placeholder="Name or phone…" style="max-width:240px">
   <button class="btn btn-sm">Search</button></form>
 
-<div class="table-wrap"><table class="ledger">
-<thead><tr><th scope="col">Name</th><th scope="col">Phone</th><th scope="col">Member</th><th scope="col" class="num">Loans</th><th scope="col" class="num">Outstanding</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+<div class="table-wrap"><table data-register class="ledger">
+<thead><tr><th scope="col" data-order="text">Name</th><th scope="col">Phone</th><th scope="col">Member</th><th scope="col" class="num">Loans</th><th scope="col" class="num" data-order="amount">Outstanding</th><th scope="col" data-order="text">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for l in lenders %}<tr>
   <td>{{ l.name }}</td><td class="mono muted">{{ l.phone|default:"—" }}</td>
   <td>{% if l.member %}<span class="pill pill-green u-xs">{{ l.member.name }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
   <td class="num">{{ l.loans.count }}</td>
-  <td class="num mono">{{ l.outstanding_total|money }}</td>
+  <td class="num mono" data-value="{{ l.outstanding_total|unlocalize }}">{{ l.outstanding_total|money }}</td>
   <td><span class="pill {% if l.status == 'ACTIVE' %}pill-blue{% else %}pill-amber{% endif %} u-xs">{{ l.get_status_display }}</span></td>
   <td>{% if can.manage_loans %}<a class="link" href="{% url 'lender_edit' l.id %}">Edit</a>{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="7" class="empty">No lenders yet.</td></tr>{% endfor %}</tbody></table></div>

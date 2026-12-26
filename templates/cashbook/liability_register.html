@@ -20,20 +20,20 @@
 {% if liability_badge %}<div class="alert alert-info u-mb">{{ liability_badge }} liability document{{ liability_badge|pluralize }} pending approval — open the voucher from the register below to approve.</div>{% endif %}
 
 <form method="get" class="filter-bar no-print u-mb" style="flex-wrap:wrap;gap:.6rem">
-  <div class="f"><label class="u-xs">From</label><input type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
-  <div class="f"><label class="u-xs">To</label><input type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
-  <div class="f"><label class="u-xs">Type</label><select name="type" class="field--select">
+  <div class="f"><label for="liability-start" class="u-xs">From</label><input type="date" name="start" id="liability-start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
+  <div class="f"><label for="liability-end" class="u-xs">To</label><input type="date" name="end" id="liability-end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
+  <div class="f"><label for="liability-type" class="u-xs">Type</label><select name="type" id="liability-type" class="field--select">
     <option value="">All movements</option>
     <option value="loan" {% if ltype == 'loan' %}selected{% endif %}>Loans</option>
     <option value="trust" {% if ltype == 'trust' %}selected{% endif %}>Trust funds (incl. receipts)</option>
     <option value="trust_receipts" {% if ltype == 'trust_receipts' %}selected{% endif %}>Trust fund receipts only</option>
     <option value="other" {% if ltype == 'other' %}selected{% endif %}>Other liabilities</option>
   </select></div>
-  <div class="f"><label class="u-xs">Fund</label><select name="fund" class="field--select"><option value="">All</option>
+  <div class="f"><label for="liability-fund" class="u-xs">Fund</label><select name="fund" id="liability-fund" class="field--select"><option value="">All</option>
     {% for d in funds %}<option value="{{ d.id }}" {% if f.fund == d.id|stringformat:'s' %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
-  <div class="f"><label class="u-xs">Status</label><select name="status" class="field--select"><option value="">All</option>
+  <div class="f"><label for="liability-status" class="u-xs">Status</label><select name="status" id="liability-status" class="field--select"><option value="">All</option>
     {% for v,lbl in statuses %}<option value="{{ v }}" {% if f.status == v %}selected{% endif %}>{{ lbl }}</option>{% endfor %}</select></div>
-  <div class="f"><label class="u-xs">Search</label><input name="q" value="{{ f.q }}" class="field" placeholder="Ref, lender, description…"></div>
+  <div class="f"><label for="liability-q" class="u-xs">Search</label><input name="q" id="liability-q" value="{{ f.q }}" class="field" placeholder="Ref, lender, description…"></div>
   <button class="btn btn-sm">Filter</button>
 </form>
 

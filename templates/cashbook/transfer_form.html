@@ -6,13 +6,13 @@
   <form method="post">{% csrf_token %}
     {% if form.non_field_errors %}<div class="errorlist">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
     <div class="form-grid">
-      <div class="form-row"><label>Date</label>{{ form.date }}{% for e in form.date.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
-      <div class="form-row"><label>Amount</label>{{ form.amount }}{% for e in form.amount.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
-      <div class="form-row"><label>From fund</label>{{ form.source }}{% for e in form.source.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
-      <div class="form-row"><label>To fund</label>{{ form.destination }}{% for e in form.destination.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+      <div class="form-row"><label for="{{ form.date.id_for_label }}">Date</label>{{ form.date }}{% for e in form.date.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+      <div class="form-row"><label for="{{ form.amount.id_for_label }}">Amount</label>{{ form.amount }}{% for e in form.amount.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+      <div class="form-row"><label for="{{ form.source.id_for_label }}">From fund</label>{{ form.source }}{% for e in form.source.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
+      <div class="form-row"><label for="{{ form.destination.id_for_label }}">To fund</label>{{ form.destination }}{% for e in form.destination.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}</div>
     </div>
-    <div class="form-row"><label>Reason</label>{{ form.reason }}</div>
-    <div class="form-row"><label>Reference (optional)</label>{{ form.reference }}</div>
+    <div class="form-row"><label for="{{ form.reason.id_for_label }}">Reason</label>{{ form.reason }}</div>
+    <div class="form-row"><label for="{{ form.reference.id_for_label }}">Reference (optional)</label>{{ form.reference }}</div>
     <div class="btn-row"><button class="btn">Record transfer</button><a class="btn btn-ghost" href="{% url 'transfer_list' %}">Cancel</a></div>
   </form>
 </div></div>

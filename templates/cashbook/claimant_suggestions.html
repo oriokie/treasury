@@ -24,16 +24,16 @@
   <tbody>
   {% for g in groups %}
   <tr>
-    <td><input type="checkbox" name="key" value="{{ g.key }}" class="suggest-pick"></td>
-    <td><input class="field" name="name_{{ g.key }}" value="{{ g.name }}" maxlength="120" style="min-width:12rem">
+    <td><input type="checkbox" name="key" aria-label="Select {{ g.name }}" value="{{ g.key }}" class="suggest-pick"></td>
+    <td><input class="field" name="name_{{ g.key }}" aria-label="Name for {{ g.name }}" value="{{ g.name }}" maxlength="120" style="min-width:12rem">
       {% if g.member %}<div class="help">Matches member {{ g.member.name }}<input type="hidden" name="member_{{ g.key }}" value="{{ g.member.pk }}"></div>{% endif %}
       {% if g.vendor %}<div class="help">Matches supplier {{ g.vendor.name }}<input type="hidden" name="vendor_{{ g.key }}" value="{{ g.vendor.pk }}"></div>{% endif %}</td>
     <td class="muted">{{ g.spellings|join:", " }}</td>
     <td class="num mono">{{ g.expenses|default:"—" }}</td>
     <td class="num mono">{{ g.advances|default:"—" }}</td>
     <td class="num mono">{{ g.total|money }}</td>
-    <td><select class="field" name="kind_{{ g.key }}">{% for v, l in kinds %}<option value="{{ v }}" {% if g.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
-    <td><select class="field" name="into_{{ g.key }}"><option value="">New record</option>
+    <td><select class="field" name="kind_{{ g.key }}" aria-label="Type for {{ g.name }}">{% for v, l in kinds %}<option value="{{ v }}" {% if g.kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
+    <td><select class="field" name="into_{{ g.key }}" aria-label="Destination for {{ g.name }}"><option value="">New record</option>
       {% for c in claimants %}<option value="{{ c.pk }}" {% if g.owner_id == c.pk %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></td>
   </tr>
   {% endfor %}

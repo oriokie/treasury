@@ -261,6 +261,21 @@ class AcceptingTheDefaultsTests(TestCase):
         self.client_ = __import__("django.test", fromlist=["Client"]).Client()
         self.client_.force_login(self.user)
 
+    def test_choice_prompts_name_the_group_and_each_option_is_distinct(self):
+        response = self.client_.get("/benevolent/wizard/0/")
+        self.assertContains(response, 'role="radiogroup" aria-labelledby="prompt_purpose"')
+        self.assertContains(response, 'id="prompt_purpose"', count=1)
+        self.assertContains(response, 'id="q_purpose_1"', count=1)
+        self.assertContains(response, 'id="q_purpose_2"', count=1)
+
+    def test_returning_to_the_wizard_preserves_a_negative_answer(self):
+        step = wizard.SECTIONS.index("On a member's death")
+        session = self.client_.session
+        session["benevolent_wizard"] = {"inheritance": "NOMINEE", "transfer_membership": "no"}
+        session.save()
+        page = self.client_.get(f"/benevolent/wizard/{step}/")
+        self.assertContains(page, '<option value="no" selected>No</option>')
+
     def _answer_essentials(self):
         self.client_.post("/benevolent/wizard/0/", {"purpose": "BENEVOLENT"})
         self.client_.post("/benevolent/wizard/1/",

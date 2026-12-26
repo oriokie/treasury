@@ -196,6 +196,15 @@ class VendorViewTests(VendorBase):
                     reverse("vendor_detail", args=[self.vendor.pk])]:
             self.assertEqual(self.client.get(url).status_code, 200)
 
+    def test_status_cards_show_actual_counts_and_pagination_keeps_filters(self):
+        for n in range(41):
+            Vendor.objects.create(name=f"Supplier {n}", status=Vendor.Status.ON_HOLD)
+        Vendor.objects.create(name="Archive", status=Vendor.Status.ARCHIVED)
+        response = self.client.get(reverse("vendor_list"), {"status": "ON_HOLD", "q": "Supplier"})
+        self.assertContains(response, '<div class="val mono">41</div>')
+        self.assertContains(response, '<div class="val mono">1</div>', count=2)
+        self.assertContains(response, 'status=ON_HOLD&amp;q=Supplier&amp;page=2')
+
     def test_a_supplier_can_be_created_through_the_form(self):
         self.client.post(reverse("vendor_create"),
                          {"action": "save", "name": "Otieno Printers",

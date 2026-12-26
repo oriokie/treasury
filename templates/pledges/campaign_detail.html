@@ -35,8 +35,8 @@ on a page naming the appeal, with nothing to choose but what they promise.{% end
 {% if campaign.description %}<p class="help u-mb">{{ campaign.description }}</p>{% endif %}
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input class="field" type="text" name="q" value="{{ q }}" placeholder="Member name, phone or note…">
-  <select class="field--select" name="status"><option value="">Any status</option>
+  <input class="field" type="text" name="q" aria-label="Search pledges by member name, phone or note" value="{{ q }}" placeholder="Member name, phone or note…">
+  <select class="field--select" name="status" aria-label="Pledge status"><option value="">Any status</option>
     {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
   {% if q or f_status %}<a class="btn btn-ghost btn-sm" href="?">Clear</a>{% endif %}

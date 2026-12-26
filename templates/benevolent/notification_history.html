@@ -6,11 +6,11 @@
 <div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'benevolent_notification_templates' %}">Templates</a></div></div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <select class="field--select" name="scheme"><option value="">All schemes</option>
+  <select class="field--select" name="scheme" aria-label="Scheme"><option value="">All schemes</option>
     {% for s in schemes %}<option value="{{ s.id }}" {% if f_scheme == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
-  <select class="field--select" name="event"><option value="">All events</option>
+  <select class="field--select" name="event" aria-label="Notification event"><option value="">All events</option>
     {% for v,l in events %}<option value="{{ v }}" {% if f_event == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-  <select class="field--select" name="status"><option value="">All statuses</option>
+  <select class="field--select" name="status" aria-label="Notification status"><option value="">All statuses</option>
     {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
 </form>

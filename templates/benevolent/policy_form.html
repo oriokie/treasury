@@ -25,7 +25,7 @@
   </div>
 
   {% for group, fields in form.grouped %}
-  <details class="pol-group" {% if forloop.first %}open{% endif %}>
+  <details class="pol-group" {% if forloop.first or group == "Other settings" %}open{% endif %}>
     <summary>{{ group }}</summary>
     <div class="form-grid">
     {% for f in fields %}<div class="form-row">
@@ -38,10 +38,7 @@
   </details>
   {% endfor %}
 
-  <div class="form-grid u-mt">
-    <div class="form-row"><label for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
-      {% if policy and policy.is_locked %}<div class="mono">{{ form.notes.value|default:"—" }}</div>{% else %}{{ form.notes }}{% endif %}</div>
-  </div>
+  {# PolicyForm.grouped includes notes in Other settings. Render each field once. #}
   {% if not policy or not policy.is_locked %}
   <div class="btn-row u-mt"><button class="btn">Save draft</button>
     <a class="btn btn-ghost" href="{% url 'benevolent_scheme_detail' scheme.id %}">Cancel</a></div>

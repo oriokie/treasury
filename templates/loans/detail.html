@@ -54,7 +54,11 @@
 {% empty %}<li class="muted">No attachments (agreement, board minute, ID copy…).</li>{% endfor %}</ul>
 {% if can_manage %}
 <form method="post" action="{% url 'loan_attach' loan.id %}" enctype="multipart/form-data" class="no-print">{% csrf_token %}
-  <div style="display:flex;gap:.6rem;align-items:end;flex-wrap:wrap">{{ attach_form.file }}{{ attach_form.label }}<button class="btn btn-sm">Attach</button></div>
+  <div style="display:flex;gap:.6rem;align-items:end;flex-wrap:wrap">
+    <div class="form-row u-m-0"><label for="{{ attach_form.file.id_for_label }}">Attachment</label>{{ attach_form.file }}</div>
+    <div class="form-row u-m-0"><label for="{{ attach_form.label.id_for_label }}">Label (optional)</label>{{ attach_form.label }}</div>
+    <button class="btn btn-sm">Attach</button>
+  </div>
 </form>{% endif %}
 </div></div>
 <div class="card"><div class="hd">Lender</div><div class="bd">

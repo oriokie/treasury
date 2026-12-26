@@ -2,7 +2,7 @@
 {% block title %}Pledge statement · {{ member.name }}{% endblock %}
 {% block content %}
 <div class="ws-head no-print"><div class="ws-titles"><h1>Pledge statement</h1><div class="ws-sub">{{ member.name }} · {{ year }}</div></div>
-  <div class="ws-actions"><form method="get" style="display:inline-flex;gap:.4rem"><input type="number" name="year" value="{{ year }}" class="field" style="width:90px"><button class="btn btn-sm btn-ghost">View</button></form><button class="btn btn-sm" onclick="window.print()">🖨 Print</button></div></div>
+  <div class="ws-actions"><form method="get" style="display:inline-flex;gap:.4rem"><input type="number" name="year" aria-label="Statement year" value="{{ year }}" class="field" style="width:90px"><button class="btn btn-sm btn-ghost">View</button></form><button class="btn btn-sm" onclick="window.print()">🖨 Print</button></div></div>
 
 <div class="card statement"><div class="bd">
   <div style="text-align:center;margin-bottom:1rem">

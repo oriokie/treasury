@@ -2,41 +2,48 @@
 {% comment %}The admin in the treasury's colours (forest and brass on parchment),
 with a way back to the app and a standing reminder of what editing here skips.{% endcomment %}
 
+{% load static %}
+{% block extrahead %}{{ block.super }}
+<script src="{% static 'js/admin-fields.js' %}" defer></script>
+{% endblock %}
+
 {% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
 
 {% block extrastyle %}{{ block.super }}
 <style>
 html[data-theme="light"], :root{
-  --primary:#1f5f4f; --secondary:#143a31; --accent:#e9c77b; --primary-fg:#fff;
-  --body-bg:#fffdf8; --darkened-bg:#f4f1e8; --selected-bg:#f0f6f2; --selected-row:#fbf3df;
+  --primary:#146451; --secondary:#143a31; --accent:#e9c77b; --primary-fg:#fff;
+  --body-bg:#fff; --darkened-bg:#f3f6f5; --selected-bg:#f0f6f2; --selected-row:#fbf3df;
   --header-color:#f1e6c8; --header-branding-color:#fff; --header-bg:#143a31; --header-link-color:#fff;
-  --breadcrumbs-fg:#cfe3da; --breadcrumbs-link-fg:#fff; --breadcrumbs-bg:#1f5f4f;
-  --link-fg:#1f5f4f; --link-hover-color:#143a31; --link-selected-fg:#143a31;
-  --hairline-color:#e6e0d1; --border-color:#d9d2bf;
-  --button-bg:#1f5f4f; --button-hover-bg:#143a31;
-  --default-button-bg:#b07d2c; --default-button-hover-bg:#8a6013;
+  --breadcrumbs-fg:#cfe3da; --breadcrumbs-link-fg:#fff; --breadcrumbs-bg:#146451;
+  --link-fg:#146451; --link-hover-color:#143a31; --link-selected-fg:#143a31;
+  --hairline-color:#dbe4e0; --border-color:#b8c9c3;
+  --button-bg:#146451; --button-hover-bg:#143a31;
+  --default-button-bg:#805816; --default-button-hover-bg:#8a6013;
   --close-button-bg:#7b8580; --close-button-hover-bg:#4d5652;
   --message-success-bg:#e7f0eb; --message-warning-bg:#f7ecd4;
   --object-tools-bg:#24705d; --object-tools-hover-bg:#143a31;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
-    --primary:#5fb39a; --secondary:#1c3a32; --accent:#e9c77b; --primary-fg:#0f1714;
+    --body-bg:#10201d; --darkened-bg:#172926; --selected-bg:#20332f;
+  --primary:#5fb39a; --secondary:#1c3a32; --accent:#e9c77b; --primary-fg:#0f1714;
     --header-bg:#0f201b; --breadcrumbs-bg:#1c3a32; --link-fg:#7fd0b5; --link-hover-color:#b5ead8;
-    --button-bg:#2f7d67; --button-hover-bg:#24705d; --default-button-bg:#b07d2c;
+    --button-bg:#2f7d67; --button-hover-bg:#24705d; --default-button-bg:#805816;
     --object-tools-bg:#2f7d67; --selected-row:#2a2618;
   }
 }
 html[data-theme="dark"]{
+  --body-bg:#10201d; --darkened-bg:#172926; --selected-bg:#20332f;
   --primary:#5fb39a; --secondary:#1c3a32; --accent:#e9c77b; --primary-fg:#0f1714;
   --header-bg:#0f201b; --breadcrumbs-bg:#1c3a32; --link-fg:#7fd0b5; --link-hover-color:#b5ead8;
-  --button-bg:#2f7d67; --button-hover-bg:#24705d; --default-button-bg:#b07d2c;
+  --button-bg:#2f7d67; --button-hover-bg:#24705d; --default-button-bg:#805816;
   --object-tools-bg:#2f7d67; --selected-row:#2a2618;
 }
 #header{border-bottom:3px solid #b07d2c}
 #site-name a{display:inline-flex;align-items:center;gap:.6rem;font-weight:600;letter-spacing:.01em}
 .tr-logo{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;
-  background:linear-gradient(145deg,#c79241,#b07d2c);color:#143a31;font-weight:800;font-size:16px}
+  background:#e9c77b;color:#143a31;font-weight:800;font-size:16px}
 .tr-back{margin-right:.4rem}
 .tr-banner{display:flex;gap:.6rem;align-items:flex-start;margin:0 0 14px;padding:10px 14px;
   border:1px solid #e4cf9c;border-left:4px solid #b07d2c;border-radius:6px;background:#fbf3df;
@@ -45,7 +52,13 @@ html[data-theme="dark"] .tr-banner{background:#2a2618;border-color:#5c4a22;color
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .tr-banner{background:#2a2618;border-color:#5c4a22;color:#ecd9a6}}
 .tr-banner b{color:inherit}
 .tr-banner a{font-weight:600}
-#content h1{font-weight:600}
+#content h1{font-weight:650;letter-spacing:-.02em}
+#content :is(input,select,textarea,.button){border-radius:6px}
+#content :focus-visible{outline:3px solid var(--link-fg);outline-offset:2px}
+@media(max-width:767px){
+  #content :is(input:not([type=checkbox],[type=radio]),select,.button){min-height:44px}
+  #changelist .results{max-width:100%;overflow-x:auto}
+}
 .module h2, .module caption, .inline-group h2{letter-spacing:.02em}
 .dashboard .module table th{width:100%}
 </style>

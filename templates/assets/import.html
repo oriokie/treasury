@@ -49,8 +49,8 @@
     <input type="hidden" name="confirm" value="yes">
     <input type="hidden" name="default_category" value="{{ defaults.category }}">
     <input type="hidden" name="default_fund" value="{{ defaults.fund.id|default:'' }}">
-    <div class="form-row"><label>Confirm the file again</label>
-      <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" class="field" required>
+    <div class="form-row"><label for="asset-confirm-file">Confirm the file again</label>
+      <input type="file" name="file" id="asset-confirm-file" accept=".xlsx,.xlsm,.csv,.txt" class="field" required>
       <div class="help">Choose the same file once more, then bring the assets in.</div></div>
     <div class="btn-row"><button class="btn">Bring in {{ ready|length }} asset{{ ready|length|pluralize }}</button>
       <a class="btn btn-ghost" href="{% url 'asset_import' %}">Start again</a></div>
@@ -61,17 +61,17 @@
 {% else %}
 <div class="card u-narrow-md u-mt"><div class="hd">Choose your spreadsheet</div><div class="bd">
   <form method="post" enctype="multipart/form-data">{% csrf_token %}
-    <div class="form-row"><label>Spreadsheet (.xlsx) or CSV</label>
-      <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" class="field" required>
+    <div class="form-row"><label for="asset-file">Spreadsheet (.xlsx) or CSV</label>
+      <input type="file" name="file" id="asset-file" accept=".xlsx,.xlsm,.csv,.txt" class="field" required>
       <div class="help">If your file is the older .xls format, open it and save it as
         .xlsx or CSV first.</div></div>
     <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.7rem">
-      <div class="form-row"><label>Class to use when the sheet does not say</label>
-        <select name="default_category" class="field--select">
+      <div class="form-row"><label for="asset-default-category">Class to use when the sheet does not say</label>
+        <select name="default_category" id="asset-default-category" class="field--select">
           {% for v,l in categories %}<option value="{{ v }}"{% if v == "EQUIPMENT" %} selected{% endif %}>{{ l }}</option>{% endfor %}
         </select></div>
-      <div class="form-row"><label>Fund to use when the sheet does not say</label>
-        <select name="default_fund" class="field--select">
+      <div class="form-row"><label for="asset-default-fund">Fund to use when the sheet does not say</label>
+        <select name="default_fund" id="asset-default-fund" class="field--select">
           <option value="">—</option>
           {% for d in funds %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
         </select></div>

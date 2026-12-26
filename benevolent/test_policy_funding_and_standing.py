@@ -103,6 +103,12 @@ class BenevolentFixture(TestCase):
 
 class PolicyFormAdoptsFundingMethodsTests(BenevolentFixture):
 
+    def test_notes_only_render_once_in_the_policy_editor(self):
+        self.client.force_login(self.user)
+        response = self.client.get(f"/benevolent/schemes/{self.scheme.pk}/policy/new/")
+        self.assertContains(response, 'name="notes"', count=1)
+        self.assertContains(response, 'for="id_notes"', count=1)
+
     def _payload(self, **overrides):
         """The whole constitution, as the policy screen posts it back.
 

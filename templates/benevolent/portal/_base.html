@@ -14,14 +14,12 @@
   .pt-mast{
     margin-bottom:1.1rem;padding:1.35rem 1.4rem 1.2rem;border-radius:var(--radius-lg);
     border:1px solid var(--line);box-shadow:var(--shadow);
-    background:
-      radial-gradient(110% 100% at 100% 0%, color-mix(in srgb, var(--brass) 18%, transparent), transparent 52%),
-      linear-gradient(160deg, var(--forest-tint), var(--paper) 58%, color-mix(in srgb, var(--brass-soft) 70%, var(--paper)));
+    background:var(--paper);border-inline-start:3px solid var(--forest-ink);
   }
   .pt-mast .eyebrow{margin:0 0 .35rem;font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
-    color:var(--brass);font-weight:700}
+    color:var(--brass-ink,var(--amber));font-weight:700}
   .pt-mast h1{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);
-    font-size:clamp(1.75rem,3vw,2.35rem);line-height:1.05;color:var(--forest-deep);font-weight:700}
+    font-size:clamp(1.4rem,3vw,1.8rem);line-height:1.05;color:var(--forest-ink-2);font-weight:700}
   .pt-mast .desc{margin:.5rem 0 0;max-width:46ch;color:var(--ink-soft);font-size:.95rem;line-height:1.45}
   .pt-mast .rule{display:none}
   .pt-mast-row{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap}
@@ -29,17 +27,17 @@
             margin-bottom:1rem}
   .pt-cards .stat{border:1px solid var(--line);border-radius:var(--radius);background:var(--paper);
     box-shadow:var(--shadow-sm);padding:.9rem 1rem}
-  .pt-cards .stat.accent{background:linear-gradient(180deg, var(--forest-tint), var(--paper));
+  .pt-cards .stat.accent{background:var(--forest-tint);
     border-color:color-mix(in srgb, var(--forest) 22%, var(--line))}
   .pt-cards .stat.warn{background:var(--amber-soft);
     border-color:color-mix(in srgb, var(--amber) 28%, var(--line))}
   .pt-actions{display:flex;gap:.5rem;flex-wrap:wrap}
-  .pt-actions .btn{flex:1 1 auto;min-width:max-content}
+  .pt-actions .btn{flex:1 1 auto;min-width:0;min-height:44px}
   .pt-panel,.pt-shell .panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);
     box-shadow:var(--shadow-sm);padding:1rem 1.1rem 1.15rem;margin-bottom:1rem}
   .pt-panel h2,.pt-panel h3,.pt-shell .panel h2,.pt-shell .panel h3{margin:0 0 .65rem;
     font-family:var(--font-display,"Fraunces",Georgia,serif);
-    color:var(--forest-deep);font-size:1.12rem;font-weight:650}
+    color:var(--forest-ink-2);font-size:1.12rem;font-weight:650}
   .pt-row{display:flex;justify-content:space-between;gap:.75rem;align-items:baseline;
           padding:.62rem 0;border-bottom:1px solid var(--line)}
   .pt-row:last-child{border-bottom:0}

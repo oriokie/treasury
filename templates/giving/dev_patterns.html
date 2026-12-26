@@ -7,7 +7,7 @@
 
 <div class="card u-mb"><div class="hd">Try a reference</div><div class="bd">
   <form method="get" class="filters u-m-0">
-    <div class="f u-grow"><label>Test reference</label><input type="text" name="test" value="{{ sample }}" class="field" placeholder="e.g. DEVGR7 or aymissiongrp2"></div>
+    <div class="f u-grow"><label for="field-test">Test reference</label><input type="text" id="field-test" name="test" value="{{ sample }}" class="field" placeholder="e.g. DEVGR7 or aymissiongrp2"></div>
     <button class="btn btn-sm">Test match</button>
   </form>
   {% if result %}
@@ -59,13 +59,13 @@
     <input type="hidden" name="form" value="pattern">
     <input type="hidden" name="id" id="pat_id" value="">
     <div class="form-grid">
-      <div class="form-row"><label>Label</label><input type="text" name="label" id="pat_label" class="field" required></div>
-      <div class="form-row"><label>Pattern (regex)</label><input type="text" name="pattern" id="pat_pattern" class="field mono" placeholder="e.g. (?:dev|grp)0*(\d+)" required></div>
-      <div class="form-row"><label>Type</label><select name="kind" id="pat_kind" class="field field--select">
+      <div class="form-row"><label for="pat_label">Label</label><input type="text" name="label" id="pat_label" class="field" required></div>
+      <div class="form-row"><label for="pat_pattern">Pattern (regex)</label><input type="text" name="pattern" id="pat_pattern" class="field mono" placeholder="e.g. (?:dev|grp)0*(\d+)" required></div>
+      <div class="form-row"><label for="pat_kind">Type</label><select name="kind" id="pat_kind" class="field field--select">
         <option value="NUMBERED">Captures a group number</option>
         <option value="WORD">Development marker (no number)</option></select></div>
-      <div class="form-row"><label>Order</label><input type="number" name="sort_order" id="pat_order" class="field" value="100" min="0"></div>
-      <div class="form-row u-col-span"><label>Note</label><input type="text" name="note" id="pat_note" class="field"></div>
+      <div class="form-row"><label for="pat_order">Order</label><input type="number" name="sort_order" id="pat_order" class="field" value="100" min="0"></div>
+      <div class="form-row u-col-span"><label for="pat_note">Note</label><input type="text" name="note" id="pat_note" class="field"></div>
       <div class="form-row"><label class="check-row"><input type="checkbox" name="enabled" id="pat_enabled" class="form-check" checked> Enabled</label></div>
     </div>
     <p class="help">Numbered patterns need one capturing group <span class="mono">(\d+)</span> for the group number. Patterns are matched against the normalised reference (lowercase, no spaces). Invalid regexes are rejected.</p>
@@ -78,14 +78,14 @@
     <input type="hidden" name="form" value="exemption">
     <input type="hidden" name="id" id="ex_id" value="">
     <div class="form-grid">
-      <div class="form-row"><label>Label</label><input type="text" name="label" id="ex_label" class="field" required placeholder="e.g. AY Mission groups"></div>
-      <div class="form-row"><label>When</label><select name="kind" id="ex_kind" class="field field--select">
+      <div class="form-row"><label for="ex_label">Label</label><input type="text" name="label" id="ex_label" class="field" required placeholder="e.g. AY Mission groups"></div>
+      <div class="form-row"><label for="ex_kind">When</label><select name="kind" id="ex_kind" class="field field--select">
         <option value="STARTS">Starts with</option>
         <option value="LACKS">Does not contain</option>
         <option value="CONTAINS">Contains</option>
         <option value="REGEX">Regular expression</option></select></div>
-      <div class="form-row"><label>Value</label><input type="text" name="value" id="ex_value" class="field mono" required placeholder="e.g. aymission or dev"></div>
-      <div class="form-row u-col-span"><label>Note</label><input type="text" name="note" id="ex_note" class="field"></div>
+      <div class="form-row"><label for="ex_value">Value</label><input type="text" name="value" id="ex_value" class="field mono" required placeholder="e.g. aymission or dev"></div>
+      <div class="form-row u-col-span"><label for="ex_note">Note</label><input type="text" name="note" id="ex_note" class="field"></div>
       <div class="form-row"><label class="check-row"><input type="checkbox" name="enabled" id="ex_enabled" class="form-check" checked> Enabled</label></div>
     </div>
     <p class="help">

@@ -28,7 +28,7 @@
   {% if is_treasurer %}
   <form method="post" action="{% url 'remittance_calendar_generate' %}" class="btn-row" style="align-items:flex-end;gap:.6rem">
     {% csrf_token %}<input type="hidden" name="year" value="{{ year }}">
-    <div class="f"><label>Starting due day (a suggestion)</label><input type="number" name="due_day" value="1" min="1" max="28" class="field" style="width:90px"></div>
+    <div class="f"><label for="remittance-due-day">Starting due day (a suggestion)</label><input type="number" name="due_day" id="remittance-due-day" value="1" min="1" max="28" class="field" style="width:90px"></div>
     <button class="btn">Generate {{ year }} deadlines</button>
   </form>
   <p class="help u-mt-sm">Creates one row per month as a starting point. The conference sets each month's actual remittance date separately, so <strong>edit each deadline</strong> once you have it — the reporting Sabbath updates automatically.</p>
@@ -56,9 +56,9 @@
         <details class="inline-edit"><summary class="link">edit</summary>
           <form method="post" action="{% url 'remittance_deadline_update' d.id %}" style="margin-top:.4rem;display:flex;flex-direction:column;gap:.3rem;min-width:200px">
             {% csrf_token %}
-            <input type="date" name="deadline" value="{{ d.deadline|date:'Y-m-d' }}" class="field">
-            <input type="text" name="label" value="{{ d.label }}" placeholder="Label" class="field">
-            <input type="text" name="notes" value="{{ d.notes }}" placeholder="Notes" class="field">
+            <input type="date" name="deadline" aria-label="Due date for {{ d.deadline|date:'M Y' }}" value="{{ d.deadline|date:'Y-m-d' }}" class="field">
+            <input type="text" name="label" aria-label="Label for {{ d.deadline|date:'M Y' }}" value="{{ d.label }}" placeholder="Label" class="field">
+            <input type="text" name="notes" aria-label="Notes for {{ d.deadline|date:'M Y' }}" value="{{ d.notes }}" placeholder="Notes" class="field">
             <button class="btn btn-sm">Save</button>
           </form>
         </details>

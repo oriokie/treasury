@@ -20,7 +20,7 @@
   {% for d in duplicates %}<a class="link" href="{% url 'vendor_detail' d.pk %}">{{ d.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
   {% if is_treasurer %}
   <form method="post" action="{% url 'vendor_merge' vendor.pk %}" class="u-mt" onsubmit="return confirm('Merge this record into the other? Everything is re-pointed and this one is archived.');">{% csrf_token %}
-    <select class="field u-inline" name="target" style="max-width:16rem">
+    <select class="field u-inline" name="target" aria-label="Supplier to merge into" style="max-width:16rem">
       {% for d in duplicates %}<option value="{{ d.pk }}">{{ d.name }}</option>{% endfor %}</select>
     <button class="btn btn-sm btn-ghost">Merge this into it</button></form>{% endif %}
 </div>
@@ -122,10 +122,10 @@
     {% if can_edit_bank %}
     <form method="post" action="{% url 'vendor_save' vendor.pk %}" class="u-mt">{% csrf_token %}
       <input type="hidden" name="action" value="bank">
-      <select class="field" name="kind">{% for v, l in bank_kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
-      <input class="field u-mt" type="text" name="bank_name" placeholder="Bank">
-      <input class="field u-mt" type="text" name="account_number" placeholder="Account number">
-      <input class="field u-mt" type="text" name="paybill_or_till" placeholder="Paybill / till (if M-Pesa)">
+      <select class="field" name="kind" aria-label="Payment method">{% for v, l in bank_kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+      <input class="field u-mt" type="text" name="bank_name" aria-label="Bank name" placeholder="Bank">
+      <input class="field u-mt" type="text" name="account_number" aria-label="Account number" placeholder="Account number">
+      <input class="field u-mt" type="text" name="paybill_or_till" aria-label="M-Pesa paybill or till number" placeholder="Paybill / till (if M-Pesa)">
       <button class="btn btn-sm u-mt">Add payment details</button></form>{% endif %}
   </div>
 
@@ -139,10 +139,10 @@
     {% if can_enter_data %}
     <form method="post" action="{% url 'vendor_save' vendor.pk %}" class="u-mt">{% csrf_token %}
       <input type="hidden" name="action" value="contact">
-      <input class="field" type="text" name="name" placeholder="Name" required>
-      <select class="field u-mt" name="kind">{% for v, l in contact_kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
-      <input class="field u-mt" type="text" name="phone" placeholder="Phone">
-      <input class="field u-mt" type="email" name="email" placeholder="Email">
+      <input class="field" type="text" name="name" aria-label="Contact name" placeholder="Name" required>
+      <select class="field u-mt" name="kind" aria-label="Contact type">{% for v, l in contact_kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+      <input class="field u-mt" type="text" name="phone" aria-label="Contact phone number" placeholder="Phone">
+      <input class="field u-mt" type="email" name="email" aria-label="Contact email address" placeholder="Email">
       <label class="u-mt"><input type="checkbox" name="is_primary"> Main contact</label>
       <button class="btn btn-sm u-mt">Add contact</button></form>{% endif %}
   </div>
@@ -162,10 +162,10 @@
     {% if can_enter_data %}
     <form method="post" action="{% url 'vendor_save' vendor.pk %}" enctype="multipart/form-data" class="u-mt">{% csrf_token %}
       <input type="hidden" name="action" value="document">
-      <input class="field" type="file" name="file" required>
-      <select class="field u-mt" name="kind">{% for v, l in document_kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
-      <input class="field u-mt" type="text" name="label" placeholder="Description">
-      <input class="field u-mt" type="date" name="expires_on" title="Expiry, for contracts and certificates">
+      <input class="field" type="file" name="file" aria-label="Supplier document" required>
+      <select class="field u-mt" name="kind" aria-label="Document type">{% for v, l in document_kinds %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select>
+      <input class="field u-mt" type="text" name="label" aria-label="Document description" placeholder="Description">
+      <input class="field u-mt" type="date" name="expires_on" aria-label="Document expiry date" title="Expiry, for contracts and certificates">
       <button class="btn btn-sm u-mt">Upload</button></form>{% endif %}
   </div>
 
@@ -179,7 +179,7 @@
     {% if can_enter_data %}
     <form method="post" action="{% url 'vendor_save' vendor.pk %}" class="u-mt">{% csrf_token %}
       <input type="hidden" name="action" value="note">
-      <textarea class="field" name="body" rows="2" placeholder="Add a note" required></textarea>
+      <textarea class="field" name="body" aria-label="Supplier note" rows="2" placeholder="Add a note" required></textarea>
       <label class="u-mt"><input type="checkbox" name="pinned"> Pin to the top</label>
       <button class="btn btn-sm u-mt">Add note</button></form>{% endif %}
 
@@ -198,7 +198,7 @@
     {% if vendor.status == 'ARCHIVED' %}
       <button class="btn btn-ghost btn-sm" name="action" value="restore">Restore this supplier</button>
     {% else %}
-      <input class="field u-inline" type="text" name="reason" placeholder="Reason" style="max-width:16rem">
+      <input class="field u-inline" type="text" name="reason" aria-label="Reason for archiving supplier" placeholder="Reason" style="max-width:16rem">
       <button class="btn btn-ghost btn-sm text-amber">Archive</button>
       <span class="muted u-xs">Hides the supplier from pickers. Nothing is deleted.</span>
     {% endif %}

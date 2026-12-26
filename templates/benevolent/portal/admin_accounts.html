@@ -20,8 +20,8 @@
 </div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input class="field" type="search" name="q" value="{{ q }}" placeholder="Search by name">
-  <select class="field" name="status"><option value="">Any status</option>
+  <input class="field" type="search" name="q" aria-label="Search accounts by name" value="{{ q }}" placeholder="Search by name">
+  <select class="field" name="status" aria-label="Account status"><option value="">Any status</option>
     {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
 </form>
@@ -31,11 +31,11 @@
   <p class="muted">Creates a sign-in bound to that person. They set their own password
     using “forgot password” — no password is ever issued or known by the office.</p>
   <form method="post" class="filter-bar">{% csrf_token %}
-    <select class="field" name="member" required>
+    <select class="field" name="member" aria-label="Member to invite" required>
       <option value="">Choose an enrolled member…</option>
       {% for m in uninvited %}<option value="{{ m.pk }}">{{ m.name }}{% if m.phone %} · {{ m.phone }}{% endif %}</option>{% endfor %}
     </select>
-    <input class="field" type="email" name="email" placeholder="Email (optional)">
+    <input class="field" type="email" name="email" aria-label="Invitation email address (optional)" placeholder="Email (optional)">
     <button class="btn btn-sm" name="action" value="invite">Invite</button>
   </form>
 </div>
@@ -45,7 +45,7 @@
   {% if bulk %}
   <form method="get" class="filter-bar no-print u-mb-sm">
     <input type="hidden" name="bulk" value="1">
-    <select class="field" name="scheme"><option value="">All schemes</option>
+    <select class="field" name="scheme" aria-label="Scheme for bulk invitations"><option value="">All schemes</option>
       {% for s in schemes %}<option value="{{ s.pk }}" {% if bulk_scheme and bulk_scheme.pk == s.pk %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
     <button class="btn btn-ghost btn-sm">Preview</button>
   </form>
@@ -88,7 +88,7 @@
         {% if a.status == 'SUSPENDED' or a.status == 'CLOSED' %}
           <button class="btn btn-ghost btn-sm" name="action" value="restore">Restore</button>
         {% else %}
-          <input class="field" type="text" name="reason" placeholder="Reason" style="max-width:11rem">
+          <input class="field" type="text" name="reason" aria-label="Reason for suspending or closing the account of {{ a.member.name }}" placeholder="Reason" style="max-width:11rem">
           <button class="btn btn-ghost btn-sm" name="action" value="suspend">Suspend</button>
           <button class="btn btn-ghost btn-sm" name="action" value="close">Close</button>
         {% endif %}

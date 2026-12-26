@@ -15,14 +15,16 @@
   {% for q in questions %}
   <div class="form-row u-mb wiz-q" data-key="{{ q.key }}"
        {% if q.depends_on %}data-dep="{{ q.dep_key }}" data-dep-val="{{ q.dep_values_csv }}"{% endif %}>
-    <label for="q_{{ q.key }}"><strong>{{ q.text }}</strong></label>
     {% if q.kind == 'choice' %}
-      <div class="wiz-opts">
+      <strong id="prompt_{{ q.key }}">{{ q.text }}</strong>
+    {% else %}
+      <label for="q_{{ q.key }}"><strong>{{ q.text }}</strong></label>
+    {% endif %}
+    {% if q.kind == 'choice' %}
+      <div class="wiz-opts" role="radiogroup" aria-labelledby="prompt_{{ q.key }}">
       {% for o in q.options %}
         <label class="wiz-opt">
-          <input type="radio" name="{{ q.key }}" id="q_{{ q.key }}" value="{{ o.value }}"
-                 {% if answers|default_if_none:'' %}{% endif %}
-                 {% if answers.items %}{% endif %}
+          <input type="radio" name="{{ q.key }}" id="q_{{ q.key }}_{{ forloop.counter }}" value="{{ o.value }}"
                  {% for k, v in answers.items %}{% if k == q.key and v == o.value %}checked{% endif %}{% endfor %}>
           <span><b>{{ o.label }}</b>{% if o.help %}<em>{{ o.help }}</em>{% endif %}</span>
         </label>
@@ -30,7 +32,9 @@
       </div>
     {% elif q.kind == 'bool' %}
       <select class="field--select" name="{{ q.key }}" id="q_{{ q.key }}">
-        <option value="yes">Yes</option><option value="no">No</option></select>
+        <option value="yes">Yes</option>
+        <option value="no"{% for k, v in answers.items %}{% if k == q.key and v == 'no' %} selected{% endif %}{% endfor %}>No</option>
+      </select>
     {% else %}
       <input class="field" type="{% if q.kind == 'number' or q.kind == 'money' %}number{% else %}text{% endif %}"
              {% if q.kind == 'money' %}step="0.01"{% endif %}

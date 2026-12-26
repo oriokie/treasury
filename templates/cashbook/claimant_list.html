@@ -22,8 +22,8 @@
 {% endif %}
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input class="field" type="search" name="q" value="{{ q }}" placeholder="Name, any spelling, or phone">
-  <select class="field" name="show"><option value="">Active</option>
+  <input class="field" type="search" name="q" aria-label="Search claimants by name or phone" value="{{ q }}" placeholder="Name, any spelling, or phone">
+  <select class="field" name="show" aria-label="Claimant status"><option value="">Active</option>
     <option value="all" {% if show == 'all' %}selected{% endif %}>Include inactive and merged</option></select>
   <button class="btn btn-sm">Filter</button>
 </form>

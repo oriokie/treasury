@@ -77,7 +77,7 @@
         <div class="help u-xs">Restores sign-in access immediately.</div></form>
       {% else %}
       <form method="post" action="{% url 'user_account_action' object.id 'lock' %}" class="lock-form">{% csrf_token %}
-        <input type="text" name="reason" class="field" style="max-width:220px;padding:.3rem .5rem;font-size:.82rem" placeholder="Reason (optional)">
+        <input type="text" name="reason" aria-label="Reason for suspension (optional)" class="field" style="max-width:220px;padding:.3rem .5rem;font-size:.82rem" placeholder="Reason (optional)">
         <button class="btn btn-sm btn-danger">Suspend (lock)</button>
         <div class="help u-xs">Ends any active sessions immediately and blocks sign-in until reinstated.</div></form>
       {% endif %}

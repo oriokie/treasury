@@ -1,0 +1,73 @@
+/* Screen controls around server-rendered data. Keep native print layouts. */
+.register-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:.6rem;color:var(--muted);font-size:.82rem;margin:.55rem 0}
+.register-tools label{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;font-weight:600}
+.register-tools input{width:min(16rem,100%);max-width:100%}
+.register-sort{display:inline-flex;align-items:center;gap:.45rem;padding:.25rem .12rem;
+  min-height:32px;background:none;border:none;color:inherit;font:inherit;cursor:pointer}
+.register-sort:after{content:"";width:.45rem;height:.45rem;border-block:2px solid currentColor;opacity:.5}
+[aria-sort] .register-sort{color:var(--forest-ink)}
+[aria-sort] .register-sort:after{border:solid currentColor;border-width:0 2px 2px 0;opacity:1}
+[aria-sort=ascending] .register-sort:after{transform:rotate(-135deg)}
+[aria-sort=descending] .register-sort:after{transform:rotate(45deg)}
+.register-sort:hover{text-decoration:underline;text-underline-offset:3px}
+:is(.table-wrap,.table-scroll,.ws-table)[tabindex]:focus-visible{outline-offset:-3px}
+:is(.table-wrap,.table-scroll,.ws-table){min-width:0;max-width:100%}
+.directory-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.8rem}
+.directory-extras{margin-block:0 1rem}
+.directory-extras summary{cursor:pointer;color:var(--forest-ink);font-size:.9rem;font-weight:600;
+  width:fit-content;padding-block:.5rem}
+.directory-extras .btn-row{padding:.5rem 0}
+.directory-stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr))}
+.directory-filters .f{flex:1 1 8rem;min-width:0}
+.directory-filters .f:first-child{flex-basis:13rem}
+.directory-filters :is(.field, .field--select){min-width:0;max-width:100%}
+.directory-filters .f select{padding-right:2.2rem}
+.bulk-bar .field--select{max-width:100%;width:auto}
+.bulk-bar[hidden]{display:none}
+.count-intro,.count-witness,.count-sections{display:grid;gap:.8rem}
+.count-intro{grid-template-columns:minmax(10rem,14rem) minmax(0,1fr);align-items:end}
+.count-witness{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;margin-bottom:.6rem}
+.count-sections{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.5rem;margin:1rem 0}
+.count-sections>*{min-width:0}
+.count-sections .dcount{font-variant-numeric:tabular-nums}
+@media screen{
+  input[type=date],input[type=month],input[type=datetime-local]{min-width:0;max-width:100%}
+  .filter-bar .fb-field,.ws-toolbar .f{max-width:100%}
+  .filter-bar :is(.field,select,input),.ws-toolbar .field--select{max-width:100%}
+  .ws-toolbar .f label,.filter-bar .fb-field label{color:var(--ink-soft);font-size:.8rem;
+    letter-spacing:.01em;text-transform:none}
+  .ws-toolbar .field--select,.filters select.field--select{padding-inline-end:2.05rem}
+  .flash .flash-msg,.ws-head .ws-titles,.rpt-mast .desc{overflow-wrap:anywhere}
+  :is(.ws-head,.page-head,.rpt-mast) :is(form,.btn-row,.ws-actions){max-width:100%}
+  .table-wrap tr:focus-within,.ws-table tr:focus-within{background:var(--forest-tint)}
+  .ws-empty .we-title{line-height:1.4}
+}
+@media screen and (max-width:1050px){
+  .count-sections{grid-template-columns:minmax(0,1fr)}
+}
+@media screen and (max-width:700px){
+  .directory-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}
+  .directory-stats .stat{padding:.72rem .8rem}
+  .directory-stats .val{font-size:1.04rem;line-height:1.3}
+  .directory-stats .foot{font-size:.78rem}
+  .directory-extras summary,.register-sort{min-height:44px;align-content:center}
+  .directory-filters .f:first-child,.directory-filters .btn{flex:1 1 100%}
+  .directory-filters .f{flex:1 1 8rem}
+  .directory-filters>.f:has([name=sort]){flex-basis:100%}
+  .bulk-bar .field--select,.bulk-bar .btn{width:100%}
+  .filter-bar .fb-field,.ws-toolbar .f{flex:1 1 9rem;min-width:0}
+  .filter-bar :is(.field,select),.ws-toolbar :is(.field,select){min-height:44px;max-width:100%;min-width:0}
+  .filter-bar .fb-field :is(.field,select){width:100%}
+  .count-intro{grid-template-columns:minmax(0,1fr)}
+  .count-witness{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.4rem}
+  .count-witness .check-row{grid-column:1/-1;min-height:36px}
+  .count-witness input{min-width:0}
+  .pagination a{min-height:44px;display:inline-flex;align-items:center}
+  .btn-row .field{max-width:100%}
+}
+@media print{
+  .register-tools,.register-sort:after,.directory-extras,.bulk-bar{display:none!important}
+  .register-sort{padding:0;min-height:0}
+  [data-find-rows] tr[hidden]{display:none!important}
+}

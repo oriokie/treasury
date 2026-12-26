@@ -26,12 +26,12 @@
 </div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <input class="field" name="q" value="{{ q }}" placeholder="Name, number, household…" style="max-width:220px">
-  <select class="field--select" name="scheme"><option value="">All schemes</option>
+  <input class="field" name="q" aria-label="Search by name, number or household" value="{{ q }}" placeholder="Name, number, household…" style="max-width:220px">
+  <select class="field--select" name="scheme" aria-label="Scheme"><option value="">All schemes</option>
     {% for s in schemes %}<option value="{{ s.id }}" {% if f_scheme == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
-  <select class="field--select" name="standing"><option value="">Any standing</option>
+  <select class="field--select" name="standing" aria-label="Member standing"><option value="">Any standing</option>
     {% for v,l in standings %}<option value="{{ v }}" {% if f_standing == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-  <select class="field--select" name="status"><option value="">Any lifecycle</option>
+  <select class="field--select" name="status" aria-label="Membership lifecycle status"><option value="">Any lifecycle</option>
     {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
 </form>

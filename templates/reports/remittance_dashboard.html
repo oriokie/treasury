@@ -6,13 +6,13 @@
 <a class="btn btn-ghost btn-sm" href="{% url 'remittance_batch_list' %}">All batches</a></div>
 
 <form method="get" class="filter-bar" style="display:flex;gap:.6rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:1rem">
-  <div class="form-row u-m-0"><label class="u-xs">Month</label>
-    <input class="field mono" type="month" name="month" value="{{ period_month|default:'' }}"></div>
+  <div class="form-row u-m-0"><label class="u-xs" for="trust-month">Month</label>
+    <input class="field mono" type="month" name="month" id="trust-month" value="{{ period_month|default:'' }}"></div>
   <span class="help" style="padding-bottom:.5rem">or range</span>
-  <div class="form-row u-m-0"><label class="u-xs">From</label>
-    <input class="field mono" type="date" name="start" value="{{ period_start|date:'Y-m-d' }}"></div>
-  <div class="form-row u-m-0"><label class="u-xs">To</label>
-    <input class="field mono" type="date" name="end" value="{{ period_end|date:'Y-m-d' }}"></div>
+  <div class="form-row u-m-0"><label class="u-xs" for="trust-start">From</label>
+    <input class="field mono" type="date" name="start" id="trust-start" value="{{ period_start|date:'Y-m-d' }}"></div>
+  <div class="form-row u-m-0"><label class="u-xs" for="trust-end">To</label>
+    <input class="field mono" type="date" name="end" id="trust-end" value="{{ period_end|date:'Y-m-d' }}"></div>
   <button class="btn btn-sm">Apply</button>
   {% if period_active %}<a class="btn btn-ghost btn-sm" href="{% url 'remittance_dashboard' %}">Clear</a>{% endif %}
 </form>
@@ -45,7 +45,7 @@
   <tbody>
   {% for r in rows %}
     <tr>
-      {% if is_treasurer %}<td>{% if r.outstanding > 0 %}<input type="checkbox" name="fund" value="{{ r.department.id }}">{% endif %}</td>{% endif %}
+      {% if is_treasurer %}<td>{% if r.outstanding > 0 %}<input type="checkbox" name="fund" aria-label="Select {{ r.department.name }} for remittance" value="{{ r.department.id }}">{% endif %}</td>{% endif %}
       <td>{{ r.department.name }}</td>
       <td class="num mono">{{ r.collected|money:0 }}</td>
       <td class="num mono">{{ r.remitted|money:0 }}</td>

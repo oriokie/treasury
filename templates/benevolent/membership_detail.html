@@ -155,23 +155,23 @@
     <form method="post" action="{% url 'benevolent_household' membership.id %}" class="u-mt-sm">{% csrf_token %}
       <input type="hidden" name="edit" value="{{ h.dependant.id }}">
       <div class="form-grid">
-        <div class="form-row"><label>Church member</label>
+        <div class="form-row"><label for="dep-member-{{ h.dependant.id }}">Church member</label>
           <select class="field field--select dep-member-link" name="member" id="dep-member-{{ h.dependant.id }}">
             <option value="">— not on the church roll —</option>
             {% if h.dependant.member_id %}<option value="{{ h.dependant.member_id }}" selected>{{ h.dependant.member.name }}</option>{% endif %}
           </select>
           <div class="help">Link them where the church knows them, so their details live in one place. Start typing to search.</div></div>
-        <div class="form-row"><label>…or a name</label>
-          <input class="field" type="text" name="name" value="{{ h.dependant.name }}">
+        <div class="form-row"><label for="dep-name-{{ h.dependant.id }}">…or a name</label>
+          <input class="field" type="text" id="dep-name-{{ h.dependant.id }}" name="name" value="{{ h.dependant.name }}">
           <div class="help">Only needed for someone not on the roll (a young child, a parent in the village).</div></div>
-        <div class="form-row"><label>Phone</label>
-          <input class="field" type="text" name="phone" value="{{ h.dependant.phone }}"></div>
-        <div class="form-row"><label>Relationship</label>
-          <select class="field field--select" name="relationship">
+        <div class="form-row"><label for="dep-phone-{{ h.dependant.id }}">Phone</label>
+          <input class="field" type="text" id="dep-phone-{{ h.dependant.id }}" name="phone" value="{{ h.dependant.phone }}"></div>
+        <div class="form-row"><label for="dep-relationship-{{ h.dependant.id }}">Relationship</label>
+          <select class="field field--select" id="dep-relationship-{{ h.dependant.id }}" name="relationship">
             {% for v, l in relationship_choices %}<option value="{{ v }}" {% if v == h.dependant.relationship %}selected{% endif %}>{{ l }}</option>{% endfor %}
           </select></div>
-        <div class="form-row"><label>Date of birth</label>
-          <input class="field" type="date" name="date_of_birth" value="{{ h.dependant.date_of_birth|date:'Y-m-d' }}"></div>
+        <div class="form-row"><label for="dep-birth-{{ h.dependant.id }}">Date of birth</label>
+          <input class="field" type="date" id="dep-birth-{{ h.dependant.id }}" name="date_of_birth" value="{{ h.dependant.date_of_birth|date:'Y-m-d' }}"></div>
       </div>
       <div class="btn-row u-mt-sm"><button class="btn btn-ghost btn-sm">Save changes</button></div>
     </form>
@@ -208,7 +208,7 @@
       <button class="btn btn-sm">Approve</button></form>
     {% elif e.is_approved and not e.revoked_on %}
     <form method="post" action="{% url 'benevolent_exemption_decision' e.id 'revoke' %}">{% csrf_token %}
-      <input class="field" type="text" name="reason" placeholder="Why" style="max-width:130px">
+      <input class="field" type="text" name="reason" aria-label="Reason for ending {{ e.get_kind_display }} exemption from {{ e.from_date|date:'j M Y' }}" placeholder="Why" style="max-width:130px">
       <button class="btn btn-ghost btn-sm">End it</button></form>
     {% endif %}{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="7" class="empty">None.</td></tr>{% endfor %}</tbody></table>
@@ -285,7 +285,7 @@
       <button class="btn btn-sm">Approve</button></form>
     {% elif a.is_effective %}
     <form method="post" action="{% url 'benevolent_adjustment_decision' a.id 'reverse' %}">{% csrf_token %}
-      <input class="field" type="text" name="reason" placeholder="Why" style="max-width:120px">
+      <input class="field" type="text" name="reason" aria-label="Reason for reversing {{ a.get_kind_display }} adjustment from {{ a.on|date:'j M Y' }}" placeholder="Why" style="max-width:120px">
       <button class="btn btn-ghost btn-sm">Reverse</button></form>
     {% endif %}{% endif %}</td>
 </tr>{% empty %}<tr><td colspan="7" class="empty">None.</td></tr>{% endfor %}</tbody></table>

@@ -6,9 +6,9 @@
     actually wants, instead of four separate screens each showing part of the picture.</div></div></div>
 
 <form method="get" class="filter-bar no-print u-mb">
-  <select class="field--select" name="scheme"><option value="">All schemes</option>
+  <select class="field--select" name="scheme" aria-label="Scheme"><option value="">All schemes</option>
     {% for s in schemes %}<option value="{{ s.id }}" {% if f_scheme == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
-  <input class="field" type="date" name="since" value="{{ since|date:'Y-m-d' }}">
+  <input class="field" type="date" name="since" aria-label="Show exceptions from this date" value="{{ since|date:'Y-m-d' }}">
   <button class="btn btn-sm">Filter</button>
 </form>
 

@@ -3,6 +3,10 @@
 <html lang="en"{% if prefs %} data-theme="{{ prefs.theme|lower }}" data-accent="{{ prefs.accent }}" data-sidebar="{{ prefs.sidebar|lower }}" data-sidebarstyle="{{ prefs.sidebar_style|lower }}" data-font="{{ prefs.font_size|lower }}" data-fontfamily="{{ prefs.font_family|lower }}" data-width="{{ prefs.layout_width|lower }}" data-cards="{{ prefs.card_style|lower }}" data-density="{{ prefs.density|lower }}" data-headings="{{ prefs.heading_font|lower }}" data-figures="{{ prefs.figure_font|lower }}" data-grid="{{ prefs.table_grid|lower }}"{% if not prefs.table_stripes %} data-stripes="off"{% endif %}{% if not prefs.sticky_headers %} data-stickyhead="off"{% endif %}{% if prefs.high_contrast %} data-contrast="high"{% endif %}{% if prefs.reduced_motion %} data-motion="reduced"{% endif %}{% if prefs.large_targets %} data-targets="large"{% endif %}{% if not prefs.focus_indicators %} data-focus="off"{% endif %} style="--pref-accent:{{ prefs.accent_hex }}"{% else %} data-theme="light" data-fontfamily="system"{% endif %}>
 <head>
   <meta charset="utf-8">
+  {% if user.is_authenticated %}
+  <link rel="stylesheet" href="{% static 'css/registers.css' %}">
+  <script src="{% static 'js/registers.js' %}" defer></script>
+  {% endif %}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
   {% if prefs.font_family == 'DEFAULT' or prefs.font_family == 'MONO' or prefs.font_family == 'LEGIBLE' or request.resolver_match.url_name == 'preferences' %}
@@ -515,7 +519,8 @@
     t.querySelector(".t-x").addEventListener("click", close);
     host.appendChild(t);
     var ms = (duration || prefs.duration || 6) * 1000;
-    setTimeout(close, ms);
+    // A failure or warning must remain available until acknowledged.
+    if(type !== "error" && type !== "warning") setTimeout(close, ms);
     if(prefs.desktop && "Notification" in window && Notification.permission==="granted" && type!=="info"){
       try{ new Notification(msg); }catch(e){}
     }
@@ -544,7 +549,7 @@
   // (wraps any .ledger table not already inside a scroll container)
   document.querySelectorAll("table.ledger").forEach(function(t){
     var p=t.parentElement;
-    if(p && (p.classList.contains("table-wrap") || p.classList.contains("table-scroll"))) return;
+    if(p && p.matches(".table-wrap,.table-scroll,.ws-table,.xl-wrap")) return;
     var w=document.createElement("div"); w.className="table-scroll";
     t.parentNode.insertBefore(w,t); w.appendChild(t);
   });
@@ -560,7 +565,7 @@
     if(f.hasAttribute("data-hx-post")||f.hasAttribute("hx-post")||f.hasAttribute("data-no-busy")) return;
     if(f.dataset.submitting==="1"){ e.preventDefault(); return; }
     f.dataset.submitting="1";
-    var btn=f.querySelector('button[type="submit"]:focus, button[type="submit"], input[type="submit"]');
+    var btn=e.submitter || f.querySelector('button[type="submit"], input[type="submit"]');
     if(btn){ btn.setAttribute("aria-busy","true"); btn.classList.add("is-busy"); }
     // safety: clear the lock if the page is restored from bfcache
     setTimeout(function(){ f.dataset.submitting=""; if(btn){btn.removeAttribute("aria-busy");btn.classList.remove("is-busy");} }, 8000);

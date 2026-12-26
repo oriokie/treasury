@@ -11,8 +11,8 @@
 <form method="get" class="card u-mt">
   <div class="hd">Criteria</div><div class="bd">
   <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem">
-    <div class="form-row"><label>Who should receive this?</label>
-      <select name="criteria" class="field--select" onchange="this.form.submit()">
+    <div class="form-row"><label for="sms-criteria">Who should receive this?</label>
+      <select name="criteria" id="sms-criteria" class="field--select" onchange="this.form.submit()">
         <option value="">— choose a criterion —</option>
         {% for key, label in criteria_choices.items %}
           <option value="{{ key }}" {% if criteria == key %}selected{% endif %}>{{ label }}</option>
@@ -20,8 +20,8 @@
       </select></div>
 
     {% if criteria == "not_contributed_campaign" or criteria == "not_in_campaign" %}
-    <div class="form-row"><label>Campaign</label>
-      <select name="campaign" class="field--select" onchange="this.form.submit()">
+    <div class="form-row"><label for="sms-campaign">Campaign</label>
+      <select name="campaign" id="sms-campaign" class="field--select" onchange="this.form.submit()">
         <option value="">— choose a campaign —</option>
         {% for c in campaigns %}<option value="{{ c.id }}" {% if selected_campaign.id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
       </select>
@@ -29,8 +29,8 @@
     {% endif %}
 
     {% if criteria == "by_group" %}
-    <div class="form-row"><label>Demographic group</label>
-      <select name="group" class="field--select" onchange="this.form.submit()">
+    <div class="form-row"><label for="sms-group">Demographic group</label>
+      <select name="group" id="sms-group" class="field--select" onchange="this.form.submit()">
         <option value="">— choose a group —</option>
         {% for val, label in group_choices %}<option value="{{ val }}" {% if selected_group == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
@@ -38,14 +38,14 @@
     {% endif %}
 
     {% if criteria == "no_recent_giving" %}
-    <div class="form-row"><label>Days since last gift</label>
-      <input type="number" name="days" class="field" value="{{ days }}" onchange="this.form.submit()">
+    <div class="form-row"><label for="sms-days">Days since last gift</label>
+      <input type="number" name="days" id="sms-days" class="field" value="{{ days }}" onchange="this.form.submit()">
       <input type="hidden" name="criteria" value="no_recent_giving"></div>
     {% endif %}
 
     {% if criteria %}
-    <div class="form-row"><label>Minimum contributions on record</label>
-      <input type="number" name="min_gifts" class="field" value="{{ min_gifts }}" min="0" onchange="this.form.submit()">
+    <div class="form-row"><label for="sms-min_gifts">Minimum contributions on record</label>
+      <input type="number" name="min_gifts" id="sms-min_gifts" class="field" value="{{ min_gifts }}" min="0" onchange="this.form.submit()">
       <div class="help u-xs">Optional — excludes members with fewer gifts than this on record (any fund, all time), so one-time givers who may not be church members aren't messaged.</div>
       <input type="hidden" name="criteria" value="{{ criteria }}"></div>
     {% endif %}
@@ -61,9 +61,9 @@
   {% if selected_group %}<input type="hidden" name="group" value="{{ selected_group }}">{% endif %}
   {% if criteria == "no_recent_giving" %}<input type="hidden" name="days" value="{{ days }}">{% endif %}
   {% if min_gifts %}<input type="hidden" name="min_gifts" value="{{ min_gifts }}">{% endif %}
-  <div class="card u-mt"><div class="hd">Message</div><div class="bd">
+  <div class="card u-mt"><div class="hd"><label for="sms-template">Message</label></div><div class="bd">
     <p class="help u-mt-0">Placeholders: <span class="mono">{name}</span> (first name), <span class="mono">{church}</span>{% if criteria == "not_contributed_campaign" or criteria == "not_in_campaign" %}, <span class="mono">{campaign}</span>{% endif %}{% if criteria == "outstanding_pledge" %}, <span class="mono">{amount}</span>{% endif %} — filled per member.</p>
-    <textarea name="template" rows="3" class="field" style="width:100%">{{ template }}</textarea>
+    <textarea name="template" id="sms-template" rows="3" class="field" style="width:100%">{{ template }}</textarea>
     {% if sms_enabled %}<div class="btn-row u-mt-sm"><button class="btn btn-brass">✉ Send to {{ recipient_count }} member{{ recipient_count|pluralize }}</button></div>
     {% else %}<div class="help u-mt-sm">Enable SMS to send.</div>{% endif %}
   </div></div>

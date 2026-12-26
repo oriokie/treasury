@@ -17,8 +17,8 @@
     <a class="btn btn-sm btn-ghost" href="{% url 'advance_import' adv.id %}?download=1">⬇ Download template</a>
   </div>
   <form method="post" enctype="multipart/form-data" class="btn-row u-items-end">{% csrf_token %}
-    <div class="f grow"><label>Completed spreadsheet (.xlsx)</label>
-      <input type="file" name="file" accept=".xlsx" class="field" required></div>
+    <div class="f grow"><label for="advance-file">Completed spreadsheet (.xlsx)</label>
+      <input type="file" name="file" id="advance-file" accept=".xlsx" class="field" required></div>
     <button class="btn">Import</button>
   </form>
 </div></div>

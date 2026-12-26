@@ -11,8 +11,8 @@
   </ol>
   <form method="post" enctype="multipart/form-data" class="u-mt">{% csrf_token %}
     <div class="form-grid">
-      <div class="form-row"><label>Filled CSV</label><input type="file" name="file" accept=".csv" class="field"></div>
-      <div class="form-row"><div class="check-row"><input type="checkbox" name="remember" value="1"> <label class="u-m-0">Remember a rule for each reference</label></div></div>
+      <div class="form-row"><label for="queue-file">Filled CSV</label><input type="file" name="file" id="queue-file" accept=".csv" class="field"></div>
+      <div class="form-row"><div class="check-row"><input type="checkbox" name="remember" id="queue-remember" value="1"> <label for="queue-remember" class="u-m-0">Remember a rule for each reference</label></div></div>
     </div>
     <div class="btn-row"><button class="btn">Import allocations</button><a class="btn btn-ghost" href="{% url 'queue' %}">Cancel</a></div>
   </form>

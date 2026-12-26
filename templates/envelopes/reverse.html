@@ -6,9 +6,9 @@
 
   <div class="card u-mt-1">
     <form method="get" class="filters" style="align-items:flex-end">
-      <div class="f"><label>Sabbath date</label><input type="date" name="date" value="{{ date_value }}" class="field"></div>
-      <div class="f"><label>Channel</label>
-        <select name="channel" class="field">
+      <div class="f"><label for="reverse-date">Sabbath date</label><input type="date" name="date" id="reverse-date" value="{{ date_value }}" class="field"></div>
+      <div class="f"><label for="reverse-channel">Channel</label>
+        <select name="channel" id="reverse-channel" class="field">
           <option value="">All</option>
           <option value="BANK" {% if channel == 'BANK' %}selected{% endif %}>Bank only</option>
           <option value="CASH" {% if channel == 'CASH' %}selected{% endif %}>Cash only</option>

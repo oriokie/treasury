@@ -26,7 +26,7 @@
 <div class="month-bar">
   <a class="btn btn-ghost btn-sm" href="?month={{ prev_month }}">‹ Prev</a>
   <form method="get" class="u-inline-flex">
-    <input type="month" name="month" value="{{ month_value }}" class="field" onchange="this.form.submit()">
+    <input aria-label="Envelope month" type="month" name="month" value="{{ month_value }}" class="field" onchange="this.form.submit()">
   </form>
   <a class="btn btn-ghost btn-sm" href="?month={{ next_month }}">Next ›</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'envelope_month_excel' %}?month={{ month_value }}" title="Download every Sabbath this month as one Excel workbook (one sheet each)">⬇ Excel (all Sabbaths)</a>

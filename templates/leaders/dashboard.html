@@ -5,8 +5,8 @@
   <div class="ws-titles"><div class="eyebrow">Leaders · {{ SITE_NAME }}</div><h1>My departments</h1>
     <div class="ws-sub">{{ start|date:"j M Y" }} – {{ end|date:"j M Y" }} · overview</div></div>
   <form method="get" class="btn-row u-items-end">
-    <input type="date" name="start" value="{{ start|date:'Y-m-d' }}" class="field u-w-auto">
-    <input type="date" name="end" value="{{ end|date:'Y-m-d' }}" class="field u-w-auto">
+    <input type="date" name="start" aria-label="Start date" value="{{ start|date:'Y-m-d' }}" class="field u-w-auto">
+    <input type="date" name="end" aria-label="End date" value="{{ end|date:'Y-m-d' }}" class="field u-w-auto">
     <button class="btn btn-sm">Apply</button>
   </form>
 </div>

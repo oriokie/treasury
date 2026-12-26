@@ -11,8 +11,8 @@
     <li>Save as CSV and upload below.</li>
   </ol>
   <form method="post" enctype="multipart/form-data" class="u-mt">{% csrf_token %}
-    <div class="form-grid"><div class="form-row"><label>Members CSV</label>
-      <input type="file" name="file" accept=".csv" class="field"></div></div>
+    <div class="form-grid"><div class="form-row"><label for="members-csv">Members CSV</label>
+      <input type="file" name="file" id="members-csv" accept=".csv" class="field"></div></div>
     <div class="btn-row"><button class="btn">Import</button><a class="btn btn-ghost" href="{% url 'member_list' %}">Cancel</a></div>
   </form>
 </div></div>

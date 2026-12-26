@@ -18,8 +18,8 @@
   <div class="btn-row u-my"><a class="btn" href="?template=1">⤓ Download template (.xlsx)</a></div>
   <form method="post" enctype="multipart/form-data" class="u-section-top">
     {% csrf_token %}
-    <div class="form-row u-my-sm"><label>Filled template (.xlsx)</label>
-      <input type="file" name="file" class="field" accept=".xlsx" required></div>
+    <div class="form-row u-my-sm"><label for="structure-file">Filled template (.xlsx)</label>
+      <input type="file" name="file" id="structure-file" class="field" accept=".xlsx" required></div>
     <button class="btn">Upload &amp; review</button>
   </form>
 </div></div>

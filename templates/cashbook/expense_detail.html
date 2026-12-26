@@ -145,12 +145,12 @@ document.getElementById("expenseDecision").addEventListener("submit", function(e
   {% if can_enter_data %}
   <form method="post" action="{% url 'expense_attachment_upload' expense.id %}" enctype="multipart/form-data" class="u-mt-sm">
     {% csrf_token %}
-    <div class="form-row u-mb-sm"><label>Label <span class="muted">(optional)</span></label><input name="label" class="field" placeholder="e.g. M-Pesa confirmation, Supermarket receipt"></div>
+    <div class="form-row u-mb-sm"><label for="receipt-label">Label <span class="muted">(optional)</span></label><input name="label" id="receipt-label" class="field" placeholder="e.g. M-Pesa confirmation, Supermarket receipt"></div>
     <div class="form-grid">
-      <div class="form-row u-mb-0"><label>Upload a file</label><input type="file" name="file" class="field" data-camera></div>
-      <div class="form-row u-mb-0"><label>…or a link (e-receipt)</label><input name="link" class="field" placeholder="https://…"></div>
+      <div class="form-row u-mb-0"><label for="receipt-file">Upload a file</label><input type="file" name="file" id="receipt-file" class="field" data-camera></div>
+      <div class="form-row u-mb-0"><label for="receipt-link">…or a link (e-receipt)</label><input name="link" id="receipt-link" class="field" placeholder="https://…"></div>
     </div>
-    <div class="form-row u-mt-sm"><label>…or paste a text receipt (e.g. an M-Pesa SMS)</label><textarea name="text" class="field" rows="2" placeholder="e.g. QGT5… Confirmed. Ksh1,200.00 paid to …"></textarea></div>
+    <div class="form-row u-mt-sm"><label for="receipt-text">…or paste a text receipt (e.g. an M-Pesa SMS)</label><textarea name="text" id="receipt-text" class="field" rows="2" placeholder="e.g. QGT5… Confirmed. Ksh1,200.00 paid to …"></textarea></div>
     <div class="toolbar u-mt-sm"><button class="btn">Add receipt</button></div>
     <p class="help">Attach any one of these — a photo/PDF file, an online receipt link, or a pasted text/SMS receipt.</p>
   </form>{% endif %}

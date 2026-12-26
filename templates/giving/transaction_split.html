@@ -30,15 +30,25 @@ const GROUPS=[{% for g in dev_groups %}{id:"{{ g.id }}",name:"{{ g.name|default:
 const TOTAL=parseFloat("{{ txn.amount }}");
 function deptOpts(){ return '<option value="">— fund —</option>'+DEPTS.map(d=>`<option value="${d.id}">${d.name}</option>`).join(''); }
 function grpOpts(){ return '<option value="">— group —</option>'+GROUPS.map(g=>`<option value="${g.id}">${g.name}</option>`).join(''); }
+function labelSplitRows(){
+  document.querySelectorAll("#rowBody tr").forEach((row,i)=>{
+    const part="part "+(i+1);
+    row.querySelector('[name="department"]').setAttribute("aria-label","Fund for "+part);
+    row.querySelector('[name="dev_group"]').setAttribute("aria-label","Development group for "+part);
+    row.querySelector(".amt").setAttribute("aria-label","Amount for "+part);
+    row.querySelector(".rm").setAttribute("aria-label","Remove "+part);
+  });
+}
 function addRow(){
   const tr=document.createElement("tr");
   tr.innerHTML=`<td><select class="field--select" name="department">${deptOpts()}</select></td>
     <td><select class="field--select" name="dev_group">${grpOpts()}</select></td>
     <td class="num"><input class="field num mono amt" name="amount" inputmode="decimal"></td>
     <td><button type="button" class="btn btn-xs btn-ghost rm">✕</button></td>`;
-  tr.querySelector(".rm").addEventListener("click",()=>{tr.remove();recalc();});
+  tr.querySelector(".rm").addEventListener("click",()=>{tr.remove();labelSplitRows();recalc();});
   tr.querySelector(".amt").addEventListener("input",recalc);
   document.getElementById("rowBody").appendChild(tr);
+  labelSplitRows();
 }
 function recalc(){
   let a=0; document.querySelectorAll(".amt").forEach(i=>{const v=parseFloat(i.value); if(!isNaN(v))a+=v;});

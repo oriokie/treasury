@@ -31,9 +31,9 @@
 
 <form method="get" class="filter-bar no-print u-mb">
   <input type="hidden" name="account" value="{{ account.id }}">
-  <select class="field--select" name="kind"><option value="">Both kinds</option>
+  <select class="field--select" name="kind" aria-label="Exception kind"><option value="">Both kinds</option>
     {% for v,l in kinds %}<option value="{{ v }}" {% if f_kind == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-  <select class="field--select" name="status">
+  <select class="field--select" name="status" aria-label="Exception status">
     {% for v,l in statuses %}<option value="{{ v }}" {% if f_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
     <option value="" {% if not f_status %}selected{% endif %}>All statuses</option></select>
   <button class="btn btn-sm">Filter</button>
@@ -76,10 +76,10 @@
 
 <div class="table-wrap"><table class="ledger">
 <thead><tr>
-  {% if can_enter_data and f_status == 'OPEN' %}<th scope="col" class="no-print"><input type="checkbox" onclick="toggleAll(this)"></th>{% endif %}
+  {% if can_enter_data and f_status == 'OPEN' %}<th scope="col" class="no-print"><input type="checkbox" aria-label="Select all eligible exceptions" onclick="toggleAll(this)"></th>{% endif %}
   <th scope="col">Kind</th><th scope="col">Date</th><th scope="col" class="num">Amount</th><th scope="col">Reference</th><th scope="col">Detail</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
 <tbody>{% for row in rows %}{% with e=row.exc %}<tr>
-  {% if can_enter_data and f_status == 'OPEN' %}<td class="no-print">{% if e.is_open and row.dispositions %}<input type="checkbox" name="selected" value="{{ e.id }}" form="bulkForm" class="bulkChk">{% endif %}</td>{% endif %}
+  {% if can_enter_data and f_status == 'OPEN' %}<td class="no-print">{% if e.is_open and row.dispositions %}<input type="checkbox" name="selected" aria-label="Select exception {{ e.id }}" value="{{ e.id }}" form="bulkForm" class="bulkChk">{% endif %}</td>{% endif %}
   <td><span class="pill {% if e.kind == 'MISSING_IN_LEDGER' %}pill-amber{% else %}pill-red{% endif %} u-xs">{{ e.get_kind_display }}</span></td>
   <td>{{ e.date|date:"d M y" }}</td>
   <td class="num mono {% if e.amount < 0 %}row-debit{% endif %}">{{ e.amount|money }}</td>
@@ -95,18 +95,18 @@
       <form method="post" class="u-mt">{% csrf_token %}
         <input type="hidden" name="account" value="{{ account.id }}">
         <input type="hidden" name="take_to_books" value="{{ e.id }}">
-        <select class="field--select" name="disposition" required
+        <select class="field--select" name="disposition" aria-label="Posting type for exception {{ e.id }}" required
                 onchange="this.parentNode.querySelector('.fundWrap').style.display = this.value==='BANK_CHARGE' ? '' : 'none';">
           <option value="">— what is this? —</option>
           {% for d,dl in row.dispositions %}<option value="{{ d }}">{{ dl }}</option>{% endfor %}
         </select>
         <span class="fundWrap" style="display:none">
-          <select class="field--select" name="department">
+          <select class="field--select" name="department" aria-label="Fund for exception {{ e.id }}">
             <option value="">— fund —</option>
             {% for f in funds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
           </select>
         </span>
-        <input class="field u-mt" type="text" name="note" maxlength="255"
+        <input class="field u-mt" type="text" name="note" aria-label="Optional note for exception {{ e.id }}" maxlength="255"
                placeholder="Optional note" style="min-width:220px">
         <div class="btn-row u-mt"><button class="btn btn-sm">Post</button></div>
       </form>
@@ -115,7 +115,7 @@
     <details><summary class="link u-xs">Explain</summary>
       <form method="post" class="u-mt">{% csrf_token %}
         <input type="hidden" name="account" value="{{ account.id }}">
-        <input class="field" type="text" name="resolution" maxlength="255" required
+        <input class="field" type="text" name="resolution" aria-label="Explanation for exception {{ e.id }}" maxlength="255" required
                placeholder="What is this, and what was done about it?" style="min-width:240px">
         <div class="btn-row u-mt">
           <button class="btn btn-sm" name="resolve" value="{{ e.id }}">Resolved</button>

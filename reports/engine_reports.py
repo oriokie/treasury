@@ -143,10 +143,8 @@ def _can_view_reports(user):
 
 registry.register(Report(
     key="fund_overview",
-    title="Fund overview (engine)",
-    description="Fund balances, income mix and trust remittance — a "
-                "demonstration report built entirely on the Generic Report "
-                "Engine and the Semantic Reporting Layer.",
+    title="Fund overview",
+    description="Review fund balances, sources of income and trust remittances.",
     category="Overview",
     permission=_can_view_reports,
     filters=[

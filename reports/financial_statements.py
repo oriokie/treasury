@@ -148,10 +148,8 @@ class IncomeExpenditureStatementSection(ComponentSection):
 registry.register(Report(
     key="income_statement_v2",
     accounting=True,
-    title="Income & Expenditure (engine)",
-    description="Statement of Financial Activity, composed from registry metrics "
-                "with auto-generated commentary. Figures identical to the legacy "
-                "Income Statement.",
+    title="Income & Expenditure",
+    description="Compare income and expenses for the period and review the surplus or deficit.",
     category="Financial statements",
     permission=_can_view_reports,
     filters=[Filter("consolidated", "Consolidate sub-accounts", kind="bool",
@@ -205,9 +203,8 @@ class TrialBalanceSection(ComponentSection):
 
 registry.register(Report(
     key="trial_balance_v2",
-    title="Trial Balance (engine)",
-    description="Trial balance from the general ledger via the trial_balance "
-                "metric.",
+    title="Trial Balance",
+    description="Review each ledger account and compare total debits with total credits.",
     category="Financial statements",
     permission=_can_view_reports,
     sections=[TrialBalanceSection(layout=LayoutMeta(order=10, priority=100))],
@@ -635,9 +632,8 @@ class CashFlowStatementSection(ComponentSection):
 
 registry.register(Report(
     key="cash_flow_v2",
-    title="Cash Flow Statement (engine)",
-    description="Statement of Cash Flows (operating/investing/financing) from "
-                "registry metrics, reconciling the movement in cash & bank.",
+    title="Cash Flow Statement",
+    description="Reconcile cash and bank movements across operating, investing and financing activities.",
     category="Financial statements",
     permission=_can_view_reports,
     sections=[
@@ -765,9 +761,8 @@ class FundBalancesStatementSection(ComponentSection):
 
 registry.register(Report(
     key="fund_balances_v2",
-    title="Statement of Fund Balances (engine)",
-    description="Per-fund opening, movement and closing balances, split local vs "
-                "trust, from the fund_summary metric.",
+    title="Statement of Fund Balances",
+    description="Compare opening balances, movements and closing balances for local and trust funds.",
     category="Financial statements",
     permission=_can_view_reports,
     filters=[Filter("consolidated", "Consolidate sub-accounts", kind="bool",
@@ -842,9 +837,8 @@ class BudgetVsActualSection(ComponentSection):
 
 registry.register(Report(
     key="budget_vs_actual_v2",
-    title="Budget vs Actual (engine)",
-    description="Complete budget vs actual per fund with variance, from the "
-                "canonical budget service.",
+    title="Budget vs Actual",
+    description="Compare each fund’s budget with actual spending and review the variance.",
     category="Financial statements",
     permission=_can_view_reports,
     filters=[

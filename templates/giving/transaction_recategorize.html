@@ -62,8 +62,8 @@
         {% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
       </select>
     </div>
-    <div class="form-row u-my-sm"><label>Reference file (.csv or .xlsx)</label>
-      <input type="file" name="file" class="field" accept=".csv,.xlsx,.xls" required></div>
+    <div class="form-row u-my-sm"><label for="move-reference-file">Reference file (.csv or .xlsx)</label>
+      <input type="file" name="file" id="move-reference-file" class="field" accept=".csv,.xlsx,.xls" required></div>
     <button class="btn">Upload &amp; review</button>
   </form>
 </div></div>

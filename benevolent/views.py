@@ -418,8 +418,10 @@ class MembershipDetailView(BenevolentViewMixin, View):
             "dependant_form": DependantForm(),
             "policy": policy,
             "nominees": m.nominees.filter(active=True),
-            "nominee_form": NomineeForm(),
-            "fee_form": FeeForm(),
+            # Forms on this page share field names. Give their labels unique
+            # targets while retaining the POST names and member search IDs.
+            "nominee_form": NomineeForm(auto_id="id_nominee_%s"),
+            "fee_form": FeeForm(auto_id="id_fee_%s"),
             "renewal_due": m.renewal_due_on(policy),
             "renewal_overdue": m.renewal_overdue(policy),
             "months_idle": m.months_since_contribution(),
@@ -430,16 +432,16 @@ class MembershipDetailView(BenevolentViewMixin, View):
             "household": reg_svc.household_members(m),
             "household_form": HouseholdMemberForm(),
             "relationship_choices": SchemeDependant.Relationship.choices,
-            "membership_edit_form": MembershipEditForm(instance=m),
+            "membership_edit_form": MembershipEditForm(instance=m, auto_id="id_membership_%s"),
             "exemptions": m.exemptions.select_related("granted_by", "approved_by"),
-            "exemption_form": ExemptionForm(),
+            "exemption_form": ExemptionForm(auto_id="id_exemption_%s"),
             "transfer_form": TransferForm(),
-            "lifecycle_form": LifecycleForm(),
+            "lifecycle_form": LifecycleForm(auto_id="id_lifecycle_%s"),
             "events": m.events.select_related("actor")[:30],
             # ---- Phase 4: the member's account ----
             "adjustments": m.adjustments.select_related("raised_by", "approved_by"),
-            "adjustment_form": AdjustmentForm(),
-            "refund_form": RefundForm(),
+            "adjustment_form": AdjustmentForm(auto_id="id_adjustment_%s"),
+            "refund_form": RefundForm(auto_id="id_refund_%s"),
             "refunds": m.refunds.select_related("expense"),
         })
         if m.status == SchemeMembership.Status.DECEASED:
@@ -779,12 +781,12 @@ class CaseDetailView(BenevolentViewMixin, View):
             "case": case, "preview": preview,
             "snapshot": case.eligibility_snapshot or {},
             "payouts": case.payouts.select_related("expense").all(),
-            "approve_form": ApproveForm(initial={"amount": case.assessed_amount}),
-            "reject_form": RejectForm(),
-            "payout_form": PayoutForm(initial={"amount": case.available_to_voucher}),
+            "approve_form": ApproveForm(initial={"amount": case.assessed_amount}, auto_id="id_approve_%s"),
+            "reject_form": RejectForm(auto_id="id_reject_%s"),
+            "payout_form": PayoutForm(initial={"amount": case.available_to_voucher}, auto_id="id_payout_%s"),
             "attach_form": AttachmentForm(case=case),
             "committee": committee,
-            "vote_form": VoteForm(initial={"amount": case.assessed_amount}),
+            "vote_form": VoteForm(initial={"amount": case.assessed_amount}, auto_id="id_vote_%s"),
             "my_vote": next((v for v in committee["votes"]
                              if v.user_id == request.user.pk), None),
             "levy": levy,
@@ -797,6 +799,7 @@ class CaseDetailView(BenevolentViewMixin, View):
                                   if levy is None else None),
             # ---- Phase 5 ----
             "funding_target_form": FundingTargetForm(
+                auto_id="id_target_%s",
                 initial={"amount": case.funding_target or case.assessed_amount}),
             "bereaved_decision_form": BereavedDecisionForm(),
             "missing_documents": missing_required_documents(case.event_type, case),

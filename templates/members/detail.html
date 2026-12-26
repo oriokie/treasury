@@ -125,8 +125,8 @@
   {% else %}<div class="muted u-xs u-mt-xs">None recorded. Payments from any other line this member uses will not be recognised as theirs.</div>{% endif %}
   {% if can_enter_data %}
   <form method="post" action="{% url 'member_phone_add' member.pk %}" class="u-mt-xs" style="display:flex;gap:.4rem;flex-wrap:wrap;align-items:center">{% csrf_token %}
-    <input class="field field-xs" name="number" placeholder="07xx xxx xxx" maxlength="20" required>
-    <input class="field field-xs" name="label" placeholder="e.g. M-Pesa" maxlength="40">
+    <input class="field field-xs" name="number" aria-label="Additional phone number" placeholder="07xx xxx xxx" maxlength="20" required>
+    <input class="field field-xs" name="label" aria-label="Label for the additional phone number" placeholder="e.g. M-Pesa" maxlength="40">
     <button class="btn btn-xs btn-ghost">Add another number</button>
   </form>
   {% endif %}

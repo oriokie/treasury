@@ -60,6 +60,20 @@
     box.className = "ac-box";
     box.id = opts.selectId + "_ac";
 
+    // Preserve the original field's accessible name on the visible combobox.
+    const labels = Array.from(select.labels || []);
+    labels.forEach(label => { if (label.htmlFor === select.id) label.htmlFor = input.id; });
+    ["aria-label", "aria-labelledby", "aria-describedby", "aria-invalid"].forEach(attr => {
+      if (select.hasAttribute(attr)) input.setAttribute(attr, select.getAttribute(attr));
+    });
+    if (!labels.length && !input.hasAttribute("aria-label") && !input.hasAttribute("aria-labelledby")) {
+      input.setAttribute("aria-label", opts.placeholder || "Search members");
+    }
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", box.id);
+    input.setAttribute("aria-expanded", "false");
+    box.setAttribute("role", "listbox");
     wrap.insertBefore(input, select);
     wrap.appendChild(box);
 
@@ -91,11 +105,23 @@
         .then(function (d) { return (d && d.results) || []; });
     }
 
+    let revision = 0;
+    function closeResults() {
+      revision++;
+      clearTimeout(timer);
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      box.style.display = "none";
+    }
+
     function renderResults(results) {
       box.innerHTML = "";
-      if (!results.length) { box.style.display = "none"; return; }
+      if (!results.length) { closeResults(); return; }
       results.forEach(function (r) {
         var item = document.createElement("div");
+        item.id = box.id + "_" + box.childElementCount;
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", "false");
         item.className = "ac-item" + (r.warning ? " ac-warn" : "");
         var label = opts.renderLabel ? opts.renderLabel(r) : r.name;
         var meta = opts.renderMeta ? opts.renderMeta(r) : "";
@@ -124,7 +150,7 @@
           select.value = r.id;
           input.value = label;
           lastPicked = label;
-          box.style.display = "none";
+          closeResults();
           if (opts.onPick) opts.onPick(r);
           select.dispatchEvent(new Event("change", { bubbles: true }));
         };
@@ -133,6 +159,7 @@
         box.appendChild(item);
       });
       box.style.display = "block";
+      input.setAttribute("aria-expanded", "true");
     }
 
     function escapeHtml(s) {
@@ -142,17 +169,20 @@
     }
 
     input.addEventListener("input", function () {
-      clearTimeout(timer);
+      closeResults();
+      const currentRevision = revision;
       var q = input.value.trim();
       if (q !== lastPicked) select.value = "";   // typing again invalidates the old pick
-      if (q.length < 2) { box.style.display = "none"; return; }
+      if (q.length < 2) { closeResults(); return; }
       timer = setTimeout(function () {
-        query(q).then(renderResults).catch(function () { box.style.display = "none"; });
+        query(q).then(function (results) {
+          if (revision === currentRevision) renderResults(results);
+        }).catch(function () { if (revision === currentRevision) closeResults(); });
       }, 180);
     });
 
     input.addEventListener("blur", function () {
-      setTimeout(function () { box.style.display = "none"; }, 150);
+      closeResults();
     });
 
     input.addEventListener("keydown", function (e) {
@@ -164,13 +194,18 @@
         if (act._pick) act._pick();
         return;
       }
+      if (e.key === "Escape") { closeResults(); return; }
       if (!open || !items.length) return;
       var idx = items.findIndex(function (i) { return i.classList.contains("ac-active"); });
       if (e.key === "ArrowDown") { e.preventDefault(); idx = (idx + 1) % items.length; }
-      else if (e.key === "ArrowUp") { e.preventDefault(); idx = (idx - 1 + items.length) % items.length; }
-      else if (e.key === "Escape") { box.style.display = "none"; return; }
+      else if (e.key === "ArrowUp") { e.preventDefault(); idx = idx < 0 ? items.length - 1 : (idx - 1 + items.length) % items.length; }
       else return;
-      items.forEach(function (i) { i.classList.remove("ac-active"); });
+      items.forEach(function (i) {
+        i.classList.remove("ac-active");
+        i.setAttribute("aria-selected", "false");
+      });
+      items[idx].setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", items[idx].id);
       items[idx].classList.add("ac-active");
       items[idx].scrollIntoView({ block: "nearest" });
     });

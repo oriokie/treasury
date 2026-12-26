@@ -14,7 +14,7 @@
 
 <div class="card u-mb"><div class="bd">
   <form method="get" class="btn-row u-items-end">
-    <div class="form-row u-m-0"><label>Number of groups</label><input type="number" name="n" min="2" max="50" value="{{ n|default:'' }}" class="field u-w-auto" placeholder="e.g. 20"></div>
+    <div class="form-row u-m-0"><label for="builder-n">Number of groups</label><input type="number" name="n" id="builder-n" min="2" max="50" value="{{ n|default:'' }}" class="field u-w-auto" placeholder="e.g. 20"></div>
     <button class="btn">Preview balance</button>
     {% if n >= 2 %}
     <a class="btn btn-ghost" href="?n={{ n }}&export=xlsx">⤓ Download Excel</a>

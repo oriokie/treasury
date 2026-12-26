@@ -40,11 +40,11 @@
   <details class="u-mt"><summary class="link">Add / update a single month</summary>
   <form method="post" class="u-mt-sm"><div class="form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.5rem">{% csrf_token %}
     <input type="hidden" name="action" value="save_month">
-    <div class="form-row"><label>Year</label><input class="field mono" name="year" inputmode="numeric" required></div>
-    <div class="form-row"><label>Month</label><select name="month" class="field">{% for m in months %}<option value="{{ forloop.counter }}">{{ m }}</option>{% endfor %}</select></div>
-    <div class="form-row"><label>Collection</label><input class="field num mono" name="collection" value="0"></div>
-    <div class="form-row"><label>Trust fund</label><input class="field num mono" name="trust_fund" value="0"></div>
-    <div class="form-row"><label>Expenditure</label><input class="field num mono" name="expenditure" value="0"></div>
+    <div class="form-row"><label for="month-year">Year</label><input class="field mono" name="year" id="month-year" inputmode="numeric" required></div>
+    <div class="form-row"><label for="month-month">Month</label><select name="month" id="month-month" class="field">{% for m in months %}<option value="{{ forloop.counter }}">{{ m }}</option>{% endfor %}</select></div>
+    <div class="form-row"><label for="month-collection">Collection</label><input class="field num mono" name="collection" id="month-collection" value="0"></div>
+    <div class="form-row"><label for="month-trust-fund">Trust fund</label><input class="field num mono" name="trust_fund" id="month-trust-fund" value="0"></div>
+    <div class="form-row"><label for="month-expenditure">Expenditure</label><input class="field num mono" name="expenditure" id="month-expenditure" value="0"></div>
   </div><div class="btn-row u-mt-sm"><button class="btn">Save month</button></div></form>
   </details>
 </div></div>
@@ -69,11 +69,11 @@
 
 <div class="card u-mt"><div class="hd">Add or update a year</div><div class="bd">
   <form method="post"><div class="form-grid">{% csrf_token %}
-    <div class="form-row"><label>Year</label><input class="field mono" name="year" inputmode="numeric" placeholder="2025" required></div>
-    <div class="form-row"><label>Collection</label><input class="field num mono" name="collection" inputmode="decimal" value="0"></div>
-    <div class="form-row"><label>Trust fund</label><input class="field num mono" name="trust_fund" inputmode="decimal" value="0"></div>
-    <div class="form-row"><label>Expenditure</label><input class="field num mono" name="expenditure" inputmode="decimal" value="0"></div>
-    <div class="form-row" style="grid-column:1/-1"><label>Note</label><input class="field" name="note" placeholder="e.g. From 2025 audited accounts"></div>
+    <div class="form-row"><label for="year-year">Year</label><input class="field mono" name="year" id="year-year" inputmode="numeric" placeholder="2025" required></div>
+    <div class="form-row"><label for="year-collection">Collection</label><input class="field num mono" name="collection" id="year-collection" inputmode="decimal" value="0"></div>
+    <div class="form-row"><label for="year-trust-fund">Trust fund</label><input class="field num mono" name="trust_fund" id="year-trust-fund" inputmode="decimal" value="0"></div>
+    <div class="form-row"><label for="year-expenditure">Expenditure</label><input class="field num mono" name="expenditure" id="year-expenditure" inputmode="decimal" value="0"></div>
+    <div class="form-row" style="grid-column:1/-1"><label for="year-note">Note</label><input class="field" name="note" id="year-note" placeholder="e.g. From 2025 audited accounts"></div>
   </div>
   <div class="btn-row u-mt"><button class="btn">Save year</button></div>
   <p class="help u-mt-sm">Entering an existing year updates it. Amounts are reference figures only and never affect the live ledger.</p>
