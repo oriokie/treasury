@@ -99,17 +99,31 @@ class UserPreferenceForm(StyledFormMixin, forms.ModelForm):
             required=False,
             initial=self.instance.landing_page or "dashboard")
         self.fields["landing_page"].widget.attrs.update({"class": "field field--select"})
-        self.fields["accent_custom"].widget = forms.TextInput(
-            attrs={"type": "color", "class": "field field--color"})
+        from core.appearance import HEX_COLOUR
+        self.fields["accent"] = forms.ChoiceField(
+            choices=[(key, key.title()) for key in UserPreference.ACCENT_PRESETS]
+                    + [("custom", "Custom")],
+            widget=forms.Select(attrs={"class": "field field--select"}))
+        self.fields["accent_custom"] = forms.RegexField(
+            regex=HEX_COLOUR, required=False, label="Custom colour",
+            error_messages={"invalid": "Use a six-digit hex colour such as #145d82."},
+            widget=forms.TextInput(attrs={"class": "field", "placeholder": "#145d82"}))
         self.fields["rows_per_page"].widget.attrs.update(
-            {"min": 10, "max": 200, "step": 5})
+            {"min": 5, "max": 200, "step": 1})
         self.fields["toast_duration"].widget.attrs.update(
             {"min": 2, "max": 30, "step": 1})
 
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("accent") == "custom" and not cleaned.get(
+                "accent_custom", self.instance.accent_custom):
+            raise forms.ValidationError("Choose a custom colour before selecting Custom.")
+        return cleaned
+
     def clean_rows_per_page(self):
-        n = self.cleaned_data.get("rows_per_page") or 25
+        n = self.cleaned_data["rows_per_page"]
         return max(5, min(200, n))
 
     def clean_toast_duration(self):
-        n = self.cleaned_data.get("toast_duration") or 6
+        n = self.cleaned_data["toast_duration"]
         return max(2, min(30, n))

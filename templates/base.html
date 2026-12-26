@@ -1,6 +1,6 @@
 {% load static humanize %}
 <!doctype html>
-<html lang="en"{% if prefs %} data-theme="{{ prefs.theme|lower }}" data-accent="{{ prefs.accent }}" data-sidebar="{{ prefs.sidebar|lower }}" data-sidebarstyle="{{ prefs.sidebar_style|lower }}" data-font="{{ prefs.font_size|lower }}" data-fontfamily="{{ prefs.font_family|lower }}" data-width="{{ prefs.layout_width|lower }}" data-cards="{{ prefs.card_style|lower }}" data-density="{{ prefs.density|lower }}" data-headings="{{ prefs.heading_font|lower }}" data-figures="{{ prefs.figure_font|lower }}" data-grid="{{ prefs.table_grid|lower }}"{% if not prefs.table_stripes %} data-stripes="off"{% endif %}{% if not prefs.sticky_headers %} data-stickyhead="off"{% endif %}{% if prefs.high_contrast %} data-contrast="high"{% endif %}{% if prefs.reduced_motion %} data-motion="reduced"{% endif %}{% if prefs.large_targets %} data-targets="large"{% endif %}{% if not prefs.focus_indicators %} data-focus="off"{% endif %} style="--pref-accent:{{ prefs.accent_hex }}"{% else %} data-theme="light" data-fontfamily="system"{% endif %}>
+<html lang="en"{% if prefs %} data-theme="{{ prefs.theme|lower }}" data-accent="{{ prefs.accent }}" data-sidebar="{{ prefs.sidebar|lower }}" data-sidebarstyle="{{ prefs.sidebar_style|lower }}" data-font="{{ prefs.font_size|lower }}" data-fontfamily="{{ prefs.font_family|lower }}" data-width="{{ prefs.layout_width|lower }}" data-cards="{{ prefs.card_style|lower }}" data-density="{{ prefs.density|lower }}" data-headings="{{ prefs.heading_font|lower }}" data-figures="{{ prefs.figure_font|lower }}" data-grid="{{ prefs.table_grid|lower }}"{% if not prefs.table_stripes %} data-stripes="off"{% endif %}{% if not prefs.sticky_headers %} data-stickyhead="off"{% endif %}{% if prefs.high_contrast %} data-contrast="high"{% endif %}{% if prefs.reduced_motion %} data-motion="reduced"{% endif %}{% if prefs.large_targets %} data-targets="large"{% endif %}{% if not prefs.focus_indicators %} data-focus="off"{% endif %} style="--pref-accent:{{ prefs.accent_fill }}"{% else %} data-theme="light" data-fontfamily="system"{% endif %}>
 <head>
   <meta charset="utf-8">
   {% if user.is_authenticated %}
@@ -506,9 +506,17 @@
   // --- toast notifications (configurable) ---
   var prefs = window.__prefs || {toasts:true, duration:6, desktop:false, motion:"normal"};
   var host = document.getElementById("toastHost");
+  function desktopNotice(msg, type) {
+    if(prefs.desktop && "Notification" in window && Notification.permission==="granted" && type!=="info"){
+      try{ new Notification(msg); }catch(e){}
+    }
+  }
   window.toast = function(msg, type, duration){
     if(!host) return;
     type = type || "info";
+    desktopNotice(msg, type);
+    // Preserve actionable errors and warnings even with pop-ups disabled.
+    if(!prefs.toasts && type !== "error" && type !== "warning") return;
     var t = document.createElement("div");
     t.className = "toast " + type; t.setAttribute("role", type==="error"?"alert":"status");
     var ic = type==="success"?"✓":type==="error"?"!":"i";
@@ -521,9 +529,6 @@
     var ms = (duration || prefs.duration || 6) * 1000;
     // A failure or warning must remain available until acknowledged.
     if(type !== "error" && type !== "warning") setTimeout(close, ms);
-    if(prefs.desktop && "Notification" in window && Notification.permission==="granted" && type!=="info"){
-      try{ new Notification(msg); }catch(e){}
-    }
     return t;
   };
 
@@ -539,6 +544,9 @@
     });
     region.remove();
   } else {
+    if(region) region.querySelectorAll(".flash.success, .flash.error, .flash.warning").forEach(function(f){
+      desktopNotice((f.querySelector(".flash-msg")||f).textContent.trim(), "notice");
+    });
     document.querySelectorAll(".flash.success, .flash.info").forEach(function(f){
       setTimeout(function(){ f.style.transition="opacity .4s ease"; f.style.opacity="0";
         setTimeout(function(){ f.remove(); },420); }, 6000);
