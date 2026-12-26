@@ -100,7 +100,7 @@ class CollectionOnlyPaymentsColumnTests(TestCase):
         c = Client(); c.force_login(self.tr)
         r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         b = r.content.decode()
-        self.assertNotIn(">Payments</th>", b)
+        self.assertNotRegex(b, r'<th scope="col"[^>]*>Payments</th>')
 
     def test_payments_column_shown_when_mixed(self):
         Department.objects.create(name="NormalSub", fund_type="LOCAL",
@@ -108,7 +108,7 @@ class CollectionOnlyPaymentsColumnTests(TestCase):
         c = Client(); c.force_login(self.tr)
         r = c.get(f"/reports/fund/{self.parent.id}/?start=2026-06-01&end=2026-06-30", follow=True)
         b = r.content.decode()
-        self.assertIn(">Payments</th>", b)
+        self.assertRegex(b, r'<th scope="col"[^>]*>Payments</th>')
 
     def test_xlsx_export_respects_flag(self):
         c = Client(); c.force_login(self.tr)
