@@ -163,7 +163,8 @@ def record_receipt(loan, *, date, amount, user=None, note="",
     from giving.models import Transaction
     loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
     _require_editable(loan, date)
-    if enforce_period_lock:
+    from core.models import YearEndClose
+    if enforce_period_lock or YearEndClose.effective().filter(year__gte=date.year).exists():
         _require_open_period(date)
     amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
     if amount <= 0:
@@ -488,7 +489,7 @@ def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
         payer_name=name or "", payer_phone=phone or "",
         core_ref=core_ref, bank_receipt=bank_receipt, mpesa_ref=mpesa_ref,
         raw_narration=raw_narration or "", bank_account=bank_account,
-        statement_import=statement_import, enforce_period_lock=False)
+        statement_import=statement_import)
 
 
 # ---- Departmental visibility (leaders & department-scoped staff) ------------
