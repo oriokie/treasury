@@ -23,6 +23,16 @@ backup to an off-site address. Run it nightly from cron.
 Without `--out`, each installation uses a separate sibling directory named
 `<app-directory>_backups`. The usual `treasury` installation retains its existing
 `treasury_backups` path; a sibling `treasury-test` app uses `treasury-test_backups`.
+To keep them somewhere else, set `TREASURY_BACKUP_DIR` to a full path in `.env`
+and restart the app. The nightly backup, updates, the console's Health page, the
+test restore and the off-server copy all use it, so prefer it to `--out`: a
+backup written with `--out` to another folder isn't seen by the console.
+
+The installer creates the folder. For an existing copy that was never
+installed with it, run `sudo bash deploy/backup_folder.sh` once. It never changes
+a folder that is already there. If the app can't write to its folder, backups and
+updates stop and show the command to run.
+
 If you configured explicit backup paths, keep those separate too. Do not copy
 or delete old paths until you have identified which installation owns them.
 
