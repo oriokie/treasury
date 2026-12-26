@@ -5,7 +5,7 @@
 <div class="card u-narrow"><div class="bd">
   <form method="post">{% csrf_token %}
     <p>This cannot be undone.</p>
-    <div class="btn-row"><button class="btn" style="background:var(--danger)">Delete group</button>
+    <div class="btn-row"><button class="btn btn-danger">Delete group</button>
       <a class="btn btn-ghost" href="{% url 'department_list' %}">Cancel</a></div>
   </form>
 </div></div>
