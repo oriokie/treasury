@@ -1029,7 +1029,22 @@ class ControlsView(TreasurerRequiredMixin, View):
         else:
             rows = self._rows(close_year)
         total = sum((r["closing"] for r in rows), Decimal(0))
+        # The cash-book carry forward and the journal are independent.
+        # Compare the founding lines per fund, even if two errors cancel out.
+        opening_differences = 0
+        if not closed and rows:
+            from ledger.models import JournalLine
+            posted = (JournalLine.objects.filter(
+                entry__source_type="opening", account__system_key="CASH",
+                entry__date__lte=dt.date(close_year, 12, 31))
+                .values("department_id").annotate(dr=Sum("debit"), cr=Sum("credit")))
+            opening = {line["department_id"]: (line["dr"] - line["cr"]).quantize(Decimal("0.01"))
+                       for line in posted}
+            opening_differences = sum(
+                opening.get(r["department"].pk, 0) != (r["department"].opening_balance or 0)
+                for r in rows)
         return render(request, self.template_name, {
+            "opening_differences": opening_differences,
             "year": year, "months": months, "covered_by_close": covered,
             "years": sorted({*range(today.year - 4, today.year + 2), year, close_year,
                              *records}, reverse=True),

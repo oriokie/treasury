@@ -49,6 +49,16 @@
     {% else %}<span class="pill pill-grey">Preview</span>{% endif %}
     <a class="btn btn-ghost btn-sm" href="{% url 'ledger_reconciliation' %}?end={{ close_year }}-12-31">Check ledger at 31 Dec {{ close_year }}</a>
   </form>
+  {% if opening_differences %}
+  <div class="alert alert-amber u-mb" role="alert">
+    <strong>Check founding balances before closing.</strong>
+    The opening journal differs from the founding amounts for {{ opening_differences }} fund{{ opening_differences|pluralize }}.
+    <a class="link" href="{% url 'ledger_reconciliation' %}?end={{ close_year }}-12-31">Review the differences</a>.
+    If the first opening was never posted, verify the amounts, back up the books and review
+    <a class="link" href="{% url 'chart_of_accounts' %}">Chart of accounts</a> with a treasurer.
+    Rebuilding the ledger reposts all years. Recheck the ledger before signing.
+  </div>
+  {% endif %}
   <div class="table-wrap">
   <table class="ledger compact"><thead><tr><th scope="col">Fund</th><th scope="col" class="num">{% if is_closed %}Recorded closing balance{% else %}Projected carry-forward{% endif %}</th></tr></thead><tbody>
     {% for r in cf_rows %}<tr><td>{{ r.department }}{% if r.is_trust %} <span class="pill pill-grey">trust</span>{% endif %}</td><td class="num mono">{{ r.closing|money }}</td></tr>{% empty %}<tr><td colspan="2" class="empty">No funds to carry forward. Check fund setup.</td></tr>{% endfor %}
@@ -68,13 +78,13 @@
       {% else %}
         <span class="muted u-small">{{ pending_close.closed_by.get_full_name|default:pending_close.closed_by.username }} started the close. A different treasurer must confirm it.</span>
         {% if request.user.pk != pending_close.closed_by_id and can_close %}
-        <form method="post" onsubmit="return confirm('Confirm and finalise the {{ close_year }} year-end close?');">{% csrf_token %}<input type="hidden" name="close_year" value="{{ close_year }}"><button name="action" value="confirm_close" class="btn btn-brass">Confirm &amp; finalise close</button></form>
+        <form method="post" onsubmit="return confirm('{% if opening_differences %}The opening journal differs from the founding balances. {% endif %}Confirm and finalise the {{ close_year }} year-end close?');">{% csrf_token %}<input type="hidden" name="close_year" value="{{ close_year }}"><button name="action" value="confirm_close" class="btn btn-brass">Confirm &amp; finalise close</button></form>
         {% endif %}
       {% endif %}
     {% elif not can_close %}
       <span class="muted u-small">Closing is available from 31 December {{ close_year }}. Finish entering and reconciling the year before closing.</span>
     {% elif cf_rows %}
-      <form method="post" onsubmit="return confirm('Close {{ close_year }} once all entries and reconciliations are complete? This locks entries through 31 December {{ close_year }}.');">{% csrf_token %}<input type="hidden" name="close_year" value="{{ close_year }}"><button name="action" value="close_year" class="btn">Close {{ close_year }} &amp; carry forward</button></form>
+      <form method="post" onsubmit="return confirm('{% if opening_differences %}The opening journal differs from the founding balances. {% endif %}Close {{ close_year }} once all entries and reconciliations are complete? This locks entries through 31 December {{ close_year }}.');">{% csrf_token %}<input type="hidden" name="close_year" value="{{ close_year }}"><button name="action" value="close_year" class="btn">Close {{ close_year }} &amp; carry forward</button></form>
     {% endif %}
     {% if pending_close %}
       {% if request.user.pk == pending_close.closed_by_id or request.user.is_superuser %}

@@ -47,6 +47,15 @@ So: get them right now, from your last hand-kept books. Once you close a year
 (step 9), they lock automatically and cannot be edited again — because by then
 they underpin an audited history.
 
+Before the first close, compare the founding amounts with the opening journal
+in **Accounting → Ledger integrity**. A difference equal to a fund’s founding
+amount can indicate that its opening was never posted. Verify the original
+books and back up the database first. For a verified missing opening in a new
+installation, a treasurer can use **Accounting → Chart of accounts → Rebuild
+ledger**. This regenerates postings for all years from the current source
+records. Check the trial balance and each fund again at 31 December. Get a
+review before rebuilding where prior statements have already been issued.
+
 If you have nothing to bring forward (a brand-new church, or you are starting the
 system at a genuine zero), leave them at zero. That is a perfectly good answer.
 
@@ -138,8 +147,8 @@ while the treasurers finish the December review.
    **Reports → Report library → Snapshots** to print the saved figures later.
    If the live figures change during review, check them again before saving.
    An early copy marked **Provisional** stays provisional. Save a new copy
-   after the period ends. Retain the original exports with your records. Pause data entry
-   and imports while the last checks and the close are in progress.
+   after the period ends. Retain the original exports with your records.
+   Pause data entry and imports while the last checks and the close are in progress.
    At **Year-end close & carry-forward**, check the year and each fund.
    Sub-accounts have their own lines. Compare a consolidated parent with the
    sum of the parent and all its sub-accounts.

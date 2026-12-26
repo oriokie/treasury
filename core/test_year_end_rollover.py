@@ -90,6 +90,23 @@ class YearEndRolloverTests(TestCase):
         self.assertEqual(self.fund.opening_balance, D("1210.25"))
         self.assertFalse(JournalEntry.objects.filter(source_type="opening").exists())
 
+    def test_close_preview_flags_missing_or_stale_founding_journal_until_reviewed(self):
+        self._credit(self.fund, "100.33")
+        query = {"close_year": DEC.year}
+        page = self.client.get(self.controls, query)
+        self.assertEqual(page.context["opening_differences"], 2)
+        self.assertContains(page, "Check founding balances before closing")
+        self.assertFalse(JournalEntry.objects.filter(source_type="opening").exists())
+        self.client.post(reverse("ledger_rebuild"))
+        self.assertTrue(self.client.get(reverse("ledger_reconciliation"),
+                                        {"end": DEC}).context["all_tie"])
+        self.assertNotContains(self.client.get(self.controls, query),
+                               "Check founding balances before closing")
+        # The total is unchanged. Looking at the sum alone would miss this.
+        Department.objects.filter(pk=self.fund.pk).update(opening_balance=D("1209.25"))
+        Department.objects.filter(pk=self.child.pk).update(opening_balance=D("-9.10"))
+        self.assertEqual(self.client.get(self.controls, query).context["opening_differences"], 2)
+
     def test_recorded_close_is_read_from_the_signed_lines(self):
         self._action()
         Department.objects.create(name="New January department")
