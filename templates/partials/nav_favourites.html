@@ -1,11 +1,10 @@
-{% comment %} The user's favourites: pages they pinned with the ☆ beside a page's
-   title, then (for staff) the reports they starred in the report library. {% endcomment %}
 {% if nav_fav_pages or nav_favourites %}
-<div class="navsec" id="navFavourites">
-  <div class="navsec-h">★ Favourites <a href="{% url 'favourites' %}" class="navsec-edit" title="Rename, reorder or remove">Edit</a></div>
+<details open class="navsec" id="navFavourites" data-grp="favourites">
+  <summary class="navsec-h">Favourites <span class="chev" aria-hidden="true"></span></summary>
   {% for f in nav_fav_pages %}<a href="{{ f.path }}" data-short data-fav-page{% if f.path == request.get_full_path %} class="active"{% endif %}>{{ f.title }}</a>{% endfor %}
   {% for f in nav_favourites %}<a href="{% url 'engine_report' f.key %}" data-short>{{ f.title }}</a>{% endfor %}
-</div>
+  <a href="{% url 'favourites' %}" class="navsec-edit" title="Rename, reorder or remove">Edit favourites</a>
+</details>
 {% else %}
-<div class="navsec-tip muted" id="navFavouritesTip">Tap ☆ beside any page's title to pin it here.</div>
+<div class="navsec-tip" id="navFavouritesTip">Star a page to pin it here.</div>
 {% endif %}
