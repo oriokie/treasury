@@ -1,0 +1,15 @@
+{% if form.errors %}
+<div class="fin-errors" role="alert" tabindex="-1">
+  <strong>Check this entry before saving</strong>
+  {% for message in form.non_field_errors %}<div>{{ message }}</div>{% endfor %}
+  {% for field in form %}{% if field.errors %}
+    <div>
+      {% if field.is_hidden and field.name == 'member' %}<a href="#memberSearch">Member</a>
+      {% elif field.is_hidden and field.name == 'department' or field.is_hidden and field.name == 'fund' %}<a href="#{% if cash %}fundSearch{% else %}deptSearch{% endif %}">Fund</a>
+      {% elif field.is_hidden %}{{ field.label }}
+      {% else %}<a href="#{{ field.id_for_label }}">{{ field.label }}</a>{% endif %}
+      — {{ field.errors|join:" " }}
+    </div>
+  {% endif %}{% endfor %}
+</div>
+{% endif %}

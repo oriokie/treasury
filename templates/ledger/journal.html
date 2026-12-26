@@ -1,24 +1,27 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Journal · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="ws-head"><div class="ws-titles"><div class="eyebrow">Accounting · {{ SITE_NAME }}</div><h1>Journal</h1>
   <div class="ws-sub">Balanced postings, most recent first</div></div>
   <div class="toolbar">
-    <a class="btn btn-sm btn-ghost" href="?export=xlsx&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">⬇ Excel</a>
-    <a class="btn btn-sm btn-ghost" href="{% url 'journal_archive' %}?start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">🗄 Archive</a>
+    <a class="btn btn-sm btn-ghost" href="?export=xlsx&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">Excel</a>
+    <a class="btn btn-sm btn-ghost" href="{% url 'journal_archive' %}?start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">Archive</a>
     {% if is_treasurer %}<a class="btn btn-sm" href="{% url 'manual_journal' %}">+ Manual entry</a>{% endif %}
   </div>
 </div>
 {% include 'ledger/_period.html' %}
-<div class="table-wrap sticky"><table class="ledger">
+{% if page_obj.paginator.count %}
+<div class="fin-table-head"><h2>Journal entries</h2><span>{{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}</span></div>
+{% endif %}
+<div class="table-wrap sticky"><table class="ledger fin-journal">
   <thead><tr><th scope="col">JV #</th><th scope="col">Date</th><th scope="col">Memo</th><th scope="col">Account</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
   <tbody>
   {% for e in entries %}{% for l in e.lines.all %}
-    <tr>
+    <tr{% if forloop.first %} class="fin-journal-start"{% endif %}>
       <td class="mono u-xs">{% if forloop.first %}{{ e.number|default:"—" }}{% endif %}</td>
       <td class="mono">{% if forloop.first %}{{ e.date|date:"d/m/y" }}{% endif %}</td>
       <td>{% if forloop.first %}{{ e.memo }}{% endif %}</td>
-      <td>{{ l.account.code }} {{ l.account.name }}</td>
+      <td>{% if l.account.active %}<a class="link" href="{% url 'general_ledger' %}?account={{ l.account.code|urlencode }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">{{ l.account.code }} {{ l.account.name }}</a>{% else %}{{ l.account.code }} {{ l.account.name }}{% endif %}</td>
       <td class="num mono">{% if l.debit %}{{ l.debit|money }}{% endif %}</td>
       <td class="num mono">{% if l.credit %}{{ l.credit|money }}{% endif %}</td>
     </tr>

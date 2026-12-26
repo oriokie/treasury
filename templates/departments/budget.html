@@ -1,30 +1,39 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Budgeting · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><div class="eyebrow">Funds · {{ SITE_NAME }}</div><h1>Annual budget {{ year }}</h1>
 <div class="sub">Each fund's projected income and expenses for the year, and the balance it is expected to close on
 {% if budget_year %} · <span class="pill {% if budget_year.is_approved %}pill-green{% else %}pill-grey{% endif %}">{{ budget_year.get_status_display }}</span>{% endif %}</div></div>
-<form method="get" class="u-inline-flex">
+<form method="get" class="fin-toolbar no-print">
   <select name="year" class="field--select" onchange="this.form.submit()" aria-label="Budget year">
     {% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}
   </select>
-  <a class="btn btn-sm" id="budgetDocumentLink" href="{% url 'report_budget_document' %}?year={{ year }}">📄 Budget document</a>
-  <a class="btn btn-sm btn-ghost" id="budgetApprovalLink" href="{% url 'budget_year' year %}">✔ Approval &amp; text</a>
-  <a class="btn btn-sm btn-ghost" href="{% url 'report_budget_review' %}?year={{ year }}">📊 Budget review</a>
-  <a class="btn btn-sm btn-ghost" id="budgetEstimatesLink" href="{% url 'report_budget_estimates' %}?year={{ year|add:'-1' }}">⇥ Estimates from {{ year|add:'-1' }}</a>
-  <a class="btn btn-sm btn-ghost" href="{% report_url 'report_budget_board' year=year %}">📋 Board summary</a>
-  <a class="btn btn-sm btn-ghost" href="{% url 'budget_template_download' %}?year={{ year }}">⤓ Download template</a>
-  <a class="btn btn-sm btn-ghost" href="{% url 'bulk_fund_import' %}">⬆ Bulk import</a>
-  {% if mod.leaders %}<a class="btn btn-sm btn-ghost" id="budgetProposalsLink" href="{% url 'budget_proposal_list' %}">📝 Leader proposals</a>{% endif %}</form></div>
+  <a class="btn btn-sm" id="budgetDocumentLink" href="{% url 'report_budget_document' %}?year={{ year }}">Budget document</a>
+  <a class="btn btn-sm btn-ghost" id="budgetApprovalLink" href="{% url 'budget_year' year %}">Approval &amp; text</a>
+</form></div>
+<nav class="fin-toolbar no-print" aria-label="Budget tools">
+  <a class="btn btn-sm btn-ghost" href="{% url 'report_budget_review' %}?year={{ year }}">Budget review</a>
+  <a class="btn btn-sm btn-ghost" id="budgetEstimatesLink" href="{% url 'report_budget_estimates' %}?year={{ year|add:'-1' }}">Estimates from {{ year|add:'-1' }}</a>
+  <a class="btn btn-sm btn-ghost" href="{% report_url 'report_budget_board' year=year %}">Board summary</a>
+  <a class="btn btn-sm btn-ghost" href="{% url 'budget_template_download' %}?year={{ year }}">Download template</a>
+  <a class="btn btn-sm btn-ghost" href="{% url 'bulk_fund_import' %}">Bulk import</a>
+  {% if mod.leaders %}<a class="btn btn-sm btn-ghost" id="budgetProposalsLink" href="{% url 'budget_proposal_list' %}">Leader proposals</a>{% endif %}</nav>
 
-<div class="info-panel">
+<dl class="fin-totals no-print" aria-label="Annual budget totals">
+  {% include "finance/summary.html" with label="Brought forward" value=totals.bf|money currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Projected income" value=totals.income|money currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Projected expenses" value=totals.budget|money currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Projected balance" value=totals.balance|money currency=CURRENCY emphasis=True warning=totals.balance|is_negative %}
+</dl>
+<details class="fin-guide"><summary>How projected balances are calculated</summary>
+  <p>
   <strong>B/F 1 Jan</strong> is what each fund brings into {{ year }}: last year's closing balance, worked out from
   everything recorded before 1 January. <strong>Projected income</strong> and <strong>projected expenses</strong> are
   the totals of the fund's breakdown lines; click a fund's “Breakdown” to add lines and say which months the money falls in.
   Budgets are made for main funds only: a sub-account's money is counted in its parent, and a fund set to
   “Budget under” another fund (on its edit page) is counted in that fund.
-  <strong>Projected balance</strong> = B/F + income − expenses{% if any_support %} + support from other funds − support given{% endif %}.
-</div>
+  <strong>Projected balance</strong> = B/F + income − expenses{% if any_support %} + support from other funds − support given{% endif %}.</p>
+</details>
 
 {% if negatives %}
 <div class="alert alert-warn u-mb" id="budgetNegativeWarning">
@@ -46,15 +55,15 @@
   {% for r in rows %}
     <tr>
       <td>{{ r.d.name }}{% if r.sub_count or r.folded %}<div class="help u-mt-0">{% if r.sub_count %}incl. {{ r.sub_count }} sub-account{{ r.sub_count|pluralize }}{% endif %}{% if r.sub_count and r.folded %} · {% endif %}{% if r.folded %}also budgets {% for f in r.folded %}{{ f.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>{% endif %}</td>
-      <td><span class="pill {% if r.d.is_trust %}pill-amber{% else %}pill-grey{% endif %}" style="opacity:.75">{% if r.d.is_trust %}Trust{% else %}Local{% endif %}</span></td>
+      <td><span class="pill {% if r.d.is_trust %}pill-amber{% else %}pill-grey{% endif %}">{% if r.d.is_trust %}Trust{% else %}Local{% endif %}</span></td>
       <td class="num mono">{{ r.opening_derived|money }}</td>
       <td class="num mono">{% if r.income %}{{ r.income|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td class="num mono">{% if r.budget %}{{ r.budget|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
       {% if any_support %}<td class="num mono">{% if r.support %}{{ r.support|money }}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
       <td class="num mono {% if r.has_plan and r.balance < 0 %}u-neg{% endif %}" {% if r.has_plan and r.balance < 0 %}style="color:var(--red,#b3261e);font-weight:600"{% endif %}>{% if r.has_plan or r.opening_derived %}{{ r.balance|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td><a class="link" href="{% url 'budget_lines' r.d.id %}?year={{ year }}">Breakdown…</a></td>
+      <td><a class="link" href="{% url 'budget_lines' r.d.id %}?year={{ year }}" aria-label="Breakdown for {{ r.d.name }}">Breakdown…</a></td>
     </tr>
-  {% endfor %}
+  {% empty %}<tr><td colspan="{% if any_support %}8{% else %}7{% endif %}" class="empty">No funds available for this budget year.</td></tr>{% endfor %}
   </tbody>
   <tfoot><tr><td colspan="2"><strong>Total</strong></td>
     <td class="num mono"><strong>{{ totals.bf|money }}</strong></td>
@@ -66,6 +75,6 @@
 <p class="help">A fund's founding balance (what it held when the church started using this system) is a one-time
 setup figure, not part of a year's budget. It is set on the fund's own edit page.</p>
 <div class="btn-row"><a class="btn btn-ghost" href="{% url 'department_list' %}">Back to funds</a></div>
-<style>.page-head form .btn,.page-head .btn{white-space:nowrap}.page-head select{width:auto;min-width:6.5rem}
+<style>.page-head select{width:auto;min-width:6.5rem}
 .ledger.compact td,.ledger.compact th{padding:.32rem .55rem;font-size:.88rem}</style>
 {% endblock %}

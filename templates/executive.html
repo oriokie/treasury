@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% load humanize static treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize static treasury_extras %}
 {% block title %}Executive dashboard · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -17,7 +17,15 @@
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
-{% include "ui/period_selector.html" with start=start end=end %}
+<div class="fin-executive">
+{% include "finance/period.html" %}
+<nav class="fin-sections no-print" aria-label="Executive sections">
+  <a href="#performance">Performance</a>
+  <a href="#giving">Giving breakdown</a>
+  {% if facts %}<a href="#facts">At a glance</a>{% endif %}
+  <a href="#forecast">Cash position &amp; forecast</a>
+  <a href="#trends">Trends</a>
+</nav>
 
 <div class="exec-cards">
   {% for c in cards %}
@@ -33,10 +41,10 @@
 <section class="exec-section">
   <div class="card ai-card">
     <div class="hd u-between">
-      <span>✨ AI insights</span>
+      <span>AI insights</span>
       <button id="aiBtn" class="btn btn-sm" onclick="loadInsights()">Generate briefing</button>
     </div>
-    <div class="bd" id="aiBody">
+    <div class="bd" id="aiBody" aria-live="polite">
       <p class="muted u-m-0">Generate an AI briefing — highlights, risks and recommendations drawn from your current figures. This makes one call to your configured assistant.</p>
     </div>
   </div>
@@ -59,7 +67,7 @@ function loadInsights(){
 </script>
 {% endif %}
 
-<section class="exec-section">
+<section class="exec-section" id="performance">
   <h2 class="sec-h">Performance</h2>
   <div class="insight-tiles">
     {% for t in insights.tiles %}
@@ -87,7 +95,7 @@ function loadInsights(){
   </div>
 </section>
 
-<section class="exec-section">
+<section class="exec-section" id="giving">
   <h2 class="sec-h">Giving breakdown</h2>
   <div class="exec-twocol">
     <div class="card"><div class="hd">Income by channel</div><div class="bd">
@@ -120,7 +128,7 @@ function loadInsights(){
 </section>
 
 {% if facts %}
-<section class="exec-section">
+<section class="exec-section" id="facts">
   <h2 class="sec-h">At a glance</h2>
   <div class="card"><div class="bd">
     <div class="grid-3">
@@ -134,7 +142,7 @@ function loadInsights(){
 </section>
 {% endif %}
 
-<section class="exec-section">
+<section class="exec-section" id="forecast">
   <h2 class="sec-h">Cash position &amp; forecast</h2>
   <div class="card"><div class="hd u-between">Cash flow forecast <a class="link u-xs" href="{% report_url 'report_forecast' %}">Full forecast →</a></div><div class="bd">
     <div class="grid-3">
@@ -166,73 +174,42 @@ function loadInsights(){
   </div>
 </section>
 
-<section class="exec-section">
+<section class="exec-section" id="trends">
   <h2 class="sec-h">Trends</h2>
   <div class="chart-grid">
-    <div class="card"><div class="hd">Giving trend (12 months)</div><div class="bd"><div class="chart-box"><canvas id="givingTrend"></canvas></div></div></div>
-    <div class="card"><div class="hd">Receipts vs expenses by month (this year)</div><div class="bd"><div class="chart-box"><canvas id="receiptsVsExpensesYear"></canvas></div></div></div>
-    <div class="card"><div class="hd">Department spending (this year)</div><div class="bd"><div class="chart-box"><canvas id="deptSpend"></canvas></div></div></div>
-    <div class="card"><div class="hd">Monthly income</div><div class="bd"><div class="chart-box"><canvas id="monthlyIncome"></canvas></div></div></div>
-    <div class="card"><div class="hd">Monthly expenses</div><div class="bd"><div class="chart-box"><canvas id="monthlyExpense"></canvas></div></div></div>
-    <div class="card"><div class="hd">Trust fund balances (outstanding)</div><div class="bd"><div class="chart-box"><canvas id="trustBalances"></canvas></div></div></div>
+    <div class="card"><div class="hd">Giving trend (12 months)</div><div class="bd"><div class="chart-box"><canvas id="givingTrend" role="img" aria-label="Giving over twelve months"></canvas></div></div></div>
+    <div class="card"><div class="hd">{% now "Y" as this_year %}{% if end|date:"Y" == this_year %}Receipts vs expenses by month (this year){% else %}Receipts vs expenses by month ({{ end|date:"Y" }}){% endif %}</div><div class="bd"><div class="chart-box"><canvas id="receiptsVsExpensesYear" role="img" aria-label="Monthly receipts and expenses"></canvas></div></div></div>
+    <div class="card"><div class="hd">Department spending (selected period)</div><div class="bd"><div class="chart-box"><canvas id="deptSpend" role="img" aria-label="Department spending"></canvas></div></div></div>
+    <div class="card"><div class="hd">Monthly income</div><div class="bd"><div class="chart-box"><canvas id="monthlyIncome" role="img" aria-label="Monthly income"></canvas></div></div></div>
+    <div class="card"><div class="hd">Monthly expenses</div><div class="bd"><div class="chart-box"><canvas id="monthlyExpense" role="img" aria-label="Monthly expenses"></canvas></div></div></div>
+    <div class="card"><div class="hd">Trust fund balances (outstanding)</div><div class="bd"><div class="chart-box"><canvas id="trustBalances" role="img" aria-label="Outstanding trust balances"></canvas></div></div></div>
   </div>
 </section>
 
-{{ charts_json|json_script:"chartData" }}
+</div>
+{# The view supplies script-safe JSON, already encoded by core.utils.safe_json. #}
+<script type="application/json" id="chartData">{{ charts_json|safe }}</script>
 <script src="{% static 'vendor/chart.umd.js' %}"></script>
+<script src="{% static 'js/finance-charts.js' %}"></script>
 <script>
 (function(){
-  var D = JSON.parse(document.getElementById("chartData").textContent);
-  var css = getComputedStyle(document.documentElement);
-  var FOREST=(css.getPropertyValue('--forest')||'#1f5f4f').trim();
-  var BRASS=(css.getPropertyValue('--brass')||'#b07d2c').trim();
-  var DANGER=(css.getPropertyValue('--danger')||'#a23b32').trim();
-  var MUTED=(css.getPropertyValue('--muted')||'#677770').trim();
-  var SOFT="rgba(31,95,79,.15)";
-  var money = function(v){ return "{{ CURRENCY }} " + Number(v).toLocaleString(); };
-  if (typeof Chart === "undefined") return;
-  Chart.defaults.font.family = "'Public Sans', system-ui, sans-serif";
-  Chart.defaults.color = MUTED;
-  var noLegend = {plugins:{legend:{display:false}}, maintainAspectRatio:false,
-    scales:{y:{ticks:{callback:function(v){return Number(v).toLocaleString();}}}}};
-  function mk(id, key, cfg){
-    try{
-      var el=document.getElementById(id);
-      if(!el || !D[key] || !D[key].labels || !D[key].labels.length){
-        if(el){ el.closest(".card").style.display="none"; }
-        return;
-      }
-      new Chart(el, cfg(D[key]));
-    }catch(e){ /* never let one chart break the page */ }
-  }
-
-  mk("givingTrend","giving_trend",function(d){return {type:"line",
-    data:{labels:d.labels,datasets:[{data:d.values,borderColor:FOREST,backgroundColor:SOFT,
-      fill:true,tension:.3,pointRadius:2}]},options:noLegend};});
-  (function(){
-    var id="receiptsVsExpensesYear", key="receipts_vs_expenses_year";
-    try{
-      var el=document.getElementById(id);
-      var d=D[key];
-      if(!el || !d || !d.labels || !d.labels.length){ if(el){ el.closest(".card").style.display="none"; } return; }
-      new Chart(el, {type:"bar",
-        data:{labels:d.labels,datasets:[
-          {label:"Receipts",data:d.receipts,backgroundColor:FOREST},
-          {label:"Expenses",data:d.expenses,backgroundColor:DANGER}]},
-        options:{maintainAspectRatio:false,plugins:{legend:{position:"bottom"}}}});
-    }catch(e){ /* never let one chart break the page */ }
-  })();
-  mk("deptSpend","department_spending",function(d){return {type:"bar",
-    data:{labels:d.labels,datasets:[{data:d.values,backgroundColor:BRASS}]},
-    options:Object.assign({indexAxis:"y"},noLegend)};});
-  mk("monthlyIncome","monthly_income",function(d){return {type:"bar",
-    data:{labels:d.labels,datasets:[{data:d.values,backgroundColor:FOREST}]},options:noLegend};});
-  mk("monthlyExpense","monthly_expenses",function(d){return {type:"bar",
-    data:{labels:d.labels,datasets:[{data:d.values,backgroundColor:DANGER}]},options:noLegend};});
-  mk("trustBalances","trust_balances",function(d){return {type:"doughnut",
-    data:{labels:d.labels,datasets:[{data:d.values,
-      backgroundColor:[FOREST,BRASS,"#3d7d6a","#d09a4e","#7aa399","#9c6b1f"]}]},
-    options:{maintainAspectRatio:false,plugins:{legend:{position:"right"}}}};});
+  const data = JSON.parse(document.getElementById("chartData").textContent);
+  const charts = financeCharts("{{ CURRENCY|escapejs }}");
+  const danger = getComputedStyle(document.documentElement).getPropertyValue('--danger').trim();
+  if (window.Chart) Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+  const year = data.receipts_vs_expenses_year;
+  charts.plot("givingTrend", data.giving_trend.labels, [{label:"Giving", data:data.giving_trend.values}], "line");
+  charts.plot("receiptsVsExpensesYear", year.labels, [
+    {label:"Receipts", data:year.receipts}, {label:"Expenses", data:year.expenses, backgroundColor:danger}
+  ]);
+  charts.plot("deptSpend", data.department_spending.labels, [
+    {label:"Expenses", data:data.department_spending.values}
+  ], "horizontal");
+  charts.plot("monthlyIncome", data.monthly_income.labels, [{label:"Income", data:data.monthly_income.values}]);
+  charts.plot("monthlyExpense", data.monthly_expenses.labels, [
+    {label:"Expenses", data:data.monthly_expenses.values, backgroundColor:danger}
+  ]);
+  charts.ring("trustBalances", data.trust_balances.labels, data.trust_balances.values);
 })();
 </script>
 
@@ -241,19 +218,7 @@ function loadInsights(){
 .exec-section{margin:1.8rem 0}
 .exec-section:first-of-type{margin-top:1.2rem}
 
-/* ---- Top KPI cards: same voice as the app's .stat tiles ---- */
-.exec-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem;margin-bottom:1.2rem}
-.exec-card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
-  border-top:3px solid var(--forest);padding:.85rem 1rem;
-  text-decoration:none;color:inherit;display:block;transition:box-shadow .12s,transform .12s}
-a.exec-card:hover{box-shadow:var(--shadow-md);transform:translateY(-2px)}
-.exec-card.tone-warn{border-top-color:var(--brass)}
-.ec-label{font-size:.7rem;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:700}
-.ec-val{font-size:1.4rem;font-weight:600;font-family:"IBM Plex Mono",ui-monospace,monospace;
-  font-variant-numeric:tabular-nums;margin-top:.25rem;color:var(--ink)}
-.ec-cur{font-size:.7rem;color:var(--muted);font-weight:600;margin-right:.15rem}
-.ec-sub{font-size:.78rem;color:var(--muted);margin-top:.2rem}
-.tone-warn .ec-val{color:var(--amber)}
+.ec-val{font-family:var(--mono,"IBM Plex Mono",ui-monospace,monospace);font-variant-numeric:tabular-nums}
 
 /* ---- AI insights ---- */
 .ai-card{border:1px solid var(--brass)}
@@ -264,47 +229,47 @@ a.exec-card:hover{box-shadow:var(--shadow-md);transform:translateY(-2px)}
 /* ---- Performance tiles + KPI strip ---- */
 .insight-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.8rem;margin-bottom:.8rem}
 .insight-tile{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
-  padding:.9rem 1rem;box-shadow:var(--shadow-sm);border-top:3px solid var(--forest)}
-.insight-tile.it-warn{border-top-color:var(--amber)}
-.it-label{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-soft);font-weight:700}
+  padding:.9rem 1rem;box-shadow:var(--shadow-sm);border-top:1px solid var(--line)}
+.insight-tile.it-warn{background:var(--amber-soft)}
+.it-label{font-size:.81rem;letter-spacing:.02em;color:var(--ink-soft);font-weight:700}
 .it-value{font-size:1.25rem;font-weight:700;color:var(--ink);margin:.25rem 0;display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap}
 .it-delta{font-size:.78rem;font-weight:600}
-.it-delta.good{color:var(--forest)}.it-delta.bad{color:var(--danger)}
+.it-delta.good{color:var(--forest-ink)}.it-delta.bad{color:var(--danger)}
 .it-sub{font-size:.76rem;color:var(--muted)}
 .kpi-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.8rem}
-.kpi-tile{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:.75rem .9rem}
+.kpi-tile{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:.75rem .9rem}
 .kpi-top{display:flex;justify-content:space-between;align-items:center}
 .kpi-name{font-size:.8rem;font-weight:600}
-.kpi-arrow.good{color:#1f7a4d}.kpi-arrow.bad{color:#b3261e}.kpi-arrow.flat{color:var(--muted)}
+.kpi-arrow.good{color:var(--forest-ink)}.kpi-arrow.bad{color:var(--danger)}.kpi-arrow.flat{color:var(--muted)}
 .kpi-pct{font-size:1.3rem;font-weight:700;font-family:var(--mono,monospace);margin:.1rem 0}
 .kpi-detail{font-size:.76rem;color:var(--muted)}
 
 /* ---- Giving breakdown ---- */
-.exec-twocol{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+.exec-twocol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
 @media(max-width:760px){.exec-twocol{grid-template-columns:1fr}}
 .chan-bar{display:flex;height:26px;border-radius:7px;overflow:hidden;background:var(--paper-2);margin-bottom:.7rem}
 .chan-seg{height:100%}
-.seg-bank{background:var(--forest)}.seg-cash{background:var(--brass)}.seg-env{background:#7fa99b}
+.seg-bank{background:var(--forest)}.seg-cash{background:var(--brass)}.seg-env{background:var(--blue)}
 .chan-legend{display:flex;gap:1.2rem;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
 .chan-legend .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.3rem;vertical-align:middle}
 .chan-legend strong{color:var(--ink)}
-.part-grid{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.part-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
 .part-tile{background:var(--paper-2);border-radius:9px;padding:.7rem .8rem;text-align:center}
-.part-tile .pt-val{font-size:1.4rem;font-weight:700;color:var(--forest-deep)}
+.part-tile .pt-val{font-size:1.4rem;font-weight:700;color:var(--forest-ink-2)}
 .part-tile .pt-lbl{font-size:.74rem;color:var(--muted);margin-top:.15rem}
 
 /* ---- Cash position & forecast ---- */
 .cash-balances-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin-top:.8rem}
-.cash-balance-tile{display:block;background:var(--paper);border:1px solid var(--line);border-radius:12px;
-  padding:.85rem 1rem;text-decoration:none;color:inherit;border-left:3px solid var(--brass);
+.cash-balance-tile{display:block;background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);
+  padding:.85rem 1rem;text-decoration:none;color:inherit;
   transition:box-shadow .12s,transform .12s}
-.cash-balance-tile:hover{box-shadow:var(--shadow-sm);transform:translateY(-1px)}
-.cbt-label{font-size:.74rem;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+.cash-balance-tile:hover{box-shadow:var(--shadow-sm);border-color:var(--forest)}
+.cbt-label{font-size:.81rem;letter-spacing:.4px;color:var(--muted)}
 .cbt-val{font-size:1.3rem;font-weight:700;margin-top:.2rem}
-.cbt-link{font-size:.76rem;color:var(--forest);margin-top:.3rem;font-weight:600}
+.cbt-link{font-size:.76rem;color:var(--forest-ink);margin-top:.3rem;font-weight:600}
 
 /* ---- Charts ---- */
-.chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem}
+.chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem}
 .chart-grid .bd{padding:1rem}
 @media print{.ai-card{display:none!important}.chart-grid{grid-template-columns:1fr 1fr}}
 </style>

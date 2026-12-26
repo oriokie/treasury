@@ -1,9 +1,14 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Asset register · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head no-print"><div><div class="eyebrow">Funds · {{ SITE_NAME }}</div><h1>Fixed-asset register</h1><div class="sub">Net book value as at {{ as_of|date:"d M Y" }}</div></div>
 <div class="btn-row"><a class="btn btn-ghost btn-sm" href="{% url 'asset_board' %}">Lifecycle</a>{% if is_treasurer %}<a class="btn btn-ghost btn-sm" href="{% url 'asset_import' %}">Import</a><a class="btn btn-ghost btn-sm" href="{% url 'depreciation_runs' %}">Depreciation runs</a><a class="btn btn-ghost btn-sm" href="{% url 'depreciation_rules' %}">Depreciation rules</a><a class="btn btn-sm" href="{% url 'asset_create' %}">+ Add asset</a>{% endif %}<button class="btn btn-ghost btn-sm" onclick="window.print()">⎙ Print</button></div></div>
-<form method="get" class="filters no-print"><div class="f"><label>As at</label><input type="date" name="as_of" value="{{ as_of|date:'Y-m-d' }}" class="field"></div><button class="btn btn-sm">View</button></form>
+<form method="get" class="filters no-print"><div class="f"><label for="asset-date">As at</label><input id="asset-date" type="date" name="as_of" value="{{ as_of|date:'Y-m-d' }}" class="field"></div><button class="btn btn-sm">View</button></form>
+<dl class="fin-totals no-print" aria-label="Register totals">
+  {% include "finance/summary.html" with label="Cost" value=t_cost|money currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Accumulated depreciation" value=t_acc|money currency=CURRENCY %}
+  {% include "finance/summary.html" with label="Net book value" value=t_nbv|money currency=CURRENCY emphasis=True %}
+</dl>
 <div class="print-head" style="display:none"><div class="ph-church">{{ CHURCH_NAME }}</div><div class="ph-title">Fixed-asset register — {{ as_of|date:"d M Y" }}</div></div>
 <div class="table-wrap"><table class="ledger compact">
   <thead><tr><th scope="col">Asset</th><th scope="col">Category</th><th scope="col">Acquired</th><th scope="col" class="num">Cost</th><th scope="col" class="num">Accum. dep'n</th><th scope="col" class="num">Net book value</th>{% if is_treasurer %}<th scope="col"></th>{% endif %}</tr></thead>
@@ -15,12 +20,12 @@
       <td class="mono">{{ r.a.acquired_on|date:"d/m/y" }}</td>
       <td class="num mono">{{ r.a.cost|money }}</td>
       <td class="num mono">{{ r.acc|money }}</td>
-      <td class="num mono">{{ r.nbv|money }}</td>
+      <td class="num mono"><strong>{{ r.nbv|money }}</strong></td>
       {% if is_treasurer %}<td class="u-nowrap"><a class="link" href="{% url 'asset_edit' r.a.id %}">Edit</a>
         {% if not r.a.disposed %}<a class="link" href="{% url 'asset_detail' r.a.id %}">Manage / dispose</a>{% endif %}
       </td>{% endif %}
     </tr>
-  {% empty %}<tr><td colspan="{% if is_treasurer %}7{% else %}6{% endif %}" class="empty"><div class="big">▤</div>No assets recorded yet.</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="{% if is_treasurer %}7{% else %}6{% endif %}" class="empty">No assets recorded yet.{% if is_treasurer %} <a class="link" href="{% url 'asset_create' %}">Add the first asset</a>{% endif %}</td></tr>{% endfor %}
   </tbody>
   <tfoot><tr class="total-row"><td colspan="3"><strong>Totals</strong></td>
     <td class="num mono"><strong>{{ t_cost|money }}</strong></td>

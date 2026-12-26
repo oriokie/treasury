@@ -1,9 +1,10 @@
-{% extends 'base.html' %}
+{% extends 'finance/base.html' %}
 {% block title %}Edit entry · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Edit ledger entry</h1><div class="sub">Alter a banking or cash entry. Changes are recorded in the audit log.</div></div></div>
-<div class="card u-narrow-md"><div class="bd">
+<div class="card fin-entry"><div class="bd">
   {% if object.raw_narration %}<div class="help u-mb-sm">Original narration: <span class="mono">{{ object.raw_narration }}</span></div>{% endif %}
+  {% include "finance/errors.html" %}
   <form method="post"><div class="form-grid">{% csrf_token %}
     {% for field in form %}
       {% if field.name == 'member' %}

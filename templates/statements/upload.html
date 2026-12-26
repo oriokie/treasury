@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'finance/base.html' %}
 {% block title %}Import statement · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -6,17 +6,25 @@
     <div>
       <div class="eyebrow">Banking · {{ SITE_NAME }}</div>
       <h1>Import a statement</h1>
-      <div class="desc">CSV, XLSX or XLS — the columns are detected automatically</div>
+      <div class="desc">CSV, XLSX or XLS · Up to 20 MB · Automatic column detection</div>
     </div>
   </div>
   <div class="rule"></div>
 </div>
-<div class="card u-narrow-md"><div class="bd">
+<div class="fin-upload">
+<div class="card fin-entry"><div class="bd">
+  {% include "finance/errors.html" %}
   <form method="post" enctype="multipart/form-data"><div class="form-grid">{% csrf_token %}{% include 'partials/form_fields.html' %}</div>
     <div class="btn-row"><button class="btn">Upload &amp; import</button><a class="btn btn-ghost" href="{% url 'statement_list' %}">Cancel</a></div>
   </form>
-  <div class="note u-mt">
-    <strong>How matching works.</strong> Each row's <span class="mono">Core Ref</span> is the unique key, so re-importing the same file skips rows already captured. Payers are matched to members by phone first, then name; anything ambiguous lands in the review queue.
-  </div>
 </div></div>
+  <aside class="card"><div class="bd">
+    <h2>How matching works</h2>
+    <ol>
+      <li><strong>Skip duplicates</strong><br>We use each row’s Core Ref to skip entries already imported.</li>
+      <li><strong>Match members</strong><br>We check the payer’s phone number first, then their name.</li>
+      <li><strong>Review uncertain matches</strong><br>Check ambiguous entries in the review queue.</li>
+    </ol>
+  </div></aside>
+</div>
 {% endblock %}

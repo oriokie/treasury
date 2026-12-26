@@ -1,7 +1,6 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Bank reconciliations · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="btn-row no-print" style="justify-content:flex-end;margin-bottom:.4rem"><a class="btn btn-ghost btn-sm" href="{% url 'auto_reconcile' %}">⟳ Auto-reconcile</a></div>
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
     <div>
@@ -9,7 +8,7 @@
       <h1>Bank reconciliations</h1>
       <div class="desc">Reconcile the bank statement to the cash book</div>
     </div>
-    <div class="rpt-actions no-print">{% if can_enter_data %}<a class="btn" href="{% url 'reconciliation_new' %}">＋ New reconciliation</a>{% endif %}</div>
+    <div class="fin-toolbar no-print"><a class="btn btn-ghost btn-sm" href="{% url 'auto_reconcile' %}">Auto-reconcile</a>{% if can_enter_data %}<a class="btn" href="{% url 'reconciliation_new' %}">＋ New reconciliation</a>{% endif %}</div>
   </div>
   <div class="rule"></div>
 </div>
@@ -18,14 +17,14 @@
   <tbody>
   {% for r in reconciliations %}
     <tr>
-      <td class="mono"><a href="{% url 'reconciliation_detail' r.id %}">{{ r.statement_date|date:"d M Y" }}</a></td>
+      <td class="mono"><a class="link" href="{% url 'reconciliation_detail' r.id %}">{{ r.statement_date|date:"d M Y" }}</a></td>
       <td class="num mono">{{ r.bank_balance|money }}</td>
-      <td class="num mono">{{ r.adjusted_balance|money }}</td>
+      <td class="num mono"><strong>{{ r.adjusted_balance|money }}</strong></td>
       <td class="num mono">{{ r.book_balance|money }}</td>
       <td>{% if r.is_reconciled %}<span class="pill pill-green">Reconciled</span>{% elif r.difference != None %}<span class="pill pill-amber">Diff {{ r.difference|money }}</span>{% else %}<span class="pill pill-grey">In progress</span>{% endif %}</td>
       {% if is_treasurer %}<td class="no-print num">{% if r.can_delete %}<form method="post" action="{% url 'reconciliation_delete' r.id %}" onsubmit="return confirm('Delete the reconciliation for {{ r.statement_date|date:'d M Y' }}? This cannot be undone.');" class="u-inline">{% csrf_token %}<button class="btn btn-xs btn-ghost">✕ Delete</button></form>{% endif %}</td>{% endif %}
     </tr>
-  {% empty %}<tr><td colspan="{% if is_treasurer %}6{% else %}5{% endif %}" class="empty"><div class="big">⇄</div>No reconciliations yet.</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="{% if is_treasurer %}6{% else %}5{% endif %}" class="empty">No reconciliations yet.{% if can_enter_data %} <a class="link" href="{% url 'reconciliation_new' %}">Start a reconciliation</a>{% endif %}</td></tr>{% endfor %}
   </tbody>
 </table></div>
 {% endblock %}

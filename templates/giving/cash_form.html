@@ -1,40 +1,36 @@
-{% extends 'base.html' %}
+{% extends 'finance/base.html' %}
 {% block title %}Cash / envelope entry · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Record cash / envelope entry</h1>
 <div class="sub">Loose offering, envelope counts, or any manual receipt</div></div></div>
 
-<div class="info-panel u-narrow-md">
-  <strong>Member vs payer:</strong> a <em>member</em> is a saved person whose
-  giving history is tracked — start typing to pick one. A <em>payer name</em> is
-  free text for someone not in the register (a visitor, or “loose offering”).
-  Pick a member where you can; use payer name otherwise.
-</div>
-
-<div class="card form-card u-narrow-md"><div class="bd">
-  <form method="post"><div class="form-grid">{% csrf_token %}
-    {% if form.non_field_errors %}<div class="errorlist u-col-span">{% for e in form.non_field_errors %}{{ e }}<br>{% endfor %}</div>{% endif %}
+<form method="post" class="fin-cash fin-entry">{% csrf_token %}
+  <div class="card"><div class="bd">
+    {% include "finance/errors.html" with cash=True %}
+    <div class="form-grid">
     <div class="form-row">
       <label for="memberSearch">Member</label>
       <div class="pos-rel">
-        <input id="memberSearch" class="field" autocomplete="off" placeholder="Start typing a member's name…">
+        <input id="memberSearch" value="{{ form.instance.member.name|default:'' }}" class="field" autocomplete="off" placeholder="Start typing a member's name…">
         <input type="hidden" id="memberHidden">
         <div class="ac-box" id="memberAc"></div>
       </div>
       <div class="help" id="memberPick" style="display:none"></div>
       {{ form.member }}
+      <div class="help">Choose a member to link their giving history or enter a payer name below.</div>
     </div>
     <div class="form-row">
       <label for="fundSearch">Fund</label>
       <div class="pos-rel">
-        <input id="fundSearch" class="field" autocomplete="off" placeholder="Start typing a fund… (split offerings appear as one)">
+        <input id="fundSearch" value="{% if form.split_fund %}{{ form.split_fund.name }}{% elif form.cleaned_data.department %}{{ form.cleaned_data.department.name }}{% endif %}" class="field" autocomplete="off" placeholder="Find a fund or split offering…">
         <div class="ac-box" id="fundAc"></div>
       </div>
       {{ form.fund }}{{ form.department }}
+      <div class="help">Choose a match from the list. Split offerings appear as one fund.</div>
       {% for e in form.fund.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
       {% for e in form.department.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
     </div>
-    <div class="form-row" id="devGroupRow" style="display:none">
+    <div class="form-row" id="devGroupRow"{% if form.cleaned_data.department.category != 'DEVELOPMENT' and not form.dev_group.errors %} style="display:none"{% endif %}>
       <label for="{{ form.dev_group.id_for_label }}">Development group</label>{{ form.dev_group }}
       <div class="help">Required for development funds — which group does this giving belong to?</div>
       {% for e in form.dev_group.errors %}<div class="errorlist">{{ e }}</div>{% endfor %}
@@ -48,9 +44,17 @@
     {% endif %}{% endfor %}
     </div>
     {% if duplicate_warning %}<label class="check-row text-amber"><input type="checkbox" name="confirm_duplicate" value="1"> This is not a duplicate — save anyway</label>{% endif %}
+  </div></div>
+  <aside class="card"><div class="bd">
+    <h2>Before you save</h2>
+    <dl class="fin-preview">
+      <dt>Fund</dt><dd id="cashFund">—</dd>
+      <dt>Channel</dt><dd id="cashChannel">—</dd>
+      <dt>Amount</dt><dd id="cashAmount">—</dd>
+    </dl>
     <div class="btn-row"><button class="btn">Save entry</button><a class="btn btn-ghost" href="{% url 'transaction_list' %}">Cancel</a></div>
-  </form>
-</div></div>
+  </div></aside>
+</form>
 
 <script>
 const searchUrl="{% url 'member_search' %}", fundUrl="{% url 'fund_search' %}";
@@ -61,9 +65,10 @@ inp.addEventListener("input",()=>{ clearTimeout(t); hidden.value=""; pick.style.
   const q=inp.value.trim(); if(q.length<2){ ac.style.display="none"; return; }
   t=setTimeout(async()=>{ try{
     const d=await (await fetch(searchUrl+"?q="+encodeURIComponent(q))).json();
+    if(q!==inp.value.trim() || document.activeElement!==inp) return;
     ac.innerHTML=""; if(!d.results.length){ ac.style.display="none"; return; }
     d.results.forEach(m=>{ const it=document.createElement("div"); it.className="ac-item";
-      it.innerHTML=`${m.name}${m.type?' <span class="muted">· '+m.type+'</span>':''}${m.phone?' <span class="muted">· '+m.phone+'</span>':''}`;
+      it.textContent=[m.name,m.type,m.phone].filter(Boolean).join(" · ");
       const doPick=()=>{ inp.value=m.name; hidden.value=m.id;
         pick.textContent="Linked to member: "+m.name; pick.style.display="block"; ac.style.display="none"; };
       it.addEventListener("mousedown",e=>{ e.preventDefault(); doPick(); });
@@ -80,10 +85,11 @@ const fkey=document.getElementById("id_fund");
 let ft=null;
 fs.addEventListener("input",()=>{ clearTimeout(ft); fkey.value=""; const q=fs.value.trim();
   ft=setTimeout(async()=>{ try{ const d=await (await fetch(fundUrl+"?scope=income&q="+encodeURIComponent(q))).json();
+    if(q!==fs.value.trim() || document.activeElement!==fs) return;
     fac.innerHTML=""; if(!d.results.length){ fac.style.display="none"; return; }
     d.results.forEach(r=>{ const it=document.createElement("div"); it.className="ac-item";
-      it.innerHTML=`${r.label} <span class="muted">· ${r.tag}</span>`;
-      const doPick=()=>{ fs.value=r.label; fkey.value=r.key; fac.style.display="none";
+      it.textContent=[r.label,r.tag].filter(Boolean).join(" · ");
+      const doPick=()=>{ fs.value=r.label; fkey.value=r.key; fac.style.display="none"; syncCash();
         const row=document.getElementById("devGroupRow"), sel=document.getElementById("id_dev_group");
         if(row){ row.style.display = r.dev ? "" : "none"; if(!r.dev && sel) sel.value=""; } };
       it.addEventListener("mousedown",e=>{ e.preventDefault(); doPick(); });
@@ -117,8 +123,20 @@ function acKeyNav(input, box){
 }
 acKeyNav(inp, ac);
 acKeyNav(fs, fac);
+function syncCash(){
+  const amount=document.getElementById("id_amount");
+  const channel=document.getElementById("id_channel");
+  document.getElementById("cashFund").textContent=fkey.value && fs.value || "—";
+  document.getElementById("cashChannel").textContent=channel.selectedOptions[0]?.textContent || "—";
+  document.getElementById("cashAmount").textContent=amount.value && amount.validity.valid
+      ? "{{ CURRENCY|escapejs }} "+Number(amount.value).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})
+      : "—";
+}
+["input","change"].forEach(ev=>document.querySelector(".fin-cash").addEventListener(ev,syncCash));
+syncCash();
+{% if not form.errors and not duplicate_warning %}
 // Land in the first field ready to type.
 window.addEventListener("load",()=>{ try{ inp.focus(); }catch(e){} });
-
+{% endif %}
 </script>
 {% endblock %}

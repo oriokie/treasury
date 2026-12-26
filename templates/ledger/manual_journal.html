@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'finance/base.html' %}
 {% block title %}Manual journal entry · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Manual journal entry</h1>
@@ -6,23 +6,24 @@
 <a class="btn btn-ghost btn-sm" href="{% url 'journal' %}">← Journal</a></div>
 
 <form method="post" class="card"><div class="bd">{% csrf_token %}
-  <div class="form-grid" style="display:grid;grid-template-columns:160px 1fr;gap:.8rem">
+  <div class="fin-narration">
     <div class="form-row u-m-0"><label for="journal-date">Date</label><input id="journal-date" type="date" name="date" value="{{ today }}" class="field" required></div>
     <div class="form-row u-m-0"><label for="journal-memo">Narration</label><input id="journal-memo" name="memo" class="field" placeholder="e.g. Correct 2025 opening balance for Building Fund" required></div>
   </div>
 
+  <p class="help">Enter one amount per line, either debit or credit. Leave unused lines blank.</p>
   <table class="ledger compact u-mt" id="jlines">
     <thead><tr><th scope="col">Account</th><th scope="col">Fund (optional)</th><th scope="col" class="num">Debit</th><th scope="col" class="num">Credit</th></tr></thead>
     <tbody>
     {% for i in "12345" %}<tr>
-      <td><select name="account" aria-label="Account, line {{ i }}" class="field--select"><option value="">—</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} · {{ a.name }}</option>{% endfor %}</select></td>
-      <td><select name="dept" aria-label="Fund, line {{ i }}" class="field--select"><option value="">—</option>{% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></td>
-      <td><input name="debit" aria-label="Debit, line {{ i }}" class="field mono dr u-right" inputmode="decimal"></td>
-      <td><input name="credit" aria-label="Credit, line {{ i }}" class="field mono cr u-right" inputmode="decimal"></td>
+      <td data-label="Account"><select name="account" aria-label="Account, line {{ i }}" class="field--select"><option value="">—</option>{% for a in accounts %}<option value="{{ a.id }}">{{ a.code }} · {{ a.name }}</option>{% endfor %}</select></td>
+      <td data-label="Fund (optional)"><select name="dept" aria-label="Fund, line {{ i }}" class="field--select"><option value="">—</option>{% for d in departments %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}</select></td>
+      <td data-label="Debit"><input name="debit" aria-label="Debit, line {{ i }}" class="field mono dr u-right" inputmode="decimal"></td>
+      <td data-label="Credit"><input name="credit" aria-label="Credit, line {{ i }}" class="field mono cr u-right" inputmode="decimal"></td>
     </tr>{% endfor %}
     </tbody>
-    <tfoot><tr><td colspan="2" class="u-right"><strong>Totals</strong></td>
-      <td class="num mono"><strong id="totDr">0.00</strong></td><td class="num mono"><strong id="totCr">0.00</strong></td></tr>
+    <tfoot><tr><td colspan="2" class="u-right"><strong>Totals · {{ CURRENCY }}</strong></td>
+      <td class="num mono" data-label="Debit"><strong id="totDr">0.00</strong></td><td class="num mono" data-label="Credit"><strong id="totCr">0.00</strong></td></tr>
     </tfoot>
   </table>
   <p id="balMsg" class="help" role="status"></p>
@@ -44,14 +45,21 @@
   }
   function recompute() {
     let debit = 0, credit = 0, error = "";
+    let line = 0;
     for (const row of table.tBodies[0].rows) {
+      row.classList.remove("fin-invalid");
+    }
+    for (const row of table.tBodies[0].rows) {
+      line++;
       const d = cents(row.querySelector(".dr")), c = cents(row.querySelector(".cr"));
       if (d === null || c === null) {
         error = "Enter amounts without commas, with up to 12 whole digits and two decimal places.";
+        row.classList.add("fin-invalid");
         break;
       }
       if (d && c) error ||= "Choose debit or credit for each line.";
       if ((d || c) && !row.querySelector('[name="account"]').value) error ||= "Select an account on each line with an amount.";
+      if (error) { row.classList.add("fin-invalid"); break; }
       debit += d;
       credit += c;
     }
@@ -60,9 +68,9 @@
     document.getElementById("totCr").textContent = error ? "—" : money(credit);
     const balanced = !error && debit > 0 && debit === credit;
     const message = document.getElementById("balMsg");
-    message.textContent = error || (balanced ? "✓ Balanced." :
+    message.textContent = error ? "Line " + line + ". " + error : (balanced ? "✓ Balanced." :
       debit !== credit ? "Not balanced — difference " + money(debit - credit) : "");
-    message.style.color = balanced ? "var(--forest)" : "var(--red,#b00)";
+    message.style.color = balanced ? "var(--forest-ink)" : "var(--red,#b00)";
     document.getElementById("postBtn").disabled = !balanced;
   }
   table.addEventListener("input", recompute);

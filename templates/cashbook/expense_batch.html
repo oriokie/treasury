@@ -1,4 +1,4 @@
-{% extends 'base.html' %}
+{% extends 'finance/base.html' %}
 {% block title %}Batch expenses · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 {% comment %}
@@ -24,7 +24,7 @@
   <div>
     <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
     <h1>Batch expenses</h1>
-    <div class="desc">Fill in what the receipts share once, then one line per receipt: who claimed it, what it was for, how much, and whether it came out of petty cash.</div>
+    <div class="desc">Set shared details once. Enter each receipt on a separate line.</div>
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
@@ -148,9 +148,9 @@
   {# ------------------------------------------------------------------ rail #}
   <aside class="xb-rail" aria-label="Batch summary">
     <div class="xb-panel xb-rail-card">
-      <div class="xb-rail-h">This batch</div>
+      <div class="xb-rail-h">This batch · {{ CURRENCY }}</div>
       <div class="xb-sum"><span>Lines</span><b class="mono" id="xbLineCount">0</b></div>
-      <div class="xb-sum xb-sum--big"><span>Total</span><b class="mono" id="xbTotal">0.00</b></div>
+      <div class="xb-sum xb-sum--big"><span>Total</span><b class="mono" id="xbTotal" role="status">0.00</b></div>
       <div class="xb-sum xb-sum--soft"><span>Charges</span><b class="mono" id="xbCharges">0.00</b></div>
       <div class="xb-split">
         <div class="xb-split-row xb-split-row--petty"><span><i class="xb-dot xb-dot--petty"></i>From petty cash</span>
@@ -158,8 +158,8 @@
         <div class="xb-split-row"><span><i class="xb-dot"></i>Other payments</span>
           <b class="mono" id="xbOtherTotal">0.00</b></div>
       </div>
-      <div class="xb-warn" id="xbFloatWarn" hidden></div>
-      <div class="xb-warn" id="xbFundWarn" hidden></div>
+      <div class="xb-warn" role="alert" id="xbFloatWarn" hidden></div>
+      <div class="xb-warn" role="alert" id="xbFundWarn" hidden></div>
       <div class="xb-outcome">
         Petty-cash lines save as <b>paid</b> and reduce the float.
         {% if auto_approve %}Other lines save as <b>approved</b> and reduce the fund's balance immediately.
@@ -680,7 +680,7 @@ total();
   box-shadow:var(--shadow-sm);padding:1rem 1.15rem 1.15rem;margin-bottom:1rem}
 .xb-panel-h{display:flex;gap:.8rem;align-items:flex-start;margin-bottom:.9rem;
   padding-bottom:.65rem;border-bottom:1px solid var(--line)}
-.xb-panel-h h2{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);font-size:1.12rem;color:var(--forest-deep)}
+.xb-panel-h h2{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);font-size:1.12rem;color:var(--forest-ink-2)}
 .xb-panel-h p{margin:.15rem 0 0;color:var(--muted);font-size:.85rem}
 .xb-step{flex:0 0 auto;width:1.65rem;height:1.65rem;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
   background:var(--forest);color:#fff;font-size:.78rem;font-weight:700;font-family:"IBM Plex Mono",ui-monospace,monospace}
@@ -699,7 +699,7 @@ total();
 .xb-switch input:checked + .xb-switch-track::after{left:1.15rem}
 .xb-switch input:focus-visible + .xb-switch-track{outline:2px solid var(--ring,var(--forest));outline-offset:2px}
 .xb-more-defaults,.xb-shared{margin-top:.75rem}
-.xb-more-defaults summary,.xb-shared summary{cursor:pointer;font-size:.86rem;color:var(--forest);font-weight:600}
+.xb-more-defaults summary,.xb-shared summary{cursor:pointer;font-size:.86rem;color:var(--forest-ink);font-weight:600}
 .xb-shared .form-row{margin-top:.6rem}
 
 /* lines -------------------------------------------------------------- */
@@ -713,7 +713,7 @@ total();
 .xb-line[data-petty="1"]{border-left-color:var(--amber);background:color-mix(in srgb, var(--amber-soft) 45%, var(--paper))}
 .xb-line .field{margin:0}
 .xb-num{font:600 .75rem "IBM Plex Mono",ui-monospace,monospace;color:var(--muted);text-align:center}
-.xb-line--filled .xb-num{color:var(--forest-deep)}
+.xb-line--filled .xb-num{color:var(--forest-ink-2)}
 .xb-amt{text-align:right;font-weight:600}
 .xb-amt.xb-invalid{border-color:var(--danger);background:var(--danger-soft)}
 .xb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -728,7 +728,7 @@ total();
 .xb-petty[aria-pressed="true"] .xb-petty-box::after{content:"";position:absolute;left:.22rem;top:.04rem;width:.25rem;height:.5rem;
   border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .xb-acts{display:flex;gap:.1rem;white-space:nowrap;justify-content:flex-end}
-.xb-more--set{color:var(--forest);font-weight:700}
+.xb-more--set{color:var(--forest-ink);font-weight:700}
 .xb-more--set::after{content:" •"}
 .xb-chips{display:flex;flex-wrap:wrap;gap:.3rem;margin:.35rem 0 .05rem 2.35rem}
 .xb-chips[hidden]{display:none}
@@ -745,11 +745,11 @@ kbd{font:600 .68rem "IBM Plex Mono",ui-monospace,monospace;padding:.05rem .3rem;
 
 /* rail --------------------------------------------------------------- */
 .xb-rail{position:sticky;top:4.5rem}
-.xb-rail-h{font-family:var(--font-display,"Fraunces",serif);font-size:1rem;font-weight:600;color:var(--forest-deep);
+.xb-rail-h{font-family:var(--font-display,"Fraunces",serif);font-size:1rem;font-weight:600;color:var(--forest-ink-2);
   padding-bottom:.4rem;margin-bottom:.4rem;border-bottom:1px solid var(--brass)}
 .xb-sum{display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;padding:.3rem 0;font-size:.88rem}
 .xb-sum span{color:var(--muted)}
-.xb-sum--big b{font-size:1.35rem;color:var(--forest-deep)}
+.xb-sum--big b{font-size:1.35rem;color:var(--forest-ink-2)}
 .xb-sum--soft b{color:var(--ink-soft);font-weight:600}
 .xb-split{margin:.45rem 0 .2rem;padding:.5rem .6rem;border-radius:var(--radius);background:var(--card-head,#f6f3eb);border:1px solid var(--line)}
 .xb-split-row{display:flex;justify-content:space-between;gap:.5rem;font-size:.84rem;padding:.15rem 0}
