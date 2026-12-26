@@ -314,10 +314,41 @@ class LoanControlTests(Base):
                 call()
 
     def test_bank_intake_is_not_blocked(self):
+        # A prevalidated monthly exception does not authorize a drawdown
+        # before the loan existed. The real matcher selects a dated loan.
+        from django.core.exceptions import ValidationError
+        with self.assertRaisesMessage(ValidationError, "cannot predate"):
+            loan_svc.record_receipt(self.loan, date=LOCKED, amount=Decimal("5"),
+                                    user=None, enforce_period_lock=False)
+        earlier, created = loan_svc.loan_for_receipt(self.lender, self.fund, LOCKED)
+        self.assertTrue(created)
+        self.assertNotEqual(earlier, self.loan)
         txn = loan_svc.record_receipt(
-            self.loan, date=LOCKED, amount=Decimal("5"), user=None,
+            earlier, date=LOCKED, amount=Decimal("5"), user=None,
             enforce_period_lock=False)
         self.assertIsNotNone(txn)
+        self.assertEqual(txn.loan, earlier)
+        self.assertEqual(self.loan.outstanding_asof(LOCKED), 0)
+
+    def test_actual_automatic_intake_rechecks_the_lock(self):
+        from types import SimpleNamespace
+        from django.core.exceptions import ValidationError
+        before = Loan.objects.count()
+        with self.assertRaises(ValidationError):
+            loan_svc.intake_bank_receipt(SimpleNamespace(fund=self.fund), date=LOCKED,
+                amount=Decimal("5"), reference="Sample", phone="", name="Test lender",
+                raw_narration="Kijani")
+        self.assertEqual(Loan.objects.count(), before)
+
+    def test_explicit_monthly_exception_cannot_change_a_closed_year(self):
+        from core.models import YearEndClose, FundCarryForward
+        from django.core.exceptions import ValidationError
+        close = YearEndClose.objects.create(year=OPEN.year, closed_by=self.user)
+        FundCarryForward.objects.create(close=close, department=self.fund, closing_balance=1000)
+        with self.assertRaises(ValidationError):
+            loan_svc.record_receipt(self.loan, date=OPEN, amount=Decimal("5"),
+                                    user=None, enforce_period_lock=False)
+        self.assertEqual(self.loan.outstanding_asof(OPEN), 1000)
 
     def test_repayment_view_refuses_locked(self):
         before = Expense.objects.count()

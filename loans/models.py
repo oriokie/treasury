@@ -185,11 +185,34 @@ class Loan(models.Model):
         return f"{self.number} · {self.lender.name}"
 
     # ---- computed balances (single source of truth: the transactions) ----
+    def _events(self):
+        if "transactions" in getattr(self, "_prefetched_objects_cache", {}):
+            return self.transactions.all()
+        return self.transactions.select_related("receipt_transaction", "income_transaction", "expense")
+
     def _sum(self, kind, on=None):
-        qs = self.transactions.filter(kind=kind)
-        if on:
-            qs = qs.filter(date__lte=on)
-        return sum((t.amount for t in qs if t.effective), Decimal(0))
+        return sum((t.amount for t in self._events()
+                    if t.kind == kind and (on is None or t.date <= on) and t.effective), Decimal(0))
+
+    def principal_available(self, on):
+        """Max principal reducible on this date without overdrawing a later day.
+
+        A future drawdown cannot fund an earlier repayment. Conversely, a
+        backdated repayment must leave enough for intervening commitments.
+        """
+        movements = {on: Decimal(0)}
+        for event in self._events():
+            if event.kind == LoanTransaction.Kind.INTEREST or not event.effective:
+                continue
+            day = max(on, event.date)
+            change = event.amount if event.kind == LoanTransaction.Kind.RECEIPT else -event.amount
+            movements[day] = movements.get(day, Decimal(0)) + change
+        balance = Decimal(0)
+        available = movements[on]
+        for day in sorted(movements):
+            balance += movements[day]
+            available = min(available, balance)
+        return available
 
     @property
     def received_total(self):
@@ -234,13 +257,13 @@ class Loan(models.Model):
             return Decimal(0)
         rate = self.interest_rate / Decimal(100)
         if self.interest_method == self.InterestMethod.FLAT:
-            base = self.principal_amount or self.received_total
+            base = self.principal_amount or self._sum(LoanTransaction.Kind.RECEIPT, as_of)
             days = (as_of - self.loan_date).days
             return (base * rate * days / Decimal(365)).quantize(Decimal("0.01"))
         # SIMPLE: integrate over the outstanding balance between events
         events = sorted(
-            [t for t in self.transactions.all()
-             if t.effective and t.kind != LoanTransaction.Kind.INTEREST],
+            [t for t in self._events()
+             if t.date <= as_of and t.effective and t.kind != LoanTransaction.Kind.INTEREST],
             key=lambda t: (t.date, t.pk))
         total = Decimal(0)
         bal = Decimal(0)
@@ -258,7 +281,8 @@ class Loan(models.Model):
 
     @property
     def outstanding_interest(self):
-        return max(Decimal(0), self.accrued_interest() - self.interest_paid)
+        today = _dt.date.today()
+        return max(Decimal(0), self.accrued_interest(today) - self._sum(LoanTransaction.Kind.INTEREST, today))
 
     @property
     def is_overdue(self):
@@ -271,23 +295,24 @@ class Loan(models.Model):
         """Completed / converted / written-off loans are read-only."""
         return self.status in (self.Status.DRAFT, self.Status.ACTIVE)
 
-    def refresh_status(self, save=True):
-        """Derive status from the transactions. Never demotes DRAFT (that is a
-        deliberate 'not yet in force' state) and decides between COMPLETED /
-        CONVERTED / WRITTEN_OFF by what retired the larger share of the loan."""
+    def status_asof(self, on=None):
+        """Derive closure from effective events through the cut-off date."""
         if self.status == self.Status.DRAFT:
             return self.status
-        out = self.outstanding_principal
-        if out > 0 or self.received_total == 0:
-            new = self.Status.ACTIVE
-        else:
-            conv, wo = self.converted_total, self.written_off_total
-            if conv and conv >= wo and conv >= self.principal_repaid:
-                new = self.Status.CONVERTED
-            elif wo and wo > conv and wo >= self.principal_repaid:
-                new = self.Status.WRITTEN_OFF
-            else:
-                new = self.Status.COMPLETED
+        received = self._sum(LoanTransaction.Kind.RECEIPT, on)
+        repaid = self._sum(LoanTransaction.Kind.PRINCIPAL, on)
+        conv = self._sum(LoanTransaction.Kind.CONVERSION, on)
+        wo = self._sum(LoanTransaction.Kind.WRITE_OFF, on)
+        if not received or received > repaid + conv + wo:
+            return self.Status.ACTIVE
+        if conv and conv >= wo and conv >= repaid:
+            return self.Status.CONVERTED
+        if wo and wo > conv and wo >= repaid:
+            return self.Status.WRITTEN_OFF
+        return self.Status.COMPLETED
+
+    def refresh_status(self, save=True):
+        new = self.status_asof()
         if new != self.status:
             self.status = new
             if save:

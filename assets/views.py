@@ -57,6 +57,17 @@ class AssetCreate(TreasurerRequiredMixin, CreateView):
     success_url = reverse_lazy("asset_list")
 
     def form_valid(self, form):
+        from ledger.services.posting import UnbalancedEntryError
+        try:
+            with transaction.atomic():
+                return self._record(form)
+        except UnbalancedEntryError:
+            self.object = None
+            form.add_error(None, "Asset not recorded. Check the fixed asset and equity accounts "
+                                 "before trying again.")
+            return self.form_invalid(form)
+
+    def _record(self, form):
         from .models import Acquisition
         source = form.cleaned_data.get("acq_source") or Acquisition.Source.PURCHASE
         # Only a donation posts a journal on the acquisition date; a purchase is
@@ -92,6 +103,11 @@ class AssetUpdate(TreasurerRequiredMixin, UpdateView):
     template_name = "assets/form.html"
     success_url = reverse_lazy("asset_list")
 
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        self.queryset = FixedAsset.objects.select_for_update()
+        return super().post(request, *args, **kwargs)
+
     def form_valid(self, form):
         messages.success(self.request, "Asset updated.")
         return super().form_valid(form)
@@ -99,15 +115,17 @@ class AssetUpdate(TreasurerRequiredMixin, UpdateView):
 
 class AssetDisposeView(TreasurerRequiredMixin, View):
     right = "manage_assets"
+
+    @transaction.atomic
     def post(self, request, pk):
         from django.db import transaction as db_tx
         from giving.models import Transaction
-        from departments.models import Department
         from ledger.services import posting
         from .services import depreciation as dep
         from .services import lifecycle
         from . import signals as asset_signals
-        a = get_object_or_404(FixedAsset, pk=pk)
+        from .forms import DisposalForm
+        a = get_object_or_404(FixedAsset.objects.select_for_update(), pk=pk)
         if a.disposed:
             messages.info(request, f"{a.name} is already disposed.")
             return redirect("asset_detail", pk=pk)
@@ -120,30 +138,30 @@ class AssetDisposeView(TreasurerRequiredMixin, View):
         except lifecycle.TransitionError as exc:
             messages.error(request, str(exc))
             return redirect("asset_detail", pk=pk)
-        try:
-            on = dt.date.fromisoformat(request.POST.get("disposed_on", ""))
-        except ValueError:
-            on = dt.date.today()
-        try:
-            proceeds = Decimal(request.POST.get("proceeds") or "0")
-        except Exception:
-            from core.utils import log_exception as _lx; _lx('assets/views.py')
-            proceeds = Decimal("0")
+        form = DisposalForm(request.POST)
+        if not form.is_valid():
+            for field, errors in form.errors.items():
+                messages.error(request, f"{form[field].label} — {errors[0]}")
+            return redirect("asset_detail", pk=pk)
+        on = form.cleaned_data["disposed_on"]
+        proceeds = form.cleaned_data["proceeds"]
+        method = form.cleaned_data["method"]
+        fund = form.cleaned_data["fund"]
         from core.models import period_locked
         lock = period_locked(on)
         if lock:
             messages.error(request, f"{lock} is locked. Unlock the period (Controls) "
                                     f"before recording a disposal dated in it.")
             return redirect("asset_detail", pk=pk)
-        method = request.POST.get("method") or FixedAsset.DisposalMethod.SOLD
-        fund_id = request.POST.get("fund")
-        # The fund is required: it receives any proceeds AND carries the gain or
-        # loss, so every disposal is attributable to a fund. Without it the
-        # proceeds could not be reclassified in the ledger.
-        fund = Department.objects.filter(pk=fund_id).first() if fund_id else None
-        if fund is None:
-            messages.error(request, "Choose the fund that receives the proceeds "
-                                    "and carries the gain or loss.")
+        from .models import AssetTransfer, DepreciationRun
+        import calendar
+        month_end = on.replace(day=calendar.monthrange(on.year, on.month)[1])
+        posted = a.depreciation_lines.exclude(run__status=DepreciationRun.Status.DRAFT)
+        if (on < a.acquired_on or a.source_expenses.filter(date__gt=on).exists()
+                or a.transfers.filter(status=AssetTransfer.Status.APPROVED, date__gt=on).exists()
+                or posted.filter(run__run_date__gt=month_end).exists()):
+            messages.error(request, "A disposal cannot precede acquisition, a capital payment, "
+                           "an approved transfer or a later month of posted depreciation.")
             return redirect("asset_detail", pk=pk)
         # What the disposal is worth is decided HERE, once, and stored. The
         # proceeds and the gain/(loss) between them pin down the carrying value
@@ -261,7 +279,8 @@ class AssetDetailView(ReadAccessMixin, DetailView):
         ctx["nbv"] = a.net_book_value()
         ctx["accum"] = a.accumulated_depreciation()
         from departments.models import Department
-        ctx["funds"] = Department.objects.filter(active=True, is_trust=False).order_by("name")
+        ctx["funds"] = Department.objects.filter(
+            active=True, fund_type=Department.FundType.LOCAL).order_by("name")
         ctx["today"] = dt.date.today()
         le = a.source_expenses.select_related("department").order_by("date")
         ctx["linked_expenses"] = le
@@ -288,9 +307,15 @@ class AssetDetailView(ReadAccessMixin, DetailView):
         ctx["all_funds"] = Department.objects.filter(active=True).order_by("name")
         ctx["acquisition"] = getattr(a, "acquisition", None)
         from ledger.models import JournalLine
-        ctx["journal_lines"] = (JournalLine.objects.filter(
-            entry__source_type__in=["asset_acq", "asset_disposal", "asset_transfer"],
-            entry__source_id=a.pk)
+        from django.db.models import Q
+        # Source IDs belong to their own document, not necessarily the asset.
+        # An unrelated donation can have exactly the same ID as this asset.
+        sources = Q(entry__source_type="asset_disposal", entry__source_id=a.pk)
+        if ctx["acquisition"]:
+            sources |= Q(entry__source_type="asset_acq", entry__source_id=ctx["acquisition"].pk)
+        sources |= Q(entry__source_type="asset_transfer",
+                     entry__source_id__in=a.transfers.order_by().values("pk"))
+        ctx["journal_lines"] = (JournalLine.objects.filter(sources)
             .select_related("entry", "account").order_by("entry__date", "id"))
         ctx["depreciation_lines"] = (a.depreciation_lines
                                      .select_related("run").order_by("-run__year", "-run__month")[:12])
@@ -321,6 +346,18 @@ class AssetAttachmentDelete(DataEntryRequiredMixin, View):
         return redirect("asset_detail", pk=pk)
 
 
+def _can_capitalise(request, cost):
+    from ledger.models import Account
+    from ledger.services import posting
+    if cost <= 0 or cost >= Decimal("10000000000"):
+        messages.error(request, "The asset cost must be between 0.01 and 9,999,999,999.99.")
+        return False
+    if posting.chart_ready() and not Account.objects.filter(system_key="FIXED_ASSETS").exists():
+        messages.error(request, "The fixed assets account is missing. Check the chart of accounts.")
+        return False
+    return True
+
+
 class AssetAccumulateView(TreasurerRequiredMixin, View):
     """Accumulate a construction/building asset's cost from CAPITAL expenses.
 
@@ -341,18 +378,24 @@ class AssetAccumulateView(TreasurerRequiredMixin, View):
         from cashbook.models import Expense
         from departments.models import Department
         a = get_object_or_404(FixedAsset, pk=pk)
-        fund_id = request.POST.get("fund")
-        fund = Department.objects.filter(pk=fund_id).first() if fund_id else None
+        from django import forms
+        try:
+            fund = forms.ModelChoiceField(queryset=Department.objects.filter(
+                active=True, fund_type=Department.FundType.LOCAL)).clean(request.POST.get("fund"))
+        except forms.ValidationError:
+            fund = None
         if not fund:
             messages.error(request, "Choose the fund the construction is paid from.")
             return redirect("asset_detail", pk=a.pk)
 
-        def _date(key):
-            try:
-                return dt.date.fromisoformat(request.POST.get(key))
-            except (TypeError, ValueError):
-                return None
-        start, end = _date("start"), _date("end")
+        try:
+            start, end = (dt.date.fromisoformat(request.POST[k]) if request.POST.get(k) else None
+                          for k in ("start", "end"))
+            if start and end and start > end:
+                raise ValueError
+        except ValueError:
+            messages.error(request, "Choose a valid date range before adding costs.")
+            return redirect("asset_detail", pk=pk)
         qs = Expense.objects.filter(
             department=fund,
             expenditure_type=Expense.ExpenditureType.CAPITAL,
@@ -364,8 +407,7 @@ class AssetAccumulateView(TreasurerRequiredMixin, View):
             qs = qs.filter(date__lte=end)
         # Lock payments before the asset, in the same order as single-voucher
         # capitalisation. Apply exactly the rows that passed the date checks.
-        items = list(qs.select_for_update().order_by("pk").only(
-            "pk", "amount", "date", "paid_date"))
+        items = list(qs.select_for_update().order_by("pk"))
         blocked = blocked_reasons(
             (day for e in items for day in (e.date, e.paid_date)), check_sabbath=False)
         if blocked:
@@ -382,7 +424,20 @@ class AssetAccumulateView(TreasurerRequiredMixin, View):
         if a.disposed:
             messages.error(request, "Costs cannot be added to a disposed asset.")
             return redirect("asset_detail", pk=pk)
-        qs.filter(pk__in=[e.pk for e in items]).update(capitalized_asset=a)
+        if not _can_capitalise(request, a.cost + total):
+            return redirect("asset_detail", pk=pk)
+        from cashbook.models import ExpenseRefund
+        if (ExpenseRefund.objects.filter(expense_id__in=[e.pk for e in items]).exists()
+                or any(e.category in (Expense.Category.REMITTANCE, Expense.Category.LOAN_REPAYMENT)
+                       for e in items)):
+            messages.error(request, "No costs added. Review refunded payments, remittances and "
+                           "loan repayments separately before selecting capital costs.")
+            return redirect("asset_detail", pk=pk)
+        # Bulk update bypasses the payment signal, leaving the debit in CWIP.
+        # The transaction covers the links, replacement journals and register.
+        for expense in items:
+            expense.capitalized_asset = a
+            expense.save(update_fields=["capitalized_asset"])
         a.cost = (a.cost or Decimal(0)) + total
         a.save()
         rng = f" ({start or '...'} to {end or '...'})" if (start or end) else ""
@@ -530,6 +585,12 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
                                    f"{exp.capitalized_asset.name}.")
             return redirect("asset_detail", pk=exp.capitalized_asset_id)
 
+        if (exp.status not in (Expense.Status.APPROVED, Expense.Status.PAID)
+                or exp.category in (Expense.Category.REMITTANCE, Expense.Category.LOAN_REPAYMENT)
+                or exp.refunds.exists()):
+            messages.error(request, "Select an approved or paid capital expense. Review refunded "
+                           "payments, remittances and loan repayments separately.")
+            return redirect("expense_detail", pk=pk)
         blocked = blocked_reasons([exp.date, exp.paid_date], check_sabbath=False)
         if blocked:
             messages.error(request, blocked[min(blocked)])
@@ -537,9 +598,16 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
 
         existing_id = request.POST.get("existing")
         if existing_id:
-            asset = FixedAsset.objects.select_for_update().filter(pk=existing_id, disposed=False).first()
+            from django import forms
+            try:
+                asset = forms.ModelChoiceField(queryset=FixedAsset.objects.select_for_update()
+                                               .filter(disposed=False)).clean(existing_id)
+            except forms.ValidationError:
+                asset = None
             if not asset:
                 messages.error(request, "Choose an asset to add this payment to.")
+                return redirect("expense_capitalise", pk=exp.pk)
+            if not _can_capitalise(request, asset.cost + exp.amount):
                 return redirect("expense_capitalise", pk=exp.pk)
             asset.cost = (asset.cost or Decimal(0)) + exp.amount
             asset.save(update_fields=["cost"])
@@ -561,33 +629,39 @@ class ExpenseCapitaliseView(TreasurerRequiredMixin, View):
                                     f"costs, not on the register.")
             return redirect("expense_detail", pk=exp.pk)
 
-        def _date(key, fallback):
-            try:
-                return dt.date.fromisoformat(request.POST.get(key) or "")
-            except ValueError:
-                return fallback
-
-        acquired = _date("acquired_on", exp.date)
-        commissioned = _date("in_service_on", exp.date)
+        try:
+            acquired = dt.date.fromisoformat(request.POST.get("acquired_on") or exp.date.isoformat())
+            commissioned = dt.date.fromisoformat(request.POST.get("in_service_on") or acquired.isoformat())
+            if commissioned < acquired:
+                raise ValueError
+        except ValueError:
+            messages.error(request, "Enter valid dates. Commissioning cannot precede acquisition.")
+            return redirect("expense_capitalise", pk=pk)
         blocked = blocked_reasons([acquired, commissioned], check_sabbath=False)
         if blocked:
             messages.error(request, blocked[min(blocked)])
             return redirect("expense_capitalise", pk=pk)
+        if not _can_capitalise(request, exp.amount):
+            return redirect("expense_capitalise", pk=pk)
+        category = request.POST.get("category") or FixedAsset.Category.EQUIPMENT
+        if category not in FixedAsset.Category.values:
+            messages.error(request, "Choose a valid asset category.")
+            return redirect("expense_capitalise", pk=pk)
         asset = FixedAsset.objects.create(
             name=name[:120],
-            category=request.POST.get("category") or FixedAsset.Category.EQUIPMENT,
+            category=category,
             cost=exp.amount, salvage_value=Decimal(0),
             acquired_on=acquired,
             in_service_on=commissioned,
             department=exp.department,
-            reference=(exp.voucher_no or "")[:60],
+            reference=(exp.voucher_no or "")[:40],
             notes=f"Capitalised from payment {exp.pk}"[:250])
         exp.capitalized_asset = asset
         exp.save(update_fields=["capitalized_asset"])
         Acquisition.objects.create(
             asset=asset, source=Acquisition.Source.PURCHASE, date=asset.acquired_on,
             amount=exp.amount, expense=exp, fund=exp.department,
-            reference=(exp.voucher_no or "")[:60],
+            reference=(exp.voucher_no or "")[:40],
             recorded_by=request.user if request.user.is_authenticated else None)
         messages.success(request, f"{name} is now on the asset register at "
                                   f"{exp.amount:,.2f}, and depreciates from "
@@ -684,21 +758,26 @@ class AssetTransferCreateView(TreasurerRequiredMixin, View):
     accounting event, so it waits for approval before it posts."""
     right = "manage_assets"
     def post(self, request, pk):
-        from departments.models import Department
-        from .models import AssetTransfer, Location
+        from .forms import TransferForm
+        from .models import AssetTransfer
         a = get_object_or_404(FixedAsset, pk=pk)
         if a.disposed:
             messages.error(request, f"{a.name} has been disposed of.")
             return redirect("asset_detail", pk=a.pk)
-        to_loc = Location.objects.filter(pk=request.POST.get("to_location")).first()
-        to_fund = Department.objects.filter(pk=request.POST.get("to_fund")).first()
-        if not to_loc and not to_fund:
-            messages.error(request, "Choose a new location or a new fund.")
-            return redirect("asset_detail", pk=a.pk)
-        try:
-            on = dt.date.fromisoformat(request.POST.get("date") or "")
-        except ValueError:
-            on = dt.date.today()
+        form = TransferForm(request.POST)
+        if not form.is_valid() or ("date" in request.POST and not form.cleaned_data["date"]):
+            messages.error(request, "Choose a valid transfer date, destination fund or location.")
+            return redirect("asset_detail", pk=pk)
+        to_loc = form.cleaned_data["to_location"]
+        to_fund = form.cleaned_data["to_fund"]
+        if (to_loc or a.location_fk) == a.location_fk and (to_fund or a.department) == a.department:
+            messages.error(request, "Choose a different location or fund.")
+            return redirect("asset_detail", pk=pk)
+        on = form.cleaned_data["date"] or dt.date.today()
+        from core.models import period_locked
+        if on < a.acquired_on or (to_fund and to_fund != a.department and period_locked(on)):
+            messages.error(request, "Choose a date on or after acquisition in an open period.")
+            return redirect("asset_detail", pk=pk)
         tr = AssetTransfer.objects.create(
             asset=a, date=on, from_location=a.location_fk, to_location=to_loc or a.location_fk,
             from_fund=a.department, to_fund=to_fund or a.department,
@@ -713,6 +792,8 @@ class AssetTransferDecideView(TreasurerRequiredMixin, View):
     """Approve or reject a transfer. Approving is what actually moves the asset,
     and posts the inter-fund equity move when the owning fund changes."""
     right = "manage_assets"
+
+    @transaction.atomic
     def post(self, request, pk):
         from django.db import transaction as db_tx
         from django.utils import timezone
@@ -721,7 +802,7 @@ class AssetTransferDecideView(TreasurerRequiredMixin, View):
         from .models import AssetTransfer, AssetEvent
         from .services import lifecycle
         from . import signals as asset_signals
-        tr = get_object_or_404(AssetTransfer, pk=pk)
+        tr = get_object_or_404(AssetTransfer.objects.select_for_update(), pk=pk)
         if not roles.can_approve(request.user):
             messages.error(request, "Approving a transfer is restricted to Treasurers.")
             return redirect("asset_detail", pk=tr.asset_id)
@@ -739,7 +820,20 @@ class AssetTransferDecideView(TreasurerRequiredMixin, View):
             messages.error(request, "A transfer must be approved by someone other "
                                     "than the person who requested it.")
             return redirect("asset_detail", pk=tr.asset_id)
-        a = tr.asset
+        from core.models import period_locked
+        a = get_object_or_404(FixedAsset.objects.select_for_update(), pk=tr.asset_id)
+        if (request.POST.get("decision") != "approve" or a.disposed or tr.date < a.acquired_on
+                or a.department_id != tr.from_fund_id or a.location_fk_id != tr.from_location_id
+                or a.transfers.filter(status=AssetTransfer.Status.APPROVED, date__gt=tr.date).exists()
+                or (tr.to_fund_id and not tr.to_fund.active)
+                or (tr.to_location_id and not tr.to_location.active)):
+            messages.error(request, "This transfer no longer matches the asset. Check the date, "
+                           "current owner and location before requesting a new transfer.")
+            return redirect("asset_detail", pk=tr.asset_id)
+        if tr.changes_fund and period_locked(tr.date):
+            messages.error(request, "The transfer period is locked. No funds were moved.")
+            return redirect("asset_detail", pk=tr.asset_id)
+        tr.asset = a
         where = tr.to_location.name if tr.to_location else ""
         fund = tr.to_fund.name if tr.to_fund else ""
         # Approving is the accounting event: it moves the asset on the register

@@ -105,6 +105,8 @@ class LoanForm(StyledFormMixin, forms.ModelForm):
                     and self.instance.status != Loan.Status.DRAFT):
                 self.add_error("status", "A loan with transactions cannot be returned to draft.")
         ld, md = cleaned.get("loan_date"), cleaned.get("maturity_date")
+        if ld and self.instance.pk and self.instance.transactions.filter(date__lt=ld).exists():
+            self.add_error("loan_date", "The loan must start on or before its first transaction.")
         if ld and md and md < ld:
             raise forms.ValidationError("Maturity date cannot be before the loan date.")
         return cleaned

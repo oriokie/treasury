@@ -125,7 +125,9 @@
         <a class="btn btn-xs btn-ghost" href="{% url 'loan_from_transaction' t.id %}">🤝 Loan</a>{% endif %}
         <button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
                 onclick="return confirm('Record as excess petty cash to bank?');">↓ Petty → bank</button>
-        <a class="btn btn-xs btn-ghost" href="{% url 'refund_from_bank' t.id %}" title="Money coming back from an expense, not giving">↩ Expense refund</a>
+        {% if t.channel == 'BANK' and t.direction == 'CREDIT' and t.confirmed and t.amount > 0 and not t.excluded_from_income and not t.is_banking and not t.manual_receipt and not t.processed_via_envelope %}
+        <a class="btn btn-xs btn-ghost" href="{% url 'refund_from_bank' t.id %}" title="Record money returned against an expense">↩ Expense refund</a>
+        {% endif %}
         <div class="q-split-panel" hidden>
           <div class="q-split-hint">Parts must total <strong class="mono">{{ CURRENCY }} {{ t.amount|floatformat:2 }}</strong>.</div>
           {% for i in "123" %}

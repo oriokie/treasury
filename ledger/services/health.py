@@ -19,6 +19,7 @@ def unbalanced_journals():
     # insert has no line group and previously disappeared from this check.
     aggregates = (JournalEntry.objects.order_by().values("pk").annotate(
         d=Sum("lines__debit"), c=Sum("lines__credit"), n=Count("lines"),
+        negative=Count("lines", filter=Q(lines__debit__lt=0) | Q(lines__credit__lt=0)),
         dual=Count("lines", filter=(~Q(lines__debit=0) & ~Q(lines__credit=0)))))
     bad = []
     cent = Decimal("0.01")
@@ -27,11 +28,13 @@ def unbalanced_journals():
         # stored line has two decimal places. Compare in persisted cents.
         d = (row["d"] or Decimal(0)).quantize(cent)
         c = (row["c"] or Decimal(0)).quantize(cent)
-        if row["n"] < 2 or d != c or row["dual"]:
+        if row["n"] < 2 or d != c or not d or row["negative"] or row["dual"]:
             bad.append({"entry_id": row["pk"], "debit": d, "credit": c,
                         "diff": d - c,
                         "reason": ("Fewer than two lines" if row["n"] < 2 else
                                    "Line with both debit and credit" if row["dual"] else
+                                   "Negative debit or credit" if row["negative"] else
+                                   "No amount posted" if not d and not c else
                                    "Debits differ from credits")})
     if bad:
         entries = JournalEntry.objects.in_bulk([row["entry_id"] for row in bad])
@@ -49,62 +52,24 @@ def orphan_journals():
     document by design."""
     from giving.models import Transaction
     from cashbook.models import Expense, FundTransfer, ExpenseRefund
+    from assets.models import Acquisition, AssetTransfer, DepreciationRun, FixedAsset
     lookups = {
+        "asset_acq": Acquisition, "asset_transfer": AssetTransfer,
+        "asset_depr": DepreciationRun, "asset_disposal": FixedAsset,
         "transaction": Transaction, "expense": Expense,
         "transfer": FundTransfer, "refund": ExpenseRefund,
     }
-    orphans = []
+    from django.db.models import Exists, OuterRef
+    missing = Q()
     for source_type, model in lookups.items():
-        # .order_by(): the ids go into a set, so the model's default
-        # date/id ordering only cost a sort of every entry (here and below).
-        ids = set(JournalEntry.objects.filter(source_type=source_type)
-                  .exclude(source_id=None).order_by()
-                  .values_list("source_id", flat=True))
-        if not ids:
-            continue
-        existing = set(model.objects.filter(pk__in=ids).order_by()
-                       .values_list("pk", flat=True))
-        missing = ids - existing
-        if missing:
-            orphans.extend(
-                JournalEntry.objects.filter(source_type=source_type, source_id__in=missing)
-                .prefetch_related("lines__account"))
-    return orphans
+        missing |= Q(source_type=source_type) & ~Exists(
+            model.objects.filter(pk=OuterRef("source_id")))
+    return list(JournalEntry.objects.filter(missing).prefetch_related("lines__account"))
 
 
 def missing_source_documents():
-    """Source documents that should have been posted (they meet post_*()'s own
-    criteria) but have no journal entry at all — the opposite failure mode
-    from an orphan: something that should be in the ledger silently isn't.
-    A likely cause is data imported directly into the database, or a signal
-    that didn't fire (e.g. a bulk .update()/.bulk_create() bypassing it)."""
-    from giving.models import Transaction
-    from cashbook.models import Expense
-    missing = {"transactions": [], "expenses": []}
-    posted_txn_ids = set(JournalEntry.objects.filter(source_type="transaction")
-                         .order_by().values_list("source_id", flat=True))
-    missing["transactions"] = list(
-        Transaction.objects.filter(direction=Transaction.Direction.CREDIT, confirmed=True)
-        # post_transaction() itself skips a reversed original or a reversal
-        # contra-entry — by design, neither gets its own journal entry once
-        # reversed — so without this exclusion these were flagged as
-        # "missing" forever, surviving every rebuild, since rebuild()
-        # correctly declines to post them too.
-        .exclude(is_reversed=True).exclude(is_reversal=True)
-        # The envelope or ExpenseRefund owns the cash posting for these
-        # counterparts. Zero-amount documents don't generate a pair either.
-        .exclude(channel=Transaction.Channel.BANK, manual_receipt=True)
-        .exclude(is_banking=True)
-        .exclude(excluded_from_income=True, expense_refund__isnull=False)
-        .exclude(amount=0)
-        .exclude(pk__in=posted_txn_ids).select_related("department")[:200])
-    posted_exp_ids = set(JournalEntry.objects.filter(source_type="expense")
-                        .order_by().values_list("source_id", flat=True))
-    missing["expenses"] = list(
-        Expense.objects.filter(status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-        .exclude(amount=0)
-        .exclude(pk__in=posted_exp_ids).select_related("department")[:200])
-    return missing
+    from .source_review import missing
+    return missing()
 
 
 def duplicate_postings():
@@ -191,6 +156,7 @@ def funds_out_of_balance(end=None):
 def run_health_check():
     """Everything in one call, for the admin dashboard."""
     from ledger.services import posting
+    from .source_review import compare_sources
     tb_rows, tb_totals = posting.trial_balance()
     eq = posting.accounting_equation()
     return {
@@ -205,4 +171,5 @@ def run_health_check():
         "duplicate_references": duplicate_references(),
         "funds_out_of_balance": funds_out_of_balance(),
         "chart_ready": posting.chart_ready(),
+        "source_review": compare_sources(),
     }

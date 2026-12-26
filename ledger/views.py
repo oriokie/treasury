@@ -122,9 +122,13 @@ class JournalArchiveView(ReadAccessMixin, View):
 
 class RebuildLedgerView(TreasurerRequiredMixin, View):
     def post(self, request):
-        n = posting.rebuild()
-        messages.success(request, f"General ledger rebuilt from source documents "
-                                  f"({n} journal entries posted).")
+        try:
+            n = posting.rebuild()
+        except posting.UnbalancedEntryError as exc:
+            messages.error(request, f"Ledger rebuild cancelled. No changes saved. {exc}")
+            return redirect("ledger_health")
+        messages.success(request, f"General ledger rebuilt from source documents for open periods. Locked vouchers and "
+                                  f"manual entries were preserved. {n} entries in the ledger.")
         return redirect(request.META.get("HTTP_REFERER") or "trial_balance")
 
 
@@ -150,11 +154,19 @@ class LedgerHealthView(ReadAccessMixin, View):
             len(r["duplicate_references"]) - len(r["duplicate_references_concerning"]))
         all_clear = (r["trial_balance_balanced"] and r["accounting_equation"]["balanced"]
                      and not r["unbalanced_journals"] and not r["orphan_journals"]
-                     and not r["missing_source_documents"]["transactions"]
-                     and not r["missing_source_documents"]["expenses"]
+                     and not any(r["missing_source_documents"].values())
+                     and not r["source_review"]["count"] and r["chart_ready"]
                      and not r["duplicate_postings"] and not r["duplicate_references_concerning"]
                      and not r["funds_out_of_balance"])
         r["missing_posting_count"] = sum(len(rows) for rows in r["missing_source_documents"].values())
+        r["more_missing"] = [
+            (label, r["missing_source_documents"][key]) for key, label in (
+                ("refunds", "Expense refunds"), ("transfers", "Fund transfers"),
+                ("donations", "Asset donations"), ("depreciation", "Depreciation runs"),
+                ("disposals", "Asset disposals"),
+            ) if r["missing_source_documents"][key]
+        ]
+        r["missing_capped"] = any(len(rows) == 200 for rows in r["missing_source_documents"].values())
         r["all_clear"] = all_clear
         return render(request, self.template_name, r)
 

@@ -52,9 +52,11 @@ in **Accounting → Ledger integrity**. A difference equal to a fund’s foundin
 amount can indicate that its opening was never posted. Verify the original
 books and back up the database first. For a verified missing opening in a new
 installation, a treasurer can use **Accounting → Chart of accounts → Rebuild
-ledger**. This regenerates postings for all years from the current source
-records. Check the trial balance and each fund again at 31 December. Get a
+ledger**. This regenerates postings for open periods from current source
+records. It keeps locked vouchers, their reference numbers and manual journals.
+If the opening month is locked, investigate before any formal reopening. Check the trial balance and each fund again at 31 December. Get a
 review before rebuilding where prior statements have already been issued.
+See [Checking journal entries](JOURNAL_REVIEW.md) for the checks and their limits.
 
 If you have nothing to bring forward (a brand-new church, or you are starting the
 system at a genuine zero), leave them at zero. That is a perfectly good answer.

@@ -41,6 +41,12 @@ def _to_expense(pk):
     return redirect(reverse("expense_detail", args=[pk]) + "#refunds")
 
 
+def _review_capital_cost(request, expense):
+    if expense.capitalized_asset_id:
+        messages.warning(request, "This voucher is linked to an asset. The asset register has "
+                                  "not changed. Review its cost and depreciation against the ledger.")
+
+
 def went_to(refund):
     """Where the money came back to, in words."""
     if refund.to_petty_cash:
@@ -183,6 +189,7 @@ class ExpenseRefundCreate(DataEntryRequiredMixin, View):
                 _errors(request, exc)
                 return _to_expense(pk)
             ref.save()
+        _review_capital_cost(request, exp)
         messages.success(request, f"Refund of {ref.amount:,.2f} recorded. "
                                   f"{exp.department.name} has the money back, and this "
                                   f"expense now costs it {exp.net_amount:,.2f}.")
@@ -213,6 +220,7 @@ class ExpenseRefundEdit(TreasurerRequiredMixin, View):
                 return redirect(reverse("expense_detail", args=[pk])
                                 + f"?edit_refund={ref}#refunds")
             r.save()
+        _review_capital_cost(request, r.expense)
         messages.success(request, "Refund updated.")
         return _to_expense(pk)
 
@@ -227,6 +235,7 @@ class ExpenseRefundDelete(TreasurerRequiredMixin, View):
             return _to_expense(pk)
         with db_tx.atomic():
             r.delete()
+        _review_capital_cost(request, r.expense)
         messages.success(request, "Refund removed." + (
             " Its bank credit is back in the review queue." if credit else ""))
         return _to_expense(pk)
@@ -237,11 +246,7 @@ class RefundFromBankView(AllocateRequiredMixin, View):
     choose the refund or the expense it belongs to."""
 
     def _credit(self, pk):
-        from giving.models import Transaction
-        return get_object_or_404(
-            Transaction, pk=pk, allocation_status=Transaction.Status.REVIEW,
-            direction=Transaction.Direction.CREDIT, is_reversal=False,
-            is_reversed=False)
+        return get_object_or_404(svc.available_credits(), pk=pk)
 
     def get(self, request, txn):
         credit = self._credit(txn)
@@ -277,6 +282,7 @@ class RefundFromBankView(AllocateRequiredMixin, View):
         except ValidationError as exc:
             _errors(request, exc)
             return redirect("refund_from_bank", txn=txn)
+        _review_capital_cost(request, refund.expense)
         messages.success(request, f"{refund.amount:,.2f} recorded as a refund on "
                                   f"“{refund.expense.description}”, not as giving.")
         return redirect("queue")

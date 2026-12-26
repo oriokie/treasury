@@ -8,6 +8,7 @@ import datetime as dt
 import logging
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import transaction as db_tx
 from django.db.models import Q
 from django.utils import timezone
@@ -128,6 +129,32 @@ def _reversal_counterpart(*, date, amount, direction, mpesa_ref, raw_narration,
     # an earlier file is ambiguous, not a match for the earlier one.
     idx = pick_reversal_counterpart(incoming, earlier + list(pending_rows))
     return cands[idx] if idx is not None and idx < len(cands) else None
+
+
+class BankReversalConflict(ValidationError):
+    """A recognized reversal that cannot safely be applied automatically."""
+
+
+def _reverse_prior_bank_entry(original):
+    """Withdraw one prior posting inside the incoming line's transaction.
+
+    A bank match is evidence of a reversal, not permission to overdraw
+    principal. Use the same loan check as the treasurer's reversal action.
+    """
+    from loans.services.corrections import transaction_reverse_refusal
+
+    current = Transaction.objects.select_for_update().get(pk=original.pk)
+    if (current.is_reversed or current.is_reversal or current.date != original.date
+            or current.amount != original.amount or current.direction != original.direction
+            or current.bank_account_id != original.bank_account_id):
+        raise BankReversalConflict("The original bank entry changed during reversal matching.")
+    require_open_periods(current.date)
+    refusal = transaction_reverse_refusal(current)
+    if refusal:
+        raise BankReversalConflict(refusal)
+    current.is_reversed = True
+    current.reversed_at = timezone.now()
+    current.save(update_fields=["is_reversed", "reversed_at"])
 
 
 def ingest_event(*, date, amount, direction, reference, phone, name, raw_narration,
@@ -360,15 +387,7 @@ def ingest_event(*, date, amount, direction, reference, phone, name, raw_narrati
             amount=amount, department=dept, dev_group=dev_group,
             core_ref=core_ref, bank_receipt=bank_receipt, **common)
         if reversal_of is not None:
-            # The other half. It was posted as real when it arrived — allocated
-            # to a fund and journalled — because nothing then said it was about
-            # to be undone. Saving it marks it reversed AND, through the ledger's
-            # post_save, withdraws the journal entry that recognised the income:
-            # `post_transaction` replaces the entries for a transaction and then
-            # declines to post anything for a reversed one.
-            reversal_of.is_reversed = True
-            reversal_of.reversed_at = timezone.now()
-            reversal_of.save(update_fields=["is_reversed", "reversed_at"])
+            _reverse_prior_bank_entry(reversal_of)
         # Pledge match (incl. match_code in the reference) — same hook as file
         # import. Best-effort; never break ingest.
         if (is_credit and confirmed and not t.is_reversed and not unconfigured_split

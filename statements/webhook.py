@@ -26,7 +26,7 @@ from core.models import SiteConfig
 from giving.models import Transaction
 from statements.models import BankEvent
 from statements.services.parser import parse_narration
-from statements.services.ingest import ingest_event
+from statements.services.ingest import BankReversalConflict, ingest_event
 from statements.services.periods import LockedBankPeriod
 from statements.services.register import bank_account_for_acct_no
 from statements.services.stk_giver import (
@@ -253,8 +253,8 @@ class CbsEventWebhookView(View):
                 core_ref=txn_id, bank_receipt=parsed.get("receipt", "") or
                 str(payload.get("PaymentRef") or ""),
                 mpesa_ref=parsed.get("receipt", ""), bank_account=bank_account)
-        except LockedBankPeriod as exc:
-            # A retry cannot open an accounting period. Keep the full event
+        except (LockedBankPeriod, BankReversalConflict) as exc:
+            # A retry cannot reopen a period or unwind a loan. Keep the full event
             # and surface it to the treasurer in the feed log for review.
             evt.status = BankEvent.Status.FAILED
             evt.error = (f"No entry posted. {exc.messages[0]} "

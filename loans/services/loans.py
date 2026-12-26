@@ -108,7 +108,8 @@ def possible_duplicate_lenders(name=None, phone=None, national_id=None, exclude_
 def loan_for_receipt(lender, fund, date, user=None, purpose=""):
     """The loan a new receipt belongs to: the lender's open loan on the same
     fund if one exists (a further drawdown), otherwise a new loan."""
-    loan = (Loan.objects.filter(lender=lender, fund=fund, status=Loan.Status.ACTIVE)
+    loan = (Loan.objects.filter(lender=lender, fund=fund, status=Loan.Status.ACTIVE,
+                                loan_date__lte=date)
             .order_by("-loan_date").first())
     if loan:
         return loan, False
@@ -131,7 +132,9 @@ def _require_open_period(date):
             f"loan entries dated in it.")
 
 
-def _require_editable(loan):
+def _require_editable(loan, date):
+    if not date or date < loan.loan_date:
+        raise ValidationError("A loan event cannot predate the loan.")
     if not loan.is_editable:
         raise ValidationError(
             f"{loan.number} is {loan.get_status_display().lower()} and can no "
@@ -144,7 +147,7 @@ def record_receipt(loan, *, date, amount, user=None, note="",
                    mpesa_ref="", payer_name="", payer_phone="",
                    raw_narration="", bank_account=None, statement_import=None,
                    existing_transaction=None, into_petty_cash=False,
-                   enforce_period_lock=True):
+                   enforce_period_lock=True, hold_for_confirmation=False):
     """Loan money in. Creates (or adopts) the fund credit and indexes it.
     The credit is excluded_from_income: it raises the fund's available cash
     and the bank reconciliation exactly like any bank credit, but never its
@@ -159,10 +162,11 @@ def record_receipt(loan, *, date, amount, user=None, note="",
     """
     from giving.models import Transaction
     loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
-    _require_editable(loan)
-    if enforce_period_lock:
+    _require_editable(loan, date)
+    from core.models import YearEndClose
+    if enforce_period_lock or YearEndClose.effective().filter(year__gte=date.year).exists():
         _require_open_period(date)
-    amount = Decimal(amount)
+    amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
     if amount <= 0:
         raise ValidationError("A loan receipt must be a positive amount.")
 
@@ -195,7 +199,9 @@ def record_receipt(loan, *, date, amount, user=None, note="",
             channel=channel or Transaction.Channel.BANK,
             direction=Transaction.Direction.CREDIT, amount=amount,
             department=loan.fund, excluded_from_income=True,
-            allocation_status=Transaction.Status.MANUAL,
+            confirmed=not hold_for_confirmation,
+            allocation_status=(Transaction.Status.AUTO if hold_for_confirmation
+                               else Transaction.Status.MANUAL),
             reference=(f"LOAN {loan.number}")[:60],
             payer_name=(payer_name or loan.lender.name)[:120],
             payer_phone=(payer_phone or loan.lender.phone or "")[:12],
@@ -268,17 +274,18 @@ def _record_outgoing(loan, kind, *, date, amount, user, method, voucher_no,
     # any balance (including the loan) and keep it through the disbursement.
     with petty_float_lock() if paid_from_petty_cash else nullcontext():
         loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
-        _require_editable(loan)
+        _require_editable(loan, date)
         _require_open_period(date)
-        amount = Decimal(amount)
+        amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
         principal = kind == LoanTransaction.Kind.PRINCIPAL
         if amount <= 0:
             raise ValidationError("A repayment must be a positive amount." if principal
                                   else "An interest payment must be a positive amount.")
-        if principal and amount > loan.outstanding_principal:
+        available = loan.principal_available(date) if principal else None
+        if principal and amount > available:
             raise ValidationError(
                 f"Repayment of {amount} exceeds the outstanding principal "
-                f"({loan.outstanding_principal}) on {loan.number}.")
+                f"available ({available}) from {date} on {loan.number}.")
         if paid_from_petty_cash:
             if bank_transaction is not None:
                 raise ValidationError("A petty-cash payment cannot be linked to a bank debit.")
@@ -360,19 +367,22 @@ def _retire(loan, kind, *, date, amount, user, note, as_contribution):
     from core.models import service_sabbath_for
     from core.utils import sabbath_week_of
     loan.refresh_from_db(from_queryset=Loan.objects.select_for_update())
-    _require_editable(loan)
+    _require_editable(loan, date)
     _require_open_period(date)
     _require_different_approver(
         loan, user,
         "converting it to a donation" if kind == LoanTransaction.Kind.CONVERSION
         else "writing it off")
-    amount = Decimal(amount if amount is not None else loan.outstanding_principal)
+    if amount is None:
+        amount = loan.outstanding_principal
+    amount = LoanTransaction._meta.get_field("amount").clean(str(amount), None)
     if amount <= 0:
         raise ValidationError("Amount must be positive.")
-    if amount > loan.outstanding_principal:
+    available = loan.principal_available(date)
+    if amount > available:
         raise ValidationError(
             f"{amount} exceeds the outstanding principal "
-            f"({loan.outstanding_principal}) on {loan.number}.")
+            f"available ({available}) from {date} on {loan.number}.")
     label = ("Loan converted to donation" if kind == LoanTransaction.Kind.CONVERSION
              else "Loan written off")
     with db_tx.atomic():
@@ -471,7 +481,11 @@ def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
     (or open a new one), and record the receipt. One shared implementation so
     the statement importer and the live webhook can never drift apart.
 
-    Returns the created LoanTransaction."""
+    Confirmation holds the original bank credit. Keep the automatic loan
+    link, so confirmation posts a liability and never a gift. The event
+    is ineffective until its source credit is confirmed.
+    """
+    from core.models import SiteConfig
     lender, _how = match_or_create_lender(name, phone)
     loan, _created = loan_for_receipt(
         lender, pattern.fund, date,
@@ -481,7 +495,8 @@ def intake_bank_receipt(pattern, *, date, amount, reference, phone, name,
         payer_name=name or "", payer_phone=phone or "",
         core_ref=core_ref, bank_receipt=bank_receipt, mpesa_ref=mpesa_ref,
         raw_narration=raw_narration or "", bank_account=bank_account,
-        statement_import=statement_import, enforce_period_lock=False)
+        statement_import=statement_import,
+        hold_for_confirmation=SiteConfig.get().require_import_confirmation)
 
 
 # ---- Departmental visibility (leaders & department-scoped staff) ------------

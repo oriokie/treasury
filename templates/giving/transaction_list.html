@@ -19,7 +19,7 @@
   <div class="ws-metric is-negative"><span class="wm-l">Payments</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_debits|money }}</span></div>
   <div class="ws-metric"><span class="wm-l">Net</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_net|money }}</span></div>
   {% if sum_review %}<div class="ws-metric is-warn"><span class="wm-l">In review</span><span class="wm-v">{{ sum_review }}</span></div>{% endif %}
-  {% if sum_held %}<div class="ws-metric is-warn"><span class="wm-l"><a class="link" href="{% url 'held_gifts_review' %}" title="Allocated, but held out of the ledger and every balance until confirmed — and unmatchable to a pledge until then">Held, unconfirmed</a></span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_held_total|money }}</span></div>{% endif %}
+  {% if sum_held %}<div class="ws-metric is-warn"><span class="wm-l">{% if held_url %}<a class="link" href="{{ held_url }}">Held, unconfirmed</a>{% else %}Held, unconfirmed · review each row{% endif %}</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_held_total|money }}</span></div>{% endif %}
 </div>
 
 {% if date_default_applied %}
@@ -99,7 +99,10 @@
         nothing else — the most reassuring badge on the page, on money that is
         not in the ledger, not in any balance, and cannot fulfil a pledge. That
         is how "allocated" came to be read as "done".{% endcomment %}
-        <td><span class="pill {% if t.allocation_status == 'REVIEW' %}pill-amber{% elif t.allocation_status == 'AUTO' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_allocation_status_display }}</span>{% if not t.confirmed %} <a class="pill pill-amber" href="{% url 'held_gifts_review' %}" title="Held until confirmed: allocated to a fund, but not yet in the ledger or any balance, and a pledge cannot be matched to it. Click to confirm.">unconfirmed</a>{% endif %}</td>
+        <td><span class="pill {% if t.allocation_status == 'REVIEW' %}pill-amber{% elif t.allocation_status == 'AUTO' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_allocation_status_display }}</span>
+          {% if not t.confirmed and not t.is_reversed and not t.is_reversal %}
+            <a class="pill pill-amber" href="{% if t.statement_import_id %}{% url 'statement_auto_review' t.statement_import_id %}{% else %}{% url 'held_gifts_review' %}{% endif %}" title="Review this entry before it affects balances">unconfirmed</a>
+          {% endif %}</td>
         <td class="num mono {% if t.signed_cash_amount < 0 %}row-debit{% endif %}">{% if t.is_cash_neutral %}<span class="cr-dr-badge" title="This bank record has no cash effect. Cash was counted on the original receipt.">MEMO</span> <s class="muted" title="No additional cash movement">{{ t.amount|money }}</s>{% else %}<span class="cr-dr-badge" title="{% if t.signed_cash_amount < 0 %}Debit — money out, or an offsetting reversal{% else %}Credit — money in{% endif %}">{% if t.signed_cash_amount < 0 %}DR{% else %}CR{% endif %}</span> {% if t.signed_cash_amount < 0 %}({{ t.amount|money }}){% else %}{{ t.amount|money }}{% endif %}{% endif %}</td>
         <td class="num mono muted u-xs" title="Balance up to and including this entry, in chronological order, under the current filters">{{ running_balances|get_item:t.id|money }}</td>
         {% if can_enter_data %}<td class="num u-nowrap">

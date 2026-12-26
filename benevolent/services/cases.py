@@ -885,12 +885,15 @@ def record_payout(case, *, amount, date=None, user, payee_name="", method=None,
     """
     from cashbook.models import Expense
 
+    # Serialize commitments so two clerks cannot each reserve the same benefit.
+    case.refresh_from_db(from_queryset=BenevolentCase.objects.select_for_update())
     _require_status(case, [BenevolentCase.Status.APPROVED, BenevolentCase.Status.PARTLY_PAID],
                     "paid")
     date = date or _dt.date.today()
     _require_open_period(date)
 
-    amount = Decimal(amount or 0)
+    amount = Expense._meta.get_field("amount").clean(str(amount), None)
+    method = Expense._meta.get_field("method").clean(method or Expense.Method.CASH, None)
     if amount <= 0:
         raise ValidationError("A payout must be a positive amount.")
 

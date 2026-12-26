@@ -24,7 +24,14 @@ from django.core.exceptions import ValidationError
 from django.db import transaction as db_tx
 
 from ..models import Accrual, Expense, Payable
+from core.models import period_locked
 from core.utils import sabbath_week_of
+
+
+def _require_open(day):
+    lock = period_locked(day)
+    if lock:
+        raise ValidationError(f"{lock} is locked. Choose an open payment date.")
 
 
 def _link_field(obligation):
@@ -75,14 +82,19 @@ def settle(payable, *, amount=None, user, on=None, method=Expense.Method.BANK,
     the truth.
     """
     on = on or _dt.date.today()
+    payable.refresh_from_db(from_queryset=type(payable).objects.select_for_update())
+    _require_open(on)
     outstanding = payable.balance
 
     if outstanding <= 0:
         raise ValidationError("That payable is already settled in full.")
 
     if amount in (None, ""):
-        amount = outstanding
-    amount = Decimal(str(amount)).quantize(Decimal("0.01"))
+        # A SQL SUM can return e.g. Decimal("100.010000000000"). Only
+        # normalize computed balances. Never round a submitted instalment.
+        amount = outstanding.quantize(Decimal("0.01"))
+    amount = Expense._meta.get_field("amount").clean(str(amount), None)
+    method = Expense._meta.get_field("method").clean(method, None)
 
     if amount <= 0:
         raise ValidationError("Enter how much is being paid.")
@@ -131,9 +143,12 @@ def unlink_payment(expense, *, user=None):
     losing a real payment. Only the link is removed, and the payable's balance
     recovers by that much.
     """
+    expense.refresh_from_db(from_queryset=Expense.objects.select_for_update())
+    _require_open(expense.date)
     payable = expense.payable or getattr(expense, "accrual", None)
     if payable is None:
         return None
+    payable.refresh_from_db(from_queryset=type(payable).objects.select_for_update())
     field = _link_field(payable)
     setattr(expense, field, None)
     expense.save(update_fields=[field])

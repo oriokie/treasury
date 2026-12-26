@@ -1,6 +1,8 @@
 import datetime as dt
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.views import View
@@ -966,13 +968,19 @@ class LeaderAdvanceDetailView(LeaderRequiredMixin, View):
         resp["Content-Disposition"] = f'attachment; filename="{fname}"'
         return resp
 
+    @transaction.atomic
     def post(self, request, pk):
-        from decimal import Decimal, InvalidOperation
-        from cashbook.views import _record_advance_expense
+        from cashbook.services.advances import (
+            advance_amounts, available_onward, refresh_advance_status,
+            record_advance_expense as _record_advance_expense)
+        from core.utils import sabbath_week_of
         from cashbook.models import Expense, ExpenseAttachment
         from core.utils import block_if_locked
         adv = self._get_advance(request, pk)
         if not adv:
+            return redirect("leader_advances")
+        adv.refresh_from_db(from_queryset=StaffAdvance.objects.select_for_update())
+        if not assert_department_allowed(request.user, adv.department_id):
             return redirect("leader_advances")
         if adv.status == StaffAdvance.Status.CLOSED:
             messages.error(request, "This advance is closed; ask the treasurer to amend it.")
@@ -1015,23 +1023,27 @@ class LeaderAdvanceDetailView(LeaderRequiredMixin, View):
                 messages.error(request, "Transaction-charge lines can't be edited directly.")
                 return redirect("leader_advance_detail", pk=pk)
             try:
-                new_amt = Decimal(request.POST.get("amount") or exp.amount)
-            except InvalidOperation:
-                new_amt = exp.amount
-            if new_amt <= 0:
-                messages.error(request, "Amount must be positive.")
+                new_amt, _ = advance_amounts(request.POST.get("amount") or exp.amount)
+                day = dt.date.fromisoformat(request.POST.get("date") or exp.date.isoformat())
+            except (ValueError, ValidationError):
+                messages.error(request, "Enter a valid date and positive amount.")
                 return redirect("leader_advance_detail", pk=pk)
-            # re-check the advance limit with the proposed amount swapped in
-            if (adv.balance + exp.amount - new_amt) < 0:
-                messages.error(request, "That amount would exceed the advance balance.")
+            charges = list(exp.charges.all())
+            if any(block_if_locked(request, d) for d in {day, exp.date, *(c.date for c in charges)}):
                 return redirect("leader_advance_detail", pk=pk)
-            try:
-                exp.date = dt.date.fromisoformat(request.POST.get("date"))
-            except (TypeError, ValueError):
-                pass
+            needed = new_amt + sum((c.amount for c in charges), Decimal(0))
+            if needed > available_onward(adv, day, [exp.pk, *(c.pk for c in charges)]):
+                messages.error(request, "That date or amount would exceed the advance balance.")
+                return redirect("leader_advance_detail", pk=pk)
             exp.amount = new_amt
             exp.description = (request.POST.get("description") or exp.description)[:200]
-            exp.save(update_fields=["date", "amount", "description"])
+            for line in [exp, *charges]:
+                line.date = day
+                line.sabbath_week = sabbath_week_of(day)
+                if line.status == Expense.Status.PAID:
+                    line.paid_date = day
+                line.save(update_fields=["date", "sabbath_week", "paid_date", "amount", "description"])
+            refresh_advance_status(adv)
             messages.success(request, "Expense updated.")
             return redirect("leader_advance_detail", pk=pk)
 
@@ -1047,7 +1059,8 @@ class LeaderAdvanceDetailView(LeaderRequiredMixin, View):
                 messages.error(request, "This advance is settled or closed; ask the "
                     "treasurer to make changes.")
                 return redirect("leader_advance_detail", pk=pk)
-            if block_if_locked(request, exp.date):
+            if block_if_locked(request, exp.date) or any(
+                    block_if_locked(request, charge.date) for charge in exp.charges.all()):
                 return redirect("leader_advance_detail", pk=pk)
             # this line is already posted to the ledger (advance-accounting lines
             # are created APPROVED+PAID up front) — a self-service delete window
@@ -1076,6 +1089,7 @@ class LeaderAdvanceDetailView(LeaderRequiredMixin, View):
                 ch.delete()
             exp._change_reason = reason   # captured on the historical record
             exp.delete()
+            refresh_advance_status(adv)
             try:
                 from core.services.notifications import notify
                 notify("advance_line_deleted",
@@ -1091,23 +1105,12 @@ class LeaderAdvanceDetailView(LeaderRequiredMixin, View):
 
         # --- default: record a new expense (with optional transaction charge) ---
         try:
-            amount = Decimal(request.POST.get("amount") or "0")
-        except InvalidOperation:
-            amount = Decimal(0)
-        try:
-            charge = Decimal(request.POST.get("charge") or "0")
-        except InvalidOperation:
-            charge = Decimal(0)
-        if charge < 0:
-            charge = Decimal(0)
-        desc = (request.POST.get("description") or "").strip()
-        if not (desc and amount > 0):
-            messages.error(request, "A description and a positive amount are required.")
+            amount, charge = advance_amounts(request.POST.get("amount"), request.POST.get("charge"))
+            d = dt.date.fromisoformat(request.POST.get("date") or dt.date.today().isoformat())
+        except (ValueError, ValidationError):
+            messages.error(request, "Check the amount, charge and date.")
             return redirect("leader_advance_detail", pk=pk)
-        try:
-            d = dt.date.fromisoformat(request.POST.get("date"))
-        except (TypeError, ValueError):
-            d = dt.date.today()
+        desc = (request.POST.get("description") or "").strip()
         if block_if_locked(request, d):
             return redirect("leader_advance_detail", pk=pk)
         claimant = (request.user.get_full_name() or request.user.username)
