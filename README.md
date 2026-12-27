@@ -76,11 +76,24 @@ an audit trail on every record via `django-simple-history`.
   a paid trust fund never lingers as outstanding anywhere.
 - **Cash already recorded.** In the review queue, find the bank credit and
   choose *Cash already recorded*. Check the full deposit against the original
-  receipts or count sheet, enter their reference and confirm. The audit history
-  keeps this reference. The bank line remains available for reconciliation,
+  receipts or count sheet and confirm. The reference is optional and saved in
+  the audit history when supplied. The bank line remains available for reconciliation,
   while the original receipts retain their income, dates and funds. Use
   *Return petty cash to bank* only for cash taken from the petty-cash float.
   Leave mixed or unmatched deposits in review until the amounts are verified.
+- **Group by narration.** Run `python manage.py migrate` for giving migration
+  0036 before using the updated queue. Choose *Review similar* on a bank credit
+  or *Group by narration* in the queue. Keep the shared words in order, set
+  inclusive transaction dates and choose an existing fund. Fund managers can
+  also create a collection-only fund when confirming the allocation. Preview
+  matches, select the correct credits and choose *Allocate selected*. Each
+  preview shows up to 300 matches. A saved suggestion brings later imports
+  within those dates back to review for confirmation.
+- **Bulk consolidate.** From *Funds & departments*, select positive balances
+  from active local collection-only children and confirm the transfers to their
+  respective parents. Transfers use today's date and preserve each receipt.
+  Trust funds, split components and spending accounts are excluded from the
+  batch. If a selected balance changes, refresh and review it again.
 - **Bank-statement debits.** Money leaving the bank (review queue → *Bank
   debits*) is classified per line as a bank charge, a new expense to a fund, a
   match to an expense already entered (no double count), or a float withdrawal

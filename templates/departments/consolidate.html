@@ -1,31 +1,57 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
-{% block title %}Consolidate into {{ parent.name }} · {{ SITE_NAME }}{% endblock %}
+{% extends 'finance/base.html' %}{% load treasury_extras l10n %}
+{% block title %}Consolidate collections · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Consolidate sub-accounts → {{ parent.name }}</h1>
-  <div class="sub">Move every sub-account balance into {{ parent.name }} in one operation</div></div>
-  <a class="btn btn-ghost btn-sm" href="{% url 'department_list' %}">← Back to funds</a>
+<div class="rpt-mast">
+  <a class="link" href="{% url 'department_list' %}">← Funds &amp; departments</a>
+  <h1>{% if parent %}Consolidate into {{ parent.name }}{% else %}Bulk consolidate{% endif %}</h1>
+  <div class="desc">Transfer selected balances to their parent funds on {{ today|date:"d M Y" }}. Each transfer preserves the original receipts and creates no expense or income.</div>
 </div>
-
-<div class="card u-mt"><div class="bd">
-  <p class="help u-mt-0">Each sub-account with a non-zero balance will be transferred into
-    <strong>{{ parent.name }}</strong>, leaving it at zero. A transfer record is created for each
-    (so the audit trail and each sub-account's history stay intact). This is typically done at the
-    end of a camp or fundraising drive to roll the collection groups up into the main account.</p>
-
-  <table class="ledger compact"><thead><tr><th scope="col">Sub-account</th><th scope="col" class="num">Current balance</th><th scope="col">Will move</th></tr></thead>
-  <tbody>
-    {% for r in rows %}<tr>
-      <td>{{ r.child.name }}{% if r.child.collection_only %} <span class="pill pill-grey">collection</span>{% endif %}</td>
-      <td class="num mono">{{ r.balance|money }}</td>
-      <td>{% if r.balance %}<span class="pill pill-amber">→ {{ parent.name }}</span>{% else %}<span class="muted">nothing (zero)</span>{% endif %}</td>
-    </tr>{% empty %}<tr><td colspan="3" class="empty">{{ parent.name }} has no sub-accounts.</td></tr>{% endfor %}
-    <tr class="total-row"><td><strong>Total to consolidate</strong></td><td class="num mono"><strong>{{ total|money }}</strong></td><td></td></tr>
-  </tbody></table>
-
-  {% if movable %}
-  <form method="post" class="u-mt-sm" onsubmit="return confirm('Consolidate {{ movable|length }} sub-account(s) into {{ parent.name|escapejs }}?');">{% csrf_token %}
-    <button class="btn btn-brass">Consolidate {{ movable|length }} account{{ movable|length|pluralize }} now</button>
-  </form>
-  {% else %}<p class="help">Nothing to consolidate — all sub-accounts are already at zero.</p>{% endif %}
-</div></div>
+<p class="info-panel">Only positive balances in active local {% if parent %}sub-accounts that cannot be charged expenses{% else %}sub-accounts marked <strong>collection only</strong>{% endif %} are eligible. Trust funds and split components are excluded.</p>
+{% if rows %}
+<form method="post" id="consolidate">{% csrf_token %}
+  <input type="hidden" name="reviewed" value="1">
+  <div class="fin-toolbar u-mb">
+    <label class="check-row"><input id="all-collections" type="checkbox"> Select all {{ rows|length }} accounts</label>
+    <span class="muted">Available · {{ CURRENCY }} {{ total|money }}</span>
+  </div>
+  {% regroup rows by child.parent as parents %}
+  {% for group in parents %}
+  <div class="card u-mb"><div class="bd">
+    <h3>To {{ group.grouper.name }}</h3>
+    {% for r in group.list %}
+      <label class="fin-toolbar" style="padding:.7rem 0;border-top:1px solid var(--line);cursor:pointer">
+        <input type="checkbox" name="choice" value="{{ r.choice }}" data-amount="{{ r.balance|unlocalize }}">
+        <span style="flex:1;overflow-wrap:anywhere">{{ r.child.name }}</span>
+        <strong class="mono">{{ CURRENCY }} {{ r.balance|money }}</strong>
+      </label>
+    {% endfor %}
+  </div></div>
+  {% endfor %}
+  <div class="card fin-toolbar" style="position:sticky;bottom:0;padding:1rem;justify-content:space-between">
+    <strong id="selection" aria-live="polite"></strong>
+    <button class="btn btn-brass">Consolidate selected</button>
+  </div>
+</form>
+<script>
+(function(){
+  const form=document.getElementById("consolidate"), all=document.getElementById("all-collections");
+  const boxes=Array.from(form.querySelectorAll("input[name=choice]"));
+  const label=document.getElementById("selection");
+  function update(){
+    const selected=boxes.filter(x=>x.checked);
+    const cents=selected.reduce((sum,x)=>sum+Math.round(Number(x.dataset.amount)*100),0);
+    label.textContent=selected.length+" selected · {{ CURRENCY|escapejs }} "+(cents/100).toLocaleString("en-KE",{minimumFractionDigits:2});
+    all.checked=selected.length===boxes.length;
+    all.indeterminate=selected.length>0 && !all.checked;
+    form.querySelector("button").disabled=!selected.length;
+  }
+  all.addEventListener("change",()=>boxes.forEach(x=>x.checked=all.checked));
+  form.addEventListener("change",update);
+  form.addEventListener("submit",event=>{
+    if(!confirm("Transfer these balances to their parent funds? "+label.textContent)) event.preventDefault();
+  });
+  update();
+})();
+</script>
+{% else %}<p class="empty">No eligible collection balances to consolidate.</p>{% endif %}
 {% endblock %}

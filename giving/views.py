@@ -655,6 +655,9 @@ class ReviewQueueView(ReadAccessMixin, QueueSearchMixin, ListView):
         ctx["unallocated_in_ledger"] = FetchUnallocatedView.pending_qs().count()
         ctx["can_resolve_credit"] = roles.can_allocate(self.request.user)
         ctx["can_resolve_debit"] = roles.can_classify_debits(self.request.user)
+        if ctx["can_resolve_credit"] and ctx["items"]:
+            from .views_narration import suggest_for_page
+            suggest_for_page(ctx["items"])
         return ctx
 
 
@@ -828,6 +831,11 @@ class BulkAllocateView(AllocateRequiredMixin, View):
             with db_tx.atomic():
                 return self._allocate(request)
         except BulkPostingError:
+            if request.headers.get("Accept") == "application/json":
+                from django.http import JsonResponse
+                from core.utils import log_exception
+                log_exception("bulk receipt posting")
+                return JsonResponse({"allocated": [], "message": "Ledger update failed. The batch was rolled back."}, status=409)
             return _bulk_posting_failed(request, "queue")
 
     def _allocate(self, request):
@@ -837,8 +845,12 @@ class BulkAllocateView(AllocateRequiredMixin, View):
         pick_depts = request.POST.getlist("pick_dept")
         pick_grps = request.POST.getlist("pick_grp")
         raw_dept = request.POST.get("department", "")
-        if not ids:
-            messages.error(request, "Select at least one contribution to allocate.")
+        if not ids or any(not value.isdecimal() or len(value) > 18 for value in ids):
+            msg = "Select at least one valid contribution to allocate."
+            if request.headers.get("Accept") == "application/json":
+                from django.http import JsonResponse
+                return JsonResponse({"allocated": [], "message": msg}, status=400)
+            messages.error(request, msg)
             return redirect("queue")
 
         base = {t.pk: t for t in Transaction.objects.select_for_update().filter(
@@ -850,9 +862,16 @@ class BulkAllocateView(AllocateRequiredMixin, View):
 
         # Look every fund, split and group up ONCE. Resolving them inside the
         # per-row loop cost two queries per contribution on top of the save.
-        depts = {str(d.pk): d for d in Department.objects.filter(active=True)}
-        groups = {str(g.pk): g for g in DevelopmentGroup.objects.all()}
-        splits = {f"sf:{sf.pk}": sf for sf in SplitFund.objects.filter(active=True)}
+        targets = {v.strip() for v in (pick_depts if use_picks else [raw_dept])}
+        group_ids = pick_grps if use_picks else [request.POST.get("dev_group", "")]
+        def numeric(values):
+            return [int(v) for v in values if v.isdecimal() and len(v) < 19]
+        depts = {str(d.pk): d for d in Department.objects.filter(
+            pk__in=numeric(targets), active=True, selectable=True)}
+        groups = {str(g.pk): g for g in DevelopmentGroup.objects.filter(
+            pk__in=numeric(group_ids), active=True)}
+        splits = {f"sf:{sf.pk}": sf for sf in SplitFund.objects.filter(
+            pk__in=numeric(v[3:] for v in targets if v.startswith("sf:")), active=True)}
         now = timezone.now()
         pending = []      # plain fund allocations, saved together at the end
         done = set()
@@ -888,6 +907,8 @@ class BulkAllocateView(AllocateRequiredMixin, View):
             grp = None
             if dept.category == Department.Category.DEVELOPMENT and grp_raw:
                 grp = groups.get(str(grp_raw).strip())
+                if not grp:
+                    return False
             txn.department = dept
             txn.dev_group = grp
             txn.allocation_status = Transaction.Status.MANUAL
@@ -903,54 +924,28 @@ class BulkAllocateView(AllocateRequiredMixin, View):
                           "claimed_by", "claimed_at"),
                 user=request.user, reason="Allocated from review queue")
 
-        n = 0
-        with db_tx.atomic():
-            if use_picks:
-                for i, raw_id in enumerate(ids):
-                    try:
-                        tid = int(raw_id)
-                    except (TypeError, ValueError):
-                        continue
-                    raw = (pick_depts[i] if i < len(pick_depts) else "").strip()
-                    grp_raw = (pick_grps[i] if i < len(pick_grps) else "").strip()
-                    if _apply_one(base.get(tid), raw, grp_raw):
-                        n += 1
-                _flush()
-                if n:
-                    messages.success(request, f"Allocated {n} contribution(s) from "
-                                              f"your saved picks.")
-                elif not locked_skipped:
-                    messages.error(request, "No picks could be applied — choose a "
-                                            "fund on each selected row.")
-                self._warn_locked(request, locked_skipped)
-                return redirect("queue")
-
-            if not raw_dept:
-                messages.error(request, "Choose a fund for the selection, or set a "
-                                        "fund on each row.")
-                return redirect("queue")
-            shared_grp = request.POST.get("dev_group") or ""
-            for raw_id in ids:
-                try:
-                    tid = int(raw_id)
-                except (TypeError, ValueError):
-                    continue
-                if _apply_one(base.get(tid), raw_dept, shared_grp):
-                    n += 1
-            _flush()
+        shared_grp = request.POST.get("dev_group") or ""
+        for i, raw_id in enumerate(ids):
+            target = pick_depts[i].strip() if use_picks else raw_dept
+            group = (pick_grps[i] if i < len(pick_grps) else "") if use_picks else shared_grp
+            _apply_one(base.get(int(raw_id)), target, group)
+        _flush()
+        n = len(done)
         if n:
-            messages.success(request, f"Allocated {n} contribution(s).")
-        elif not locked_skipped:
-            messages.info(request, "No matching contributions to allocate.")
-        self._warn_locked(request, locked_skipped)
+            msg = f"Allocated {n} contribution(s)" + (" from your saved picks." if use_picks else ".")
+        elif not raw_dept and not use_picks:
+            msg = "Choose a fund for the selection, or set a fund on each row."
+        else:
+            msg = "No matching contributions to allocate."
+        if locked_skipped:
+            msg += f" {len(locked_skipped)} left in review because their period is locked."
+        if n and n + len(locked_skipped) < len(set(ids)):
+            msg += " Some rows changed or have no valid fund. Refresh to check them."
+        if request.headers.get("Accept") == "application/json":
+            from django.http import JsonResponse
+            return JsonResponse({"allocated": sorted(done), "message": msg})
+        (messages.success if n else messages.warning)(request, msg)
         return redirect("queue")
-
-    @staticmethod
-    def _warn_locked(request, skipped):
-        if skipped:
-            messages.warning(
-                request, f"{len(skipped)} contribution(s) were left in the queue because "
-                         "their period is locked — unlock it in Controls to allocate them.")
 
 
 class QueueInquirySmsEditView(AllocateRequiredMixin, View):
@@ -1228,8 +1223,8 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         if request.POST.get("deposit_amount") != str(txn.amount):
             messages.error(request, "The deposit amount has changed. Check the bank credit again.")
             return redirect("queue")
-        if not note or len(note) > 80 or request.POST.get("verified") != "1":
-            messages.error(request, "Enter a receipt or count reference and confirm the full deposit was recorded.")
+        if len(note) > 80 or request.POST.get("verified") != "1":
+            messages.error(request, "Confirm the full amount was recorded. Optional references may contain up to 80 characters.")
             return redirect("queue")
         txn.is_banking = txn.excluded_from_income = True
         txn.sabbath_confirm_pending = False
@@ -1240,7 +1235,7 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         txn.claimed_by = request.user
         txn.claimed_at = timezone.now()
         # Preserve the bank's original narration and identifiers for reconciliation.
-        txn._change_reason = f"Cash deposit: {note}"
+        txn._change_reason = f"Cash deposit: {note}" if note else "Cash deposit already recorded"
         txn.save(update_fields=[
             "is_banking", "excluded_from_income", "sabbath_confirm_pending",
             "member", "dev_group", "campaign", "campaign_group", "attributed_via_code",
@@ -1531,7 +1526,9 @@ def _dept_from_post(request, field="department"):
     raw = (request.POST.get(field) or "").strip()
     if not raw:
         return None
-    return Department.objects.filter(pk=raw).first()
+    if not raw.isdecimal() or len(raw) > 18:
+        return None
+    return Department.objects.filter(pk=raw, active=True, collection_only=False).first()
 
 
 class DebitQueueView(DebitClassifyRequiredMixin, QueueSearchMixin, ListView):
@@ -1546,7 +1543,10 @@ class DebitQueueView(DebitClassifyRequiredMixin, QueueSearchMixin, ListView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        ctx["funds"] = Department.objects.filter(active=True, selectable=True)
+        from departments.models import expense_departments
+        ctx["funds"] = expense_departments()
+        ctx["remittance_funds"] = Department.objects.filter(
+            active=True, selectable=True, collection_only=False, fund_type=Department.FundType.TRUST)
         ctx["categories"] = Expense.Category.choices
         # Payment Register suggestions: for each debit on this page, an
         # outstanding instrument matched by number-in-narration or unique
@@ -1605,8 +1605,16 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             return redirect("debit_queue")
         kind = request.POST.get("kind")
 
+        if kind in ("bank_charge", "expense"):
+            from departments.models import is_directly_chargeable
+            dept = _dept_from_post(request)
+            if kind == "bank_charge" and not (request.POST.get("department") or "").strip():
+                dept = _float_fund()
+            if not dept or not is_directly_chargeable(dept):
+                messages.error(request, "Choose a fund that accepts expenses.")
+                return redirect("debit_queue")
+
         if kind == "bank_charge":
-            dept = _dept_from_post(request) or _float_fund()
             Expense.objects.create(
                 date=txn.date, sabbath_week=sabbath_week_of(txn.date), department=dept,
                 description=(txn.raw_narration or "Bank charge")[:200], amount=txn.amount,
@@ -1619,10 +1627,6 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             messages.success(request, "Recorded as a bank charge.")
 
         elif kind == "expense":
-            dept = _dept_from_post(request)
-            if not dept:
-                messages.error(request, "Choose a fund for the expense.")
-                return redirect("debit_queue")
             cat = request.POST.get("category") or Expense.Category.OTHER
             Expense.objects.create(
                 date=txn.date, sabbath_week=sabbath_week_of(txn.date), department=dept,
@@ -1678,7 +1682,7 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
 
         elif kind == "remittance":
             dept = _dept_from_post(request)
-            if not dept:
+            if not dept or not dept.is_trust:
                 messages.error(request, "Choose the trust fund being remitted.")
                 return redirect("debit_queue")
             # if there's a recent DRAFT/APPROVED remittance batch that hasn't been

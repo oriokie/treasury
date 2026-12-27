@@ -1,0 +1,69 @@
+{% extends 'finance/base.html' %}{% load treasury_extras l10n %}
+{% block title %}Review similar narrations · {{ SITE_NAME }}{% endblock %}
+{% block content %}
+<div class="rpt-mast">
+  <a class="link" href="{% url 'queue' %}">← Review queue</a>
+  <h1>Review similar narrations</h1>
+  <div class="desc">Find unallocated bank credits across all queue pages. Review the matches before posting. Both dates include the full day.</div>
+</div>
+{% if sample %}<div class="info-panel" style="overflow-wrap:anywhere">Selected bank narration · <strong>{{ sample.raw_narration }}</strong><br>Keep just the words shared by the payments you want to group.</div>{% endif %}
+<form method="post" id="narration-form">
+{% csrf_token %}
+<div class="card"><div class="bd">
+  <div class="form-grid">{% include 'partials/form_fields.html' %}</div>
+  {% if form.new_name %}<p class="help">Choose an existing fund or enter a new name. New funds are local, collection only and created when you confirm the allocation.</p>{% endif %}
+  <button class="btn btn-ghost" name="action" value="preview">Preview matches</button>
+</div></div>
+{% if preview %}
+<div id="matches" class="u-mt">
+  <h2>{{ rows|length }} matching credit{{ rows|length|pluralize }} → {% if form.cleaned_data.department %}{{ form.cleaned_data.department }}{% else %}{{ form.cleaned_data.new_name }}{% endif %}</h2>
+  {% if more %}<p class="info-panel">Showing the first 300 matches. Narrow the date range or repeat after posting this batch.</p>{% endif %}
+  {% if rows %}
+  <p>Check each line against the bank statement. Leave deposits of counted cash, refunds and other unrelated items unchecked.</p>
+  <label class="check-row"><input type="checkbox" id="select-matches"> Select all available credits</label>
+  {% for t in rows %}
+  <label class="card" style="display:flex;align-items:start;gap:.75rem;padding:1rem;overflow-wrap:anywhere">
+    <input type="checkbox" name="choice" value="{{ t.choice }}" data-amount="{{ t.amount|unlocalize }}" {% if t.locked_reason %}disabled{% endif %}>
+    <span><strong>{{ CURRENCY }} {{ t.amount|money }}</strong> · {{ t.date|date:"d M Y" }} · {{ t.core_ref|default:t.reference }} {{ t.payer_name }}<br>
+    {{ t.raw_narration }}{% if t.locked_reason %}<br><span class="pill pill-amber">{{ t.locked_reason }}</span>{% endif %}</span>
+  </label>
+  {% endfor %}
+  <div class="card fin-toolbar" style="position:sticky;bottom:0;padding:1rem;justify-content:space-between">
+    <strong id="match-total" aria-live="polite">0 selected · {{ CURRENCY }} 0.00</strong>
+    <button class="btn" name="action" value="apply">Allocate selected</button>
+  </div>
+  {% else %}<p class="empty">No matching credits. Try fewer shared words or a wider period.</p>{% endif %}
+</div>
+{% endif %}
+</form>
+{% if rules %}<h2 class="u-mt">Saved narration suggestions</h2>
+<p class="help">These suggest a fund based on the transaction date. You confirm each batch before it posts.</p>
+{% for r in rules %}
+<div class="card fin-toolbar" style="padding:1rem;justify-content:space-between;overflow-wrap:anywhere">
+  <a class="link" href="?rule={{ r.pk }}">{{ r.phrase }} → {{ r.department }}</a>
+  <span>{{ r.valid_from|date:"d M Y" }} – {{ r.valid_to|date:"d M Y" }}</span>
+  {% if can_save %}<form method="post">{% csrf_token %}<input type="hidden" name="rule" value="{{ r.pk }}"><button class="btn btn-sm btn-ghost" name="action" value="archive">Archive</button></form>{% endif %}
+</div>{% endfor %}{% endif %}
+<script>
+(function(){
+  const form=document.getElementById("narration-form");
+  const panel=document.getElementById("matches");
+  if(!panel) return;
+  form.addEventListener("input",event=>{ if(!panel.contains(event.target)) panel.hidden=true; });
+  const all=document.getElementById("select-matches");
+  if(!all) return;
+  const boxes=Array.from(panel.querySelectorAll("input[name=choice]:enabled"));
+  function update(){
+    const selected=boxes.filter(x=>x.checked);
+    const cents=selected.reduce((sum,x)=>sum+Math.round(Number(x.dataset.amount)*100),0);
+    document.getElementById("match-total").textContent=selected.length+" selected · {{ CURRENCY|escapejs }} "+(cents/100).toLocaleString("en-KE",{minimumFractionDigits:2});
+    all.checked=selected.length>0 && selected.length===boxes.length;
+    all.indeterminate=selected.length>0 && !all.checked;
+    panel.querySelector("button").disabled=!selected.length;
+  }
+  all.addEventListener("change",()=>{boxes.forEach(x=>x.checked=all.checked);update();});
+  panel.addEventListener("change",update);
+  update();
+})();
+</script>
+{% endblock %}

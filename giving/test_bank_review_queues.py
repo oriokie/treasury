@@ -67,9 +67,16 @@ class BankReviewTests(TestCase):
         self.assertNotContains(self.client.get(reverse("queue_export")), "BANK-42")
         self.assertEqual(self.claim(deposit).status_code, 404)
 
-    def test_deposit_needs_reference_confirmation_and_open_period(self):
+    def test_deposit_reference_optional(self):
         txn = self.line()
-        for changes in [{"deposit_reference": " "}, {"verified": ""},
+        self.claim(txn, {**self.form, "deposit_reference": ""})
+        txn.refresh_from_db()
+        self.assertTrue(txn.is_banking)
+        self.assertEqual(txn.history.first().history_change_reason, "Cash deposit already recorded")
+
+    def test_deposit_needs_confirmation_and_open_period(self):
+        txn = self.line()
+        for changes in [{"verified": ""},
                         {"deposit_amount": "1500.24"}, {"deposit_reference": "x" * 81}]:
             self.claim(txn, {**self.form, **changes})
             txn.refresh_from_db()

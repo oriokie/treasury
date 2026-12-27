@@ -74,7 +74,8 @@
         </select>
         <select aria-label="Fund" name="department" class="field--select fld-dept">
           <option value="">— fund —</option>
-          {% for f in funds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
+          {% for f in funds %}<option value="{{ f.id }}">{{ f }}</option>{% endfor %}
+          {% for f in remittance_funds %}<option data-trust="1" value="{{ f.id }}">{{ f }}</option>{% endfor %}
         </select>
         <select aria-label="Expense category" name="category" class="field--select fld-cat">
           {% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
@@ -129,7 +130,13 @@
     }
     function sync(){
       const k = sel.value;
-      show(form.elements.department, ["bank_charge","expense","remittance"].includes(k), k !== "bank_charge");
+      const fund=form.elements.department;
+      show(fund, ["bank_charge","expense","remittance"].includes(k), k !== "bank_charge");
+      for(const option of fund.options){
+        if(!option.value) continue;
+        option.hidden=option.disabled=(option.dataset.trust==="1") !== (k==="remittance");
+        if(option.disabled && option.selected) fund.value="";
+      }
       show(form.elements.batch, k === "remittance_batch", true);
       show(form.elements.category, k === "expense");
       show(desc, k === "expense" || k === "already_accounted", k === "already_accounted");

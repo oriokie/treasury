@@ -8,7 +8,9 @@
       <h1>Funds &amp; departments</h1>
       <div class="desc">Two fund types: Trust (remitted to the field) and Local (kept by the church)</div>
     </div>
-    <div class="rpt-actions no-print">{% if is_treasurer %}<a class="btn" href="{% url 'department_create' %}">＋ New fund</a> {% if mod.leaders %}<a class="btn btn-ghost btn-sm" href="{% url 'fund_leader_list' %}">Leaders</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'fund_structure_import' %}">⬆ Import funds &amp; sub-accounts</a> <a class="btn btn-ghost btn-sm" href="{% url 'bulk_fund_import' %}">⬆ Bulk budget import</a> {% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'dev_group_sms' %}">✉ SMS dev groups</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'historical_accounts' %}">⌂ Closed / archived</a> {% if mod.budget %}<a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">◷ Budgeting</a>{% endif %}{% endif %}</div>
+    <div class="rpt-actions no-print">
+      {% if is_treasurer or can.manage_funds %}<a class="btn btn-brass" href="{% url 'department_bulk_consolidate' %}">Bulk consolidate</a>{% endif %}
+      {% if is_treasurer %}<a class="btn" href="{% url 'department_create' %}">＋ New fund</a> {% if mod.leaders %}<a class="btn btn-ghost btn-sm" href="{% url 'fund_leader_list' %}">Leaders</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'fund_structure_import' %}">⬆ Import funds &amp; sub-accounts</a> <a class="btn btn-ghost btn-sm" href="{% url 'bulk_fund_import' %}">⬆ Bulk budget import</a> {% if mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'dev_group_sms' %}">✉ SMS dev groups</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'historical_accounts' %}">⌂ Closed / archived</a> {% if mod.budget %}<a class="btn btn-ghost btn-sm" href="{% url 'budget' %}">◷ Budgeting</a>{% endif %}{% endif %}</div>
   </div>
   <div class="rule"></div>
 </div>
@@ -26,7 +28,7 @@
     </tr>
     {% for s in node.subs %}
     <tr>
-      <td class="u-indent-3" class="muted">↳ {{ s.name }}{% if not s.active %} <span class="pill pill-grey">inactive</span>{% endif %}</td>
+      <td class="u-indent-3 muted">↳ {{ s.name }}{% if s.collection_only %} <span class="pill pill-grey">collection only</span>{% endif %}{% if not s.active %} <span class="pill pill-grey">inactive</span>{% endif %}</td>
       <td><span class="pill {% if s.is_trust %}pill-amber{% else %}pill-grey{% endif %}" style="opacity:.7">{% if s.is_trust %}Trust{% else %}Local{% endif %}</span></td>
       <td class="muted">sub-account</td>
       <td class="num mono">{{ s.opening_balance|money }}</td>
@@ -36,7 +38,7 @@
     {% endfor %}
     {% for g in node.dev_groups %}
     <tr>
-      <td class="u-indent-3" class="muted">↳ {{ g.label }} <span class="pill pill-grey" style="font-size:.65rem">dev group</span></td>
+      <td class="u-indent-3 muted">↳ {{ g.label }} <span class="pill pill-grey" style="font-size:.65rem">dev group</span></td>
       <td><span class="pill pill-grey" style="opacity:.7">Local</span></td>
       <td class="muted">sub-account</td>
       <td class="num mono muted">—</td>

@@ -25,6 +25,7 @@ urlpatterns = [
     path("departments/", views.DepartmentListView.as_view(), name="department_list"),
     path("departments/new/", views.DepartmentCreateView.as_view(), name="department_create"),
     path("departments/<int:pk>/edit/", views.DepartmentUpdateView.as_view(), name="department_edit"),
+    path("departments/consolidate/", views.ConsolidateView.as_view(), name="department_bulk_consolidate"),
     path("departments/<int:pk>/consolidate/", views.ConsolidateView.as_view(), name="department_consolidate"),
     path("departments/<int:pk>/close/", views.CloseAccountView.as_view(), name="department_close"),
     path("departments/<int:pk>/archive/", views.ArchiveAccountView.as_view(), name="department_archive"),
