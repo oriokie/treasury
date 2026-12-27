@@ -74,6 +74,13 @@ an audit trail on every record via `django-simple-history`.
   remitted) **post to the general ledger and clear the outstanding liability
   consistently across the dashboard, the financial statements and the ledger**, so
   a paid trust fund never lingers as outstanding anywhere.
+- **Cash already recorded.** In the review queue, find the bank credit and
+  choose *Cash already recorded*. Check the full deposit against the original
+  receipts or count sheet, enter their reference and confirm. The audit history
+  keeps this reference. The bank line remains available for reconciliation,
+  while the original receipts retain their income, dates and funds. Use
+  *Return petty cash to bank* only for cash taken from the petty-cash float.
+  Leave mixed or unmatched deposits in review until the amounts are verified.
 - **Bank-statement debits.** Money leaving the bank (review queue → *Bank
   debits*) is classified per line as a bank charge, a new expense to a fund, a
   match to an expense already entered (no double count), or a float withdrawal

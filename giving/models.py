@@ -341,6 +341,18 @@ class TransactionQuerySet(models.QuerySet):
 class Transaction(models.Model):
     """The central ledger row. Every receipt and bank debit lives here."""
 
+    @classmethod
+    def review_credits(cls):
+        """Rows that can still be resolved from the giving queue."""
+        return models.Q(allocation_status=cls.Status.REVIEW, direction=cls.Direction.CREDIT,
+                        is_reversed=False, is_reversal=False, is_banking=False,
+                        processed_via_envelope=False, manual_receipt=False)
+
+    @classmethod
+    def review_debits(cls):
+        return models.Q(allocation_status=cls.Status.REVIEW, direction=cls.Direction.DEBIT,
+                        channel=cls.Channel.BANK, is_reversed=False, is_reversal=False)
+
     class Channel(models.TextChoices):
         BANK = "BANK", "Bank / M-Pesa"
         CASH = "CASH", "Cash"

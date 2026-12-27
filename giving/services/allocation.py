@@ -406,11 +406,9 @@ def reallocate_pending():
     from giving.services.allocation import campaign_allocate
     from statements.services.importer import _resolve
     from core.models import entry_blocked
+    from django.db import transaction
 
-    qs = (Transaction.objects.filter(
-            allocation_status=Transaction.Status.REVIEW,
-            direction=Transaction.Direction.CREDIT,
-            processed_via_envelope=False, manual_receipt=False))
+    qs = Transaction.objects.filter(Transaction.review_credits())
 
     scanned = allocated = skipped_locked = skipped_split = 0
     blocked_by_date = {}
@@ -503,7 +501,17 @@ def reallocate_pending():
             t.campaign = campaign
             t.campaign_group = campaign_group or ""
             fields += ["campaign", "campaign_group"]
-        t.save(update_fields=fields)
+        # A treasurer may have classified the credit as a deposit while
+        # rules were running. Never post a stale gift over that decision.
+        with transaction.atomic():
+            current = qs.select_for_update().filter(pk=t.pk).first()
+            if current is None:
+                continue
+            for field in fields:
+                attr = Transaction._meta.get_field(field).attname
+                setattr(current, attr, getattr(t, attr))
+            current.save(update_fields=fields)
+            t = current
         allocated += 1
         # Newly allocated gifts may fulfil a pledge (match_code or identity).
         if t.confirmed and not t.is_reversal and not t.is_reversed:

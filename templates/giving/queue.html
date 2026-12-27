@@ -1,4 +1,4 @@
-{% extends 'finance/base.html' %}{% load humanize static treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize static treasury_extras l10n %}
 {% block title %}Review queue · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -6,15 +6,16 @@
     <div>
       <div class="eyebrow">Giving · {{ SITE_NAME }}</div>
       <h1>Review queue</h1>
-      <div class="desc">{% if queue_count %}Pick a fund on each gift — choices are saved if you refresh. Then use <b>Allocate picks</b> (no ticking needed).{% else %}Everything imported has been allocated.{% endif %}</div>
+      <div class="desc">Allocate new gifts to funds. For cash already counted, choose <b>Cash already recorded</b> on the bank credit.</div>
     </div>
     <div class="rpt-actions no-print">
-      <a class="btn btn-ghost btn-sm" href="{% url 'queue_export' %}">⬇ Export</a>
+      {% if can_resolve_debit %}<a class="btn btn-ghost btn-sm" href="{% url 'debit_queue' %}">Bank debits →</a>{% endif %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'queue_export' %}">⬇ Export all</a>
       {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_import' %}">⬆ Import</a>{% endif %}
       {% if can_enter_data and mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_inquiry_sms' %}">✉ Inquiry SMS</a>{% endif %}
-      {% if can_enter_data and items %}
+      {% if can_resolve_credit and items %}
       <form method="post" action="{% url 'queue_run_rules' %}" class="u-inline"
-            onsubmit="return confirm('Re-run allocation rules on the queued items?');">
+            onsubmit="return confirm('Re-run allocation rules on the entire queue, including rows outside this search?');">
         {% csrf_token %}
         <button class="btn btn-ghost btn-sm">⚙ Run rules</button>
       </form>{% endif %}
@@ -29,16 +30,17 @@
   <div class="rule"></div>
 </div>
 
-{% if queue_count %}
+{% include 'giving/_queue_search.html' %}
+{% if queue_count and not queue_search %}
 <div class="ws-summary fin-summary u-mb">
-  <div class="ws-metric is-warn"><span class="wm-l">Awaiting a fund</span><span class="wm-v">{{ queue_count|intcomma }}</span></div>
+  <div class="ws-metric is-warn"><span class="wm-l">Awaiting review</span><span class="wm-v">{{ queue_count|intcomma }}</span></div>
   <div class="ws-metric"><span class="wm-l">Total waiting</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ queue_amount|money }}</span></div>
   <div class="ws-metric"><span class="wm-l">On this page</span><span class="wm-v">{{ items|length }}</span></div>
   <div class="ws-metric {% if unallocated_in_ledger %}is-warn{% endif %}"><span class="wm-l">Unallocated in ledger</span><span class="wm-v">{{ unallocated_in_ledger }}</span></div>
 </div>
 {% endif %}
 
-{% if can_enter_data and items %}
+{% if can_resolve_credit and items %}
 <form id="bulkAllocForm" method="post" action="{% url 'queue_bulk_allocate' %}" class="q-sticky no-print">
   {% csrf_token %}
   <label class="bulk-bar-lbl"><input type="checkbox" id="bulkAll"> All on page</label>
@@ -74,7 +76,7 @@
 <div class="q-list">
 {% for t in items %}
 <article class="q-card" data-txn="{{ t.id }}">
-  {% if can_enter_data %}
+  {% if can_resolve_credit %}
   <label class="q-check no-print"><input type="checkbox" class="bulk-check" aria-label="Select entry {{ t.id }}" name="txn" value="{{ t.id }}" form="bulkAllocForm"></label>
   <input type="hidden" class="pick-dept" name="pick_dept" value="" form="bulkAllocForm" data-txn="{{ t.id }}">
   <input type="hidden" class="pick-grp" name="pick_grp" value="" form="bulkAllocForm" data-txn="{{ t.id }}">
@@ -82,7 +84,7 @@
   <div class="q-info">
     <div class="q-amt-row">
       <span class="q-amt mono">{{ CURRENCY }} {{ t.amount|money }}</span>
-      <span class="pill {% if t.direction == 'DEBIT' %}pill-red{% else %}pill-green{% endif %}">{{ t.get_direction_display }}</span>
+      <span class="pill {% if t.direction == 'DEBIT' %}pill-red{% else %}pill-green{% endif %}">{% if t.channel == 'BANK' %}Bank credit{% else %}{{ t.get_channel_display }}{% endif %}</span>
       <span class="muted mono q-date">{{ t.date|date:"d M Y" }}</span>
     </div>
     <div class="q-payer">
@@ -95,12 +97,14 @@
       {% if t.payer_phone %} <span class="mono muted">· {{ t.payer_phone }}</span>{% endif %}
     </div>
     <div class="q-ref">
-      {% if t.reference %}<span class="q-ref-chip mono">{{ t.reference }}</span>{% endif %}
+      {% if t.bank_account %}<span>{{ t.bank_account.name }}</span>{% endif %}
+      {% if t.core_ref %}<span class="q-ref-chip mono">{{ t.core_ref }}</span>{% endif %}
+      {% if t.reference and t.reference != t.core_ref %}<span class="q-ref-chip mono">{{ t.reference }}</span>{% endif %}
       <span class="muted q-narr">{{ t.raw_narration|truncatechars:96 }}</span>
     </div>
   </div>
 
-  {% if can_enter_data %}
+  {% if can_resolve_credit %}
   <div class="q-pick">
     <div class="combo">
       <input type="text" class="field combo-input" placeholder="Fund…" aria-label="Fund for entry {{ t.id }}" autocomplete="off" role="combobox" aria-controls="fund-options-{{ t.id }}" aria-expanded="false">
@@ -113,6 +117,22 @@
       <div class="combo-list" role="listbox" hidden></div>
     </div>
     <button type="button" class="btn btn-xs btn-brass q-alloc-one" hidden>Allocate</button>
+    {% if t.channel == 'BANK' and t.confirmed and not t.department_id and not t.excluded_from_income and not t.split_of_id %}
+    <details class="q-banking">
+      <summary>Cash already recorded</summary>
+      <form method="post" action="{% url 'queue_claim' t.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="banking">
+        <input type="hidden" name="deposit_amount" value="{{ t.amount|unlocalize }}">
+        <span>Keep this bank credit without adding income or changing petty cash. Check the deposit slip against the original receipts.</span>
+        <label>Receipt or count reference
+          <input class="field" name="deposit_reference" required maxlength="80" placeholder="e.g. Sabbath count, 12 Dec">
+        </label>
+        <label><input type="checkbox" name="verified" value="1" required> I verified that all {{ CURRENCY }} {{ t.amount|money }} was recorded as cash.</label>
+        <button class="btn btn-sm">Confirm cash deposit</button>
+      </form>
+    </details>
+    {% endif %}
     <details class="q-more">
       <summary>More</summary>
       <form method="post" action="{% url 'queue_claim' t.id %}" class="q-more-form" data-amount="{{ t.amount|floatformat:2 }}">
@@ -123,8 +143,8 @@
         <button type="button" class="btn btn-xs btn-ghost q-split-toggle">⑂ Split</button>
         {% if can.manage_loans and t.direction == 'CREDIT' %}
         <a class="btn btn-xs btn-ghost" href="{% url 'loan_from_transaction' t.id %}">🤝 Loan</a>{% endif %}
-        <button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
-                onclick="return confirm('Record as excess petty cash to bank?');">↓ Petty → bank</button>
+        {% if t.channel == 'BANK' %}<button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
+                onclick="return confirm('Reduce the petty-cash float by {{ t.amount|money }}? Use only for cash returned from the float.');">Return petty cash to bank</button>{% endif %}
         <a class="btn btn-xs btn-ghost" href="{% url 'refund_from_bank' t.id %}" title="Money coming back from an expense, not giving">↩ Expense refund</a>
         <div class="q-split-panel" hidden>
           <div class="q-split-hint">Parts must total <strong class="mono">{{ CURRENCY }} {{ t.amount|floatformat:2 }}</strong>.</div>
@@ -150,7 +170,7 @@
   {% endif %}
 </article>
 {% empty %}
-<div class="empty"><div class="big">✓</div>Queue is clear — every entry is allocated.</div>
+<div class="empty"><div class="big">✓</div>{% if queue_search %}No matching credits. <a href="{% url 'queue' %}">Show all credits</a>{% else %}No credits awaiting review.{% endif %}</div>
 {% endfor %}
 </div>
 
@@ -167,10 +187,15 @@
 .q-card{display:grid;grid-template-columns:28px 1fr minmax(220px,280px);gap:.75rem 1rem;
   align-items:start;padding:.9rem 1rem;background:var(--paper);border:1px solid var(--line);
   border-radius:12px;box-shadow:0 1px 0 rgba(20,40,30,.03)}
+.q-card:not(:has(.q-check)){grid-template-columns:minmax(0,1fr)}
+.q-banking summary{cursor:pointer;color:var(--forest-ink);font-weight:600;font-size:.85rem;padding:.35rem 0}
+.q-banking form{display:grid;gap:.65rem;padding:.8rem;background:var(--forest-soft);border-radius:10px;font-size:.83rem}
+.q-banking label,.q-banking input.field{width:100%;min-width:0;box-sizing:border-box}
 .q-card:hover{border-color:var(--line-strong)}
 .q-check{padding-top:.35rem}
 .q-amt{font-size:1.15rem;font-weight:700}
 .q-amt-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:.45rem}
+.q-pick [hidden],.q-pick:has(.q-banking[open]) > :not(.q-banking){display:none}
 .q-pick{display:flex;flex-direction:column;gap:.4rem}
 .q-more>summary{cursor:pointer;font-size:.78rem;color:var(--muted);font-weight:600;list-style:none}
 .q-more>summary::-webkit-details-marker{display:none}
@@ -244,6 +269,7 @@
   document.querySelectorAll(".q-card").forEach(function(card){
     var tid = card.dataset.txn;
     var fundCombo = card.querySelector(".q-pick > .combo:not(.combo-grp)");
+    if(!fundCombo) return;
     var grpCombo = card.querySelector(".combo-grp");
     var pickDept = card.querySelector(".pick-dept");
     var pickGrp = card.querySelector(".pick-grp");
@@ -368,7 +394,7 @@
       var cb=card.querySelector(".bulk-check");
       var pd=card.querySelector(".pick-dept");
       var on = onlyTid ? (tid === String(onlyTid)) : !!(pd && pd.value);
-      if(onlyTid && on && !(pd && pd.value)) on = false;
+      if(card.querySelector(".q-banking[open]") || (onlyTid && on && !(pd && pd.value))) on = false;
       if(cb) cb.checked = on;
       if(on) n++;
     });
@@ -440,7 +466,18 @@
   var all=document.getElementById("bulkAll"), n=document.getElementById("bulkN");
   function checks(){return Array.prototype.slice.call(document.querySelectorAll(".bulk-check"));}
   function refresh(){ if(n) n.textContent=checks().filter(function(c){return c.checked;}).length; }
-  if(all) all.addEventListener("change", function(){ checks().forEach(function(c){c.checked=all.checked;}); refresh(); });
+  document.querySelectorAll(".q-banking").forEach(function(panel){
+    panel.addEventListener("toggle", function(){
+      var cb = panel.closest(".q-card").querySelector(".bulk-check");
+      if(panel.open) cb.checked = false;
+      cb.disabled = panel.open;
+      all.checked = false;
+      refresh();
+    });
+  });
+  if(all) all.addEventListener("change", function(){ checks().forEach(function(c){
+    c.checked = all.checked && !c.closest(".q-card").querySelector(".q-banking[open]");
+  }); refresh(); });
   document.addEventListener("change", function(e){ if(e.target && e.target.classList.contains("bulk-check")) refresh(); });
   refresh();
 
