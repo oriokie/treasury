@@ -19,7 +19,10 @@ from .budget_charts import month_bars_svg, position_line_svg
 
 
 def budget_document_context(year):
+    from departments.budget_accounts import account_sections
     plan = bp.fund_plan(year)
+    display = account_sections(year, plan["rows"], "dept",
+                               ("bf", "income_total", "expense_total", "net_support", "balance"))
     by = BudgetYear.objects.filter(year=year).first()
     lcb = lcb_fund()
     lcb_top = (lcb.parent or lcb) if lcb else None
@@ -43,7 +46,7 @@ def budget_document_context(year):
                    .select_related("budget__department")):
             lcb_alloc.append({"dept": ln.budget.department, "name": ln.name, "amount": ln.amount})
     return {
-        "year": year, "plan": plan, "by": by, "rows": plan["rows"], "totals": plan["totals"],
+        "budget_rows": display, "year": year, "plan": plan, "by": by, "rows": plan["rows"], "totals": plan["totals"],
         "months": MONTHS_SHORT, "quarters": plan["quarters"],
         "any_support": any(r["net_support"] for r in plan["rows"]),
         "lcb": lcb_top, "lcb_lines": lcb_lines,
@@ -100,6 +103,12 @@ def budget_document_xlsx(ctx):
               church, f"Budget {year}: summary",
               total=["TOTAL", t["bf"], t["income_total"], t["expense_total"],
                      sum((r["net_support"] for r in rows), Decimal(0)), t["balance"]])
+    sections = [r for r in ctx.get("budget_rows", []) if "account" in r]
+    if sections:
+        _xl_sheet(wb, "Budget accounts", ["Account", "Funds", "B/F", "Income", "Expenses", "Net support", "Balance"],
+                  [[r["account"].name, ", ".join(f["dept"].name for f in r["rows"]),
+                    r["bf"], r["income_total"], r["expense_total"], r["net_support"], r["balance"]]
+                   for r in sections], church, f"Budget account subtotals {year}", money_from=2)
     for kind, label in (("income", "Income"), ("expense", "Expenses")):
         _xl_sheet(wb, f"{label} by quarter", ["Fund", "Q1", "Q2", "Q3", "Q4", "Total"],
                   [[r["dept"].name] + r[f"{kind}_q"] + [r[f"{kind}_total"]] for r in rows],

@@ -20,11 +20,15 @@ class DepartmentListView(ReadAccessMixin, ListView):
         tops = (Department.objects.filter(parent__isnull=True,
                 status=Department.Status.ACTIVE).prefetch_related("subgroups"))
         dev_groups = DevelopmentGroup.objects.all()
+        development = next((d for d in tops if d.name.casefold() == "development"), None)
+        if not development:
+            development = next((d for d in tops if d.category == Department.Category.DEVELOPMENT), None)
         tree = []
         for f in tops:
             subs = [s for s in f.subgroups.all() if s.status == Department.Status.ACTIVE]
             node = {"fund": f, "subs": subs, "dev_groups": []}
-            if f.name.lower() == "development":
+            if f == development:
+                node["development"] = True
                 node["dev_groups"] = list(dev_groups)
             tree.append(node)
         ctx["fund_tree"] = tree
@@ -88,7 +92,30 @@ class DevGroupDeleteView(TreasurerRequiredMixin, DeleteView):
     template_name = "departments/dev_group_confirm_delete.html"
     success_url = reverse_lazy("department_list")
 
+    http_method_names = ["get", "head", "post", "options"]
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        group = self.object
+        ctx["links"] = {
+            "Transactions": group.transactions.count(),
+            "Members": group.members.count(),
+            "Envelope lines": group.envelope_lines.count(),
+            "Batch rows": group.envelopebatchrow_set.count(),
+            "Leader contacts": group.fund_leader_contacts.count(),
+        }
+        return ctx
+
     def form_valid(self, form):
+        action = self.request.POST.get("action")
+        if action == "deactivate":
+            self.object.active = False
+            self.object.save(update_fields=["active"])
+            messages.success(self.request, "Group deactivated. Existing links are preserved.")
+            return redirect(self.success_url)
+        if action != "delete" or self.request.POST.get("confirm") != "yes":
+            messages.error(self.request, "Confirm permanent deletion or choose Cancel.")
+            return redirect(self.request.path)
         messages.success(self.request, "Development group deleted.")
         return super().form_valid(form)
 
@@ -249,7 +276,10 @@ class BudgetView(TreasurerRequiredMixin, View):
         }
         negatives = [r for r in rows if r["has_plan"] and r["balance"] < 0]
         by = BudgetYear.objects.filter(year=year).first()
+        from .budget_accounts import account_sections, locked
+        display = account_sections(year, rows, "d", ("opening_derived", "income", "budget", "support", "balance"))
         return render(request, self.template_name, {
+            "budget_rows": display, "accounts_locked": locked(year),
             "rows": rows, "year": year, "totals": totals,
             "any_support": any_support, "negatives": negatives,
             "budget_year": by,

@@ -79,7 +79,8 @@ an audit trail on every record via `django-simple-history`.
   receipts or count sheet and confirm. The reference is optional and saved in
   the audit history when supplied. The bank line remains available for reconciliation,
   while the original receipts retain their income, dates and funds. Use
-  *Return petty cash to bank* only for cash taken from the petty-cash float.
+  *Link petty cash deposit* for transfers already in the float register. Use
+  *Return petty cash to bank* only for transfers missing from that register.
   Leave mixed or unmatched deposits in review until the amounts are verified.
 - **Group by narration.** Run `python manage.py migrate` for giving migration
   0036 before using the updated queue. Choose *Review similar* on a bank credit
@@ -99,6 +100,18 @@ an audit trail on every record via `django-simple-history`.
   match to an expense already entered (no double count), or a float withdrawal
   (cash drawn to pay expenses later, parked in a Float / Cash-on-hand holding
   fund).
+  In *Match to existing expense*, exact totals appear first. A matching cheque
+  number takes priority, then recent payments on or before the bank date.
+  Search by cheque, voucher, fund, payee or amount. One registered cheque
+  covering several vouchers appears as a single choice. Confirm the total
+  before matching.
+- **Annual budget accounts.** On Budget, choose the year and *New budget
+  account*. Use *SPECIAL COLLECTION* or enter another heading. Select real
+  main funds, each with its own breakdown and any existing children. Each fund
+  belongs to at most one heading per year. Fund managers can also create a new
+  local fund here. The heading appears in the budget and its document only.
+  Edit funds to change the grouping while the year is open and unapproved.
+  Apply `python manage.py migrate` for departments migration 0028.
 - **Per-fund expense visibility.** Each fund has a "show in expenses" switch, and
   parent funds have a "children appear in expenses" switch — so collection-only
   accounts can be hidden from the expense picker entirely.
@@ -278,8 +291,12 @@ an audit trail on every record via `django-simple-history`.
   SMS** (see below).
 - **Two fund types only:** **Trust funds** (remitted to the field, e.g. East
   Nairobi Field) and **Local funds** (kept by the church for its departments).
-  **Development groups** have their own CRUD; giving to a group is tracked
-  against it and flows into the Development local fund.
+  **Development groups** track giving within the Development fund.
+  Adding a new number leaves prior gifts and members in place. Applying the
+  group builder reuses numbered groups, reassigns eligible members and
+  deactivates higher numbers. Deactivating keeps existing links but hides the
+  group from the active progress summary. Permanent deletion clears the group
+  links on gifts, members, envelopes and leader contacts.
 - **Sub-accounts (subgroups).** Any fund can have child accounts that roll up to
   it — e.g. *Youth Ministry* → Potluck / Choir / Mission, or *Church Building
   Fund* → named phases. A sub-account inherits its parent's fund type, can be
@@ -319,9 +336,17 @@ failed/disabled attempt is just logged.
 Petty cash is a **cash location** (a physical float), not a fund. You **top up**
 the float (cash placed in the box) and **record disbursements** that are charged
 to the **fund/ministry they were spent on** — so the ministry carries the cost and
-**fund balances stay correct**. The float balance is a control total (top-ups
-less petty disbursements) you reconcile against the cash in the box, and the page
-shows the imprest target and how much to top up to reach it.
+**fund balances stay correct**. **Check cash count** compares the physical
+cash to today's float locally in your browser. It makes no accounting entry.
+The register shows opening and closing balances for the chosen dates. Search
+by note, fund, reference or amount, or filter by movement type. Running balances
+include hidden movements. Print, Excel and CSV include all matches across pages.
+
+Use **Bank deposit** when cash leaves the box. Once the statement arrives,
+choose **Find bank credit** and then **Link petty cash deposit** in the queue.
+Check the amount, date and slip before selecting the original entry. Linking
+keeps the original deduction and records no income. Choose **Separate deposit**
+only for another transfer of the same amount that still needs a float entry.
 
 ### Receipts & supporting documents
 

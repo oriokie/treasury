@@ -1133,6 +1133,8 @@ class StaffAdvance(models.Model):
     @property
     def topups_total(self):
         from django.db.models import Sum
+        if "topups" in getattr(self, "_prefetched_objects_cache", {}):
+            return sum((t.amount for t in self.topups.all()), Decimal(0))
         return self.topups.aggregate(t=Sum("amount"))["t"] or Decimal(0)
 
     @property

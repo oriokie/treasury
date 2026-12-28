@@ -2,7 +2,7 @@ from django.urls import path
 from . import views
 from . import views_dev_share as dev_share
 from . import views_fund_leaders as leaders
-from . import budget_proposals
+from . import budget_proposals, budget_accounts
 
 urlpatterns = [
     path("dev/share/", dev_share.DevShareControlView.as_view(), name="dev_share_control"),
@@ -37,6 +37,10 @@ urlpatterns = [
     path("dev-groups/sms/", views.DevGroupSmsView.as_view(), name="dev_group_sms"),
     path("dev-groups/<int:pk>/sms/", views.DevGroupSmsView.as_view(), name="dev_group_sms_one"),
     path("budget/", views.BudgetView.as_view(), name="budget"),
+    path("budget/<int:year>/accounts/new/", budget_accounts.AccountView.as_view(),
+         name="budget_account_create"),
+    path("budget/<int:year>/accounts/<int:pk>/", budget_accounts.AccountView.as_view(),
+         name="budget_account_edit"),
     path("budget/year/<int:year>/", views.BudgetYearView.as_view(), name="budget_year"),
     path("budget/proposals/", budget_proposals.BudgetProposalListView.as_view(),
          name="budget_proposal_list"),

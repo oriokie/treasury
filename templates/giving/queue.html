@@ -117,7 +117,26 @@
     </div>
     <button type="button" class="btn btn-xs btn-brass q-alloc-one" hidden>Allocate</button>
     {% if t.channel == 'BANK' and t.confirmed and not t.department_id and not t.excluded_from_income and not t.split_of_id %}
-    <details class="q-banking">
+    {% if t.petty_candidates %}
+    <details class="q-banking" name="deposit-{{ t.pk }}">
+      <summary>Link petty cash deposit</summary>
+      <form method="post" action="{% url 'queue_claim' t.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="petty_to_bank">
+        <input type="hidden" name="deposit_amount" value="{{ t.amount|unlocalize }}">
+        <strong>{{ CURRENCY }} {{ t.amount|money }} · Check the deposit slip</strong>
+        <span>Link an existing deposit to keep the float unchanged.</span>
+        {% for d in t.petty_candidates %}
+          <label><input type="radio" name="petty_deposit" value="{{ d.pk }}" required{% if d.locked %} disabled{% endif %}>
+            {{ d.date|date:"d M Y" }} · #{{ d.pk }} · {{ d.note|default:"Petty cash deposit" }}{% if d.locked %} · Period locked{% endif %}</label>
+        {% endfor %}
+        <label><input type="radio" name="petty_deposit" value="new" required>
+          Separate deposit · reduce the float by {{ CURRENCY }} {{ t.amount|money }}</label>
+        <button class="btn btn-sm">Confirm petty cash deposit</button>
+      </form>
+    </details>
+    {% endif %}
+    <details class="q-banking" name="deposit-{{ t.pk }}">
       <summary>Cash already recorded</summary>
       <form method="post" action="{% url 'queue_claim' t.id %}">
         {% csrf_token %}
@@ -142,7 +161,9 @@
         <button type="button" class="btn btn-xs btn-ghost q-split-toggle">⑂ Split</button>
         {% if can.manage_loans and t.direction == 'CREDIT' %}
         <a class="btn btn-xs btn-ghost" href="{% url 'loan_from_transaction' t.id %}">🤝 Loan</a>{% endif %}
-        {% if t.channel == 'BANK' %}<button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
+        {% if t.channel == 'BANK' and not t.petty_candidates and t.confirmed and not t.department_id and not t.excluded_from_income and not t.split_of_id %}
+        <input type="hidden" name="deposit_amount" value="{{ t.amount|unlocalize }}">
+        <button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
                 onclick="return confirm('Reduce the petty-cash float by {{ t.amount|money }}? Use only for cash returned from the float.');">Return petty cash to bank</button>{% endif %}
         <a class="btn btn-xs btn-ghost" href="{% url 'refund_from_bank' t.id %}" title="Money coming back from an expense, not giving">↩ Expense refund</a>
         <div class="q-split-panel" hidden>
@@ -188,7 +209,7 @@
   border-radius:12px;box-shadow:0 1px 0 rgba(20,40,30,.03)}
 .q-card:not(:has(.q-check)){grid-template-columns:minmax(0,1fr)}
 .q-banking summary{cursor:pointer;color:var(--forest-ink);font-weight:600;font-size:.85rem;padding:.35rem 0}
-.q-banking form{display:grid;gap:.65rem;padding:.8rem;background:var(--forest-soft);border-radius:10px;font-size:.83rem}
+.q-banking form{display:grid;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:.65rem;padding:.8rem;background:var(--forest-soft);border-radius:10px;font-size:.83rem}
 .q-banking label,.q-banking input.field{width:100%;min-width:0;box-sizing:border-box}
 .q-card:hover{border-color:var(--line-strong)}
 .q-check{padding-top:.35rem}
@@ -475,8 +496,8 @@
   document.querySelectorAll(".q-banking").forEach(function(panel){
     panel.addEventListener("toggle", function(){
       var cb = panel.closest(".q-card").querySelector(".bulk-check");
-      if(panel.open) cb.checked = false;
-      cb.disabled = panel.open;
+      cb.disabled = !!panel.closest(".q-card").querySelector(".q-banking[open]");
+      if(cb.disabled) cb.checked = false;
       all.checked = false;
       refresh();
     });

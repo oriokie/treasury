@@ -400,27 +400,44 @@ def _instrument_number_in_narration(number, narration, cheque_numbers):
     return False
 
 
-def suggest_instrument_for_debit(txn):
-    """A cheap match suggestion for the debit queue: an outstanding instrument
-    whose number appears in the debit's narration, else a unique
-    exact-amount outstanding instrument. Suggestion only — never auto-applied.
-
-    Number matching tolerates leading zeros and the bank's "CHQ No." prefixes
-    (via the statement's own cheque-number parser), so a cheque the church
-    recorded as "412" is recognised in a narration reading "CHQ No.000412"."""
+def suggest_instruments_for_debits(debits):
+    """Load candidates once for the page. Ambiguity belongs in the manual picker."""
+    from collections import defaultdict
     from cashbook.models import PaymentInstrument
-    from statements.services.reconcile import _cheque_numbers
-    qs = PaymentInstrument.objects.filter(
-        status__in=PaymentInstrument.OUTSTANDING_STATES,
-        bank_transaction__isnull=True)
-    narration = (txn.raw_narration or txn.reference or "").upper()
-    if narration:
-        cheque_numbers = _cheque_numbers(narration)
-        for inst in qs.exclude(instrument_number="")[:200]:
-            if _instrument_number_in_narration(inst.instrument_number, narration,
-                                               cheque_numbers):
-                return inst, "number"
-    exact = list(qs.filter(amount=txn.amount)[:2])
-    if len(exact) == 1:
-        return exact[0], "amount"
+    from statements.services.reconcile import _cheque_numbers, _narration
+
+    by_amount = defaultdict(list)
+    payments = PaymentInstrument.objects.filter(
+        status__in=PaymentInstrument.OUTSTANDING_STATES, bank_transaction=None,
+        amount__in={d.amount for d in debits})
+    for inst in payments:
+        by_amount[inst.amount].append(inst)
+    suggestions = {}
+    for debit in debits:
+        candidates = [inst for inst in by_amount[debit.amount]
+                      if (not inst.bank_account_id or not debit.bank_account_id
+                          or inst.bank_account_id == debit.bank_account_id)
+                      and inst.date_issued and inst.date_issued <= debit.date]
+        narration = _narration(debit).upper()
+        numbers = _cheque_numbers(narration)
+        if numbers:
+            # A different number in the narration (e.g. an account number)
+            # cannot override an explicit cheque reference.
+            numbered = [p for p in candidates if p.method == "CHEQUE" and p.instrument_number
+                        and (p.instrument_number.lstrip("0") or "0") in numbers]
+        else:
+            numbered = [p for p in candidates if _instrument_number_in_narration(
+                p.instrument_number, narration, numbers)]
+        if len(numbered) == 1:
+            suggestions[debit.pk] = {"inst": numbered[0], "how": "number"}
+        elif not numbers and len(candidates) == 1:
+            suggestions[debit.pk] = {"inst": candidates[0], "how": "amount"}
+    return suggestions
+
+
+def suggest_instrument_for_debit(txn):
+    """Single-item interface for the same conservative queue suggestions."""
+    suggestion = suggest_instruments_for_debits([txn])
+    if txn.pk in suggestion:
+        return suggestion[txn.pk]["inst"], suggestion[txn.pk]["how"]
     return None, None

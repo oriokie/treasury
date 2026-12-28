@@ -1659,18 +1659,24 @@ class PettyCashView(ReadAccessMixin, TemplateView):
         return super().get(request, *args, **kwargs)
 
     def _export(self, request):
-        from core.utils import parse_period
         from reports.exports import csv_response, xlsx_response
         from core.models import SiteConfig
         ctx = self.get_context_data()
         header = ["Date", "Description", "Fund", "In", "Out", "Balance"]
-        rows = [["", "Opening balance", "", "", "", ctx["opening"]]]
-        for m in ctx["movements"]:
+        rows = []
+        if not ctx["filtered"]:
+            rows.append(["", "Opening balance", "", "", "", ctx["opening"]])
+        else:
+            header[-1] = "Float after entry (full register)"
+        for m in ctx["selected"]:
             rows.append([m["date"].isoformat(), m["desc"], m.get("fund") or "",
                          m["in"] or "", m["out"] or "", m["balance"]])
-        rows.append(["", "Closing balance", "", "", "", ctx["closing"]])
-        start, end = parse_period(request)
-        fn = f"petty_cash_{start}_{end}"
+        if ctx["filtered"]:
+            rows.append(["", "Matching totals", "", ctx["selected_in"], ctx["selected_out"], ""])
+        else:
+            rows.append(["", "Closing balance", "", "", "", ctx["closing"]])
+        start, end = ctx["start"], ctx["end"]
+        fn = f"petty_cash_{start}_{end}" + ("_filtered" if ctx["filtered"] else "")
         if request.GET.get("export") == "xlsx":
             return xlsx_response(fn + ".xlsx", header, rows,
                 title=f"Petty cash register {start} to {end}",
@@ -1683,37 +1689,45 @@ class PettyCashView(ReadAccessMixin, TemplateView):
         from core.utils import parse_period
         ctx = super().get_context_data(**kwargs)
         start, end = parse_period(self.request)
-        opening = _petty_balance_asof(start - dt.timedelta(days=1))
+        if start > end:
+            start, end = end, start
+            messages.warning(self.request, "The dates were in reverse order. Showing the earlier date first.")
+        opening = _petty_balance_asof(start - dt.timedelta(days=1)) if start > dt.date.min else Decimal(0)
         movements = []
-        for t in PettyTopUp.objects.filter(date__gte=start, date__lte=end):
+        for t in PettyTopUp.objects.filter(date__range=(start, end)).select_related("instrument").order_by("date", "pk"):
             movements.append({
                 "date": t.date,
                 "desc": "Top-up" + (f" — {t.note}" if t.note else ""),
                 "in": t.amount, "out": None, "fund": None,
+                "reference": t.instrument.instrument_number if t.instrument_id else "",
+                "instrument_id": t.instrument_id,
                 "kind": "topup", "pk": t.pk,
                 # Linked replenishment cheques are undone from the payments
                 # register, not here — deleting would orphan the instrument.
                 "can_delete": t.instrument_id is None})
         from .models import PettyCashBankDeposit
-        for dep in PettyCashBankDeposit.objects.filter(date__gte=start, date__lte=end):
+        for dep in (PettyCashBankDeposit.objects.filter(date__range=(start, end))
+                    .select_related("bank_transaction").order_by("date", "pk")):
             movements.append({
                 "date": dep.date,
                 "desc": "Deposited to bank"
                         + (f" — {dep.note}" if dep.note else ""),
                 "in": None, "out": dep.amount, "fund": None,
-                "cat": "Bank deposit",
+                "reference": (dep.bank_transaction.core_ref or dep.bank_transaction.reference
+                              if dep.bank_transaction_id else ""),
+                "unlinked": dep.bank_transaction_id is None,
                 "kind": "bank_deposit", "pk": dep.pk,
-                # A deposit claimed from the allocation queue is tied to a bank
-                # credit; remove the link there, not by deleting the float row.
+                # A linked transfer is protected from register deletion.
                 "can_delete": dep.bank_transaction_id is None})
         disb = (Expense.objects.filter(paid_from_petty_cash=True, date__gte=start, date__lte=end,
                 status__in=[Expense.Status.APPROVED, Expense.Status.PAID])
-                .select_related("department"))
+                .select_related("department").order_by("date", "pk"))
         for x in disb:
             movements.append({"date": x.date, "desc": x.description
                               + (f" · {x.claimant}" if x.claimant else ""), "in": None,
                               "out": x.amount, "fund": x.department.name,
-                              "cat": x.get_category_display(),
+                              "cat": x.get_category_display(), "expense_id": x.pk,
+                              "reference": x.voucher_no,
                               "kind": "expense", "pk": x.pk, "can_delete": False})
         # Cash physically handed back into the tin when an expense is refunded.
         # `petty_balance_asof` — which the "Float on hand (today)" card reads —
@@ -1726,67 +1740,61 @@ class PettyCashView(ReadAccessMixin, TemplateView):
         for ref in (ExpenseRefund.objects.filter(to_petty_cash=True, date__gte=start,
                     date__lte=end, expense__status__in=[
                         Expense.Status.APPROVED, Expense.Status.PAID])
-                    .select_related("expense", "expense__department")):
+                    .select_related("expense", "expense__department").order_by("date", "pk")):
             movements.append({"date": ref.date,
                 "desc": f"Refund returned to petty cash — {ref.expense.description}"
                         + (f" · {ref.note}" if getattr(ref, "note", "") else ""),
                 "in": ref.amount, "out": None,
                 "fund": ref.expense.department.name, "cat": "Refund",
-                "expense_id": ref.expense_id})
+                "kind": "refund", "expense_id": ref.expense_id, "reference": ref.expense.voucher_no})
         # petty-cash-funded staff advances: the float drops when issued and rises
         # again only if unspent cash is returned
         from .models import StaffAdvance, AdvanceTopUp
         for adv in StaffAdvance.objects.filter(from_petty_cash=True,
-                date_issued__gte=start, date_issued__lte=end).select_related("department"):
+                date_issued__gte=start, date_issued__lte=end).select_related(
+                    "department").prefetch_related("topups").order_by("date_issued", "pk"):
             movements.append({"date": adv.date_issued,
                 "desc": f"Advance to {adv.staff_name} — {adv.purpose}",
                 "in": None, "out": adv.base_amount, "fund": adv.department.name,
-                "cat": "Staff advance"})
+                "kind": "advance", "advance_id": adv.pk})
         # each top-up onto a petty-funded advance is a further outflow on its own date
         for tu in AdvanceTopUp.objects.filter(advance__from_petty_cash=True,
-                date__gte=start, date__lte=end).select_related("advance", "advance__department"):
+                date__gte=start, date__lte=end).select_related(
+                    "advance", "advance__department").order_by("date", "pk"):
             movements.append({"date": tu.date,
                 "desc": f"Advance top-up — {tu.advance.staff_name}"
                         + (f" · {tu.note}" if tu.note else ""),
                 "in": None, "out": tu.amount,
-                "fund": tu.advance.department.name, "cat": "Advance top-up"})
+                "fund": tu.advance.department.name, "kind": "advance_topup", "advance_id": tu.advance_id})
         for adv in StaffAdvance.objects.filter(from_petty_cash=True,
                 returned_to_petty__gt=0, settled_on__gte=start,
-                settled_on__lte=end).select_related("department"):
+                settled_on__lte=end).select_related("department").order_by("settled_on", "pk"):
             movements.append({"date": adv.settled_on,
                 "desc": f"Unspent advance returned — {adv.staff_name}",
                 "in": adv.returned_to_petty, "out": None,
-                "fund": adv.department.name, "cat": "Advance return"})
+                "fund": adv.department.name, "kind": "advance_return", "advance_id": adv.pk})
         movements.sort(key=lambda m: m["date"])
-        running = opening
-        for m in movements:
-            running += (m["in"] or Decimal(0)) - (m["out"] or Decimal(0))
-            m["balance"] = running
+        from core import roles
+        from core.rights import has_right
+        from django.utils import timezone
+        from cashbook.services.petty_register import register_context
+        ctx.update(register_context(self.request, start, end, opening, movements))
         cfg = SiteConfig.get()
-        balance_now = _petty_balance_asof(dt.date.today())
-
-        # The register is computed forward — a running balance has to be — and
-        # then shown backward, because the row a treasurer wants is almost
-        # always the one they just entered. Reversing AFTER the balances are
-        # worked out means each row still carries the balance as it stood on
-        # its own date; reversing before would have produced a column that
-        # counted down to the opening balance, which is not what it says.
-        from django.core.paginator import Paginator
-        newest_first = list(reversed(movements))
-        paginator = Paginator(newest_first, 50)
-        page = paginator.get_page(self.request.GET.get("page"))
-
+        today = timezone.localdate()
+        balance_now = _petty_balance_asof(today)
+        user = self.request.user
         ctx.update({
-            "start": start, "end": end, "opening": opening,
-            # `movements` stays chronological for the export and for anything
-            # that needs to read the register forward.
-            "movements": movements,
-            "page": page, "rows": page.object_list,
-            "closing": running, "balance_now": balance_now,
+            "start": start, "end": end, "opening": opening, "today": today,
+            "movements": movements, "balance_now": balance_now,
+            "can_record_cash": roles.can_enter_data(user) or has_right(user, "record_expenses"),
+            "can_match_deposits": roles.can_allocate(user),
+            "can_view_advances": roles.can_manage_advances(user),
+            "can_view_payments": roles.can_view_payments(user),
             "float_target": cfg.petty_cash_float,
             "to_topup": max(cfg.petty_cash_float - balance_now, Decimal(0)) if cfg.petty_cash_float else Decimal(0),
-            "topup_form": PettyCashTopUpForm(),
-            "bank_deposit_form": PettyCashBankDepositForm(auto_id="bank_deposit_%s"),
+            "topup_form": PettyCashTopUpForm(initial={"date": today}),
+            "bank_deposit_form": PettyCashBankDepositForm(
+                initial={"date": today}, auto_id="bank_deposit_%s"),
         })
         return ctx
 
@@ -1812,7 +1820,7 @@ class PettyCashBankDepositCreate(DataEntryRequiredMixin, View):
 
     No fund is charged. The tin goes down by the amount; when the matching bank
     credit later arrives on the statement, claim it on the allocation queue as
-    “Petty → bank” to link the two. Recording the float side here stops the
+    “Link petty cash deposit” to link the two. Recording the float side here stops the
     books disagreeing while that credit is still pending.
     """
     right = "record_expenses"
@@ -1844,7 +1852,7 @@ class PettyCashBankDepositCreate(DataEntryRequiredMixin, View):
         messages.success(
             request,
             f"Recorded {cd['amount']:,.2f} moved from the petty-cash float to the bank. "
-            f"When the bank credit appears on the statement, claim it as Petty → bank.")
+            "When the credit appears in the queue, choose Link petty cash deposit.")
         return redirect("petty_cash")
 
 
@@ -1870,16 +1878,16 @@ class PettyCashTopUpDelete(TreasurerRequiredMixin, View):
 class PettyCashBankDepositDelete(TreasurerRequiredMixin, View):
     """Remove an erroneous float→bank transfer that is not yet linked to a credit."""
 
+    @db_tx.atomic
     def post(self, request, pk):
         from .models import PettyCashBankDeposit
-        dep = get_object_or_404(PettyCashBankDeposit, pk=pk)
+        dep = get_object_or_404(PettyCashBankDeposit.objects.select_for_update(), pk=pk)
         if _block_if_locked(request, dep.date):
             return redirect("petty_cash")
         if dep.bank_transaction_id:
             messages.error(
                 request,
-                "This deposit is linked to a bank credit. Unclaim that credit on "
-                "the allocation queue rather than deleting the float movement.")
+                "This deposit is linked to a bank credit and cannot be deleted here.")
             return redirect("petty_cash")
         amount = dep.amount
         dep.delete()

@@ -12,6 +12,7 @@
   <a class="btn btn-sm btn-ghost" id="budgetApprovalLink" href="{% url 'budget_year' year %}">Approval &amp; text</a>
 </form></div>
 <nav class="fin-toolbar no-print" aria-label="Budget tools">
+  {% if not accounts_locked %}<a class="btn btn-sm" href="{% url 'budget_account_create' year %}">＋ New budget account</a>{% endif %}
   <a class="btn btn-sm btn-ghost" href="{% url 'report_budget_review' %}?year={{ year }}">Budget review</a>
   <a class="btn btn-sm btn-ghost" id="budgetEstimatesLink" href="{% url 'report_budget_estimates' %}?year={{ year|add:'-1' }}">Estimates from {{ year|add:'-1' }}</a>
   <a class="btn btn-sm btn-ghost" href="{% report_url 'report_budget_board' year=year %}">Board summary</a>
@@ -32,6 +33,7 @@
   the totals of the fund's breakdown lines; click a fund's “Breakdown” to add lines and say which months the money falls in.
   Budgets are made for main funds only: a sub-account's money is counted in its parent, and a fund set to
   “Budget under” another fund (on its edit page) is counted in that fund.
+  A budget account groups real funds under a heading for this year. Its subtotal is already included in the individual fund rows.
   <strong>Projected balance</strong> = B/F + income − expenses{% if any_support %} + support from other funds − support given{% endif %}.</p>
 </details>
 
@@ -52,9 +54,21 @@
     <th scope="col" class="num">Projected balance</th>
     <th scope="col">Breakdown</th></tr></thead>
   <tbody>
-  {% for r in rows %}
+  {% for r in budget_rows %}
+    {% if r.account %}
+    <tr style="background:var(--forest-tint);font-weight:600">
+      <th scope="row">{{ r.account.name }}<div class="help">{{ r.rows|length }} fund{{ r.rows|length|pluralize }} · subtotal</div></th>
+      <td>Budget only</td>
+      <td class="num mono">{{ r.opening_derived|money }}</td>
+      <td class="num mono">{{ r.income|money }}</td>
+      <td class="num mono">{{ r.budget|money }}</td>
+      {% if any_support %}<td class="num mono">{{ r.support|money }}</td>{% endif %}
+      <td class="num mono">{{ r.balance|money }}</td>
+      <td>{% if not accounts_locked %}<a class="link" href="{% url 'budget_account_edit' year r.account.pk %}">Edit funds</a>{% endif %}</td>
+    </tr>
+    {% else %}
     <tr>
-      <td>{{ r.d.name }}{% if r.sub_count or r.folded %}<div class="help u-mt-0">{% if r.sub_count %}incl. {{ r.sub_count }} sub-account{{ r.sub_count|pluralize }}{% endif %}{% if r.sub_count and r.folded %} · {% endif %}{% if r.folded %}also budgets {% for f in r.folded %}{{ f.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>{% endif %}</td>
+      <td>{% if r.under_account %}<span class="u-indent-3 muted" aria-hidden="true">– </span>{% endif %}{{ r.d.name }}{% if r.sub_count or r.folded %}<div class="help u-mt-0">{% if r.sub_count %}incl. {{ r.sub_count }} sub-account{{ r.sub_count|pluralize }}{% endif %}{% if r.sub_count and r.folded %} · {% endif %}{% if r.folded %}also budgets {% for f in r.folded %}{{ f.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>{% endif %}</td>
       <td><span class="pill {% if r.d.is_trust %}pill-amber{% else %}pill-grey{% endif %}">{% if r.d.is_trust %}Trust{% else %}Local{% endif %}</span></td>
       <td class="num mono">{{ r.opening_derived|money }}</td>
       <td class="num mono">{% if r.income %}{{ r.income|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
@@ -63,6 +77,7 @@
       <td class="num mono {% if r.has_plan and r.balance < 0 %}u-neg{% endif %}" {% if r.has_plan and r.balance < 0 %}style="color:var(--red,#b3261e);font-weight:600"{% endif %}>{% if r.has_plan or r.opening_derived %}{{ r.balance|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
       <td><a class="link" href="{% url 'budget_lines' r.d.id %}?year={{ year }}" aria-label="Breakdown for {{ r.d.name }}">Breakdown…</a></td>
     </tr>
+    {% endif %}
   {% empty %}<tr><td colspan="{% if any_support %}8{% else %}7{% endif %}" class="empty">No funds available for this budget year.</td></tr>{% endfor %}
   </tbody>
   <tfoot><tr><td colspan="2"><strong>Total</strong></td>

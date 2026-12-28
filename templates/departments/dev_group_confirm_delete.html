@@ -1,11 +1,28 @@
 {% extends 'base.html' %}
-{% block title %}Delete group · {{ SITE_NAME }}{% endblock %}
+{% block title %}Manage {{ object.label }} · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Delete {{ object.label }}?</h1><div class="sub">Giving already recorded against this group will keep its records but lose the group link.</div></div></div>
+<div class="page-head"><div><h1>{{ object.label }}</h1>
+  <div class="sub">Development group {{ object.number }} · {{ object.match_code }}</div>
+</div></div>
 <div class="card u-narrow"><div class="bd">
+  <h2>Records linked to this group</h2>
+  <dl>{% for title,count in links.items %}<div class="fin-toolbar" style="justify-content:space-between">
+    <dt>{{ title }}</dt><dd><strong>{{ count }}</strong></dd>
+  </div>{% endfor %}</dl>
+  {% if object.active %}
+    <h2>Retire this group</h2>
+    <p>Deactivation keeps the group number, code and links. The group drops out of the allocation queue's choices and active progress summary. Reactivate it later using Edit.</p>
+    <form method="post">{% csrf_token %}
+      <button class="btn" name="action" value="deactivate">Deactivate group</button>
+      <a class="btn btn-ghost" href="{% url 'department_list' %}">Cancel</a>
+    </form>
+  {% else %}<p>This group is inactive. <a class="link" href="{% url 'dev_group_edit' object.pk %}">Edit to reactivate</a></p>{% endif %}
+  <hr>
+  <h2>Delete permanently</h2>
+  <p>The transactions and fund balances stay in place. Deletion removes the group and its links to the records above. Creating the group again will leave those links empty.</p>
   <form method="post">{% csrf_token %}
-    <p>This cannot be undone.</p>
-    <div class="btn-row"><button class="btn btn-danger">Delete group</button>
+    <label class="check-row"><input type="checkbox" name="confirm" value="yes" required> I understand that deleting this group is permanent.</label>
+    <div class="btn-row"><button class="btn btn-danger" name="action" value="delete">Delete group</button>
       <a class="btn btn-ghost" href="{% url 'department_list' %}">Cancel</a></div>
   </form>
 </div></div>

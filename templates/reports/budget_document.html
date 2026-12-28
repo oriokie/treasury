@@ -41,8 +41,8 @@
 <section class="bdoc-sec" id="docSummary">
   <h2>Summary</h2>
   <table class="bdoc-t">
-    <th scope="col"ead><tr><th scope="col">Fund</th><th scope="col" class="num">B/F</th><th scope="col" class="num">Projected income</th><th scope="col" class="num">Projected expenses</th>{% if any_support %}<th scope="col" class="num">Support (net)</th>{% endif %}<th scope="col" class="num">Balance</th></tr></thead>
-    <tbody>{% for r in rows %}<tr><td>{{ r.dept.name }}{% if r.is_trust %} <span class="muted u-xs">(pass-through)</span>{% endif %}</td>
+    <thead><tr><th scope="col">Fund</th><th scope="col" class="num">B/F</th><th scope="col" class="num">Projected income</th><th scope="col" class="num">Projected expenses</th>{% if any_support %}<th scope="col" class="num">Support (net)</th>{% endif %}<th scope="col" class="num">Balance</th></tr></thead>
+    <tbody>{% for r in budget_rows %}<tr{% if r.account %} style="font-weight:bold;background:#edf5f0"{% endif %}><td>{% if r.account %}{{ r.account.name }} · subtotal{% else %}{% if r.under_account %}– {% endif %}{{ r.dept.name }}{% endif %}{% if r.is_trust %} <span class="muted u-xs">(pass-through)</span>{% endif %}</td>
       <td class="num">{{ r.bf|acct0 }}</td><td class="num">{{ r.income_total|acct0 }}</td><td class="num">{{ r.expense_total|acct0 }}</td>
       {% if any_support %}<td class="num">{{ r.net_support|acct0 }}</td>{% endif %}
       <td class="num {% if r.negative %}neg{% endif %}">{{ r.balance|acct0 }}</td></tr>{% endfor %}</tbody>
@@ -68,7 +68,7 @@
   <div class="bdoc-note"><b>Month-end position, all funds together</b> (starting from {{ totals.bf|acct0 }} brought forward)</div>
   <div class="bdoc-chart">{{ chart_position }}</div>
   <table class="bdoc-t">
-    <th scope="col"ead><tr><th scope="col"></th>{% for c in plan.cash %}<th scope="col" class="num">{{ c.month }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th scope="col"></th>{% for c in plan.cash %}<th scope="col" class="num">{{ c.month }}</th>{% endfor %}</tr></thead>
     <tbody>
       <tr><td>Income</td>{% for c in plan.cash %}<td class="num">{{ c.income|acct0 }}</td>{% endfor %}</tr>
       <tr><td>Expenses</td>{% for c in plan.cash %}<td class="num">{{ c.expense|acct0 }}</td>{% endfor %}</tr>
@@ -91,7 +91,7 @@
 <section class="bdoc-sec" id="docCompare">
   <h2>{{ year|add:"-1" }} actual against the {{ year }} budget</h2>
   <table class="bdoc-t">
-    <th scope="col"ead><tr><th scope="col">Fund</th><th scope="col" class="num">{{ year|add:"-1" }} income (actual)</th><th scope="col" class="num">{{ year }} projected income</th><th scope="col" class="num">{{ year|add:"-1" }} expenses (actual)</th><th scope="col" class="num">{{ year }} projected expenses</th></tr></thead>
+    <thead><tr><th scope="col">Fund</th><th scope="col" class="num">{{ year|add:"-1" }} income (actual)</th><th scope="col" class="num">{{ year }} projected income</th><th scope="col" class="num">{{ year|add:"-1" }} expenses (actual)</th><th scope="col" class="num">{{ year }} projected expenses</th></tr></thead>
     <tbody>{% for c in compare %}<tr><td>{{ c.dept.name }}</td><td class="num">{{ c.prev_income|acct0 }}</td><td class="num">{{ c.income|acct0 }}</td><td class="num">{{ c.prev_expense|acct0 }}</td><td class="num">{{ c.expense|acct0 }}</td></tr>{% endfor %}</tbody>
   </table>
   <p class="bdoc-note">Last year's figures are what the treasury recorded, so the plan can be checked against history.</p>
@@ -101,11 +101,11 @@
 {% if lcb and lcb_lines %}
 <section class="bdoc-sec" id="docLcb">
   <h2>{{ lcb.name }} breakdown</h2>
-  <table class="bdoc-t bdoc-narrow"><th scope="col"ead><tr><th scope="col">Expense</th><th scope="col" class="num">Amount</th></tr></thead>
+  <table class="bdoc-t bdoc-narrow"><thead><tr><th scope="col">Expense</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>{% for l in lcb_lines %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|acct0 }}</td></tr>{% endfor %}</tbody>
     <tfoot><tr><td>Total</td><td class="num">{{ lcb_lines_total|acct0 }}</td></tr></tfoot></table>
   {% if lcb_alloc %}<h3>Lines in other funds paid by {{ lcb.name }}</h3>
-  <table class="bdoc-t bdoc-narrow"><th scope="col"ead><tr><th scope="col">Fund</th><th scope="col">Line</th><th scope="col" class="num">Amount</th></tr></thead>
+  <table class="bdoc-t bdoc-narrow"><thead><tr><th scope="col">Fund</th><th scope="col">Line</th><th scope="col" class="num">Amount</th></tr></thead>
     <tbody>{% for a in lcb_alloc %}<tr><td>{{ a.dept.name }}</td><td>{{ a.name }}</td><td class="num">{{ a.amount|acct0 }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 </section>
 {% endif %}

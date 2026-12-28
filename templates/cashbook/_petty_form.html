@@ -1,0 +1,28 @@
+{% load treasury_extras l10n %}
+<section class="pc-panel card no-print" id="{{ panel }}">
+  <div class="bd">
+    {% if topup %}
+    <h2>Top up the float</h2>
+    <p class="help">Record cash placed in the box. This leaves fund balances unchanged.
+      {% if mod_writable.payables and can_view_payments %}For a cheque, use <a class="link" href="{% url 'payment_register' %}?for_kind=PETTY_CASH#record">Petty cash replenishment in the payments register</a>. Issuing it tops up the float automatically.{% endif %}
+    </p>
+    {% else %}
+    <h2>Move float to the bank</h2>
+    <p class="help">Record cash leaving the box once. When the statement arrives, use <strong>Link petty cash deposit</strong> on the corresponding bank credit.</p>
+    {% endif %}
+    <form method="post" action="{{ action }}" class="pc-entry" data-direction="{% if topup %}1{% else %}-1{% endif %}" data-today="{{ today|date:'Y-m-d' }}">
+      {% csrf_token %}
+      <div><label for="{{ form.date.id_for_label }}">Date</label>{{ form.date }}</div>
+      <div><label for="{{ form.amount.id_for_label }}">Amount ({{ CURRENCY }})</label>{{ form.amount }}</div>
+      <div><label for="{{ form.note.id_for_label }}">Note (optional)</label>{{ form.note }}</div>
+      <div class="fin-toolbar">
+        <button class="btn" type="submit">{% if topup %}Record top-up{% else %}Record bank deposit{% endif %}</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-pc-close hidden>Cancel</button>
+      </div>
+      <div class="fin-toolbar pc-preview">
+        {% if topup and to_topup %}<button type="button" class="btn btn-ghost btn-sm" hidden data-fill="{{ to_topup|unlocalize }}">Use target shortfall · {{ CURRENCY }} {{ to_topup|money }}</button>{% endif %}
+        <output aria-live="polite"></output>
+      </div>
+    </form>
+  </div>
+</section>
