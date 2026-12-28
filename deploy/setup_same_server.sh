@@ -8,7 +8,7 @@
 #   sudo bash deploy/setup_same_server.sh oriokie.com tutoress 8000
 #
 # It changes only this copy's .env (a copy is kept) and its database user's
-# rights. The new rights cover new databases named
+# rights, and creates this copy's backup folder if it is missing. The new rights cover new databases named
 # <cpanel user>_ch<port>_..., so no existing database, and no other copy of
 # Treasury, is within reach. Safe to run again.
 set -euo pipefail
@@ -37,7 +37,7 @@ DB_USER="$(setting MYSQL_USER)"
 [[ "$DB_USER" =~ ^[A-Za-z0-9_]{1,80}$ && "$DB_USER" != root ]] || {
   echo "MYSQL_USER in ${ENV_FILE} isn't a user this script can give rights to." >&2; exit 3; }
 
-echo "== 1/4 Database rights for ${DB_USER}"
+echo "== 1/5 Database rights for ${DB_USER}"
 PREFIX="${CPUSER//-/_}_ch${PORT}_"
 HOSTS="$(mysql -N -B -e "SELECT Host FROM mysql.user WHERE User='${DB_USER}'")"
 [[ -n "$HOSTS" ]] || { echo "MySQL has no user ${DB_USER}." >&2; exit 3; }
@@ -48,13 +48,13 @@ while read -r h; do
 done <<<"$HOSTS"
 echo "   new databases named ${PREFIX}... only"
 
-echo "== 2/4 Console settings"
+echo "== 2/5 Console settings"
 IP="$(cat "${TREASURY_MAINIP:-/var/cpanel/mainip}" 2>/dev/null || true)"
 PY="${APP}/.venv/bin/python"; [[ -x "$PY" ]] || PY=python3
 as_app "$PY" manage.py platform same-server --domain "$DOMAIN" --db-prefix "$PREFIX" \
   --cpanel-user "$CPUSER" --server-ip "$IP"
 
-echo "== 3/4 Addresses the app accepts"
+echo "== 3/5 Addresses the app accepts"
 NOW="$(setting DJANGO_ALLOWED_HOSTS)"
 RESTART=0
 if [[ -z "$NOW" || ",$NOW," == *",*,"* || ",${NOW// /}," == *",.${DOMAIN},"* ]]; then
@@ -66,7 +66,10 @@ else
   echo "   added .${DOMAIN} (the old file is .env.before-same-server)"
 fi
 
-echo "== 4/4 Server helper"
+echo "== 4/5 Backup folder"
+bash "${APP}/deploy/backup_folder.sh" "$APP_USER" | sed 's/^/   /'
+
+echo "== 5/5 Server helper"
 bash "${APP}/deploy/install_site_helper.sh" "$DOMAIN" "$CPUSER" "$PORT"
 
 echo

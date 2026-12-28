@@ -244,6 +244,7 @@ MYSQL_HOST=$DB_HOST
 MYSQL_PORT=$DB_PORT
 
 GUNICORN_BIND=$GUNI_BIND
+TREASURY_BACKUP_DIR=$(d TREASURY_BACKUP_DIR "")
 
 # Bookkeeping for re-runs (not read by Django):
 CPANEL_USER=$CPANEL_USER
@@ -301,6 +302,9 @@ if [[ -f requirements.txt ]] && ask_yesno "Install/upgrade Python dependencies f
 fi
 # PyMySQL fallback (cPanel often can't compile mysqlclient)
 python -c 'import MySQLdb' 2>/dev/null || pip install PyMySQL -q 2>/dev/null && true
+
+if (( ROOT_OK )); then BACKUP_USER="$APP_USER"; else BACKUP_USER="$(id -un)"; fi
+if OUT="$(bash "$APP_DIR/deploy/backup_folder.sh" "$BACKUP_USER" 2>&1)"; then ok "$OUT"; else warn "$OUT"; fi
 
 if ask_yesno "Run database migrations now?"; then
   python manage.py migrate --noinput && ok "Migrations applied." || err "migrate failed — check DB settings in .env."

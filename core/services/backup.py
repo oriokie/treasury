@@ -65,11 +65,49 @@ def default_backup_root():
 
     The usual app folder is named treasury, so its legacy location remains
     treasury_backups. A test or second installation uses its own folder name.
-    Explicit --out paths remain supported for configured deployments.
+    TREASURY_BACKUP_DIR in .env chooses another folder, for the commands and
+    for everything that reads the backups (health, the restore test, the
+    off-server copy). --out still wins for a single run.
     """
     from pathlib import Path
+    if settings.TREASURY_BACKUP_DIR:
+        return Path(settings.TREASURY_BACKUP_DIR).expanduser()
     app = Path(settings.BASE_DIR).resolve()
     return app.parent / (app.name + "_backups")
+
+
+def prepare_backup_folder(folder):
+    """Create the folder a backup is about to be written to. When the app's
+    user may not, say what to run instead of failing with a bare
+    "Permission denied" (a second copy's folder is new, and the folder above
+    it often belongs to root)."""
+    import os
+    import shlex
+    if not folder.is_absolute():
+        folder = folder.absolute()
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.access(folder, os.W_OK | os.X_OK):
+            return
+        reason = "it is not writable"
+    except OSError as exc:
+        reason = exc.strerror or str(exc)
+    # the topmost folder that is missing is the one to create by hand
+    missing = folder
+    while not os.path.lexists(missing.parent) and missing.parent != missing:
+        missing = missing.parent
+    try:
+        import pwd
+        user = pwd.getpwuid(os.geteuid()).pw_name
+    except (ImportError, KeyError):
+        user = "<the app's user>"
+    if os.path.lexists(missing):
+        # it may hold another copy's backups: don't suggest taking it over
+        fix = (f"Let the user {user} write to {missing}, or set TREASURY_BACKUP_DIR "
+               f"in .env to a folder of this copy's own.")
+    else:
+        fix = f"As root, run: install -d -o {user} -m 700 {shlex.quote(str(missing))}"
+    raise RuntimeError(f"Treasury can't write to the backup folder {folder} ({reason}). {fix}")
 
 
 def church_tagged(filename):

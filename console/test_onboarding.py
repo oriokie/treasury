@@ -587,3 +587,47 @@ class AppServiceTests(SimpleTestCase):
         out, log = self.release("spare")
         self.assertEqual(log, "")
         self.assertIn("nothing was restarted", out)
+
+
+class BackupFolderScriptTests(SimpleTestCase):
+    """deploy/backup_folder.sh, run as the app's own user."""
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory(prefix="bak-")
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name).resolve()
+        self.app = self.dir / "treasury-test"
+        (self.app / "deploy").mkdir(parents=True)
+        shutil.copy(Path(settings.BASE_DIR) / "deploy" / "backup_folder.sh", self.app / "deploy")
+        self.bin = self.dir / "bin"
+        self.bin.mkdir()
+        (self.bin / "id").write_text("#!/bin/bash\necho 1000\n")
+        (self.bin / "id").chmod(0o755)
+
+    def run_script(self, env_file=""):
+        (self.app / ".env").write_text(env_file)
+        return subprocess.run(["bash", str(self.app / "deploy" / "backup_folder.sh")],
+                              env=dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin"),
+                              capture_output=True, text=True, timeout=30)
+
+    def test_the_usual_folder_is_created_and_left_alone_after(self):
+        folder = self.dir / "treasury-test_backups"
+        for _ in range(2):
+            r = self.run_script("GUNICORN_BIND=127.0.0.1:8001\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(str(folder), r.stdout)
+            self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+            (folder / "kept").touch()
+        self.assertTrue((folder / "kept").exists())
+
+    def test_the_chosen_folder_is_used(self):
+        r = self.run_script(f'TREASURY_BACKUP_DIR="{self.dir}/chosen"\n')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.dir / "chosen").is_dir())
+        self.assertFalse((self.dir / "treasury-test_backups").exists())
+
+    def test_a_folder_that_cannot_be_created_is_explained(self):
+        r = self.run_script(f"TREASURY_BACKUP_DIR={self.dir}/no/such\n")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn(f"-m 700 {self.dir}/no/such", r.stderr)

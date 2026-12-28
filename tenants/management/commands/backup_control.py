@@ -18,7 +18,7 @@ from django.db import connections
 
 from tenants import secrets
 from core.services.backup_crypto import atomic_private_write
-from core.services.backup import default_backup_root
+from core.services.backup import default_backup_root, prepare_backup_folder
 
 
 class Command(BaseCommand):
@@ -35,7 +35,10 @@ class Command(BaseCommand):
             raise CommandError("No control database is configured.")
         db = connections["control"].settings_dict
         out = Path(o["out"]) if o["out"] else default_backup_root() / "control"
-        out.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            prepare_backup_folder(out)
+        except RuntimeError as exc:
+            raise CommandError(f"Backup failed: {exc}") from exc
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         engine = db["ENGINE"]
         if engine.endswith("sqlite3"):

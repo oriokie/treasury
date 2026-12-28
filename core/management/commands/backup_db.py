@@ -14,7 +14,8 @@ Usage (typical cron line, 02:30 nightly):
         .venv/bin/python manage.py backup_db --out ~/treasury_backups --keep 30 --email
 
 Flags:
-    --out DIR     where to write backups (default: sibling <app-name>_backups)
+    --out DIR     where to write backups (default: TREASURY_BACKUP_DIR
+                  in .env, or else sibling <app-name>_backups)
     --keep N      how many recent backups to retain (default 30)
     --pre-release  make a local encrypted snapshot before changing a database
     --offsite     send an off-server copy now unless tonight's has already gone
@@ -30,7 +31,9 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core.services.backup import database_backup_bytes, default_backup_root, full_backup_bytes
+from core.services.backup import (
+    database_backup_bytes, default_backup_root, full_backup_bytes, prepare_backup_folder,
+)
 from core.services.backup_crypto import atomic_private_write, encrypt_local_backup
 
 
@@ -69,9 +72,8 @@ class Command(BaseCommand):
             # multi-church: a folder per church, so --keep rotates only this
             # church's backups and never deletes another church's
             out_dir = out_dir / current_code()
-        out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-
         try:
+            prepare_backup_folder(out_dir)
             if opts.get("with_files"):
                 filename, data = full_backup_bytes()
             else:

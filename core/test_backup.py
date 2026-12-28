@@ -104,5 +104,34 @@ class BackupCommandTests(TestCase):
             for name in ("treasury", "treasury-test"):
                 root = Path(d) / name
                 root.mkdir()
-                with override_settings(BASE_DIR=root):
+                with override_settings(BASE_DIR=root, TREASURY_BACKUP_DIR=""):
                     self.assertEqual(default_backup_root(), Path(d) / (name + "_backups"))
+
+    def test_the_backup_folder_can_be_chosen(self):
+        from pathlib import Path
+        from core.services.backup import default_backup_root
+        with tempfile.TemporaryDirectory() as d, \
+                override_settings(TREASURY_BACKUP_DIR=d + "/chosen"), \
+                mock.patch("core.management.commands.backup_db.database_backup_bytes",
+                           return_value=("treasury-backup-1.sqlite3", FAKE)):
+            self.assertEqual(default_backup_root(), Path(d) / "chosen")
+            call_command("backup_db", stdout=mock.Mock())
+            self.assertEqual([p.name for p in (Path(d) / "chosen").iterdir()],
+                             ["treasury-backup-1.sqlite3.enc"])
+
+    def test_a_folder_that_cannot_be_created_says_what_to_run(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(Path, "mkdir", side_effect=PermissionError(13, "Permission denied")), \
+                mock.patch("core.management.commands.backup_db.database_backup_bytes") as dump:
+            with self.assertRaisesMessage(CommandError, f"-m 700 {d}/treasury-test_backups"):
+                call_command("backup_db", out=f"{d}/treasury-test_backups/alpha")
+            dump.assert_not_called()
+
+    def test_a_folder_of_someone_else_is_not_taken_over(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch("os.access", return_value=False):
+            with self.assertRaises(CommandError) as raised:
+                call_command("backup_db", out=d)
+        self.assertIn("TREASURY_BACKUP_DIR", str(raised.exception))
+        self.assertNotIn("install -d", str(raised.exception))
