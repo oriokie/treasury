@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.7
+
+Automated patch release covering: Share the finance toolbar style across register, queue and group templates; Unify the petty cash register and link existing deposits without double counting; Prioritize exact cheque matches, add budget-only accounts and clarify development group retirement.
+
 ## 3.67.6
 
 Automated patch release covering: Register narration review and bulk consolidation in the core URL map; Speed up allocation, review dated narrations and consolidate collection funds; Reconcile deposits of counted cash and guard debit review against duplicate posting; Local backups: create the folder, let it be chosen, and explain a refusal.
