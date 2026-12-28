@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.6
+
+Automated patch release covering: Register narration review and bulk consolidation in the core URL map; Speed up allocation, review dated narrations and consolidate collection funds; Reconcile deposits of counted cash and guard debit review against duplicate posting; Local backups: create the folder, let it be chosen, and explain a refusal.
+
 ## 3.67.5
 
 Automated patch release covering: Verify the settings tab font through the page’s linked stylesheet; Improve church and console settings, guard edits and verify field persistence; Make personal settings reliable and add four editable appearance presets; Match liability commentary to the dated statement including unreceipted trust; Flag missing and stale opening journals before year-end sign-off; Check the reconciled cash book and preserve asset and import history across year-end; Connect report components to accessible examples and metric definitions; Keep the registry search shortcut local and preserve normal typing (+3 more).
