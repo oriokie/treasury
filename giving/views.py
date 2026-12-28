@@ -1551,22 +1551,8 @@ class DebitQueueView(DebitClassifyRequiredMixin, QueueSearchMixin, ListView):
         # Payment Register suggestions: for each debit on this page, an
         # outstanding instrument matched by number-in-narration or unique
         # exact amount — one click marks it cleared on the debit's date
-        from cashbook.services.payments import suggest_instrument_for_debit
-        suggestions = {}
-        for d in ctx["debits"]:
-            inst, how = suggest_instrument_for_debit(d)
-            if inst:
-                suggestions[d.pk] = {"inst": inst, "how": how}
-        ctx["instrument_suggestions"] = suggestions
-        # Expenses a debit can be matched to: anything recorded but not yet tied
-        # to a bank line. PAID matters as much as PENDING/APPROVED — a cheque or
-        # transfer entered as already paid still has to be reconciled to the bank
-        # debit that cleared it, and leaving PAID out was why "match to existing
-        # expense" came up empty for exactly the payments people were trying to
-        # reconcile. REJECTED is the only status with nothing to match.
-        ctx["pending_expenses"] = (Expense.objects.filter(bank_transaction__isnull=True)
-            .exclude(status=Expense.Status.REJECTED)
-            .select_related("department").order_by("-date")[:300])
+        from cashbook.services.payments import suggest_instruments_for_debits
+        ctx["instrument_suggestions"] = suggest_instruments_for_debits(ctx["debits"])
         # open remittance batches — a trust remittance debit usually settles a
         # whole batch (one payment covering several trust funds), so it should
         # be matched to the batch's per-fund lines rather than one fund
@@ -1576,6 +1562,17 @@ class DebitQueueView(DebitClassifyRequiredMixin, QueueSearchMixin, ListView):
                                 RemittanceBatch.Status.APPROVED])
             .order_by("-date", "-id")[:20])
         return ctx
+
+
+class DebitMatchesView(DebitClassifyRequiredMixin, View):
+    def get(self, request, pk):
+        from django.http import JsonResponse
+        from .debit_matches import matches
+        debit = get_object_or_404(Transaction.objects.filter(Transaction.review_debits()), pk=pk)
+        choices = matches(debit, request.GET.get("q", "").strip()[:100])
+        response = JsonResponse({"choices": choices})
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 class DebitResolveView(DebitClassifyRequiredMixin, View):
@@ -1712,7 +1709,10 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
 
         elif kind == "match":
             ids = request.POST.getlist("expense")
-            exps = list(Expense.objects.select_for_update().filter(pk__in=ids))
+            if any(not i.isdecimal() or len(i) > 18 for i in ids):
+                messages.error(request, "Choose valid expenses.")
+                return redirect("debit_queue")
+            exps = list(Expense.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
             if self._would_restate_closed_expense(request, exps):
                 return redirect("debit_queue")
             if any(exp.bank_transaction_id and exp.bank_transaction_id != txn.pk for exp in exps):
@@ -1726,6 +1726,10 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
                 messages.error(
                     request, f"The selected expense(s) total {total:,.2f} but the "
                              f"debit is {txn.amount:,.2f} — they must match.")
+                return redirect("debit_queue")
+            from .debit_matches import valid_payment_selection
+            if not valid_payment_selection(txn, exps):
+                messages.error(request, "Check the bank account and select all vouchers for each payment.")
                 return redirect("debit_queue")
             for exp in exps:
                 exp.bank_transaction = txn
@@ -1779,10 +1783,22 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             if inst.bank_transaction_id:
                 messages.error(request, "That instrument is already cleared by another debit.")
                 return redirect("debit_queue")
-            if abs(inst.amount - txn.amount) > Decimal("0.01"):
+            from .debit_matches import same_bank, valid_payment_selection
+            if not same_bank(txn, inst):
+                messages.error(request, "This payment belongs to a different bank account.")
+                return redirect("debit_queue")
+            if inst.amount != txn.amount:
                 messages.error(request,
                     f"The debit is {txn.amount:,.2f} but the instrument is "
                     f"{inst.amount:,.2f} — they must match.")
+                return redirect("debit_queue")
+            voucher_ids = [e.pk for e in inst.all_expenses]
+            vouchers = list(Expense.objects.select_for_update().filter(pk__in=voucher_ids).order_by("pk"))
+            if vouchers and (self._would_restate_closed_expense(request, vouchers)
+                             or any(e.bank_transaction_id for e in vouchers)
+                             or sum(e.amount for e in vouchers) != txn.amount
+                             or not valid_payment_selection(txn, vouchers)):
+                messages.error(request, "Review the linked vouchers before clearing this payment.")
                 return redirect("debit_queue")
             try:
                 apply_event(inst, "CLEAR", request.user, on=txn.date,
@@ -1792,7 +1808,7 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
                 messages.error(request, str(exc))
                 return redirect("debit_queue")
             depts = set()
-            for exp in inst.all_expenses:
+            for exp in vouchers:
                 if exp.bank_transaction_id is None:
                     exp.bank_transaction = txn
                 if exp.status != Expense.Status.PAID:

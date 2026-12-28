@@ -23,18 +23,6 @@
   <div class="ws-metric"><span class="wm-l">On this page</span><span class="wm-v">{{ debits|length }}</span></div>
 </div>
 {% endif %}
-{% if debits %}
-<template id="expense-options">
-  {% for e in pending_expenses %}
-  <label class="match-choice">
-    <input type="checkbox" name="expense" value="{{ e.id }}" data-amount="{{ e.amount|unlocalize }}">
-    <span><strong>{{ e.amount|money }}</strong> · {{ e.description|truncatechars:80 }}
-      <span class="muted">{{ e.date|date:"d M Y" }} · {{ e.department.name }} · {{ e.get_status_display }}</span>
-    </span>
-  </label>
-  {% endfor %}
-</template>
-{% endif %}
 {% for t in debits %}
 <div class="card u-mb-sm"><div class="bd">
   <div class="debit-row">
@@ -81,9 +69,9 @@
           {% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
         </select>
         <div class="match-panel" hidden>
-          <input class="field match-filter" type="search" aria-label="Filter existing expenses" placeholder="Find an expense or fund…">
-          <div class="match-choices" role="group" aria-label="Existing expenses"></div>
-          <div class="match-empty muted" hidden>No matching expenses.</div>
+          <input class="field match-filter" type="search" aria-label="Filter existing expenses" placeholder="Cheque, voucher, payee, fund or amount…" maxlength="100">
+          <div class="match-choices" data-url="{% url 'debit_matches' t.pk %}" role="group" aria-label="Existing expenses"></div>
+          <div class="match-empty muted" aria-live="polite" hidden>No matching expenses.</div>
           <div class="match-total" aria-live="polite"></div>
         </div>
         <input name="description" class="field fld-desc" aria-label="Description or reason" maxlength="200">
@@ -101,7 +89,7 @@
 <script>
 (function(){
   const hints = {
-    match: "Choose one or more expenses that add up to this debit.",
+    match: "Exact totals first, then recent smaller payments. Select one or more to match this debit.",
     already_accounted: "Use only when no expense needs linking. This closes the debit without creating an expense or charging a fund.",
     bank_charge: "Record a new bank fee. Leaving the fund blank charges Float / Cash on hand.",
     expense: "Create a new paid expense against the selected fund.",
@@ -121,7 +109,7 @@
       const diff = cents(form.dataset.amount) - selected;
       form.querySelector(".match-total").textContent = exp.childElementCount ?
         "Selected " + (selected/100).toFixed(2) + (diff ? (diff > 0 ? " · Remaining " : " · Over by ") + (Math.abs(diff)/100).toFixed(2) : " · Exact match") :
-        "No unmatched expenses available.";
+        "";
       button.disabled = diff !== 0;
     }
     function show(field, visible, required=false){
@@ -147,26 +135,85 @@
       button.disabled = !k;
       button.textContent = k === "match" ? "Match payment" : k === "already_accounted" ? "Close debit" : "Apply";
       form.querySelector(".match-panel").hidden = k !== "match";
-      if (k !== "match") exp.replaceChildren();
+      clearTimeout(timer);
+      lookup?.abort();
+      exp.replaceChildren();
       if(k === "match"){
-        if(!exp.childElementCount) {
-          exp.append(document.getElementById("expense-options").content.cloneNode(true));
-          search.value = "";
-          filterChoices();
-        }
+        search.value = "";
         updateMatch();
+        loadChoices();
       }
     }
-    function filterChoices(){
-      const term = search.value.trim().toLowerCase();
-      for(const label of exp.children){
-        label.hidden = !label.querySelector("input").checked && !label.textContent.toLowerCase().includes(term);
+    let lookup, timer;
+    const note = form.querySelector(".match-empty");
+    const money = value => Number(value).toLocaleString("en-KE", {minimumFractionDigits:2, maximumFractionDigits:2});
+    function addChoice(choice){
+      const label = document.createElement("label");
+      label.className = "match-choice";
+      label.dataset.key = choice.ids.join(",");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.dataset.amount = choice.amount;
+      const detail = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = [money(choice.amount),choice.label].filter(Boolean).join(" · ");
+      detail.append(title);
+      for(const text of [choice.detail,...choice.lines]){
+        const line = document.createElement("span");
+        line.className = "muted";
+        line.textContent = text;
+        detail.append(line);
       }
-      form.querySelector(".match-empty").hidden = !exp.childElementCount || !!exp.querySelector("label:not([hidden])");
+      label.append(check,detail);
+      for(const id of choice.ids){
+        const field = document.createElement("input");
+        field.type = "hidden";
+        field.name = "expense";
+        field.value = id;
+        field.disabled = true;
+        label.append(field);
+      }
+      check.addEventListener("change",()=>{
+        label.querySelectorAll("[name=expense]").forEach(field=>field.disabled=!check.checked);
+        updateMatch();
+      });
+      exp.append(label);
     }
-    search.addEventListener("input", filterChoices);
+    async function loadChoices(){
+      const controller = new AbortController();
+      lookup = controller;
+      note.hidden = false;
+      note.textContent = "Finding payments…";
+      const url = new URL(exp.dataset.url, location.origin);
+      url.searchParams.set("q",search.value);
+      try{
+        const response = await fetch(url,{signal:controller.signal});
+        if(!response.ok) throw Error();
+        const data = await response.json();
+        if(controller.signal.aborted) return;
+        const selected = new Set();
+        for(const label of Array.from(exp.children)){
+          if(label.querySelector("input:checked")) selected.add(label.dataset.key);
+          else label.remove();
+        }
+        for(const choice of data.choices){
+          if(!selected.has(choice.ids.join(","))) addChoice(choice);
+        }
+        exp.scrollTop = 0;
+        note.hidden = !!data.choices.length;
+        note.textContent = "No matches. Try a different reference, payee or fund.";
+        updateMatch();
+      }catch(error){
+        if(controller.signal.aborted) return;
+        note.textContent = "Payments could not be loaded. Refresh the page to try again.";
+      }
+    }
+    search.addEventListener("input",()=>{
+      lookup?.abort();
+      clearTimeout(timer);
+      timer = setTimeout(loadChoices,220);
+    });
     search.addEventListener("keydown", event => { if(event.key === "Enter") event.preventDefault(); });
-    exp.addEventListener("change", () => { updateMatch(); filterChoices(); });
     sel.addEventListener("change", sync);
     sync();
   });

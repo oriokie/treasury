@@ -1,0 +1,32 @@
+{% extends 'finance/base.html' %}
+{% block title %}Budget account · {{ account.year }}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <a class="link" href="{{ back }}">← Annual budget {{ account.year }}</a>
+  <h1>{% if account.pk %}Edit{% else %}New{% endif %} budget account</h1>
+  <p class="sub">Only the budget shows this heading. Record receipts and expenses against the individual funds.</p>
+</div></div>
+<form method="post" class="card u-narrow-md"><div class="bd">
+  {% csrf_token %}{{ form.non_field_errors }}{{ form.version }}{{ form.version.errors }}
+  <label for="id_name">{{ form.name.label }}</label>{{ form.name }}{{ form.name.errors }}
+  <fieldset class="u-mt" style="border:none;padding:0;min-width:0">
+    <legend><strong>{{ form.funds.label }}</strong></legend>
+    <p class="help">Choose any ungrouped main funds for {{ account.year }}. Each brings its subaccounts and budget lines. Unticking a fund keeps its balance and history.</p>
+    <input type="search" class="field" id="filter-funds" placeholder="Find a fund…" aria-label="Find a fund">
+    {{ form.funds.errors }}
+    <div id="fund-choices" style="max-height:20rem;overflow:auto;margin:1rem 0">
+      {% for option in form.funds %}<div><label class="check-row">{{ option.tag }} {{ option.choice_label }}</label></div>
+      {% empty %}<p class="muted">No ungrouped funds available.</p>{% endfor %}
+    </div>
+  </fieldset>
+  {% if form.new_fund %}<label for="id_new_fund">{{ form.new_fund.label }}</label>
+    {{ form.new_fund }}{{ form.new_fund.errors }}<p class="help">{{ form.new_fund.help_text }}</p>{% endif %}
+  <div class="btn-row"><button class="btn">Save budget account</button><a class="btn btn-ghost" href="{{ back }}">Cancel</a></div>
+</div></form>
+<script>
+document.getElementById('filter-funds').addEventListener('input',function(){
+  const q=this.value.toLowerCase().trim();
+  document.querySelectorAll('#fund-choices > div').forEach(el=>el.hidden=!el.textContent.toLowerCase().includes(q));
+});
+</script>
+{% endblock %}

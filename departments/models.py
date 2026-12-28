@@ -505,11 +505,30 @@ class MonthlyPlanMixin(models.Model):
         return f"{len(nz)} months"
 
 
+class BudgetAccount(models.Model):
+    """A heading for one annual plan. Only its member funds have ledger accounts."""
+    year = models.PositiveIntegerField()
+    name = models.CharField(max_length=80)
+    version = models.PositiveIntegerField(default=1)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["year", "name"], name="unique_budget_account_per_year"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class Budget(models.Model):
     """A fund's planned budget for a financial year (year-scoped, unlike the legacy
     Department.annual_budget field which it supersedes)."""
     year = models.PositiveIntegerField(db_index=True)
     department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name="budgets")
+    account = models.ForeignKey(BudgetAccount, null=True, blank=True, on_delete=models.SET_NULL,
+                                related_name="budgets")
     amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     note = models.CharField(max_length=200, blank=True)
     history = HistoricalRecords()

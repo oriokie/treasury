@@ -38,16 +38,26 @@
     {% endfor %}
     {% for g in node.dev_groups %}
     <tr>
-      <td class="u-indent-3 muted">↳ {{ g.label }} <span class="pill pill-grey" style="font-size:.65rem">dev group</span></td>
+      <td class="u-indent-3 muted">↳ {{ g.label }}{% if not g.active %} <span class="pill pill-grey">Inactive</span>{% endif %} <span class="pill pill-grey" style="font-size:.65rem">dev group</span></td>
       <td><span class="pill pill-grey" style="opacity:.7">Local</span></td>
       <td class="muted">sub-account</td>
       <td class="num mono muted">—</td>
       <td class="num mono muted">{% if g.target %}{{ g.target|money:0 }}{% else %}—{% endif %}</td>
-      <td class="num"><a class="link" href="{% report_url 'report_dev_groups' %}">Progress</a>{% if is_treasurer %}{% if mod.messaging %} · <a class="link" href="{% url 'dev_group_sms_one' g.id %}">SMS</a>{% endif %} · <a class="link" href="{% url 'dev_group_edit' g.id %}">Edit</a> · <a class="link" href="{% url 'dev_group_delete' g.id %}">Delete</a>{% endif %}</td>
+      <td class="num"><a class="link" href="{% report_url 'report_dev_groups' %}">Progress</a>{% if is_treasurer %}{% if mod.messaging and g.active %} · <a class="link" href="{% url 'dev_group_sms_one' g.id %}">SMS</a>{% endif %} · <a class="link" href="{% url 'dev_group_edit' g.id %}">Edit</a> · <a class="link" href="{% url 'dev_group_delete' g.id %}">{% if g.active %}Deactivate or delete{% else %}Delete{% endif %}</a>{% endif %}</td>
     </tr>
     {% endfor %}
-    {% if node.dev_groups and is_treasurer %}
-    <tr><td class="u-indent-3" colspan="6"><a class="link" href="{% url 'dev_group_create' %}">＋ Add development group</a></td></tr>
+    {% if node.development and is_treasurer %}
+    <tr><td class="u-indent-3" colspan="6">
+      <a class="link" href="{% url 'dev_group_create' %}">＋ Add development group</a>
+      <details class="fin-guide"><summary>Changing development groups</summary>
+        <p>For a fresh group, use a new number. Adding it leaves members and past gifts where they are.
+        Editing a group's name changes its label on earlier reports too.</p>
+        <p>Applying the group builder reuses groups 1 through the chosen count, renames them,
+        reassigns eligible members and deactivates higher numbers. Existing gifts keep their original group links.</p>
+        <p>Deactivate retired groups to keep their links. Inactive groups are hidden from the progress summary.
+        Use Edit to reactivate them. Permanent deletion removes those links.</p>
+      </details>
+    </td></tr>
     {% endif %}
   {% empty %}<tr><td colspan="6" class="empty"><div class="big">◉</div>No funds defined.</td></tr>{% endfor %}
   </tbody>

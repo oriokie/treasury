@@ -99,6 +99,18 @@ an audit trail on every record via `django-simple-history`.
   match to an expense already entered (no double count), or a float withdrawal
   (cash drawn to pay expenses later, parked in a Float / Cash-on-hand holding
   fund).
+  In *Match to existing expense*, exact totals appear first. A matching cheque
+  number takes priority, then recent payments on or before the bank date.
+  Search by cheque, voucher, fund, payee or amount. One registered cheque
+  covering several vouchers appears as a single choice. Confirm the total
+  before matching.
+- **Annual budget accounts.** On Budget, choose the year and *New budget
+  account*. Use *SPECIAL COLLECTION* or enter another heading. Select real
+  main funds, each with its own breakdown and any existing children. Each fund
+  belongs to at most one heading per year. Fund managers can also create a new
+  local fund here. The heading appears in the budget and its document only.
+  Edit funds to change the grouping while the year is open and unapproved.
+  Apply `python manage.py migrate` for departments migration 0028.
 - **Per-fund expense visibility.** Each fund has a "show in expenses" switch, and
   parent funds have a "children appear in expenses" switch — so collection-only
   accounts can be hidden from the expense picker entirely.
@@ -278,8 +290,12 @@ an audit trail on every record via `django-simple-history`.
   SMS** (see below).
 - **Two fund types only:** **Trust funds** (remitted to the field, e.g. East
   Nairobi Field) and **Local funds** (kept by the church for its departments).
-  **Development groups** have their own CRUD; giving to a group is tracked
-  against it and flows into the Development local fund.
+  **Development groups** track giving within the Development fund.
+  Adding a new number leaves prior gifts and members in place. Applying the
+  group builder reuses numbered groups, reassigns eligible members and
+  deactivates higher numbers. Deactivating keeps existing links but hides the
+  group from the active progress summary. Permanent deletion clears the group
+  links on gifts, members, envelopes and leader contacts.
 - **Sub-accounts (subgroups).** Any fund can have child accounts that roll up to
   it — e.g. *Youth Ministry* → Potluck / Choir / Mission, or *Church Building
   Fund* → named phases. A sub-account inherits its parent's fund type, can be

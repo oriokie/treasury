@@ -65,5 +65,6 @@ urlpatterns = [
     path("rules/<int:pk>/delete/", views.RuleDeleteView.as_view(), name="rule_delete"),
     path("rules/<int:pk>/edit/", views.RuleEditView.as_view(), name="rule_edit"),
     path("debits/", views.DebitQueueView.as_view(), name="debit_queue"),
+    path("debits/<int:pk>/matches/", views.DebitMatchesView.as_view(), name="debit_matches"),
     path("debits/<int:pk>/resolve/", views.DebitResolveView.as_view(), name="debit_resolve"),
 ]

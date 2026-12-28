@@ -139,6 +139,8 @@ billing_pay_now core
 billing_receipt_pdf core
 board_settings core
 budget budget
+budget_account_create budget
+budget_account_edit budget
 budget_items_json core
 budget_items_png budget
 budget_lines budget
@@ -185,6 +187,7 @@ count_list core
 count_new core
 dashboard core
 data_export core
+debit_matches core
 debit_queue core
 debit_resolve core
 department_archive core
