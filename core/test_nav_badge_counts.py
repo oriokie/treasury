@@ -1,9 +1,9 @@
-"""The navigation badges must count exactly what they always counted.
+"""The navigation badges must count only work available in each queue.
 
 The badge aggregate runs on every office page. It used to read the whole
 transactions table to fill five COUNTs; it now reads only rows that can count
 toward at least one badge (a row that matches none of them adds nothing to any
-count). This test pins the numbers to the original, unfiltered aggregate over a
+count). This test pins the numbers to the unfiltered aggregate over a
 register that has rows in every badge, rows in several at once, and rows in
 none.
 """
@@ -55,15 +55,16 @@ class NavBadgeCountTests(TestCase):
                                        status=status, recorded_by=self.user)
             Expense.objects.filter(pk=e.pk).update(doc_class=doc)
 
-    def _original_counts(self):
-        """The aggregate exactly as it was, over the whole table."""
+    def _unfiltered_counts(self):
+        """Compute each badge independently over the whole table."""
         txn = T.objects.aggregate(
             queue=Count("pk", filter=Q(allocation_status=T.Status.REVIEW,
-                                       direction=T.Direction.CREDIT)),
+                                       direction=T.Direction.CREDIT, is_reversed=False, is_reversal=False,
+                                       is_banking=False, manual_receipt=False, processed_via_envelope=False)),
             sabbath=Count("pk", filter=Q(sabbath_confirm_pending=True)),
             debit=Count("pk", filter=Q(allocation_status=T.Status.REVIEW,
                                        direction=T.Direction.DEBIT,
-                                       channel=T.Channel.BANK)),
+                                       channel=T.Channel.BANK, is_reversed=False, is_reversal=False)),
             held=Count("pk", filter=Q(confirmed=False, statement_import__isnull=True)),
             nameless=Count("pk", filter=Q(
                 channel=T.Channel.BANK, direction=T.Direction.CREDIT,
@@ -81,7 +82,7 @@ class NavBadgeCountTests(TestCase):
         request = RequestFactory().get("/")
         request.user = self.user
         ctx = site_context(request)
-        txn, exp = self._original_counts()
+        txn, exp = self._unfiltered_counts()
         self.assertTrue(all(v > 0 for v in txn.values()), txn)  # fixture covers each
         self.assertEqual(
             {k: ctx[f"{k}_badge"] for k in txn}, txn)

@@ -1547,54 +1547,86 @@ def _balance(dept, as_of=None):
 
 
 class ConsolidateView(TreasurerRequiredMixin, View):
-    """Transfer every non-zero child (collection account) balance under a parent
-    into the parent in one operation, with proper transfer records and audit.
-    Children end at zero; their history stays intact."""
+    """Transfer collection balances to their immediate parents, preserving receipts."""
     right = "manage_funds"
     template_name = "departments/consolidate.html"
 
-    def get(self, request, pk):
-        parent = get_object_or_404(Department, pk=pk)
+    def _rows(self, today, pk=None, lock=False):
+        from django.core import signing
+        from departments.models import is_directly_chargeable, split_component_dept_ids
+        from reports.services.balances import brought_forward_map
+        # All candidates and their parents come from the same locked snapshot.
+        funds = Department.objects.select_related(None).filter(
+            active=True, status=Department.Status.ACTIVE,
+            fund_type=Department.FundType.LOCAL).order_by("pk")
+        if lock:
+            funds = funds.select_for_update()
+        by_id = {f.pk: f for f in funds}
+        components = split_component_dept_ids()
+        children = []
+        for child in by_id.values():
+            parent = by_id.get(child.parent_id)
+            if not parent or parent.parent_id or parent.pk in components or child.pk in components:
+                continue
+            child.parent = parent
+            if pk is None:
+                # Cross-parent batches require an explicit collection-only flag.
+                if not child.collection_only:
+                    continue
+            elif parent.pk != pk or is_directly_chargeable(child, components):
+                # Keep the existing single-parent flow for accounts which
+                # inherit the parent's collection-only spending policy.
+                continue
+            children.append(child)
+        balances = brought_forward_map([c.pk for c in children], today + _dt.timedelta(days=1))
+        signer = signing.Signer(salt="collection-transfer")
         rows = []
-        today = timezone.localdate()
-        for child in parent.subgroups.all():
-            bal = _balance(child, today)
-            rows.append({"child": child, "balance": bal})
-        ctx = {"parent": parent, "rows": rows,
-               "total": sum((r["balance"] for r in rows), Decimal(0)),
-               "movable": [r for r in rows if r["balance"] != 0]}
-        return render(request, self.template_name, ctx)
+        for child in children:
+            amount = balances[child.pk]
+            if amount <= 0:
+                continue
+            key = f"{self.request.user.pk}:{today}:{child.pk}:{child.parent_id}:{amount:.2f}"
+            rows.append(dict(child=child, balance=amount, choice=signer.sign(key)))
+        return sorted(rows, key=lambda r: (r["child"].parent.name, r["child"].name))
 
-    def post(self, request, pk):
+    def get(self, request, pk=None):
+        parent = get_object_or_404(Department, pk=pk) if pk else None
+        today = timezone.localdate()
+        rows = self._rows(today, pk)
+        return render(request, self.template_name, {
+            "parent": parent, "today": today, "rows": rows,
+            "total": sum((r["balance"] for r in rows), Decimal(0))})
+
+    @_db_tx.atomic
+    def post(self, request, pk=None):
         from cashbook.models import FundTransfer
-        parent = get_object_or_404(Department, pk=pk)
         from core.models import SiteConfig, period_locked
         today = timezone.localdate()
-        moved = 0
-        total = Decimal(0)
-        with _db_tx.atomic():
-            SiteConfig.objects.select_for_update().get_or_create(pk=1)
-            if period_locked(today):
-                messages.error(request, "Consolidation would post a transfer in a locked period.")
-                return redirect("department_list")
-            for child in parent.subgroups.all():
-                bal = _balance(child, today)
-                if bal == 0:
-                    continue
-                FundTransfer.objects.create(
-                    date=today, source=child, destination=parent, amount=bal,
-                    reason=f"Consolidation of {child.name} into {parent.name}",
-                    recorded_by=request.user)
-                _log_status(child, child.status, child.status, request.user,
-                            note=f"Consolidated balance {bal:,.2f} into {parent.name}")
-                moved += 1
-                total += bal
-        if moved:
-            messages.success(request, f"Consolidated {moved} account(s) totalling "
-                                      f"{total:,.2f} into {parent.name}. Their balances are now zero "
-                                      f"and their history is preserved.")
-        else:
-            messages.info(request, "Nothing to consolidate — all sub-accounts are already at zero.")
+        SiteConfig.objects.select_for_update().get_or_create(pk=1)
+        if period_locked(today):
+            messages.error(request, "Consolidation would post a transfer in a locked period.")
+            return redirect("department_list")
+        rows = self._rows(today, pk, lock=True)
+        if pk is None or "reviewed" in request.POST:
+            selected = request.POST.getlist("choice")
+            chosen = set(selected)
+            rows = [r for r in rows if r["choice"] in chosen]
+            if not rows or len(rows) != len(selected):
+                messages.error(request, "Select current balances. If a balance changed, review it again.")
+                return redirect(request.path)
+        for row in rows:
+            child, amount = row["child"], row["balance"]
+            parent = child.parent
+            movement = FundTransfer(
+                date=today, source=child, destination=parent, amount=amount,
+                reason=f"Consolidation of {child.name} into {parent.name}",
+                recorded_by=request.user)
+            movement.clean()
+            movement.save()
+            _log_status(child, child.status, child.status, request.user,
+                        note=f"Consolidated balance {amount:,.2f} into {parent.name}")
+        total = sum((r["balance"] for r in rows), Decimal(0))
+        messages.success(request, f"Consolidated {len(rows)} collection account(s) totalling {total:,.2f}.")
         return redirect("department_list")
 
 

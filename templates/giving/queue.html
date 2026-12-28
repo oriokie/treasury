@@ -1,4 +1,4 @@
-{% extends 'finance/base.html' %}{% load humanize static treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras l10n %}
 {% block title %}Review queue · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
@@ -6,15 +6,17 @@
     <div>
       <div class="eyebrow">Giving · {{ SITE_NAME }}</div>
       <h1>Review queue</h1>
-      <div class="desc">{% if queue_count %}Pick a fund on each gift — choices are saved if you refresh. Then use <b>Allocate picks</b> (no ticking needed).{% else %}Everything imported has been allocated.{% endif %}</div>
+      <div class="desc">Allocate new gifts to funds. For cash already counted, choose <b>Cash already recorded</b> on the bank credit.</div>
     </div>
     <div class="rpt-actions no-print">
-      <a class="btn btn-ghost btn-sm" href="{% url 'queue_export' %}">⬇ Export</a>
+      {% if can_resolve_credit %}<a class="btn btn-sm" href="{% url 'queue_narration' %}">Group by narration</a>{% endif %}
+      {% if can_resolve_debit %}<a class="btn btn-ghost btn-sm" href="{% url 'debit_queue' %}">Bank debits →</a>{% endif %}
+      <a class="btn btn-ghost btn-sm" href="{% url 'queue_export' %}">⬇ Export all</a>
       {% if can_enter_data %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_import' %}">⬆ Import</a>{% endif %}
       {% if can_enter_data and mod.messaging %}<a class="btn btn-ghost btn-sm" href="{% url 'queue_inquiry_sms' %}">✉ Inquiry SMS</a>{% endif %}
-      {% if can_enter_data and items %}
+      {% if can_resolve_credit and items %}
       <form method="post" action="{% url 'queue_run_rules' %}" class="u-inline"
-            onsubmit="return confirm('Re-run allocation rules on the queued items?');">
+            onsubmit="return confirm('Re-run allocation rules on the entire queue, including rows outside this search?');">
         {% csrf_token %}
         <button class="btn btn-ghost btn-sm">⚙ Run rules</button>
       </form>{% endif %}
@@ -29,36 +31,30 @@
   <div class="rule"></div>
 </div>
 
-{% if queue_count %}
+{% include 'giving/_queue_search.html' %}
+{% if queue_count and not queue_search %}
 <div class="ws-summary fin-summary u-mb">
-  <div class="ws-metric is-warn"><span class="wm-l">Awaiting a fund</span><span class="wm-v">{{ queue_count|intcomma }}</span></div>
-  <div class="ws-metric"><span class="wm-l">Total waiting</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ queue_amount|money }}</span></div>
-  <div class="ws-metric"><span class="wm-l">On this page</span><span class="wm-v">{{ items|length }}</span></div>
+  <div class="ws-metric is-warn"><span class="wm-l">Awaiting review</span><span class="wm-v" data-queue-count>{{ queue_count|intcomma }}</span></div>
+  <div class="ws-metric"><span class="wm-l">Total waiting</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span><span data-queue-total>{{ queue_amount|money }}</span></span></div>
+  <div class="ws-metric"><span class="wm-l">On this page</span><span class="wm-v" id="page-count">{{ items|length }}</span></div>
   <div class="ws-metric {% if unallocated_in_ledger %}is-warn{% endif %}"><span class="wm-l">Unallocated in ledger</span><span class="wm-v">{{ unallocated_in_ledger }}</span></div>
 </div>
 {% endif %}
 
-{% if can_enter_data and items %}
+{% if can_resolve_credit and items %}
 <form id="bulkAllocForm" method="post" action="{% url 'queue_bulk_allocate' %}" class="q-sticky no-print">
   {% csrf_token %}
   <label class="bulk-bar-lbl"><input type="checkbox" id="bulkAll"> All on page</label>
   <span class="bulk-count muted"><span id="bulkN">0</span> selected</span>
-  <div class="q-sticky-fund pos-rel" style="min-width:200px;flex:1 1 180px">
-    <input id="bulkFundSearch" aria-label="Shared fund for selection" class="field" autocomplete="off" placeholder="Shared fund for selection…">
-    <div class="ac-box" id="bulkFundAc"></div>
-    <select name="department" id="bulkFund" class="field--select" hidden aria-hidden="true">
-      <option value="">—</option>
-      {% for d in departments %}<option value="{{ d.id }}" data-cat="{{ d.category }}">{{ d.name }}</option>{% endfor %}
-      {% if split_funds %}{% for s in split_funds %}<option value="sf:{{ s.id }}" data-cat="SPLIT">{{ s.name }} (split)</option>{% endfor %}{% endif %}
-    </select>
+  <div class="combo" id="shared-fund" style="min-width:180px;flex:1 1 180px">
+    <input id="bulkFundSearch" class="field combo-input" aria-label="Shared fund for selection" autocomplete="off" placeholder="Shared fund for selection…" role="combobox" aria-controls="shared-options" aria-expanded="false">
+    <input type="hidden" name="department" id="bulkFund" class="combo-value">
+    <div id="shared-options" class="combo-list" role="listbox" hidden></div>
   </div>
-  <div class="q-sticky-grp pos-rel" style="min-width:160px;flex:0 1 180px" id="bulkGrpWrap" hidden>
-    <input id="bulkGrpSearch" aria-label="Shared development group" class="field" autocomplete="off" placeholder="Dev group №…">
-    <div class="ac-box" id="bulkGrpAc"></div>
-    <select name="dev_group" id="bulkGrp" class="field--select" hidden aria-hidden="true">
-      <option value="">—</option>
-      {% for g in dev_groups %}<option value="{{ g.id }}">{{ g.label }}</option>{% endfor %}
-    </select>
+  <div class="combo" id="bulkGrpWrap" style="min-width:160px;flex:0 1 180px" hidden>
+    <input id="bulkGrpSearch" class="field combo-input" aria-label="Shared development group" autocomplete="off" placeholder="Dev group №…" role="combobox" aria-controls="group-options" aria-expanded="false">
+    <input type="hidden" name="dev_group" id="bulkGrp" class="combo-value">
+    <div id="group-options" class="combo-list" role="listbox" hidden></div>
   </div>
   <button type="button" class="btn btn-sm btn-brass" id="bulkAllocPicksBtn">Allocate picks</button>
   <button class="btn btn-sm btn-ghost" id="bulkAllocBtn">Allocate selected</button>
@@ -71,10 +67,11 @@
 </form>{% endif %}
 {% endif %}
 
-<div class="q-list">
+<div id="allocation-status" role="status" aria-live="polite" class="u-mb-sm"></div>
+<div class="q-list" data-count="{{ queue_count|unlocalize }}" data-total="{{ queue_amount|unlocalize }}">
 {% for t in items %}
-<article class="q-card" data-txn="{{ t.id }}">
-  {% if can_enter_data %}
+<article class="q-card" data-value="{{ t.amount|unlocalize }}" data-txn="{{ t.id }}">
+  {% if can_resolve_credit %}
   <label class="q-check no-print"><input type="checkbox" class="bulk-check" aria-label="Select entry {{ t.id }}" name="txn" value="{{ t.id }}" form="bulkAllocForm"></label>
   <input type="hidden" class="pick-dept" name="pick_dept" value="" form="bulkAllocForm" data-txn="{{ t.id }}">
   <input type="hidden" class="pick-grp" name="pick_grp" value="" form="bulkAllocForm" data-txn="{{ t.id }}">
@@ -82,7 +79,7 @@
   <div class="q-info">
     <div class="q-amt-row">
       <span class="q-amt mono">{{ CURRENCY }} {{ t.amount|money }}</span>
-      <span class="pill {% if t.direction == 'DEBIT' %}pill-red{% else %}pill-green{% endif %}">{{ t.get_direction_display }}</span>
+      <span class="pill {% if t.direction == 'DEBIT' %}pill-red{% else %}pill-green{% endif %}">{% if t.channel == 'BANK' %}Bank credit{% else %}{{ t.get_channel_display }}{% endif %}</span>
       <span class="muted mono q-date">{{ t.date|date:"d M Y" }}</span>
     </div>
     <div class="q-payer">
@@ -95,12 +92,18 @@
       {% if t.payer_phone %} <span class="mono muted">· {{ t.payer_phone }}</span>{% endif %}
     </div>
     <div class="q-ref">
-      {% if t.reference %}<span class="q-ref-chip mono">{{ t.reference }}</span>{% endif %}
+      {% if t.bank_account %}<span>{{ t.bank_account.name }}</span>{% endif %}
+      {% if t.core_ref %}<span class="q-ref-chip mono">{{ t.core_ref }}</span>{% endif %}
+      {% if t.reference and t.reference != t.core_ref %}<span class="q-ref-chip mono">{{ t.reference }}</span>{% endif %}
       <span class="muted q-narr">{{ t.raw_narration|truncatechars:96 }}</span>
+      {% if can_resolve_credit and t.raw_narration and t.channel == 'BANK' and t.confirmed and not t.department_id and not t.excluded_from_income and not t.split_of_id %}
+      <a class="link u-xs" href="{% url 'queue_narration' %}?entry={{ t.pk }}">Review similar</a>
+      {% for rule in t.narration_rules %}<a class="btn btn-sm btn-ghost" href="{% url 'queue_narration' %}?rule={{ rule.pk }}">Review matches → {{ rule.department.name }}</a>{% endfor %}
+      {% endif %}
     </div>
   </div>
 
-  {% if can_enter_data %}
+  {% if can_resolve_credit %}
   <div class="q-pick">
     <div class="combo">
       <input type="text" class="field combo-input" placeholder="Fund…" aria-label="Fund for entry {{ t.id }}" autocomplete="off" role="combobox" aria-controls="fund-options-{{ t.id }}" aria-expanded="false">
@@ -113,6 +116,22 @@
       <div class="combo-list" role="listbox" hidden></div>
     </div>
     <button type="button" class="btn btn-xs btn-brass q-alloc-one" hidden>Allocate</button>
+    {% if t.channel == 'BANK' and t.confirmed and not t.department_id and not t.excluded_from_income and not t.split_of_id %}
+    <details class="q-banking">
+      <summary>Cash already recorded</summary>
+      <form method="post" action="{% url 'queue_claim' t.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="kind" value="banking">
+        <input type="hidden" name="deposit_amount" value="{{ t.amount|unlocalize }}">
+        <span>Keep this bank credit without adding income or changing petty cash. Check the deposit slip against the original receipts.</span>
+        <label>Receipt or count reference (optional)
+          <input class="field" name="deposit_reference" maxlength="80" placeholder="e.g. Sabbath count, 12 Dec">
+        </label>
+        <label><input type="checkbox" name="verified" value="1" required> I verified that all {{ CURRENCY }} {{ t.amount|money }} was recorded as cash.</label>
+        <button class="btn btn-sm">Confirm cash deposit</button>
+      </form>
+    </details>
+    {% endif %}
     <details class="q-more">
       <summary>More</summary>
       <form method="post" action="{% url 'queue_claim' t.id %}" class="q-more-form" data-amount="{{ t.amount|floatformat:2 }}">
@@ -123,8 +142,8 @@
         <button type="button" class="btn btn-xs btn-ghost q-split-toggle">⑂ Split</button>
         {% if can.manage_loans and t.direction == 'CREDIT' %}
         <a class="btn btn-xs btn-ghost" href="{% url 'loan_from_transaction' t.id %}">🤝 Loan</a>{% endif %}
-        <button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
-                onclick="return confirm('Record as excess petty cash to bank?');">↓ Petty → bank</button>
+        {% if t.channel == 'BANK' %}<button type="submit" name="kind" value="petty_to_bank" class="btn btn-xs btn-ghost"
+                onclick="return confirm('Reduce the petty-cash float by {{ t.amount|money }}? Use only for cash returned from the float.');">Return petty cash to bank</button>{% endif %}
         <a class="btn btn-xs btn-ghost" href="{% url 'refund_from_bank' t.id %}" title="Money coming back from an expense, not giving">↩ Expense refund</a>
         <div class="q-split-panel" hidden>
           <div class="q-split-hint">Parts must total <strong class="mono">{{ CURRENCY }} {{ t.amount|floatformat:2 }}</strong>.</div>
@@ -150,14 +169,14 @@
   {% endif %}
 </article>
 {% empty %}
-<div class="empty"><div class="big">✓</div>Queue is clear — every entry is allocated.</div>
+<div class="empty"><div class="big">✓</div>{% if queue_search %}No matching credits. <a href="{% url 'queue' %}">Show all credits</a>{% else %}No credits awaiting review.{% endif %}</div>
 {% endfor %}
 </div>
 
 {% include 'partials/pagination.html' %}
 
 <script id="fund-data" type="application/json">{ "funds": [{% for d in departments %}{"v":"{{ d.id }}","t":"{{ d.name|escapejs }}","cat":"{{ d.category }}"}{% if not forloop.last %},{% endif %}{% endfor %}], "splits": [{% for sf in split_funds %}{"v":"sf:{{ sf.id }}","t":"{{ sf.name|escapejs }}","cat":"SPLIT"}{% if not forloop.last %},{% endif %}{% endfor %}], "groups": [{% for g in dev_groups %}{"v":"{{ g.id }}","t":"{{ g.label|escapejs }}","n":"{{ g.number }}"}{% if not forloop.last %},{% endif %}{% endfor %}] }</script>
-<script src="{% static 'js/member-search.js' %}"></script>
+
 <style>
 .q-sticky{position:sticky;top:4rem;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;
   padding:.7rem .9rem;margin:0 0 1rem;background:var(--paper);border:1px solid var(--line);
@@ -167,10 +186,15 @@
 .q-card{display:grid;grid-template-columns:28px 1fr minmax(220px,280px);gap:.75rem 1rem;
   align-items:start;padding:.9rem 1rem;background:var(--paper);border:1px solid var(--line);
   border-radius:12px;box-shadow:0 1px 0 rgba(20,40,30,.03)}
+.q-card:not(:has(.q-check)){grid-template-columns:minmax(0,1fr)}
+.q-banking summary{cursor:pointer;color:var(--forest-ink);font-weight:600;font-size:.85rem;padding:.35rem 0}
+.q-banking form{display:grid;gap:.65rem;padding:.8rem;background:var(--forest-soft);border-radius:10px;font-size:.83rem}
+.q-banking label,.q-banking input.field{width:100%;min-width:0;box-sizing:border-box}
 .q-card:hover{border-color:var(--line-strong)}
 .q-check{padding-top:.35rem}
 .q-amt{font-size:1.15rem;font-weight:700}
 .q-amt-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:.45rem}
+.q-pick [hidden],.q-pick:has(.q-banking[open]) > :not(.q-banking){display:none}
 .q-pick{display:flex;flex-direction:column;gap:.4rem}
 .q-more>summary{cursor:pointer;font-size:.78rem;color:var(--muted);font-weight:600;list-style:none}
 .q-more>summary::-webkit-details-marker{display:none}
@@ -188,7 +212,7 @@
   var DATA = JSON.parse(document.getElementById("fund-data").textContent);
   var FUNDS = DATA.funds.concat(DATA.splits);
   var GROUPS = DATA.groups || [];
-  var STORE = "queue-picks-v1";
+  var STORE = "queue-picks-v1-{{ request.user.pk }}";
   function loadPicks(){ try{ return JSON.parse(localStorage.getItem(STORE)||"{}"); }catch(e){ return {}; } }
   function savePicks(p){ try{ localStorage.setItem(STORE, JSON.stringify(p)); }catch(e){} }
   var picks = loadPicks();
@@ -203,14 +227,22 @@
       shown = pool.filter(function(o){
         return !q || (o.t||"").toLowerCase().indexOf(q)>-1 || String(o.n||"").indexOf(q)>-1;
       }).slice(0, 10);
-      if(!shown.length){ list.innerHTML = '<div class="combo-empty">No match</div>'; }
-      else {
-        list.innerHTML = shown.map(function(o,i){
-          var tag = o.cat==="SPLIT" ? '<span class="combo-tag">split</span>' :
-                    (o.cat==="DEVELOPMENT" ? '<span class="combo-tag">dev</span>' : '');
-          return '<div class="combo-opt'+(i===active?' on':'')+'" data-i="'+i+'">'+o.t+tag+'</div>';
-        }).join("");
-      }
+      list.replaceChildren();
+      if(!shown.length) list.textContent = "No match";
+      shown.forEach(function(o,i){
+        var option=document.createElement("div");
+        option.className="combo-opt"+(i===active ? " on" : "");
+        option.dataset.i=i;
+        option.setAttribute("role","option");
+        option.textContent=o.t;
+        if(o.cat==="SPLIT" || o.cat==="DEVELOPMENT"){
+          var tag=document.createElement("span");
+          tag.className="combo-tag";
+          tag.textContent=o.cat==="SPLIT" ? "split" : "dev";
+          option.appendChild(tag);
+        }
+        list.appendChild(option);
+      });
       list.hidden = false; input.setAttribute("aria-expanded","true");
     }
     function choose(o){
@@ -224,14 +256,14 @@
       if(list.hidden) return;
       if(e.key==="ArrowDown"){ active=Math.min(active+1,shown.length-1); render(input.value); e.preventDefault(); }
       else if(e.key==="ArrowUp"){ active=Math.max(active-1,0); render(input.value); e.preventDefault(); }
-      else if(e.key==="Enter"){ if(active>=0&&shown[active]){ choose(shown[active]); e.preventDefault(); } }
+      else if(e.key==="Enter"){ e.preventDefault(); if(active>=0&&shown[active]) choose(shown[active]); }
       else if(e.key==="Escape"){ list.hidden=true; }
     });
     list.addEventListener("mousedown", function(e){
       var opt = e.target.closest(".combo-opt"); if(!opt) return;
       e.preventDefault(); choose(shown[+opt.dataset.i]);
     });
-    document.addEventListener("click", function(e){ if(!combo.contains(e.target)){ list.hidden=true; } });
+    combo.addEventListener("focusout", function(){ list.hidden=true; input.setAttribute("aria-expanded","false"); });
     return { set: function(v, label){ hidden.value=v||""; input.value=label||""; } };
   }
 
@@ -244,6 +276,7 @@
   document.querySelectorAll(".q-card").forEach(function(card){
     var tid = card.dataset.txn;
     var fundCombo = card.querySelector(".q-pick > .combo:not(.combo-grp)");
+    if(!fundCombo) return;
     var grpCombo = card.querySelector(".combo-grp");
     var pickDept = card.querySelector(".pick-dept");
     var pickGrp = card.querySelector(".pick-grp");
@@ -290,114 +323,121 @@
     card.querySelectorAll(".combo-split").forEach(function(c){ setupCombo(c, FUNDS, null); });
   });
 
-  // Bulk bar fund search
-  if(window.MemberSearch && document.getElementById("bulkFund")){
-    // Keep native options; enhance with typeahead over the same select
-    MemberSearch.enhance({
-      selectId: "bulkFund",
-      searchUrl: "{% url 'fund_search' %}",
-      params: {scope: "income"},
-      placeholder: "Shared fund for selection…",
-      renderLabel: function(r){ return r.label || r.name; },
-      renderMeta: function(r){ return r.tag || ""; },
-      onPick: function(r){
-        // fund_search keys: d:id or s:id — map to our option values
-        var sel = document.getElementById("bulkFund");
-        var val = r.key && String(r.key).indexOf("s:")===0 ? ("sf:"+r.id) : String(r.id);
-        if(!sel.querySelector('option[value="'+val+'"]')){
-          var opt=document.createElement("option"); opt.value=val; opt.textContent=r.label||r.name;
-          opt.dataset.cat = r.tag==="Split" ? "SPLIT" : (r.dev ? "DEVELOPMENT" : "");
-          sel.appendChild(opt);
-        }
-        sel.value = val;
-        var wrap=document.getElementById("bulkGrpWrap");
-        if(wrap) wrap.hidden = !(r.dev);
-        var search=document.getElementById("bulkFundSearch");
-        // MemberSearch already sets input; our duplicate input is the enhanced one
-      }
+  // The queue already has these data. Keep all three pickers local.
+  var sharedFund=document.getElementById("shared-fund");
+  if(sharedFund){
+    var groupWrap=document.getElementById("bulkGrpWrap");
+    var sharedGroup=setupCombo(groupWrap,GROUPS,null);
+    setupCombo(sharedFund,FUNDS,function(fund){
+      groupWrap.hidden=!fund || fund.cat!=="DEVELOPMENT";
+      sharedGroup.set("","");
     });
-    // Hide the duplicate manual search we declared — MemberSearch creates its own
-    var bfs=document.getElementById("bulkFundSearch");
-    if(bfs) bfs.style.display="none";
-    var bfa=document.getElementById("bulkFundAc");
-    if(bfa) bfa.style.display="none";
-  }
-  if(window.MemberSearch && document.getElementById("bulkGrp")){
-    MemberSearch.enhance({
-      selectId: "bulkGrp",
-      searchUrl: "{% url 'dev_group_search' %}",
-      placeholder: "Dev group №…",
-      renderLabel: function(r){ return r.name || r.label; },
-      renderMeta: function(r){ return r.number ? ("№ "+r.number) : ""; }
-    });
-    var bgs=document.getElementById("bulkGrpSearch");
-    if(bgs) bgs.style.display="none";
   }
 
-  function prepareBulkSubmit(checkedOnly){
-    // Only submit picks for rows that will be posted (disabled fields are omitted).
-    document.querySelectorAll(".q-card").forEach(function(card){
-      var cb=card.querySelector(".bulk-check");
-      var on=cb && cb.checked;
-      if(!checkedOnly) on = true;
-      card.querySelectorAll(".pick-dept, .pick-grp").forEach(function(inp){
-        inp.disabled = !on;
-      });
-      if(cb) cb.disabled = !on;
-    });
-    document.querySelectorAll(".bulk-check:checked").forEach(function(c){
-      delete picks[c.value];
+  var bulkForm=document.getElementById("bulkAllocForm");
+  var picksBtn=document.getElementById("bulkAllocPicksBtn");
+  var statusBox=document.getElementById("allocation-status");
+  var list=document.querySelector(".q-list");
+  var busy=false;
+  function report(text, failed){
+    statusBox.textContent=text;
+    statusBox.style.color=failed ? "var(--danger)" : "var(--forest-ink)";
+  }
+  function removeAllocated(ids){
+    var cents=Math.round(Number(list.dataset.total)*100);
+    ids.forEach(function(id){
+      var card=list.querySelector('[data-txn="'+id+'"]');
+      if(!card) return;
+      cents-=Math.round(Number(card.dataset.value)*100);
+      list.dataset.count=Number(list.dataset.count)-1;
+      delete picks[id];
+      card.remove();
     });
     savePicks(picks);
-    var anyPick=false;
-    document.querySelectorAll(".bulk-check:checked").forEach(function(c){
-      var card=c.closest(".q-card");
-      var pd=card && card.querySelector(".pick-dept");
-      if(pd && pd.value) anyPick=true;
+    list.dataset.total=(cents/100).toFixed(2);
+    document.querySelectorAll("[data-queue-count]").forEach(function(el){
+      el.textContent=Number(list.dataset.count).toLocaleString("en-KE");
     });
-    if(anyPick){
-      var bf=document.getElementById("bulkFund");
-      if(bf) bf.value="";
+    document.querySelectorAll("[data-queue-total]").forEach(function(el){
+      el.textContent=(cents/100).toLocaleString("en-KE",{minimumFractionDigits:2,maximumFractionDigits:2});
+    });
+    document.querySelectorAll('a[href="{% url "queue" %}"] .badge').forEach(function(el){
+      var count=Number(el.textContent)-ids.length;
+      if(count>0) el.textContent=count;
+      else el.remove();
+    });
+    var pages=Math.max(1,Math.ceil(Number(list.dataset.count)/{{ paginator.per_page }}));
+    var pager=document.querySelector("nav.pagination");
+    if(pager){
+      pager.querySelector(".current").textContent="{{ page_obj.number }} / "+pages;
+      // After removing a row, the next pending gift moves onto this page.
+      // Refill this page first so the user cannot skip that gift.
+      var nextLink=pager.querySelector(".current + a");
+      if(nextLink){
+        nextLink.href=location.href;
+        nextLink.textContent="Show more pending ›";
+      }
+    }
+    var pageCount=document.getElementById("page-count");
+    if(pageCount) pageCount.textContent=list.children.length;
+    all.checked=false;
+    refresh();
+    if(!list.children.length){
+      var url=new URL(location.href);
+      var next=Math.min({{ page_obj.number }},pages);
+      if(next>1) url.searchParams.set("page",next);
+      else url.searchParams.delete("page");
+      location.replace(url.href);
     }
   }
-
-  function selectCardsWithPicks(onlyTid){
-    var n=0;
-    document.querySelectorAll(".q-card").forEach(function(card){
-      var tid=card.dataset.txn;
-      var cb=card.querySelector(".bulk-check");
-      var pd=card.querySelector(".pick-dept");
-      var on = onlyTid ? (tid === String(onlyTid)) : !!(pd && pd.value);
-      if(onlyTid && on && !(pd && pd.value)) on = false;
-      if(cb) cb.checked = on;
-      if(on) n++;
+  async function allocate(mode, trigger){
+    if(busy) return;
+    var data=new FormData(bulkForm);
+    ["txn","pick_dept","pick_grp"].forEach(function(key){data.delete(key);});
+    var shared=mode==="shared";
+    if(shared && !data.get("department")) return report("Choose a shared fund first.",true);
+    if(!shared) data.delete("department");
+    list.querySelectorAll(".q-card").forEach(function(card){
+      if(card.querySelector(".q-banking[open]")) return;
+      var pick=card.querySelector(".pick-dept").value;
+      var include=shared ? card.querySelector(".bulk-check").checked :
+        pick && (mode==="picks" || mode===card.dataset.txn);
+      if(!include) return;
+      data.append("txn",card.dataset.txn);
+      if(!shared){
+        data.append("pick_dept",pick);
+        data.append("pick_grp",card.querySelector(".pick-grp").value);
+      }
     });
-    refresh();
-    return n;
+    if(!data.has("txn")) return report(shared ? "Select at least one gift." : "Choose a fund on at least one gift.",true);
+    busy=true;
+    var label=trigger.textContent;
+    trigger.textContent="Allocating…";
+    var buttons=document.querySelectorAll("#bulkAllocBtn,#bulkAllocPicksBtn,.q-alloc-one");
+    buttons.forEach(function(el){el.disabled=true;});
+    report("Saving allocation…",false);
+    try{
+      var response=await fetch(bulkForm.action,{method:"POST",body:data,headers:{Accept:"application/json"}});
+      if(response.redirected || !response.headers.get("Content-Type")?.includes("application/json")) throw Error();
+      var result=await response.json();
+      if(response.ok && result.allocated.length) removeAllocated(result.allocated);
+      report(result.message,!response.ok || !result.allocated.length);
+      if(!response.ok || !result.allocated.length) statusBox.scrollIntoView({block:"center"});
+    }catch(error){
+      report("Could not confirm the result. Refresh the queue before trying again.",true);
+      statusBox.scrollIntoView({block:"center"});
+    }finally{
+      trigger.textContent=label;
+      buttons.forEach(function(el){el.disabled=false;});
+      busy=false;
+    }
   }
-
-  // Clear saved picks for allocated ids after successful... we clear on submit of rows that are checked
-  var bulkForm=document.getElementById("bulkAllocForm");
   if(bulkForm){
-    bulkForm.addEventListener("submit", function(e){
-      if(!document.querySelectorAll(".bulk-check:checked").length){
-        e.preventDefault(); alert("Tick at least one contribution first, or use Allocate picks."); return;
-      }
-      prepareBulkSubmit(true);
+    bulkForm.addEventListener("submit",function(e){
+      e.preventDefault();
+      allocate("shared",document.getElementById("bulkAllocBtn"));
     });
-  }
-
-  var picksBtn=document.getElementById("bulkAllocPicksBtn");
-  if(picksBtn && bulkForm){
-    picksBtn.addEventListener("click", function(){
-      var n=selectCardsWithPicks(null);
-      if(!n){
-        alert("Set a fund on at least one gift first.");
-        return;
-      }
-      prepareBulkSubmit(true);
-      bulkForm.requestSubmit ? bulkForm.requestSubmit() : bulkForm.submit();
-    });
+    picksBtn.addEventListener("click",function(){allocate("picks",picksBtn);});
   }
 
   var inquiryBtn=document.getElementById("bulkInquirySmsBtn");
@@ -425,22 +465,25 @@
   document.querySelectorAll(".q-alloc-one").forEach(function(btn){
     btn.addEventListener("click", function(){
       var card=btn.closest(".q-card");
-      if(!card || !bulkForm) return;
-      var pd=card.querySelector(".pick-dept");
-      if(!(pd && pd.value)){
-        alert("Pick a fund on this gift first.");
-        return;
-      }
-      selectCardsWithPicks(card.dataset.txn);
-      prepareBulkSubmit(true);
-      bulkForm.requestSubmit ? bulkForm.requestSubmit() : bulkForm.submit();
+      if(card && bulkForm) allocate(card.dataset.txn,btn);
     });
   });
 
   var all=document.getElementById("bulkAll"), n=document.getElementById("bulkN");
   function checks(){return Array.prototype.slice.call(document.querySelectorAll(".bulk-check"));}
   function refresh(){ if(n) n.textContent=checks().filter(function(c){return c.checked;}).length; }
-  if(all) all.addEventListener("change", function(){ checks().forEach(function(c){c.checked=all.checked;}); refresh(); });
+  document.querySelectorAll(".q-banking").forEach(function(panel){
+    panel.addEventListener("toggle", function(){
+      var cb = panel.closest(".q-card").querySelector(".bulk-check");
+      if(panel.open) cb.checked = false;
+      cb.disabled = panel.open;
+      all.checked = false;
+      refresh();
+    });
+  });
+  if(all) all.addEventListener("change", function(){ checks().forEach(function(c){
+    c.checked = all.checked && !c.closest(".q-card").querySelector(".q-banking[open]");
+  }); refresh(); });
   document.addEventListener("change", function(e){ if(e.target && e.target.classList.contains("bulk-check")) refresh(); });
   refresh();
 

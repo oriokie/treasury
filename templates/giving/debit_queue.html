@@ -1,33 +1,50 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras l10n %}
 {% block title %}Bank debits · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="btn-row no-print" style="justify-content:flex-end;margin-bottom:.4rem"><a class="btn btn-ghost btn-sm" href="{% url 'auto_reconcile' %}">⟳ Try auto-reconciliation</a></div>
-<div class="page-head"><div><h1>Bank-statement debits</h1>
-{% comment %} The count, stated the way the credit review queue states its own:
-a treasurer should be able to tell how much is waiting without counting cards.
-It is the whole queue, not this page of it, because "23 waiting" is the number
-that decides whether to sit down and work through them. {% endcomment %}
-<div class="sub">{% if page_obj.paginator.count %}<strong>{{ page_obj.paginator.count }}</strong>
-  debit{{ page_obj.paginator.count|pluralize }} awaiting classification — until each is
-  classified it is money out of the bank that no fund has been charged for.
-{% else %}Money leaving the bank — classify each as a charge, an expense, a match, or a float{% endif %}</div></div></div>
-
-<div class="info-panel">
-  <strong>How to treat a debit:</strong> a <em>bank charge</em> records a small fee;
-  <em>match to expense</em> links it to one you already entered (no double count);
-  <em>record as expense</em> creates a new expense from the debit; a <em>float
-  withdrawal</em> is cash drawn to pay expenses later — book those expenses as
-  they're spent; <em>already accounted for</em> resolves the item without
-  creating any expense or touching a fund balance — use it when the payment was
-  already recorded another way (or shouldn't hit the books at all).
+<div class="rpt-mast">
+  <div class="fin-toolbar" style="justify-content:space-between">
+    <div>
+      <div class="eyebrow">Banking · {{ SITE_NAME }}</div>
+      <h1>Bank-statement debits</h1>
+      <div class="desc">Money leaving the bank. Match recorded payments first to avoid a second expense.</div>
+    </div>
+    <div class="rpt-actions no-print">
+      <a class="btn btn-ghost btn-sm" href="{% url 'queue' %}">← Review credits</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'auto_reconcile' %}">Try auto-reconciliation</a>
+    </div>
+  </div>
+  <div class="rule"></div>
 </div>
-
+{% include 'giving/_queue_search.html' %}
+{% if queue_count and not queue_search %}
+<div class="ws-summary fin-summary u-mb">
+  <div class="ws-metric is-warn"><span class="wm-l">Awaiting classification</span><span class="wm-v">{{ queue_count|intcomma }}</span></div>
+  <div class="ws-metric"><span class="wm-l">Total debits</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ queue_amount|money }}</span></div>
+  <div class="ws-metric"><span class="wm-l">On this page</span><span class="wm-v">{{ debits|length }}</span></div>
+</div>
+{% endif %}
+{% if debits %}
+<template id="expense-options">
+  {% for e in pending_expenses %}
+  <label class="match-choice">
+    <input type="checkbox" name="expense" value="{{ e.id }}" data-amount="{{ e.amount|unlocalize }}">
+    <span><strong>{{ e.amount|money }}</strong> · {{ e.description|truncatechars:80 }}
+      <span class="muted">{{ e.date|date:"d M Y" }} · {{ e.department.name }} · {{ e.get_status_display }}</span>
+    </span>
+  </label>
+  {% endfor %}
+</template>
+{% endif %}
 {% for t in debits %}
 <div class="card u-mb-sm"><div class="bd">
-  <div class="split" style="gap:1rem;align-items:flex-start;flex-wrap:wrap">
-    <div style="flex:1;min-width:220px">
+  <div class="debit-row">
+    <div class="debit-info">
       <div><strong class="mono">{{ CURRENCY }} {{ t.amount|money }}</strong> · {{ t.date|date:"d M Y" }}</div>
-      <div class="muted" style="font-size:.84rem;margin-top:.3rem">{{ t.raw_narration|default:t.reference }}</div>
+      <div class="u-mt-sm">{% if t.bank_account %}{{ t.bank_account.name }} {% endif %}
+        {% if t.core_ref %}<span class="q-ref-chip mono">{{ t.core_ref }}</span>{% endif %}
+        {% if t.reference and t.reference != t.core_ref %}<span class="q-ref-chip mono">{{ t.reference }}</span>{% endif %}
+      </div>
+      <div class="muted u-mt-sm">{{ t.raw_narration }}</div>
       {% with s=instrument_suggestions|get_item:t.pk %}{% if s %}
       <form method="post" action="{% url 'debit_resolve' t.id %}" class="u-mt-sm">{% csrf_token %}
         <input type="hidden" name="kind" value="clear_instrument">
@@ -38,55 +55,139 @@ that decides whether to sit down and work through them. {% endcomment %}
       </form>
       {% endif %}{% endwith %}
     </div>
-    <form method="post" action="{% url 'debit_resolve' t.id %}" style="flex:2;min-width:300px">{% csrf_token %}
+    <form method="post" action="{% url 'debit_resolve' t.id %}" data-amount="{{ t.amount|unlocalize }}">{% csrf_token %}
       <div class="debit-grid">
-        <select name="kind" class="field--select kind-sel" data-id="{{ t.id }}">
-          <option value="bank_charge">Bank charge</option>
+        <select name="kind" class="field--select kind-sel" aria-label="Classify debit {{ t.id }}" required>
+          <option value="">Choose how to treat this debit…</option>
           <option value="match">Match to existing expense</option>
+          <option value="already_accounted">Already accounted for elsewhere</option>
+          <option value="bank_charge">Bank charge</option>
           <option value="expense">Record as expense</option>
           <option value="remittance_batch">Trust remittance — settle a batch (multi-fund)</option>
           <option value="remittance">Trust remittance — single fund</option>
           <option value="float">Float withdrawal (cash on hand)</option>
           <option value="petty_cash">Allocate to petty cash (top up the float)</option>
-          <option value="already_accounted">Already accounted for (don't affect the cashbook)</option>
         </select>
-        <select name="batch" class="field--select fld-batch">
+        <select aria-label="Remittance batch" name="batch" class="field--select fld-batch">
           <option value="">— remittance batch —</option>
           {% for b in open_batches %}<option value="{{ b.id }}">{{ b.batch_number }} · {{ b.get_status_display }} · {{ b.total_amount|money }}</option>{% endfor %}
         </select>
-        <select name="department" class="field--select fld-dept">
+        <select aria-label="Fund" name="department" class="field--select fld-dept">
           <option value="">— fund —</option>
-          {% for f in funds %}<option value="{{ f.id }}">{{ f.name }}</option>{% endfor %}
+          {% for f in funds %}<option value="{{ f.id }}">{{ f }}</option>{% endfor %}
+          {% for f in remittance_funds %}<option data-trust="1" value="{{ f.id }}">{{ f }}</option>{% endfor %}
         </select>
-        <select name="category" class="field--select fld-cat">
+        <select aria-label="Expense category" name="category" class="field--select fld-cat">
           {% for v,l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}
         </select>
-        <span class="help" style="display:block;font-size:.74rem">Hold Ctrl/Cmd to match one withdrawal to several expenses (across funds); their total must equal the debit.</span>
-        <select name="expense" class="field--select fld-exp" multiple size="3" style="min-width:280px">
-          {% for e in pending_expenses %}<option value="{{ e.id }}">{{ e.date|date:"d M" }} · {{ e.description|truncatechars:28 }} · {{ e.amount|floatformat:0 }}</option>{% endfor %}
-        </select>
-        <input name="description" class="field fld-desc" placeholder="Description / reason (required for 'already accounted for')">
+        <div class="match-panel" hidden>
+          <input class="field match-filter" type="search" aria-label="Filter existing expenses" placeholder="Find an expense or fund…">
+          <div class="match-choices" role="group" aria-label="Existing expenses"></div>
+          <div class="match-empty muted" hidden>No matching expenses.</div>
+          <div class="match-total" aria-live="polite"></div>
+        </div>
+        <input name="description" class="field fld-desc" aria-label="Description or reason" maxlength="200">
+        <div class="debit-hint muted" aria-live="polite"></div>
         <button class="btn btn-sm">Apply</button>
       </div>
     </form>
   </div>
 </div></div>
 {% empty %}
-<div class="empty"><div class="big">✓</div>No unclassified bank debits.</div>
+<div class="empty"><div class="big">✓</div>{% if queue_search %}No matching debits. <a href="{% url 'debit_queue' %}">Show all debits</a>{% else %}No unclassified bank debits.{% endif %}</div>
 {% endfor %}
 {% include 'partials/pagination.html' %}
 
 <script>
-function syncRow(sel){
-  const form=sel.closest("form");
-  const k=sel.value;
-  form.querySelector(".fld-dept").style.display=(k==="bank_charge"||k==="expense"||k==="remittance")?"":"none";
-  form.querySelector(".fld-batch").style.display=(k==="remittance_batch")?"":"none";
-  form.querySelector(".fld-cat").style.display=(k==="expense")?"":"none";
-  form.querySelector(".fld-exp").style.display=(k==="match")?"":"none";
-  form.querySelector(".fld-desc").style.display=(k==="expense"||k==="already_accounted")?"":"none";
-}
-document.querySelectorAll(".kind-sel").forEach(s=>{ s.addEventListener("change",()=>syncRow(s)); syncRow(s); });
+(function(){
+  const hints = {
+    match: "Choose one or more expenses that add up to this debit.",
+    already_accounted: "Use only when no expense needs linking. This closes the debit without creating an expense or charging a fund.",
+    bank_charge: "Record a new bank fee. Leaving the fund blank charges Float / Cash on hand.",
+    expense: "Create a new paid expense against the selected fund.",
+    petty_cash: "Increase the petty-cash float. Record expenses when the cash is spent.",
+    float: "Track cash drawn for later spending without creating an expense.",
+    remittance_batch: "Settle all the fund lines in one batch.",
+    remittance: "Record a payment from one trust fund."
+  };
+  const cents = value => Math.round(Number(value) * 100);
+  document.querySelectorAll(".kind-sel").forEach(sel => {
+    const form = sel.form, desc = form.elements.description;
+    const exp = form.querySelector(".match-choices");
+    const search = form.querySelector(".match-filter");
+    const button = form.querySelector("button");
+    function updateMatch(){
+      const selected = Array.from(exp.querySelectorAll("input:checked")).reduce((sum, o) => sum + cents(o.dataset.amount), 0);
+      const diff = cents(form.dataset.amount) - selected;
+      form.querySelector(".match-total").textContent = exp.childElementCount ?
+        "Selected " + (selected/100).toFixed(2) + (diff ? (diff > 0 ? " · Remaining " : " · Over by ") + (Math.abs(diff)/100).toFixed(2) : " · Exact match") :
+        "No unmatched expenses available.";
+      button.disabled = diff !== 0;
+    }
+    function show(field, visible, required=false){
+      field.hidden = field.disabled = !visible;
+      field.required = visible && required;
+    }
+    function sync(){
+      const k = sel.value;
+      const fund=form.elements.department;
+      show(fund, ["bank_charge","expense","remittance"].includes(k), k !== "bank_charge");
+      for(const option of fund.options){
+        if(!option.value) continue;
+        option.hidden=option.disabled=(option.dataset.trust==="1") !== (k==="remittance");
+        if(option.disabled && option.selected) fund.value="";
+      }
+      show(form.elements.batch, k === "remittance_batch", true);
+      show(form.elements.category, k === "expense");
+      show(desc, k === "expense" || k === "already_accounted", k === "already_accounted");
+      if(desc.dataset.kind !== k) desc.value = "";
+      desc.dataset.kind = k;
+      desc.placeholder = k === "already_accounted" ? "Required reason or voucher reference" : "Expense description";
+      form.querySelector(".debit-hint").textContent = hints[k] || "";
+      button.disabled = !k;
+      button.textContent = k === "match" ? "Match payment" : k === "already_accounted" ? "Close debit" : "Apply";
+      form.querySelector(".match-panel").hidden = k !== "match";
+      if (k !== "match") exp.replaceChildren();
+      if(k === "match"){
+        if(!exp.childElementCount) {
+          exp.append(document.getElementById("expense-options").content.cloneNode(true));
+          search.value = "";
+          filterChoices();
+        }
+        updateMatch();
+      }
+    }
+    function filterChoices(){
+      const term = search.value.trim().toLowerCase();
+      for(const label of exp.children){
+        label.hidden = !label.querySelector("input").checked && !label.textContent.toLowerCase().includes(term);
+      }
+      form.querySelector(".match-empty").hidden = !exp.childElementCount || !!exp.querySelector("label:not([hidden])");
+    }
+    search.addEventListener("input", filterChoices);
+    search.addEventListener("keydown", event => { if(event.key === "Enter") event.preventDefault(); });
+    exp.addEventListener("change", () => { updateMatch(); filterChoices(); });
+    sel.addEventListener("change", sync);
+    sync();
+  });
+})();
 </script>
-<style>.debit-grid{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}.debit-grid .field,.debit-grid .field--select{width:auto;min-width:130px}</style>
+<style>
+.debit-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:1rem;align-items:start}
+.debit-info{overflow-wrap:anywhere}
+.debit-grid{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.debit-grid [hidden]{display:none}
+.debit-grid .field,.debit-grid .field--select,.match-panel{min-width:0;max-width:100%;width:100%;box-sizing:border-box}
+.debit-grid .kind-sel{flex:1 1 14rem}
+.match-choices{max-height:14rem;overflow:auto;margin:.45rem 0}
+.match-choice{display:flex;align-items:start;gap:.65rem;padding:.55rem;cursor:pointer;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.match-choice:has(:checked){background:var(--forest-soft)}
+.match-choice input{flex-shrink:0;margin-top:.25rem}
+.match-choice .muted{display:block}
+.match-total{font-weight:600}
+.debit-grid .debit-hint,.match-total,.match-panel label{font-size:.83rem;line-height:1.45}
+.debit-hint{flex:1 1 15rem}
+.debit-hint:empty{display:none}
+@media(max-width:800px){.debit-row{grid-template-columns:minmax(0,1fr)}}
+</style>
 {% endblock %}

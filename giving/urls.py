@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_contrib
+from . import views, views_contrib, views_narration
 
 urlpatterns = [
     path("queue/sabbath/", views.SabbathConfirmQueueView.as_view(), name="sabbath_queue"),
@@ -17,6 +17,7 @@ urlpatterns = [
     path("transactions/<int:pk>/history/", views.TransactionHistoryView.as_view(), name="transaction_history"),
     path("transactions/<int:pk>/send-to-review/", views.TransactionSendToReviewView.as_view(), name="transaction_send_to_review"),
     path("transactions/bulk-reverse/", views.TransactionBulkReverseView.as_view(), name="transaction_bulk_reverse"),
+    path("queue/narration/", views_narration.NarrationReviewView.as_view(), name="queue_narration"),
     path("queue/", views.ReviewQueueView.as_view(), name="queue"),
     path("queue/nameless/", views.NamelessGiftQueueView.as_view(), name="nameless_queue"),
     path("queue/bulk-allocate/", views.BulkAllocateView.as_view(), name="queue_bulk_allocate"),

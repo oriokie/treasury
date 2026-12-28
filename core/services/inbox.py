@@ -105,9 +105,7 @@ def _review_queue(request):
         return None
     # Same rows as ReviewQueueView.get_queryset: credits already receipted by
     # envelope or marked as a paper receipt are done and not on that page.
-    qs = Transaction.objects.filter(allocation_status=Transaction.Status.REVIEW,
-                                    direction=Transaction.Direction.CREDIT,
-                                    processed_via_envelope=False, manual_receipt=False)
+    qs = Transaction.objects.filter(Transaction.review_credits())
     url = reverse("queue")
     return ("queue", "Review queue", url, "Allocate", qs, "date",
             lambda t: (_txn_label(t), _txn_detail(t), t.date, url, t.amount))
@@ -155,9 +153,7 @@ def _debits(request):
     from giving.models import Transaction
     if not _view_allows(DebitQueueView, request):
         return None
-    qs = Transaction.objects.filter(allocation_status=Transaction.Status.REVIEW,
-                                    direction=Transaction.Direction.DEBIT,
-                                    channel=Transaction.Channel.BANK)
+    qs = Transaction.objects.filter(Transaction.review_debits())
     url = reverse("debit_queue")
     return ("debits", "Bank debits", url, "Classify", qs, "date",
             lambda t: (_txn_label(t), _txn_detail(t), t.date, url, t.amount))

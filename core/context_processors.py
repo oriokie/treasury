@@ -190,12 +190,9 @@ def site_context(request):
         # consolidation docs/recommendations.md flagged as the right time to add a
         # benevolent badge.
         badge_filters = {
-            "queue": Q(allocation_status=Transaction.Status.REVIEW,
-                       direction=Transaction.Direction.CREDIT),
+            "queue": Transaction.review_credits(),
             "sabbath": Q(sabbath_confirm_pending=True),
-            "debit": Q(allocation_status=Transaction.Status.REVIEW,
-                       direction=Transaction.Direction.DEBIT,
-                       channel=Transaction.Channel.BANK),
+            "debit": Transaction.review_debits(),
             # Feed gifts held for confirmation (no import batch to own them).
             "held": Q(confirmed=False, statement_import__isnull=True),
             # STK / bank gifts with no member — exclude financing & dismissals.

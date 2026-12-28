@@ -189,6 +189,7 @@ debit_queue core
 debit_resolve core
 department_archive core
 department_balance core
+department_bulk_consolidate core
 department_close core
 department_consolidate core
 department_create core
@@ -482,6 +483,7 @@ queue_fetch_unallocated core
 queue_import core
 queue_inquiry_sms messaging
 queue_inquiry_sms_send messaging
+queue_narration core
 queue_run_rules core
 receipt_archive core
 receipt_one_bank core

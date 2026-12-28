@@ -187,6 +187,25 @@ class AllocationRule(models.Model):
         return f"{self.reference} -> {target}"
 
 
+class NarrationRule(models.Model):
+    """A dated suggestion for human review. Never an automatic posting rule."""
+    phrase = models.CharField(max_length=100)
+    department = models.ForeignKey("departments.Department", on_delete=models.CASCADE)
+    valid_from = models.DateField()
+    valid_to = models.DateField()
+    created_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+    archived = models.BooleanField(default=False)
+    history = HistoricalRecords()
+
+    class Meta:
+        ordering = ["-valid_from", "-pk"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(valid_to__gte=models.F("valid_from")),
+                                   name="narration_period_order"),
+        ]
+
+
 class DevGroupPattern(models.Model):
     """A configurable regex used to recognise development-group contributions in
     bank narrations (e.g. 'DEVGR7', 'dev grp 11', 'DEV GP39'). Patterns are
@@ -340,6 +359,18 @@ class TransactionQuerySet(models.QuerySet):
 
 class Transaction(models.Model):
     """The central ledger row. Every receipt and bank debit lives here."""
+
+    @classmethod
+    def review_credits(cls):
+        """Rows that can still be resolved from the giving queue."""
+        return models.Q(allocation_status=cls.Status.REVIEW, direction=cls.Direction.CREDIT,
+                        is_reversed=False, is_reversal=False, is_banking=False,
+                        processed_via_envelope=False, manual_receipt=False)
+
+    @classmethod
+    def review_debits(cls):
+        return models.Q(allocation_status=cls.Status.REVIEW, direction=cls.Direction.DEBIT,
+                        channel=cls.Channel.BANK, is_reversed=False, is_reversal=False)
 
     class Channel(models.TextChoices):
         BANK = "BANK", "Bank / M-Pesa"
@@ -781,6 +812,11 @@ class Transaction(models.Model):
                 ids = [t.pk for t in changed_txns]
 
                 def _resync():
+                    from pledges.models import Pledge
+                    # Without any pledges there can be no payments, suggestions
+                    # or candidates. Avoid two or more lookups per gift.
+                    if not Pledge.objects.exists():
+                        return
                     from core.models import SiteConfig
                     from pledges.services.matching import resync_contribution_pledges
                     cfg = SiteConfig.get()

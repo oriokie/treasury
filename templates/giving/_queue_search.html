@@ -1,0 +1,9 @@
+{% load treasury_extras %}
+<form method="get" class="fin-toolbar no-print u-mb" role="search">
+  <input type="search" name="q" value="{{ queue_search }}" maxlength="100" class="field"
+         aria-label="Search this queue" placeholder="Reference, name or amount…" title="Search reference, narration, payer, phone, account or exact amount"
+         style="flex:1 1 16rem;min-width:0">
+  <button class="btn btn-sm btn-ghost">Search</button>
+  {% if queue_search %}<a class="link" href="{{ request.path }}">Clear search</a>
+    <span class="muted"><span data-queue-count>{{ queue_count }}</span> found · {{ CURRENCY }} <span data-queue-total>{{ queue_amount|money }}</span></span>{% endif %}
+</form>
