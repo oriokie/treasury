@@ -883,6 +883,7 @@ a.ws-metric.is-active{border-color:var(--forest);box-shadow:inset 0 0 0 1.5px va
 
 /* Action toolbar: a right-aligned cluster of buttons next to a heading. */
 .toolbar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.fin-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}
 .toolbar.right{justify-content:flex-end;margin-left:auto}
 
 /* Alerts / callouts: a bordered notice with a coloured left rule + soft tint. */

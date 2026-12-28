@@ -1,5 +1,5 @@
 /* Scoped to templates extending finance/base.html. */
-.finance-period, .fin-sections, .fin-toolbar, .fin-bulk {
+.finance-period, .fin-sections, .fin-bulk {
   display:flex; flex-wrap:wrap; align-items:center; gap:.65rem;
 }
 .finance-period { align-items:end; max-width:100% }
