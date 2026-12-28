@@ -658,6 +658,24 @@ class ReviewQueueView(ReadAccessMixin, QueueSearchMixin, ListView):
         if ctx["can_resolve_credit"] and ctx["items"]:
             from .views_narration import suggest_for_page
             suggest_for_page(ctx["items"])
+            from cashbook.models import PettyCashBankDeposit
+            from collections import defaultdict
+            from core.models import blocked_reasons
+            credits = [t for t in ctx["items"] if t.channel == Transaction.Channel.BANK
+                       and t.confirmed and not t.department_id and not t.excluded_from_income
+                       and not t.split_of_id]
+            if not credits:
+                return ctx
+            candidates = list(PettyCashBankDeposit.objects.filter(
+                bank_transaction=None, amount__in={t.amount for t in credits},
+                date__lte=max(t.date for t in credits)))
+            locks = blocked_reasons((d.date for d in candidates), check_sabbath=False)
+            deposits = defaultdict(list)
+            for dep in candidates:
+                dep.locked = dep.date in locks
+                deposits[dep.amount].append(dep)
+            for t in credits:
+                t.petty_candidates = [d for d in deposits[t.amount] if d.date <= t.date]
         return ctx
 
 
@@ -1211,13 +1229,17 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         messages.success(request, msg)
         return redirect("queue")
 
+    @staticmethod
+    def _can_bank(txn):
+        return (txn.channel == Transaction.Channel.BANK and txn.confirmed
+                and not txn.excluded_from_income and not txn.department_id and not txn.split_of_id
+                and not txn.split_children.exists() and not hasattr(txn, "envelope")
+                and not txn.envelope_lines.exists() and not hasattr(txn, "petty_bank_deposit"))
+
     def _banking(self, request, txn):
         """Classify the locked bank line in place. The original receipts own the income."""
         note = (request.POST.get("deposit_reference") or "").strip()
-        if (txn.channel != Transaction.Channel.BANK or not txn.confirmed
-                or txn.excluded_from_income or txn.department_id or txn.split_of_id
-                or txn.split_children.exists() or hasattr(txn, "envelope")
-                or txn.envelope_lines.exists()):
+        if not self._can_bank(txn):
             messages.error(request, "Only a confirmed, unallocated bank credit can be marked as a cash deposit.")
             return redirect("queue")
         if request.POST.get("deposit_amount") != str(txn.amount):
@@ -1226,6 +1248,15 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         if len(note) > 80 or request.POST.get("verified") != "1":
             messages.error(request, "Confirm the full amount was recorded. Optional references may contain up to 80 characters.")
             return redirect("queue")
+        reason = f"Cash deposit: {note}" if note else "Cash deposit already recorded"
+        self._mark_bank_transfer(request, txn, reason)
+        messages.success(request, f"Bank deposit of {txn.amount:,.2f} marked as already recorded. "
+                         "No new income or petty-cash movement.")
+        return redirect("queue")
+
+    @staticmethod
+    def _mark_bank_transfer(request, txn, reason):
+        # A deposit moves existing cash. The statement credit must not post income.
         txn.is_banking = txn.excluded_from_income = True
         txn.sabbath_confirm_pending = False
         txn.member = txn.dev_group = txn.campaign = None
@@ -1235,14 +1266,11 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         txn.claimed_by = request.user
         txn.claimed_at = timezone.now()
         # Preserve the bank's original narration and identifiers for reconciliation.
-        txn._change_reason = f"Cash deposit: {note}" if note else "Cash deposit already recorded"
+        txn._change_reason = reason
         txn.save(update_fields=[
             "is_banking", "excluded_from_income", "sabbath_confirm_pending",
             "member", "dev_group", "campaign", "campaign_group", "attributed_via_code",
             "allocation_status", "claimed_by", "claimed_at"])
-        messages.success(request, f"Bank deposit of {txn.amount:,.2f} marked as already recorded. "
-                         "No new income or petty-cash movement.")
-        return redirect("queue")
 
     def _petty_to_bank(self, request, pending, pk):
         """Take the petty-float lock FIRST, then check and record inside it, so
@@ -1256,12 +1284,40 @@ class ClaimResolveView(AllocateRequiredMixin, View):
             return self._petty_to_bank_locked(request, txn)
 
     def _petty_to_bank_locked(self, request, txn):
-        """Bank credit is excess float cash deposited — reduce the tin, leave
-        the credit on the ledger as a non-income cash-location transfer."""
+        """Link a recorded transfer, or reduce the float once for a new deposit."""
         from cashbook.models import PettyCashBankDeposit
         from cashbook.services.treasury_position import petty_balance_asof
 
         if _block_if_locked(request, txn.date):
+            return redirect("queue")
+
+        if not self._can_bank(txn):
+            messages.error(request, "Choose a confirmed, unallocated bank credit.")
+            return redirect("queue")
+        choice = request.POST.get("petty_deposit", "")
+        # Older one-click forms sent only the kind. Always validate a displayed
+        # amount, and require it when the user picks from possible matches.
+        if (choice or "deposit_amount" in request.POST) and request.POST.get("deposit_amount") != str(txn.amount):
+            messages.error(request, "The credit amount changed. Review it again.")
+            return redirect("queue")
+        available = PettyCashBankDeposit.objects.filter(
+            amount=txn.amount, date__lte=txn.date, bank_transaction=None)
+        if choice and choice != "new":
+            deposit = (available.select_for_update().filter(pk=choice).first()
+                       if choice.isdecimal() and len(choice) <= 18 else None)
+            if not deposit:
+                messages.error(request, "This deposit or credit has changed. Review the match again.")
+                return redirect("queue")
+            if _block_if_locked(request, deposit.date):
+                return redirect("queue")
+            deposit.bank_transaction = txn
+            deposit._change_reason = f"Linked bank credit {txn.pk}"
+            deposit.save(update_fields=["bank_transaction"])
+            self._mark_bank_transfer(request, txn, f"Linked petty cash deposit {deposit.pk}")
+            messages.success(request, "Bank credit linked. The float was already reduced on the deposit date.")
+            return redirect("queue")
+        if not choice and available.exists():
+            messages.warning(request, "A recorded deposit has this amount. Review it before reducing the float.")
             return redirect("queue")
 
         float_bal = petty_balance_asof(txn.date)
@@ -1277,14 +1333,7 @@ class ClaimResolveView(AllocateRequiredMixin, View):
         PettyCashBankDeposit.objects.create(
             date=txn.date, amount=txn.amount, note=note,
             bank_transaction=txn, recorded_by=request.user)
-        txn.department = None
-        txn.excluded_from_income = True
-        txn.allocation_status = Transaction.Status.MANUAL
-        txn.claimed_by = request.user
-        txn.claimed_at = timezone.now()
-        txn.save(update_fields=[
-            "department", "excluded_from_income", "allocation_status",
-            "claimed_by", "claimed_at"])
+        self._mark_bank_transfer(request, txn, "Petty cash returned to bank")
         messages.success(
             request,
             f"Recorded as petty cash deposited to the bank — the float is "

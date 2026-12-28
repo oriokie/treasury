@@ -79,7 +79,8 @@ an audit trail on every record via `django-simple-history`.
   receipts or count sheet and confirm. The reference is optional and saved in
   the audit history when supplied. The bank line remains available for reconciliation,
   while the original receipts retain their income, dates and funds. Use
-  *Return petty cash to bank* only for cash taken from the petty-cash float.
+  *Link petty cash deposit* for transfers already in the float register. Use
+  *Return petty cash to bank* only for transfers missing from that register.
   Leave mixed or unmatched deposits in review until the amounts are verified.
 - **Group by narration.** Run `python manage.py migrate` for giving migration
   0036 before using the updated queue. Choose *Review similar* on a bank credit
@@ -335,9 +336,17 @@ failed/disabled attempt is just logged.
 Petty cash is a **cash location** (a physical float), not a fund. You **top up**
 the float (cash placed in the box) and **record disbursements** that are charged
 to the **fund/ministry they were spent on** — so the ministry carries the cost and
-**fund balances stay correct**. The float balance is a control total (top-ups
-less petty disbursements) you reconcile against the cash in the box, and the page
-shows the imprest target and how much to top up to reach it.
+**fund balances stay correct**. **Check cash count** compares the physical
+cash to today's float locally in your browser. It makes no accounting entry.
+The register shows opening and closing balances for the chosen dates. Search
+by note, fund, reference or amount, or filter by movement type. Running balances
+include hidden movements. Print, Excel and CSV include all matches across pages.
+
+Use **Bank deposit** when cash leaves the box. Once the statement arrives,
+choose **Find bank credit** and then **Link petty cash deposit** in the queue.
+Check the amount, date and slip before selecting the original entry. Linking
+keeps the original deduction and records no income. Choose **Separate deposit**
+only for another transfer of the same amount that still needs a float entry.
 
 ### Receipts & supporting documents
 

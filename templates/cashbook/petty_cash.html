@@ -1,211 +1,163 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras l10n static %}
 {% block title %}Petty cash · {{ SITE_NAME }}{% endblock %}
+{% block finance_head %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/petty-cash.css' %}">
+{% endblock %}
 {% block content %}
-<div class="pc">
-  <header class="pc-hero">
-    <div class="pc-hero-copy">
-      <div class="eyebrow">Cash location · {{ SITE_NAME }}</div>
+{% include 'ui/print_header.html' with title="Petty cash register" %}
+<div class="rpt-mast no-print">
+  <div class="fin-toolbar" style="justify-content:space-between;align-items:flex-end">
+    <div>
+      <div class="eyebrow">Expenses · {{ SITE_NAME }}</div>
       <h1>Petty cash</h1>
-      <p class="pc-lead">A physical float — not a fund. Top-ups and bank deposits move cash between locations; spending is charged to the ministry fund it was for.</p>
+      <div class="desc">Track cash in the float, payments and returns to the bank.</div>
     </div>
-    <div class="pc-hero-actions no-print">
-      <a class="btn btn-sm btn-ghost" href="?{% if request.GET.start %}start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}&{% endif %}export=xlsx">Excel</a>
-      <a class="btn btn-sm btn-ghost" href="?{% if request.GET.start %}start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}&{% endif %}export=csv">CSV</a>
-      <button class="btn btn-sm" type="button" onclick="window.print()">Print</button>
-    </div>
-  </header>
-
-  {% include "ui/period_selector.html" %}
-
-  <div class="pc-kpis">
-    <div class="pc-kpi">
-      <span class="lbl">Float on hand</span>
-      <span class="val mono">{{ CURRENCY }} {{ balance_now|money }}</span>
-      <span class="foot">As of today</span>
-    </div>
-    {% if float_target %}
-    <div class="pc-kpi">
-      <span class="lbl">Imprest target</span>
-      <span class="val mono">{{ CURRENCY }} {{ float_target|money }}</span>
-      <span class="foot">Configured float</span>
-    </div>
-    <div class="pc-kpi {% if to_topup %}pc-kpi--warn{% endif %}">
-      <span class="lbl">Top-up needed</span>
-      <span class="val mono">{{ CURRENCY }} {{ to_topup|money }}</span>
-      <span class="foot">{% if to_topup %}To reach the float{% else %}Float is whole{% endif %}</span>
+    {% if can_record_cash %}
+    <div class="mast-actions no-print">
+      <a class="btn" href="{% url 'expense_create' %}?petty=1">＋ Spend from float</a>
+      <a class="btn btn-ghost btn-sm" href="#pc-topup" aria-controls="pc-topup" data-pc-toggle>Top up</a>
+      <a class="btn btn-ghost btn-sm" href="#pc-deposit" aria-controls="pc-deposit" data-pc-toggle>Bank deposit</a>
     </div>
     {% endif %}
   </div>
-
-  <p class="pc-note">Reconcile the float on hand against the notes in the box. Ministry funds carry the cost of what was spent; this register only tracks where the cash sits.</p>
-
-  {% if can_enter_data %}
-  <div class="pc-actions no-print">
-    <section class="pc-card">
-      <h2>Top up the float</h2>
-      <p class="help">Cash put into the tin. Does not charge a fund.</p>
-      <form method="post" action="{% url 'petty_cash_topup' %}">{% csrf_token %}
-        <div class="form-row"><label for="{{ topup_form.date.id_for_label }}">Date</label>{{ topup_form.date }}</div>
-        <div class="form-row"><label for="{{ topup_form.amount.id_for_label }}">Amount</label>{{ topup_form.amount }}</div>
-        <div class="form-row"><label for="{{ topup_form.note.id_for_label }}">Note <span class="muted">(optional)</span></label>{{ topup_form.note }}</div>
-        <div class="btn-row"><button class="btn" type="submit">Record top-up</button></div>
-      </form>
-      {% if mod_writable.payables %}<p class="help u-mt">Topping up with a cheque? Issue it in the
-        <a class="link" href="{% url 'payment_register' %}?for_kind=PETTY_CASH#record">payments register</a> as
-        <em>Petty cash replenishment</em> — the float rises when the cheque is issued.</p>{% endif %}
-    </section>
-
-    <section class="pc-card">
-      <h2>Move float to the bank</h2>
-      <p class="help">Excess notes deposited — cash location only. No fund is charged.</p>
-      <form method="post" action="{% url 'petty_cash_bank_deposit' %}">{% csrf_token %}
-        <div class="form-row"><label for="{{ bank_deposit_form.date.id_for_label }}">Date</label>{{ bank_deposit_form.date }}</div>
-        <div class="form-row"><label for="{{ bank_deposit_form.amount.id_for_label }}">Amount</label>{{ bank_deposit_form.amount }}</div>
-        <div class="form-row"><label for="{{ bank_deposit_form.note.id_for_label }}">Note <span class="muted">(optional)</span></label>{{ bank_deposit_form.note }}</div>
-        <div class="btn-row"><button class="btn" type="submit">Record bank deposit</button></div>
-      </form>
-      <p class="help u-mt">When the matching bank credit lands on the statement, claim it on the queue as <em>Petty → bank</em> to link the two sides.</p>
-    </section>
-
-    <section class="pc-card pc-card--cta">
-      <h2>Spend from the float</h2>
-      <p class="help">A disbursement is an ordinary expense paid from the float — charged to the ministry fund, reducing the tin.</p>
-      <a class="btn btn-brass" href="{% url 'expense_create' %}?petty=1">＋ Spend from the float</a>
-      <p class="help u-mt">Approved or paid expenses are corrected with a refund, not a delete, so the audit trail stays intact.</p>
-    </section>
-  </div>
-  {% endif %}
-
-  <div class="print-head" style="display:none">
-    <div class="ph-church">{{ CHURCH_NAME }}</div>
-    <div class="ph-title">Petty Cash Register</div>
-    <div class="ph-sub">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</div>
-  </div>
-
-  <section class="pc-register">
-    <div class="pc-register-h">
-      <h2>Register</h2>
-      <span class="muted">{{ start|date:"d M Y" }} – {{ end|date:"d M Y" }} · newest first</span>
-    </div>
-    <div class="table-scroll">
-      <table class="ledger compact pc-table">
-        <thead>
-          <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Detail</th>
-            <th scope="col">Charged to</th>
-            <th scope="col" class="num">Top-up</th>
-            <th scope="col" class="num">Paid out</th>
-            <th scope="col" class="num">Float</th>
-            {% if can_enter_data %}<th scope="col" class="no-print pc-col-act"></th>{% endif %}
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="close">
-            <td></td>
-            <td colspan="2"><strong>Closing float</strong>
-              <span class="muted">— at {{ end|date:"d M Y" }}</span></td>
-            <td class="num"></td><td class="num"></td>
-            <td class="num mono"><strong>{{ closing|money }}</strong></td>
-            {% if can_enter_data %}<td class="no-print"></td>{% endif %}
-          </tr>
-          {% for m in rows %}
-          <tr>
-            <td class="mono">{{ m.date|date:"d M" }}</td>
-            <td>{% if m.expense_id %}<a class="link" href="{% url 'expense_detail' m.expense_id %}#refunds">{{ m.desc }}</a>{% else %}{{ m.desc }}{% endif %}{% if m.cat %} <span class="pill pill-grey">{{ m.cat }}</span>{% endif %}</td>
-            <td>{{ m.fund|default:"—" }}</td>
-            <td class="num mono">{% if m.in %}{{ m.in|money }}{% endif %}</td>
-            <td class="num mono">{% if m.out %}{{ m.out|money }}{% endif %}</td>
-            <td class="num mono">{{ m.balance|money }}</td>
-            {% if can_enter_data %}
-            <td class="no-print pc-col-act">
-              {% if m.can_delete and m.kind == 'topup' %}
-              <form method="post" action="{% url 'petty_cash_topup_delete' m.pk %}"
-                    onsubmit="return confirm('Remove this top-up from the float register?');">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-xs btn-ghost" title="Remove erroneous top-up">Delete</button>
-              </form>
-              {% elif m.can_delete and m.kind == 'bank_deposit' %}
-              <form method="post" action="{% url 'petty_cash_bank_deposit_delete' m.pk %}"
-                    onsubmit="return confirm('Remove this bank deposit from the float register?');">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-xs btn-ghost" title="Remove erroneous bank deposit">Delete</button>
-              </form>
-              {% endif %}
-            </td>
-            {% endif %}
-          </tr>
-          {% empty %}
-          <tr><td colspan="{% if can_enter_data %}7{% else %}6{% endif %}" class="empty">No petty cash movements in this period.</td></tr>
-          {% endfor %}
-          {% if not page.has_next %}
-          <tr class="open">
-            <td></td>
-            <td colspan="2"><em>Opening float</em>
-              <span class="muted">— at {{ start|date:"d M Y" }}</span></td>
-            <td class="num"></td><td class="num"></td>
-            <td class="num mono">{{ opening|money }}</td>
-            {% if can_enter_data %}<td class="no-print"></td>{% endif %}
-          </tr>
-          {% endif %}
-        </tbody>
-      </table>
-    </div>
-
-    {% if page.has_other_pages %}
-    <div class="u-mt no-print pc-pager">
-      {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page.previous_page_number }}&start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}">← Newer</a>{% endif %}
-      <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}
-        · {{ page.paginator.count }} movement{{ page.paginator.count|pluralize }}</span>
-      {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page.next_page_number }}&start={{ start|date:'Y-m-d' }}&end={{ end|date:'Y-m-d' }}">Older →</a>{% endif %}
-    </div>
-    {% endif %}
-  </section>
+  <div class="rule" aria-hidden="true"></div>
 </div>
 
-<style>
-.pc{max-width:72rem;margin:0 auto 2.5rem}
-.pc-hero{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;
-  margin-bottom:1rem;padding:1.3rem 1.4rem;border-radius:var(--radius-lg);border:1px solid var(--line);
-  background:
-    radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--forest) 12%, transparent), transparent 50%),
-    linear-gradient(165deg, var(--paper), var(--brass-soft) 120%);
-  box-shadow:var(--shadow)}
-.pc-hero .eyebrow{margin:0 0 .3rem}
-.pc-hero h1{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);font-size:clamp(1.8rem,3vw,2.35rem);
-  color:var(--forest-deep);line-height:1.05}
-.pc-lead{margin:.45rem 0 0;max-width:48ch;color:var(--ink-soft);font-size:.94rem;line-height:1.45}
-.pc-hero-actions{display:flex;gap:.4rem;flex-wrap:wrap}
-.pc-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.75rem;margin:1rem 0}
-.pc-kpi{padding:1rem 1.05rem;border-radius:var(--radius);border:1px solid var(--line);
-  background:var(--paper);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:.2rem}
-.pc-kpi .lbl{font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:650}
-.pc-kpi .val{font-size:1.35rem;color:var(--forest-deep);font-weight:650}
-.pc-kpi .foot{font-size:.8rem;color:var(--muted)}
-.pc-kpi--warn{background:var(--amber-soft);border-color:color-mix(in srgb, var(--amber) 30%, var(--line))}
-.pc-kpi--warn .val{color:var(--amber)}
-.pc-note{margin:0 0 1.1rem;padding:.75rem 1rem;border-left:3px solid var(--brass);
-  background:var(--forest-tint);color:var(--ink-soft);border-radius:0 var(--radius-sm) var(--radius-sm) 0;font-size:.9rem}
-.pc-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.85rem;margin-bottom:1.15rem}
-.pc-card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-sm);padding:1rem 1.1rem 1.15rem}
-.pc-card h2{margin:0 0 .25rem;font-family:var(--font-display,"Fraunces",Georgia,serif);
-  font-size:1.08rem;color:var(--forest-deep)}
-.pc-card .help{margin:0 0 .75rem;font-size:.84rem;color:var(--muted);line-height:1.4}
-.pc-card--cta{display:flex;flex-direction:column;justify-content:flex-start}
-.pc-register{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-sm);overflow:hidden}
-.pc-register-h{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap;
-  padding:.9rem 1.1rem;border-bottom:1px solid var(--line);background:var(--card-head)}
-.pc-register-h h2{margin:0;font-family:var(--font-display,"Fraunces",Georgia,serif);
-  font-size:1.1rem;color:var(--forest-deep)}
-.pc-table{margin:0}
-.pc-col-act{width:4.5rem;text-align:right}
-.pc-pager{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:0 1.1rem 1rem}
-.ledger .open td,.ledger .close td{background:var(--card-head)}
-.ledger .close td{border-top:2px solid var(--forest)}
-@media (max-width:960px){
-  .pc-actions{grid-template-columns:1fr}
-}
-</style>
+<div class="pc-live no-print">
+  <div>
+    <div class="pc-caption">Float on hand · {{ today|date:"d M Y" }}</div>
+    <strong class="pc-amount {% if balance_now < 0 %}u-neg{% endif %}"><small>{{ CURRENCY }}</small> {{ balance_now|money }}</strong>
+  </div>
+  {% if float_target %}
+  <div class="pc-target">
+    <div class="pc-caption">Imprest target</div>
+    <strong>{{ CURRENCY }} {{ float_target|money }}</strong>
+    <progress aria-label="Float against target" max="{{ float_target|unlocalize }}" value="{% if balance_now > float_target %}{{ float_target|unlocalize }}{% elif balance_now < 0 %}0{% else %}{{ balance_now|unlocalize }}{% endif %}"></progress>
+  </div>
+  <div>
+    <div class="pc-caption">Top-up needed</div>
+    {% if to_topup %}<strong class="pc-short">{{ CURRENCY }} {{ to_topup|money }}</strong>{% else %}<strong>Target met</strong>{% endif %}
+  </div>
+  {% endif %}
+  <a class="btn btn-ghost btn-sm" href="#pc-count" aria-controls="pc-count" data-pc-toggle hidden>Check cash count</a>
+</div>
+
+{% if can_record_cash %}
+  {% url 'petty_cash_topup' as topup_url %}
+  {% url 'petty_cash_bank_deposit' as deposit_url %}
+  {% include 'cashbook/_petty_form.html' with panel='pc-topup' action=topup_url form=topup_form topup=True %}
+  {% include 'cashbook/_petty_form.html' with panel='pc-deposit' action=deposit_url form=bank_deposit_form topup=False %}
+{% endif %}
+<section class="pc-panel card no-print" id="pc-count" data-balance="{{ balance_now|unlocalize }}" data-currency="{{ CURRENCY }}" hidden>
+  <div class="bd">
+    <h2>Check today’s cash count</h2>
+    <p class="help">Count the notes and coins in the box. This comparison stays on this page and makes no accounting entry.</p>
+    <div class="fin-toolbar">
+      <label for="pc-actual">Cash counted ({{ CURRENCY }})</label>
+      <input type="number" class="field" min="0" step="0.01" inputmode="decimal" id="pc-actual" placeholder="0.00" autocomplete="off">
+      <output for="pc-actual" id="pc-difference" aria-live="polite"></output>
+      <button type="button" class="btn btn-ghost btn-sm" data-pc-close>Close</button>
+    </div>
+  </div>
+</section>
+
+<div class="fin-table-head no-print">
+  <h2>Cash register · {{ start|date:"d M Y" }} – {{ end|date:"d M Y" }}</h2>
+  <div class="fin-toolbar no-print">
+    {% if printing %}<a class="link" href="?{{ register_qs }}">Back to register</a>{% endif %}
+    <a class="btn btn-ghost btn-sm" href="?{{ register_qs }}&amp;export=xlsx">Excel</a>
+    <a class="btn btn-ghost btn-sm" href="?{{ register_qs }}&amp;export=csv">CSV</a>
+    <a class="btn btn-ghost btn-sm" href="?{{ register_qs }}&amp;print=1" target="_blank" rel="noopener">Print all matches</a>
+  </div>
+</div>
+<form method="get" class="ws-toolbar fin-filters pc-filters no-print" aria-label="Filter petty cash">
+  <div class="f"><label for="pc-query">Search</label><input class="field" type="search" id="pc-query" name="q" maxlength="100" value="{{ q }}" placeholder="Note, fund, reference or amount"></div>
+  <div class="f"><label for="pc-kind">Movement</label><select class="field--select" id="pc-kind" name="kind">
+    <option value="">All movements</option>
+    {% for key,label in kinds %}<option value="{{ key }}"{% if key == kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select></div>
+  <div class="f"><label for="period-start">From</label><input type="date" name="start" id="period-start" value="{{ start|date:'Y-m-d' }}" class="field"></div>
+  <div class="f"><label for="period-end">To</label><input type="date" name="end" id="period-end" value="{{ end|date:'Y-m-d' }}" class="field"></div>
+  <button class="btn btn-sm">Apply</button>
+  <div class="fin-toolbar pc-presets">
+    <a class="link" href="?period=month&amp;{{ filter_qs }}">This month</a>
+    <a class="link" href="?period=quarter&amp;{{ filter_qs }}">This quarter</a>
+    <a class="link" href="?period=year&amp;{{ filter_qs }}">This year</a>
+    {% if filtered %}<a class="link" href="?{{ period_qs }}">Clear filters</a>{% endif %}
+    {% if pending_count %}<a class="pill pill-amber" href="?{{ period_qs }}&amp;kind=unlinked">{{ pending_count }} deposit{{ pending_count|pluralize }} awaiting bank credit</a>{% endif %}
+  </div>
+</form>
+<dl class="fin-totals pc-totals" aria-label="Full period totals">
+  {% include 'finance/summary.html' with label='Opening float' value=opening|money currency=CURRENCY %}
+  {% include 'finance/summary.html' with label='Cash in' value=cash_in|money currency=CURRENCY %}
+  {% include 'finance/summary.html' with label='Cash out' value=cash_out|money currency=CURRENCY %}
+  {% include 'finance/summary.html' with label='Closing float' value=closing|money currency=CURRENCY emphasis=True warning=closing|is_negative %}
+</dl>
+{% if filtered %}
+<p class="fin-context"><strong>{{ selected|length }} match{{ selected|length|pluralize:",es" }}{% if kind_label %} · {{ kind_label }}{% endif %}{% if q %} · “{{ q }}”{% endif %}</strong>
+  · In {{ CURRENCY }} {{ selected_in|money }} · Out {{ CURRENCY }} {{ selected_out|money }}<br>
+  The summary and running balances include every movement in this period.</p>
+{% else %}
+<p class="fin-context">{{ selected|length }} movement{{ selected|length|pluralize }} · Newest first · Amounts in {{ CURRENCY }}</p>
+{% endif %}
+<div class="table-wrap pc-register">
+<table class="ledger compact pc-table">
+  <thead><tr>
+    <th scope="col">Date</th><th scope="col">Movement</th><th scope="col">Fund</th>
+    <th scope="col" class="num">Cash in</th><th scope="col" class="num">Cash out</th>
+    <th scope="col" class="num">Float after</th>
+    {% if is_treasurer and not printing %}<th scope="col" class="num no-print">Action</th>{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for m in rows %}
+    <tr>
+      <td class="pc-date">{{ m.date|date:"d M Y" }}</td>
+      <td class="pc-detail">
+        <div class="pc-tags">
+          <span class="pill {% if m.in %}pill-green{% else %}pill-grey{% endif %}">{{ m.label }}</span>
+          {% if m.reference %}<span class="mono muted">{{ m.reference }}</span>{% endif %}
+          {% if m.unlinked %}<span class="pill pill-amber">Awaiting bank credit</span>
+          {% elif m.kind == 'bank_deposit' %}<span class="pill pill-green">Linked</span>{% endif %}
+          {% if m.locked %}<span class="muted">Locked</span>{% endif %}
+        </div>
+        {% if m.expense_id %}<a class="link" href="{% url 'expense_detail' m.expense_id %}{% if m.kind == 'refund' %}#refunds{% endif %}">{{ m.desc }}</a>
+        {% elif m.advance_id and can_view_advances %}<a class="link" href="{% url 'advance_detail' m.advance_id %}">{{ m.desc }}</a>
+        {% elif m.instrument_id and can_view_payments and mod.payables %}<a class="link" href="{% url 'payment_register' %}?q={{ m.reference|urlencode }}">{{ m.desc }}</a>
+        {% else %}{{ m.desc }}{% endif %}
+        {% if m.kind == 'expense' %}<span class="muted u-xs"> · {{ m.cat }}</span>{% endif %}
+        {% if m.unlinked %}<span class="muted u-xs"> #{{ m.pk }}</span>
+          {% if can_match_deposits and not m.locked %}<a class="link u-xs no-print" href="{% url 'queue' %}?q={{ m.out|unlocalize }}">Find bank credit</a>{% endif %}
+        {% endif %}
+      </td>
+      <td class="pc-fund{% if not m.fund %} pc-blank{% endif %}">{{ m.fund|default:"—" }}</td>
+      <td class="num mono pc-in{% if not m.in %} pc-blank{% endif %}">{% if m.in %}{{ m.in|money }}{% endif %}</td>
+      <td class="num mono pc-out{% if not m.out %} pc-blank{% endif %}">{% if m.out %}{{ m.out|money }}{% endif %}</td>
+      <td class="num mono pc-after {% if m.balance < 0 %}u-neg{% endif %}">{{ m.balance|money }}</td>
+      {% if is_treasurer and not printing %}
+      <td class="num no-print pc-delete">
+        {% if m.can_delete %}
+        <form method="post" action="{% if m.kind == 'topup' %}{% url 'petty_cash_topup_delete' m.pk %}{% else %}{% url 'petty_cash_bank_deposit_delete' m.pk %}{% endif %}" data-pc-delete="Remove this {{ m.label|lower }} of {{ CURRENCY }} {{ m.in|default:m.out|money }} dated {{ m.date|date:'d M Y' }}?">
+          {% csrf_token %}<button class="btn btn-xs btn-ghost" aria-label="Delete {{ m.label }} of {{ m.in|default:m.out|money }}">Delete</button>
+        </form>
+        {% endif %}
+      </td>
+      {% endif %}
+    </tr>
+  {% empty %}
+    <tr><td colspan="{% if is_treasurer and not printing %}7{% else %}6{% endif %}" class="empty">
+      {% if filtered %}No matching movements. <a class="link" href="?{{ period_qs }}">Clear filters</a>
+      {% else %}No petty cash movements in this period. <a class="link" href="?period=year">View this year</a>{% endif %}
+    </td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if page.has_other_pages and not printing %}
+<nav class="pagination no-print" aria-label="Petty cash pages">
+  {% if page.has_previous %}<a href="?{{ register_qs }}&amp;page={{ page.previous_page_number }}">← Newer</a>{% endif %}
+  <span class="current" aria-current="page">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?{{ register_qs }}&amp;page={{ page.next_page_number }}">Older →</a>{% endif %}
+</nav>
+{% endif %}
+<script defer src="{% static 'js/petty-cash.js' %}" {% if printing %}data-print-register{% endif %}></script>
 {% endblock %}
