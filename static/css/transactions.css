@@ -1,0 +1,92 @@
+/* Keep ledger controls scoped to the transactions and cash collection views. */
+.tx-head { justify-content:space-between; align-items:flex-end }
+.tx-ledger .fin-summary { margin:.85rem 0 }
+.tx-ledger .fin-summary .tx-net { background:var(--forest-tint); border-color:var(--forest-ink) }
+.tx-ledger .tx-pending { margin-left:auto; align-self:center; font-size:.85rem; font-weight:600 }
+.tx-ledger .fin-filters { align-items:end }
+.tx-ledger .fin-filters .ws-tb-actions { gap:1rem; justify-content:flex-end }
+.tx-presets,.tx-sort-toggle { display:flex; align-items:center; flex-wrap:wrap; gap:.18rem }
+.tx-presets { margin-right:auto }
+.tx-presets a,.tx-sort-toggle a {
+  padding:.42rem .6rem; font-size:.8rem; font-weight:600; color:var(--ink-soft);
+  border-radius:var(--radius-sm); text-decoration:none;
+}
+.tx-presets a:hover,.tx-sort-toggle a:hover { background:var(--paper-2); text-decoration:underline }
+.tx-presets [aria-current],.tx-sort-toggle [aria-current] { background:var(--forest-soft); color:var(--forest-ink-2) }
+.tx-more-filters summary { cursor:pointer; font-weight:600; font-size:.82rem; color:var(--forest-ink-2) }
+.tx-more-filters-grid { display:grid; gap:.8rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
+  padding:.8rem; margin-top:.6rem; background:var(--paper-2); border-radius:var(--radius-sm) }
+.tx-more-filters-grid .tx-check-f label { display:flex; align-items:center; gap:.5rem }
+.tx-ledger .tx-results { align-items:center; margin:.8rem 0 .55rem }
+.tx-results .fin-toolbar { font-weight:600; gap:1rem }
+.tx-ledger #tx-filters[hidden],.tx-ledger .fin-bulk[hidden] { display:none }
+.tx-ledger .fin-bulk { background:var(--forest-tint); padding:.65rem; border-radius:var(--radius-sm) }
+.tx-ledger .ws-table table.tx-table :is(td,th) { padding:.55rem .65rem; line-height:1.35 }
+.tx-table .tx-meta,.tx-table .tx-ref,.tx-table .tx-balance { color:var(--ink-soft); font-size:.78rem }
+.tx-table .tx-meta { margin-top:.2rem; font-family:var(--font-body); font-weight:400; white-space:normal }
+.tx-table .tx-ref,.tx-table .tx-payer,.tx-table .tx-fund { overflow-wrap:anywhere; max-width:15rem }
+.tx-table .tx-date { white-space:nowrap; font-variant-numeric:tabular-nums }
+.tx-table .tx-payer,.tx-table .tx-amount { font-weight:600 }
+.tx-table .tx-select { width:2.1rem; text-align:center }
+.tx-table .tx-menu { width:3rem; text-align:center }
+.tx-table .tx-actions-dd > summary { min-width:2rem; padding:.5rem }
+.tx-table .pill { font-size:.72rem; white-space:normal; line-height:1.3 }
+.tx-table .tx-status .pill { display:block; width:fit-content; margin:.12rem 0 }
+.tx-table .cr-dr-badge { display:inline-block; vertical-align:middle; font-size:.7rem; padding:.08rem .3rem;
+  color:var(--forest-ink-2); background:var(--forest-soft); border-radius:.25rem }
+.tx-table .row-debit .cr-dr-badge { background:var(--danger-soft); color:var(--danger) }
+.tx-table .tx-debit .row-debit { color:var(--danger) }
+.tx-table .tx-reversed { color:var(--muted) }
+@media (min-width:1151px) {
+  .tx-ledger .fin-filters.is-cash { grid-template-columns:2fr 1fr 1.3fr repeat(2,minmax(9rem,1fr)) }
+}
+@media (min-width:721px) and (max-width:1150px) {
+  .tx-ledger .fin-filters { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media screen and (min-width:851px) and (max-width:1150px) {
+  .tx-ledger .ws-table table.tx-table :is(td,th) { padding-inline:.38rem }
+}
+@media screen and (max-width:850px) {
+  .tx-ledger .ws-table.sticky { max-height:none; overflow:visible }
+  .tx-ledger .tx-table,.tx-table tbody { display:block; width:100% }
+  .tx-table thead { display:block }
+  .tx-table thead tr { display:flex; align-items:center; background:var(--paper-2) }
+  .tx-table thead th:not(.tx-select) { position:absolute!important; width:1px; height:1px; clip-path:inset(50%); overflow:hidden }
+  .tx-table thead .tx-select { display:flex; align-items:center; gap:.6rem; width:auto; border:none }
+  .tx-table thead .tx-select::after { content:"Select eligible entries on this page" }
+  .tx-table tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;
+    grid-template-areas:"date date menu" "payer amount amount" "fund balance balance" "ref ref ref" "status status select";
+    align-items:center; padding:.75rem; gap:.5rem; border-bottom:1px solid var(--line);
+  }
+  .tx-ledger .ws-table table.tx-table tbody td { padding:0; border:none; min-width:0; max-width:none }
+  .tx-table .tx-date { grid-area:date; display:flex; align-items:center; gap:.65rem; font-size:.8rem }
+  .tx-table .tx-date .tx-meta { margin:0 }
+  .tx-table .tx-payer { grid-area:payer }
+  .tx-table .tx-menu { grid-area:menu; width:auto; justify-self:end }
+  .tx-table .tx-fund { grid-area:fund; font-size:.8rem }
+  .tx-table .tx-ref { grid-area:ref }
+  .tx-table .tx-ref::before { content:"Ref · " }
+  .tx-ledger .tx-table td.num { white-space:normal; overflow-wrap:anywhere }
+  .tx-table .tx-amount { grid-area:amount }
+  .tx-table .tx-balance { grid-area:balance }
+  .tx-table .tx-balance::before { content:"Balance "; font: .72rem var(--font-body) }
+  .tx-table .tx-status { grid-area:status; display:flex; gap:.25rem; flex-wrap:wrap }
+  .tx-table .tx-select { grid-area:select; justify-self:end }
+  .tx-table td[colspan] { grid-column:1/-1 }
+  .tx-table input[type=checkbox] { width:1.2rem; height:1.2rem }
+  .tx-table tbody tr:has(.txchk:checked) { background:var(--forest-soft) }
+  .tx-ledger .fin-bulk { position:sticky; top:4rem; z-index:5; border:1px solid var(--line) }
+}
+@media (max-width:720px) {
+  .tx-ledger .tx-collapsed > :is(.f:not(.grow),.tx-more-filters) { display:none }
+  .tx-ledger .fin-filters .ws-tb-actions { justify-content:space-between; gap:.5rem }
+  .tx-ledger .fin-filters.is-cash > .f:not(.grow) { grid-column:auto }
+  .tx-ledger .tx-head .btn { padding-inline:.55rem; font-size:.79rem }
+  .tx-ledger .tx-qtab { padding-inline:.55rem }
+  .tx-ledger .tx-head .mast-actions { gap:.4rem }
+  .tx-presets { flex-basis:100%; justify-content:space-between }
+  .tx-ledger .tx-pending { margin-left:0; padding:.35rem }
+  .tx-results .tx-sort-toggle { order:1; flex-basis:100% }
+  .tx-ledger .fin-filters input[type=date] { width:100%; padding-inline:.4rem }
+}

@@ -6,9 +6,11 @@ does. Nothing here posts, allocates, or touches a fund.
 """
 import datetime as _dt
 import re as _re
+from collections import Counter, defaultdict, deque
 from decimal import Decimal
+from itertools import groupby
 
-from django.db import models, transaction as db_tx
+from django.db import IntegrityError, connection, models, transaction as db_tx
 from django.db.models import Q, Sum
 from django.utils import timezone
 
@@ -327,7 +329,6 @@ def _reversal_pairs(lines):
     """
     from statements.services.importer import _reversal_row_pair_list
 
-    lines = list(lines)
     rows = [{"date": ln.date, "credit": ln.credit, "debit": ln.debit,
              "mpesa_ref": ln.mpesa_ref, "core_ref": ln.core_ref,
              "receipt": getattr(ln, "receipt", "") or "",
@@ -356,11 +357,15 @@ def _txn_keys(txn):
     nothing here looks at the amount: a zero-value part still carries the bank's
     reference, and still proves we recorded the line.
     """
-    out = set()
     refs = [txn.mpesa_ref, txn.core_ref, txn.bank_receipt]
     parent = getattr(txn, "split_of", None)
     if parent is not None:
         refs += [parent.mpesa_ref, parent.core_ref, parent.bank_receipt]
+    return _reference_keys(refs)
+
+
+def _reference_keys(refs):
+    out = set()
     for v in refs:
         v = (v or "").strip().upper()
         if v:
@@ -382,44 +387,45 @@ def _refs(core_ref, mpesa_ref):
     return {v.strip().upper() for v in (core_ref, mpesa_ref) if v and v.strip()}
 
 
-def _ref_index(lines):
-    """(date, signed amount, reference) -> [(id, narration)] of held lines with
-    no M-Pesa receipt. A line with a receipt is identified by it, whatever the
-    format."""
-    index = {}
-    for ln in lines.values("id", "date", "credit", "debit", "core_ref",
-                           "mpesa_ref", "receipt", "raw_narration"):
-        if _is_mpesa_receipt((ln["receipt"] or "").strip().upper()):
+def _index_line(line, refs, receipts=None):
+    """Index a held line once for one-to-one matches across export layouts."""
+    rcpt = (line.receipt or "").strip().upper()
+    if _is_mpesa_receipt(rcpt):
+        if receipts is not None:
+            own_channel = _receipt_key({"receipt": rcpt, "mpesa_ref": line.mpesa_ref}) != rcpt
+            receipts.setdefault((rcpt, line.date, line.signed_amount), []).append(
+                (line.id, line.raw_narration, own_channel))
+    else:
+        for ref in _refs(line.core_ref, line.mpesa_ref):
+            refs.setdefault((line.date, line.signed_amount, ref), []).append(
+                (line.id, line.raw_narration))
+
+
+def _import_indexes(account, rows):
+    # Exact and legacy keys are unique across ALL dates. Only the fallback
+    # narration checks require the original text, and always on the same day.
+    held = StatementLine.objects.filter(account=account)
+    existing, refs, receipts = {}, {}, {}
+    keys, dates = set(), set()
+    for row in rows:
+        try:
+            if isinstance(row.get("date"), _dt.date):
+                dates.add(row["date"])
+            keys.update(dedup_keys(row))
+        except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError):
+            # The import loop counts malformed rows.
             continue
-        amt = (ln["credit"] or Decimal(0)) - (ln["debit"] or Decimal(0))
-        for r in _refs(ln["core_ref"], ln["mpesa_ref"]):
-            index.setdefault((ln["date"], amt, r), []).append(
-                (ln["id"], ln["raw_narration"] or ""))
-    return index
-
-
-def _receipt_index(lines):
-    """(receipt, date, signed amount) -> [(id, narration, has own Channel REF)]
-    of held lines with an M-Pesa receipt.
-
-    A bank re-post of a payment is keyed with its own Channel REF
-    (`_receipt_key`), but a statement layout without that column gives the
-    same line no Channel REF, so it keys on the receipt alone. Across those two
-    layouts one line is matched here instead: same receipt, date and amount,
-    one side with a Channel REF and the other without, and the same bank
-    narration — which is what keeps the member's own C2B line and the bank's
-    MBANKING re-post of it apart."""
-    index = {}
-    for ln in lines.values("id", "date", "credit", "debit", "mpesa_ref",
-                           "receipt", "raw_narration"):
-        rcpt = (ln["receipt"] or "").strip().upper()
-        if not _is_mpesa_receipt(rcpt):
-            continue
-        amt = (ln["credit"] or Decimal(0)) - (ln["debit"] or Decimal(0))
-        chan = _receipt_key({"receipt": rcpt, "mpesa_ref": ln["mpesa_ref"]}) != rcpt
-        index.setdefault((rcpt, ln["date"], amt), []).append(
-            (ln["id"], ln["raw_narration"] or "", chan))
-    return index
+    keys = list(keys)
+    for i in range(0, len(keys), 500):
+        existing.update(held.filter(dedup_key__in=keys[i:i + 500]).order_by()
+                        .values_list("dedup_key", "id"))
+    dates = sorted(dates)
+    for i in range(0, len(dates), 500):
+        candidates = held.filter(date__in=dates[i:i + 500]).only(
+            "date", "credit", "debit", "core_ref", "mpesa_ref", "receipt", "raw_narration")
+        for line in candidates.iterator():
+            _index_line(line, refs, receipts)
+    return existing, refs, receipts
 
 
 def _same_bank_text(a, b):
@@ -449,7 +455,16 @@ def duplicate_lines(account):
     the later-added ones are listed, since they also sit out of order at the
     end of their day.
     """
-    index = _ref_index(StatementLine.objects.filter(account=account))
+    lines = StatementLine.objects.filter(account=account)
+    return [extra for _, day in groupby(lines.iterator(), key=lambda line: line.date)
+            for extra in _duplicates_for_day(list(day))]
+
+
+def _duplicates_for_day(lines):
+    # A duplicate cannot cross a date boundary. Keep only one day's index.
+    index = {}
+    for line in lines:
+        _index_line(line, index)
     # join lines that share any reference on the same date and amount
     parent = {}
 
@@ -471,14 +486,12 @@ def duplicate_lines(account):
     groups = [g for g in groups.values() if len(g) > 1]
     if not groups:
         return []
-    from collections import Counter
-    upload = dict(StatementLine.objects.filter(
-        id__in=[i for g in groups for i in g]).values_list("id", "imported_in_id"))
-    extra = []
+    upload = {line.id: line.imported_in_id for line in lines}
+    extra = set()
     for g in groups:
         keep = max(Counter(upload[i] for i in g).values())
-        extra += sorted(g, reverse=True)[:len(g) - keep]
-    return list(StatementLine.objects.filter(id__in=extra).order_by("date", "id"))
+        extra.update(sorted(g, reverse=True)[:len(g) - keep])
+    return sorted((line for line in lines if line.id in extra), key=lambda line: line.id)
 
 
 @db_tx.atomic
@@ -509,9 +522,6 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
         account=account, uploaded_by=user, filename=filename[:255],
         rows_read=len(rows), notes=notes)
 
-    existing = dict(
-        StatementLine.objects.filter(account=account)
-        .values_list("dedup_key", "id"))
     # Lines with no M-Pesa receipt (cheques, charges) are keyed on reference +
     # amount + a narration fingerprint, and that key is only as stable as the
     # file. The same cheque exported in another format (another column layout,
@@ -521,9 +531,8 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
     # line is also a duplicate when one already held carries the same bank
     # reference on the same date for the same amount, matched one for one so
     # two genuinely separate identical charges still both count.
-    ref_index, used_ref = _ref_index(
-        StatementLine.objects.filter(account=account)), set()
-    receipt_index = _receipt_index(StatementLine.objects.filter(account=account))
+    existing, ref_index, receipt_index = _import_indexes(account, rows)
+    used_ref = set()
 
     added, dupes, failed = 0, 0, 0
     synthetic = 0
@@ -552,7 +561,7 @@ def import_file(account, *, path_or_bytes, filename, user, notes=""):
             if _is_mpesa_receipt(rcpt):
                 # the same bank line from a layout that does or does not print
                 # the Channel REF column keys with or without it; see
-                # `_receipt_index`
+                # `_index_line`
                 amt = (row.get("credit") or Decimal(0)) - (row.get("debit") or Decimal(0))
                 own_chan = _receipt_key(row) != rcpt
                 held = [i for i, text, chan in
@@ -620,82 +629,90 @@ def running(account, *, start=None, end=None, opening=None):
     figure and say so, because the bank's assertion beats our arithmetic. Where
     it does not, we sum forward from the first line the register holds.
     """
+    if opening is None:
+        opening = _opening_before(account, start, end=end)
+    rows = list(window_rows(account, start=start, end=end, opening=opening))
+    return {"opening": opening, "rows": rows,
+            "closing": rows[-1]["running"] if rows else opening}
+
+
+def _window(account, start, end):
     lines = StatementLine.objects.filter(account=account)
     if start:
         lines = lines.filter(date__gte=start)
     if end:
         lines = lines.filter(date__lte=end)
-    lines = list(lines.order_by("date", "occurred_at", "id"))
+    return lines
 
-    if opening is None:
-        opening = _opening_before(account, start, end=end)
 
-    lines = _in_bank_order(lines, opening)
-    bal = opening
-    rows = []
-    for ln in lines:
-        bal += ln.signed_amount
-        drift = None
-        if ln.bank_balance is not None:
-            drift = bal - ln.bank_balance
-        rows.append({"line": ln, "running": bal, "drift": drift})
-    return {"opening": opening, "rows": rows, "closing": bal}
+def window_rows(account, *, start, end, opening):
+    """Always balance before filtering. A hidden movement still counts."""
+    return _running_rows(_window(account, start, end).iterator(chunk_size=500), opening)
+
+
+def matches_search(line, needle):
+    return not needle or any(needle in value.lower() for value in (
+        line.raw_narration, line.payer_name, line.dedup_key, line.reference,
+        line.core_ref, line.mpesa_ref, line.receipt) if value)
+
+
+def _running_rows(lines, opening):
+    """Stream in bank order. Only an equal-date/time group can be reordered."""
+    bal, drift = opening, None
+    for _, group in groupby(lines, key=lambda line: (line.date, line.occurred_at)):
+        for line in _order_group(list(group), bal, drift):
+            bal += line.signed_amount
+            difference = None
+            if line.bank_balance is not None:
+                drift = difference = bal - line.bank_balance
+            yield {"line": line, "running": bal, "drift": difference}
 
 
 def _in_bank_order(lines, opening):
-    """`lines` (sorted by date, time, id) with each day's lines put back in the
-    order the bank printed them, as far as the bank's balances tell.
+    return [row["line"] for row in _running_rows(lines, opening)]
 
-    Within a day the register otherwise falls back on the order lines were
-    ADDED. A line imported later — one an earlier upload dropped, brought in
-    by re-importing the month — lands at the end of its day, so every line
-    between where the bank printed it and the end of that day showed a gap that
-    was not there. Here each next line is the first (by id) that keeps the
-    running balance as far from the bank's as it already was; a line that would
-    open a new gap waits while one that fits is held. The new order is kept
-    only if it closes every gap in the day; otherwise the day keeps its stored
-    order, so a real gap still shows where it was found and at its true size.
+
+def _order_group(stored, balance, drift):
+    """Place later backfills where they fit, or keep the entire stored order.
+
+    For a line to keep the gap unchanged, its implied opening must equal
+    balance - drift. Build queues lazily on the first mismatch. Original
+    positions break ties, including lines with no printed balance.
     """
-    out, bal, drift = [], opening, None
-    i, n = 0, len(lines)
-    while i < n:
-        j = i
-        key = (lines[i].date, lines[i].occurred_at)
-        while j < n and (lines[j].date, lines[j].occurred_at) == key:
-            j += 1
-        stored = lines[i:j]
-        day = list(stored)
-        day_out, day_bal, day_drift, opened = [], bal, drift, False
-        while day:
-            pick = 0
-            first = day[0]
-            if day_drift is not None and first.bank_balance is not None and \
-                    day_bal + first.signed_amount - first.bank_balance != day_drift:
-                for k, ln in enumerate(day[1:], start=1):
-                    if ln.bank_balance is not None and \
-                            day_bal + ln.signed_amount - ln.bank_balance == day_drift:
-                        pick = k
-                        break
-            ln = day.pop(pick)
-            day_out.append(ln)
-            day_bal += ln.signed_amount
-            if ln.bank_balance is not None:
-                d = day_bal - ln.bank_balance
-                if day_drift is not None and d != day_drift:
-                    opened = True
-                day_drift = d
-        # All or nothing: an order that still opens a gap is a guess, and a
-        # guess can put the gap in the wrong place or give it the wrong size.
-        # Then the stored order stands and the gap shows where it was found.
-        if opened:
-            day_out = stored
-        for ln in day_out:
-            out.append(ln)
-            bal += ln.signed_amount
-            if ln.bank_balance is not None:
-                drift = bal - ln.bank_balance
-        i = j
-    return out
+    if len(stored) < 2:
+        return stored
+    candidates = None
+    used = set()
+    ordered = []
+    cursor = 0
+    while cursor < len(stored):
+        pos = cursor
+        line = stored[pos]
+        if (drift is not None and line.bank_balance is not None and
+                balance + line.signed_amount - line.bank_balance != drift):
+            if candidates is None:
+                candidates = defaultdict(deque)
+                for i in range(cursor, len(stored)):
+                    item = stored[i]
+                    if item.bank_balance is not None:
+                        candidates[item.bank_balance - item.signed_amount].append(i)
+            matches = candidates[balance - drift]
+            while matches and matches[0] < cursor:
+                matches.popleft()
+            if not matches:
+                return stored  # a real gap: never guess at its position
+            pos = matches.popleft()
+            line = stored[pos]
+            used.add(pos)
+        else:
+            cursor += 1
+            while cursor in used:
+                cursor += 1
+        ordered.append(line)
+        balance += line.signed_amount
+        if line.bank_balance is not None:
+            drift = balance - line.bank_balance
+    return ordered
 
 
 def _opening_before(account, start, *, end=None):
@@ -718,7 +735,8 @@ def _opening_before(account, start, *, end=None):
        for statements that carry no balance column at all. Last, because a typed
        number is the only one of the three that can be wrong.
     """
-    lines = StatementLine.objects.filter(account=account)
+    lines = StatementLine.objects.filter(account=account).only(
+        "date", "bank_balance", "credit", "debit")
     # The register can start in January. Its first running balance must
     # never be used to infer a position on a December statement.
     if end:
@@ -783,15 +801,25 @@ def drift_breaks(account, limit=10):
     or a debit it lacks). A break followed by an equal and opposite one on the
     same day is usually lines of one day held in a different order.
     """
-    r = running(account)
+    rows = window_rows(account, start=None, end=None,
+                       opening=_opening_before(account, None))
+    return _drift_summary(rows, limit)[0]
+
+
+def _drift_summary(rows, limit=10):
+    count = affected = 0
     breaks = []
     prev_drift = Decimal(0)
     prev_line = None
-    for row in r["rows"]:
+    for row in rows:
         d = row["drift"]
         if d is None:
             continue
+        if d:
+            affected += 1
         if d != prev_drift:
+            count += 1
+        if d != prev_drift and len(breaks) < limit:
             breaks.append({
                 "line": row["line"],
                 "after": prev_line,
@@ -807,8 +835,7 @@ def drift_breaks(account, limit=10):
             })
         prev_drift = d
         prev_line = row["line"]
-    return {"count": len(breaks), "breaks": breaks[:limit],
-            "final_drift": prev_drift}
+    return {"count": count, "breaks": breaks, "final_drift": prev_drift}, affected
 
 
 # ---------------------------------------------------------------------------
@@ -894,17 +921,15 @@ def recheck(account, *, start=None, end=None):
     #
     # The account and channel filters still belong on the OTHER direction below,
     # where the question really is about our own bank entries.
-    ledger_by_key = {}
-    for t in (Transaction.objects
-              .exclude(Q(mpesa_ref="") & Q(core_ref__isnull=True)
-                       & Q(bank_receipt__isnull=True))
-              .select_related("split_of")
-              .only("id", "date", "amount", "direction", "mpesa_ref",
-                    "core_ref", "bank_receipt", "reference",
-                    "split_of__mpesa_ref", "split_of__core_ref",
-                    "split_of__bank_receipt")):
-        for k in _txn_keys(t):
-            ledger_by_key.setdefault(k, []).append(t)
+    ledger_keys = set()
+    refs = (Transaction.objects
+            .exclude(Q(mpesa_ref="") & Q(core_ref__isnull=True)
+                     & Q(bank_receipt__isnull=True))
+            .order_by().values_list("mpesa_ref", "core_ref", "bank_receipt",
+                                    "split_of__mpesa_ref", "split_of__core_ref",
+                                    "split_of__bank_receipt"))
+    for values in refs.iterator():
+        ledger_keys.update(_reference_keys(values))
 
     # The payments register: every cheque/EFT the church has issued, by its
     # number. This is what a statement DEBIT is matched against — a cheque
@@ -920,11 +945,17 @@ def recheck(account, *, start=None, end=None):
 
     # every reference the register holds for this account, ever — same reasoning
     register_keys = set()
-    for m, c, r in (StatementLine.objects.filter(account=account)
-                    .values_list("mpesa_ref", "core_ref", "receipt")):
-        for v in (m, c, r):
-            if v:
-                register_keys.add(v.upper())
+    all_lines = StatementLine.objects.filter(account=account)
+    lines = list(all_lines.filter(date__range=(start, end)).only(
+        "date", "credit", "debit", "mpesa_ref", "core_ref", "receipt",
+        "raw_narration", "reference"))
+    for line in lines:
+        register_keys.update(v.upper() for v in
+                             (line.mpesa_ref, line.core_ref, line.receipt) if v)
+    if start > covered["start"] or end < covered["end"]:
+        outside = all_lines.exclude(date__range=(start, end)).order_by()
+        for refs in outside.values_list("mpesa_ref", "core_ref", "receipt").iterator():
+            register_keys.update(v.upper() for v in refs if v)
 
     # What we REPORT on. Here the account and channel filters do belong: the
     # question is "which of OUR bank entries, on THIS account, has the bank
@@ -933,10 +964,12 @@ def recheck(account, *, start=None, end=None):
         channel=Transaction.Channel.BANK, is_reversal=False, is_reversed=False
     ).filter(Q(bank_account=account) | Q(bank_account__isnull=True))
 
-    lines = StatementLine.objects.filter(account=account, date__gte=start, date__lte=end)
-    txns = account_txns.filter(date__gte=start, date__lte=end)
-
-    found, opened, closed = 0, 0, 0
+    txns = (account_txns.filter(date__range=(start, end)).select_related("split_of")
+            .only("date", "direction", "amount", "reference", "mpesa_ref", "core_ref",
+                  "bank_receipt", "split_of__mpesa_ref", "split_of__core_ref",
+                  "split_of__bank_receipt"))
+    changes = _ExceptionChanges(account)
+    found = 0
 
     # A reversed pair is a NON-EVENT — the bank made an entry in error and undid
     # it. Neither half should be chased: there is nothing for our books to have
@@ -945,18 +978,17 @@ def recheck(account, *, start=None, end=None):
     # bank said) and they net out in the running balance, exactly as they do on
     # the real statement.
     reversed_ids = set()
-    for a, b in _reversal_pairs(list(lines)):
+    for a, b in _reversal_pairs(lines):
         reversed_ids.add(a.pk)
         reversed_ids.add(b.pk)
 
     # --- side 1: on the statement, not in our books -------------------------
     for ln in lines:
         if ln.pk in reversed_ids:
-            closed += _close_if_open(account, RegisterException.Kind.MISSING_IN_LEDGER,
-                                     line=ln)
+            changes.matched(RegisterException.Kind.MISSING_IN_LEDGER, ln.pk)
             continue
         keys = {k.upper() for k in (ln.mpesa_ref, ln.core_ref, ln.receipt) if k}
-        matched = any(k in ledger_by_key for k in keys)
+        matched = not ledger_keys.isdisjoint(keys)
 
         # A DEBIT usually carries no bank reference at all. M-Pesa gives every
         # CREDIT a receipt code, which is why the credit side worked from the
@@ -974,8 +1006,7 @@ def recheck(account, *, start=None, end=None):
                 matched = True
 
         if matched:
-            closed += _close_if_open(account, RegisterException.Kind.MISSING_IN_LEDGER,
-                                     line=ln)
+            changes.matched(RegisterException.Kind.MISSING_IN_LEDGER, ln.pk)
             found += 1
             continue
 
@@ -993,15 +1024,14 @@ def recheck(account, *, start=None, end=None):
         detail = (ln.raw_narration or ln.reference or "")[:255]
         if ln.debit and not keys:
             detail = (detail + "  [no bank reference — match this by hand]")[:255]
-        _, created = _raise_exception(
-            account, RegisterException.Kind.MISSING_IN_LEDGER, line=ln,
+        changes.missing(
+            RegisterException.Kind.MISSING_IN_LEDGER, ln.pk,
             date=ln.date, amount=ln.signed_amount,
             ref=(sorted(keys)[0] if keys else (cheque_number(ln) or "")),
             detail=detail)
-        opened += int(created)
 
     # --- side 2: in our books, not on the statement -------------------------
-    for t in txns:
+    for t in txns.iterator():
         keys = _txn_keys(t)
         if not keys:
             # a bank-channel transaction with NO bank reference cannot be
@@ -1009,52 +1039,92 @@ def recheck(account, *, start=None, end=None):
             # but it is not a discrepancy — see `unverifiable()`.
             continue
         if keys & register_keys:
-            closed += _close_if_open(account, RegisterException.Kind.MISSING_IN_BANK,
-                                     transaction=t)
+            changes.matched(RegisterException.Kind.MISSING_IN_BANK, t.pk)
             continue
         amount = t.amount if t.direction == "CREDIT" else -t.amount
-        _, created = _raise_exception(
-            account, RegisterException.Kind.MISSING_IN_BANK, transaction=t,
+        changes.missing(
+            RegisterException.Kind.MISSING_IN_BANK, t.pk,
             date=t.date, amount=amount, ref=sorted(keys)[0],
             detail=(t.reference or "")[:255])
-        opened += int(created)
 
+    opened, closed = changes.apply()
     open_now = RegisterException.objects.filter(
         account=account, status=RegisterException.Status.OPEN).count()
     return {"matched": found, "opened": opened, "auto_closed": closed,
             "open": open_now, "covered_from": start, "covered_to": end}
 
 
-def _raise_exception(account, kind, *, line=None, transaction=None, **fields):
-    lookup = dict(account=account, kind=kind)
-    if line is not None:
-        lookup["line"] = line
-    else:
-        lookup["transaction"] = transaction
-    obj, created = RegisterException.objects.get_or_create(
-        defaults={**fields, "status": RegisterException.Status.OPEN}, **lookup)
-    if not created:
-        # keep it fresh, but never re-open something a person has settled
-        RegisterException.objects.filter(pk=obj.pk).update(last_seen=timezone.now())
-    return obj, created
+class _ExceptionChanges:
+    """One read of existing decisions per check, then bounded writes.
 
+    A check on a reconciled account should issue no writes. Manually closed
+    exceptions can be seen again, but must never be reopened or overwritten.
+    """
 
-def _close_if_open(account, kind, *, line=None, transaction=None):
-    """A previously-flagged item has since been explained by the other side —
-    close it automatically, and say so, rather than making someone tick off an
-    exception that has already resolved itself."""
-    lookup = dict(account=account, kind=kind,
-                  status=RegisterException.Status.OPEN)
-    if line is not None:
-        lookup["line"] = line
-    else:
-        lookup["transaction"] = transaction
-    n = RegisterException.objects.filter(**lookup).update(
-        status=RegisterException.Status.RESOLVED,
-        resolved_at=timezone.now(),
-        resolution="Matched automatically on a later re-check — the other side "
-                   "of this entry has since been recorded.")
-    return n
+    def __init__(self, account):
+        self.account = account
+        self.existing = {}
+        self.close, self.seen, self.new = [], [], []
+        existing = RegisterException.objects.filter(account=account).order_by()
+        for pk, kind, line, txn, status in existing.values_list(
+                "pk", "kind", "line_id", "transaction_id", "status").iterator():
+            source = line if kind == RegisterException.Kind.MISSING_IN_LEDGER else txn
+            self.existing[kind, source] = (pk, status)
+
+    def matched(self, kind, source):
+        held = self.existing.get((kind, source))
+        if held and held[1] == RegisterException.Status.OPEN:
+            self.close.append(held[0])
+
+    def missing(self, kind, source, **fields):
+        held = self.existing.get((kind, source))
+        if held:
+            self.seen.append(held[0])
+            return
+        key = "line_id" if kind == RegisterException.Kind.MISSING_IN_LEDGER else "transaction_id"
+        self.new.append(RegisterException(account=self.account, kind=kind,
+                                          **{key: source}, **fields))
+
+    def _create(self):
+        from simple_history.utils import bulk_create_with_history
+
+        if not self.new:
+            return 0
+        if connection.features.can_return_rows_from_bulk_insert:
+            try:
+                with db_tx.atomic():
+                    bulk_create_with_history(self.new, RegisterException, batch_size=250)
+                return len(self.new)
+            except IntegrityError:
+                # Another check may have created one of these in the meantime.
+                # Roll back the whole insert (including history) and retry below.
+                pass
+        opened = 0
+        for exc in self.new:
+            obj, created = RegisterException.objects.get_or_create(
+                account=self.account, kind=exc.kind, line_id=exc.line_id,
+                transaction_id=exc.transaction_id,
+                defaults=dict(date=exc.date, amount=exc.amount, ref=exc.ref, detail=exc.detail))
+            if created:
+                opened += 1
+            else:
+                self.seen.append(obj.pk)
+        return opened
+
+    def apply(self):
+        opened = self._create()
+        now = timezone.now()
+        held = RegisterException.objects.filter(account=self.account)
+        for i in range(0, len(self.seen), 500):
+            held.filter(pk__in=self.seen[i:i + 500]).update(last_seen=now)
+        closed = 0
+        for i in range(0, len(self.close), 500):
+            closed += held.filter(pk__in=self.close[i:i + 500],
+                                  status=RegisterException.Status.OPEN).update(
+                status=RegisterException.Status.RESOLVED, resolved_at=now,
+                resolution="Matched automatically on a later re-check — the other side "
+                           "of this entry has since been recorded.")
+        return opened, closed
 
 
 def unverifiable(account, *, start=None, end=None):
@@ -1080,10 +1150,11 @@ def unverifiable(account, *, start=None, end=None):
         channel=Transaction.Channel.BANK, is_reversal=False, is_reversed=False,
         date__gte=start, date__lte=end
     ).filter(
+        Q(bank_account=account) | Q(bank_account__isnull=True),
         Q(mpesa_ref="") | Q(mpesa_ref__isnull=True),
         Q(core_ref="") | Q(core_ref__isnull=True),
         Q(bank_receipt="") | Q(bank_receipt__isnull=True))
-    return qs.select_related("department", "member").order_by("-date")
+    return qs.select_related("department", "member").order_by("-date", "-pk")
 
 
 @db_tx.atomic
@@ -1139,33 +1210,53 @@ def purge_import(imp, *, user):
     return {"lines_removed": removed, "exceptions_removed": exc_removed}
 
 
+def exception_counts(account):
+    return RegisterException.objects.filter(
+        account=account, status=RegisterException.Status.OPEN).aggregate(
+            open_exceptions=models.Count("pk"),
+            missing_in_ledger=models.Count("pk", filter=Q(
+                kind=RegisterException.Kind.MISSING_IN_LEDGER)),
+            missing_in_bank=models.Count("pk", filter=Q(
+                kind=RegisterException.Kind.MISSING_IN_BANK)))
+
+
 def summary(account, *, start=None, end=None):
-    """Movement totals for the requested window. Integrity checks span the account."""
-    lines = StatementLine.objects.filter(account=account)
-    if start:
-        lines = lines.filter(date__gte=start)
-    if end:
-        lines = lines.filter(date__lte=end)
-    agg = lines.aggregate(c=Sum("credit"), d=Sum("debit"),
-                          n=models.Count("pk"), first=models.Min("date"), last=models.Max("date"))
-    exc = RegisterException.objects.filter(account=account,
-                                           status=RegisterException.Status.OPEN)
+    """Show period totals and check the entire account in one ordered pass.
+
+    Only retain duplicates and the first few gaps. No cross-request cache:
+    new uploads, purges and edits to the opening must be visible immediately.
+    """
+    duplicates = []
+    credits = debits = Decimal(0)
+    count = 0
+    first = last = None
+    needs_opening = False
+
+    def checked_lines():
+        nonlocal first, last, count, credits, debits, needs_opening
+        lines = StatementLine.objects.filter(account=account).only(
+            "imported_in_id", "date", "occurred_at", "credit", "debit",
+            "bank_balance", "core_ref", "mpesa_ref", "receipt", "raw_narration")
+        for index, (date, group) in enumerate(groupby(lines.iterator(), key=lambda line: line.date)):
+            day = list(group)
+            if index == 0 and (end is None or date <= end):
+                needs_opening = (day[0].bank_balance is None and
+                                 account.register_opening_balance is None)
+            if (start is None or date >= start) and (end is None or date <= end):
+                first, last = first or date, date
+                count += len(day)
+                credits += sum(line.credit for line in day if line.credit)
+                debits += sum(line.debit for line in day if line.debit)
+            duplicates.extend(_duplicates_for_day(day))
+            yield from day
+
+    rows = _running_rows(checked_lines(), _opening_before(account, None))
+    gaps, affected = _drift_summary(rows)
     return {
-        "lines": agg["n"],
-        "credits": agg["c"] or Decimal(0),
-        "debits": agg["d"] or Decimal(0),
-        "balance": (agg["c"] or Decimal(0)) - (agg["d"] or Decimal(0)),
-        "first_date": agg["first"],
-        "last_date": agg["last"],
-        "coverage": coverage(account),
-        "open_exceptions": exc.count(),
-        "missing_in_ledger": exc.filter(
-            kind=RegisterException.Kind.MISSING_IN_LEDGER).count(),
-        "missing_in_bank": exc.filter(
-            kind=RegisterException.Kind.MISSING_IN_BANK).count(),
-        "drift": balance_drift(account),
-        "drift_breaks": drift_breaks(account),
-        "duplicates": duplicate_lines(account),
+        "lines": count, "credits": credits, "debits": debits, "balance": credits - debits,
+        "first_date": first, "last_date": last, "needs_opening": needs_opening,
+        **exception_counts(account),
+        "drift_count": affected, "drift_breaks": gaps, "duplicates": duplicates,
     }
 
 

@@ -1,55 +1,61 @@
 {% extends 'finance/base.html' %}{% load humanize static treasury_extras l10n %}
-{% block title %}Ledger · {{ SITE_NAME }}{% endblock %}
+{% block title %}{% if cash_only %}Cash entries{% else %}Transactions{% endif %} · {{ SITE_NAME }}{% endblock %}
+{% block finance_head %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/transactions.css' %}">
+{% endblock %}
 {% block content %}
+<div class="tx-ledger">
 <div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+  <div class="fin-toolbar tx-head">
     <div>
-      <div class="eyebrow">{% if cash_only %}Cash{% else %}Ledger{% endif %} · {{ SITE_NAME }}</div>
-      <h1>{% if cash_only %}Cash entries{% else %}Ledger{% endif %}</h1>
-      <div class="desc">{% if cash_only %}Cash collections — filter and check.{% else %}Every receipt and bank movement, with a running balance.{% endif %}</div>
+      <div class="eyebrow">Ledger · {{ SITE_NAME }}</div>
+      <h1>{% if cash_only %}Cash entries{% else %}Transactions{% endif %}</h1>
+      <div class="desc">{% if period_start and period_end %}{{ period_start|date:"d M Y" }} – {{ period_end|date:"d M Y" }}{% elif period_start %}From {{ period_start|date:"d M Y" }}{% elif period_end %}Through {{ period_end|date:"d M Y" }}{% else %}All dates{% endif %} · Balances follow your filters.</div>
     </div>
-    <div class="mast-actions no-print">{% if can_enter_data %}<a class="btn" href="{% url 'cash_new' %}">＋ Record entry</a>{% if not cash_only %}<a class="btn btn-ghost btn-sm" href="{% url 'mark_processed_import' %}" title="Bulk-mark bank entries as manual (paper) receipts — kept out of receipting, no system envelope">✓ Mark manual receipts</a>{% if is_treasurer %}<a class="btn btn-ghost btn-sm" href="{% url 'transaction_recategorize' %}" title="Paste M-Pesa or bank reference numbers and move those entries to the correct fund">⇄ Move by reference</a>{% endif %}{% endif %}{% endif %}</div>
+    <div class="mast-actions no-print">{% if can_enter_data %}<a class="btn" href="{% url 'cash_new' %}">＋ Record cash</a>{% if not cash_only %}<a class="btn btn-ghost btn-sm" href="{% url 'mark_processed_import' %}" title="Bulk-mark bank entries as manual (paper) receipts — kept out of receipting, no system envelope">✓ Mark manual receipts</a>{% if is_treasurer %}<a class="btn btn-ghost btn-sm" href="{% url 'transaction_recategorize' %}" title="Paste M-Pesa or bank reference numbers and move those entries to the correct fund">⇄ Move by reference</a>{% endif %}{% endif %}{% endif %}</div>
   </div>
   <div class="rule" aria-hidden="true"></div>
 </div>
 
-<div class="ws-summary fin-summary">
-  <div class="ws-metric is-primary"><span class="wm-l">{% if has_filters %}Filtered{% endif %} entries</span><span class="wm-v">{{ sum_count|intcomma }}</span></div>
+<div class="ws-summary fin-summary" role="group" aria-label="Matching transaction totals">
+  <div class="ws-metric"><span class="wm-l">Entries</span><span class="wm-v">{{ sum_count|intcomma }}</span></div>
   <div class="ws-metric is-positive"><span class="wm-l">Receipts</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_credits|money }}</span></div>
   <div class="ws-metric is-negative"><span class="wm-l">Payments</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_debits|money }}</span></div>
-  <div class="ws-metric"><span class="wm-l">Net</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_net|money }}</span></div>
-  {% if sum_review %}<div class="ws-metric is-warn"><span class="wm-l">In review</span><span class="wm-v">{{ sum_review }}</span></div>{% endif %}
+  <div class="ws-metric tx-net"><span class="wm-l">Net movement</span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_net|money }}</span></div>
   {% if sum_held %}<div class="ws-metric is-warn"><span class="wm-l"><a class="link" href="{% url 'held_gifts_review' %}" title="Allocated, but held out of the ledger and every balance until confirmed — and unmatchable to a pledge until then">Held, unconfirmed</a></span><span class="wm-v"><span class="cur">{{ CURRENCY }}</span>{{ sum_held_total|money }}</span></div>{% endif %}
 </div>
 
-{% if date_default_applied %}
-<p class="fin-context no-print">Showing this month. <a class="link" href="?date_from=&amp;date_to=">See all time instead</a></p>
-{% endif %}
-
 <nav class="tx-quicktabs no-print" aria-label="Quick filters">
-  <a href="{% url 'transaction_list' %}" class="tx-qtab{% if not filters.status and not filters.department %} active{% endif %}">All</a>
-  <a href="{% url 'transaction_list' %}?status=REVIEW" class="tx-qtab{% if filters.status == 'REVIEW' %} active{% endif %}">Needs review{% if sum_review %} <span class="tx-qtab-badge">{{ sum_review }}</span>{% endif %}</a>
-  <a href="{% url 'transaction_list' %}?department=none" class="tx-qtab{% if filters.department == 'none' %} active{% endif %}">Unallocated{% if unallocated_count %} <span class="tx-qtab-badge">{{ unallocated_count }}</span>{% endif %}</a>
-  {% if not cash_only %}<a href="{% url 'pending_receipt_view' %}" class="tx-qtab{% if request.resolver_match.url_name == 'pending_receipt_view' %} active{% endif %}" title="Credits in a receiptable fund — Trust, and the Local Church Budget family — with no formal receipt yet.">Pending receipt</a>{% endif %}
+  <a href="{% querystring filters page=None status=None department=None %}" {% if not filters.status and not filters.department %}aria-current="page" {% endif %}class="tx-qtab{% if not filters.status and not filters.department %} active{% endif %}">All entries</a>
+  <a href="{% querystring filters page=None status='REVIEW' department=None %}" {% if filters.status == 'REVIEW' %}aria-current="page" {% endif %}class="tx-qtab{% if filters.status == 'REVIEW' %} active{% endif %}">Needs review{% if sum_review and not filters.department %} <span class="tx-qtab-badge">{{ sum_review|intcomma }}</span>{% endif %}</a>
+  <a href="{% querystring filters page=None department='unallocated' status=None %}" {% if filters.department == 'unallocated' and not filters.status %}aria-current="page" {% endif %}class="tx-qtab{% if filters.department == 'unallocated' and not filters.status %} active{% endif %}">Unallocated{% if unallocated_count and not filters.status and not filters.department %} <span class="tx-qtab-badge">{{ unallocated_count|intcomma }}</span>{% endif %}</a>
+  {% if not cash_only %}<a href="{% url 'pending_receipt_view' %}" class="link tx-pending" title="Open the separate list of bank credits awaiting a receipt">Pending receipt →</a>{% endif %}
 </nav>
-<style>
-/* .tx-quicktabs / .tx-qtab now live in app.css — shared with the
-   pending-receipt page, which used the same classes unstyled. */
-</style>
 
-<form method="get" class="ws-toolbar fin-filters">
-  <div class="f grow"><label for="id_q">Search</label><input name="q" id="id_q" value="{{ filters.q }}" class="field" placeholder="Name, reference, M-Pesa code, or amount…"></div>
-  <div class="f"><label for="id_channel">Channel</label><select name="channel" id="id_channel" class="field--select"><option value="">All</option>{% for v,l in channels %}<option value="{{ v }}" {% if filters.channel == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="f"><label for="id_status">Status</label><select name="status" id="id_status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-  <div class="f"><label for="id_department_filter">Fund</label><select name="department" id="id_department_filter" class="field--select"><option value="">All</option><option value="none" {% if filters.department == "none" %}selected{% endif %}>— No fund{% if noflund_total %} · {{ noflund_total }}{% if unallocated_count %} ({{ unallocated_count }} need allocation){% endif %}{% endif %} —</option>{% for d in departments %}<option value="{{ d.id }}" {% if filters.department == d.id|stringformat:'s' %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+<form method="get" class="ws-toolbar fin-filters no-print{% if cash_only %} is-cash{% endif %}" aria-label="Filter transactions">
+  <div class="f grow"><label for="id_q">Search</label><input type="search" name="q" id="id_q" value="{{ filters.q }}" class="field" placeholder="Name, phone, ref or amount"></div>
+  {% if not cash_only %}<div class="f"><label for="id_channel">Channel</label><select name="channel" id="id_channel" class="field--select"><option value="">All</option>{% for v,l in channels %}<option value="{{ v }}" {% if filters.channel == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  {% endif %}<div class="f"><label for="id_status">Status</label><select name="status" id="id_status" class="field--select"><option value="">All</option>{% for v,l in statuses %}<option value="{{ v }}" {% if filters.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+  <div class="f"><label for="id_department_filter">Fund</label><select name="department" id="id_department_filter" class="field--select"><option value="">All</option><option value="none" {% if filters.department == "none" %}selected{% endif %}>No fund (all)</option><option value="unallocated" {% if filters.department == "unallocated" %}selected{% endif %}>Unallocated</option>{% for d in departments %}<option value="{{ d.id }}" {% if filters.department == d.id|stringformat:'s' %}selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
   <div class="f"><label for="id_date_from">From</label><input type="date" name="date_from" id="id_date_from" value="{{ filters.date_from }}" class="field"></div>
   <div class="f"><label for="id_date_to">To</label><input type="date" name="date_to" id="id_date_to" value="{{ filters.date_to }}" class="field"></div>
 
+  <div class="ws-tb-actions">
+    <div class="tx-presets" role="group" aria-label="Date range">
+    {% for label,begin,finish,current in periods %}
+      <a href="{% querystring filters date_from=begin date_to=finish page=None %}"{% if current %} aria-current="true"{% endif %}>{{ label }}</a>
+    {% endfor %}
+    </div>
+    <input type="hidden" name="sort" value="{{ sort }}">
+    <button class="btn btn-sm btn-ghost" type="button" id="tx-filters" hidden aria-expanded="{% if has_filters %}true{% else %}false{% endif %}">Filters</button>
+    {% if has_filters %}<a class="link" href="{{ request.path }}">Reset</a>{% endif %}
+    <button class="btn btn-sm">Apply filters</button>
+  </div>
   <details class="tx-more-filters"{% if filters.direction or filters.amount_min or filters.amount_max or filters.member or filters.bank_account or filters.imported_by or filters.reversed_only or filters.receipted_only or filters.manual_receipt_only %} open{% endif %}>
     <summary>More filters</summary>
     <div class="tx-more-filters-grid">
-      <div class="f"><label for="id_direction">Transaction type</label><select name="direction" id="id_direction" class="field--select"><option value="">All</option>{% for v,l in directions %}<option value="{{ v }}" {% if filters.direction == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-      <div class="f"><label for="id_amount_min">Amount from</label><input type="number" step="0.01" name="amount_min" id="id_amount_min" value="{{ filters.amount_min }}" class="field" placeholder="0.00"></div>
+      {% if not cash_only %}<div class="f"><label for="id_direction">Transaction type</label><select name="direction" id="id_direction" class="field--select"><option value="">All</option>{% for v,l in directions %}<option value="{{ v }}" {% if filters.direction == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      {% endif %}<div class="f"><label for="id_amount_min">Amount from</label><input type="number" step="0.01" name="amount_min" id="id_amount_min" value="{{ filters.amount_min }}" class="field" placeholder="0.00"></div>
       <div class="f"><label for="id_amount_max">Amount to</label><input type="number" step="0.01" name="amount_max" id="id_amount_max" value="{{ filters.amount_max }}" class="field" placeholder="No limit"></div>
       <div class="f"><label for="id_member">Member / payer name</label><input type="text" name="member" id="id_member" value="{{ filters.member }}" class="field" placeholder="Name contains…"></div>
       <div class="f"><label for="id_bank_account">Bank account</label><select name="bank_account" id="id_bank_account" class="field--select"><option value="">All</option>{% for ba in bank_accounts %}<option value="{{ ba.id }}" {% if filters.bank_account == ba.id|stringformat:'s' %}selected{% endif %}>{{ ba.name }}</option>{% endfor %}</select></div>
@@ -59,50 +65,61 @@
       <div class="f tx-check-f"><label><input type="checkbox" name="manual_receipt_only" value="1" {% if filters.manual_receipt_only %}checked{% endif %}> Manual receipt only</label></div>
     </div>
   </details>
-  <div class="ws-tb-actions">
-    <button class="btn btn-sm">Apply filters</button>
-    {% if has_filters %}<a class="btn btn-sm btn-ghost" href="{% url 'transaction_list' %}">Clear</a>{% endif %}
-    <span class="ws-divider"></span>
-    <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=xlsx">⤓ Excel</a>
-    <a class="btn btn-sm btn-ghost" href="?{{ request.GET.urlencode }}{% if request.GET %}&{% endif %}export=csv">CSV</a>
-  </div>
 </form>
+
+<div class="fin-table-head tx-results">
+  <h2>{% if sum_count %}{{ page_obj.start_index|intcomma }}–{{ page_obj.end_index|intcomma }} of {% endif %}{{ sum_count|intcomma }} entr{{ sum_count|pluralize:"y,ies" }}</h2>
+  <div class="tx-sort-toggle no-print" role="group" aria-label="Sort by date">
+    <a {% if sort == 'newest' %}aria-current="true" {% endif %}href="{% querystring filters sort='newest' page=None %}">Newest first</a>
+    <a {% if sort == 'oldest' %}aria-current="true" {% endif %}href="{% querystring filters sort='oldest' page=None %}">Oldest first</a>
+  </div>
+  <div class="fin-toolbar no-print">
+    <a class="link" href="{% querystring filters export='xlsx' page=None %}" aria-label="Export matching entries to Excel">Excel</a>
+    <a class="link" href="{% querystring filters export='csv' page=None %}" aria-label="Export matching entries to CSV">CSV</a>
+  </div>
+</div>
 {% if is_treasurer %}
-<div class="fin-bulk no-print" role="group" aria-label="Selected transactions">
+<div class="fin-bulk no-print" id="tx-selection" hidden role="group" aria-label="Selected transactions">
     <span role="status"><span id="txcount">0</span> selected <strong id="txamount"></strong></span>
+    <button type="button" id="tx-clear" class="btn btn-sm btn-ghost">Clear selection</button>
     <button form="txbulk" name="action" value="reverse" id="txb-reverse" class="btn btn-sm btn-danger" disabled>Reverse selected</button>
     <button form="txbulk" name="action" value="send_to_review" id="txb-sendreview" class="btn btn-sm btn-ghost" disabled title="Undo the allocation of the selected entries (combining any split siblings into one) and send them back to the review queue for correct allocation">↩ Send to review</button>
 </div>
 {% endif %}
 
 {% if is_treasurer %}<form id="txbulk" method="post" action="{% url 'transaction_bulk_reverse' %}">{% csrf_token %}</form>{% endif %}
-<div class="tx-sort-toggle no-print">
-  <span class="muted u-xs">Sort:</span>
-  <a class="tx-sort-link {% if sort == 'newest' %}active{% endif %}" href="{% querystring sort='newest' %}">Newest first</a>
-  <a class="tx-sort-link {% if sort == 'oldest' %}active{% endif %}" href="{% querystring sort='oldest' %}" title="Read top-to-bottom like a ledger, with a running balance that increases down the page">Oldest first</a>
-</div>
-<div class="ws-table sticky">
+<div class="ws-table sticky" aria-label="Transactions">
   <table class="ledger tx-table">
-    <thead><tr>{% if is_treasurer %}<th scope="col" style="width:28px"><input type="checkbox" id="txcheckall" title="Select all" aria-label="Select all eligible transactions on this page"></th>{% endif %}<th scope="col">Date</th><th scope="col">Channel</th><th scope="col">Type</th><th scope="col">Payer / detail</th><th scope="col">Fund</th><th scope="col">Reference</th>{% if show_mpesa_ref %}<th scope="col">M-Pesa ref</th>{% endif %}<th scope="col">Status</th><th scope="col" class="num">Amount</th><th scope="col" class="num">Running balance</th>{% if can_enter_data %}<th scope="col"></th>{% endif %}</tr></thead>
+    <thead><tr>
+      {% if is_treasurer %}<th scope="col" class="tx-select"><input type="checkbox" id="txcheckall" title="Select all" aria-label="Select all eligible transactions on this page"></th>{% endif %}
+      <th scope="col">Date / channel</th>
+      <th scope="col">Payer / detail</th>
+      <th scope="col">Fund</th>
+      <th scope="col">Reference{% if show_mpesa_ref %} / M-Pesa{% endif %}</th>
+      <th scope="col" class="num">Amount</th>
+      <th scope="col" class="num">Running balance</th>
+      <th scope="col">Status</th>
+      {% if can_enter_data %}<th scope="col" class="no-print">Actions</th>{% endif %}
+    </tr></thead>
     <tbody>
     {% for t in transactions %}
       <tr class="{% if t.signed_cash_amount < 0 %}tx-debit{% endif %}{% if t.is_reversed %} tx-reversed{% endif %}">
-        {% if is_treasurer %}<td>{% if not t.is_reversed and not t.is_reversal %}<input type="checkbox" name="ids" value="{{ t.id }}" class="txchk" form="txbulk" aria-label="Select transaction {{ t.id }}" data-amount="{{ t.amount|unlocalize }}" data-direction="{{ t.direction }}">{% endif %}</td>{% endif %}
-        <td class="mono">{{ t.date|date:"d/m/y" }}{% if t.service_sabbath and t.service_sabbath != t.date %}<br><span class="muted u-xs" title="Counted on this Sabbath">→ {{ t.service_sabbath|date:"d/m" }}</span>{% endif %}</td>
-        <td><span class="pill {% if t.channel == 'BANK' %}pill-blue{% elif t.channel == 'CASH' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_channel_display }}</span></td>
-        <td>{% if t.is_reversal %}<span class="pill pill-amber">Reversal</span>{% elif t.is_reversed %}<span class="pill pill-grey">Reversed {{ t.get_direction_display|lower }}</span>{% else %}{{ t.get_direction_display }}{% endif %}</td>
-        <td>{% if t.member %}<a href="{% url 'member_detail' t.member.id %}">{{ t.display_name }}</a>{% if t.paid_by_display %}<br><span class="muted u-xs">paid by {{ t.paid_by_display }}</span>{% endif %}{% else %}{{ t.display_name }}{% endif %}{% if t.payer_phone %}<br><span class="muted mono u-xs">{{ t.payer_phone }}</span>{% endif %}</td>
-        <td>{% if t.department %}{{ t.department.name }}{% if t.dev_group %} <span class="muted u-xs">· {{ t.dev_group.label }}</span>{% endif %}{% elif t.is_banking %}<span class="pill pill-grey">Deposit of counted cash</span>{% elif t.is_cash_neutral and t.is_reversal %}<span class="pill pill-grey">Bank record reversal</span>{% elif t.excluded_from_income and not t.is_bank_memo and t.expense_refund %}<a class="pill pill-grey" href="{% url 'expense_detail' t.expense_refund.expense_id %}#refunds" title="Money returned on an expense, not giving">expense refund</a>{% elif t.excluded_from_income %}<span class="pill pill-grey" title="Counted once via the envelope record; excluded from income to avoid double-counting">excluded · via envelope</span>{% else %}<span class="pill pill-amber" title="No fund assigned — needs allocation">needs allocation</span>{% endif %}{% if t.manual_receipt %} <span class="pill pill-brass" title="Manual receipt: receipted on paper (no system envelope); kept out of the review queue and the receipt-bank-giving pull">manual receipt</span>{% elif t.processed_via_envelope %} <span class="pill pill-grey" title="A system envelope was created for this contribution">receipted · envelope</span>{% endif %}</td>
-        <td class="mono muted">{{ t.reference|default:"—"|truncatechars:22 }}</td>
-        {% if show_mpesa_ref %}<td class="mono muted">{{ t.mpesa_ref|default:"—" }}</td>{% endif %}
-        {% comment %}A held gift used to show the green "Auto-allocated" pill and
-        nothing else — the most reassuring badge on the page, on money that is
-        not in the ledger, not in any balance, and cannot fulfil a pledge. That
-        is how "allocated" came to be read as "done".{% endcomment %}
-        <td><span class="pill {% if t.allocation_status == 'REVIEW' %}pill-amber{% elif t.allocation_status == 'AUTO' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_allocation_status_display }}</span>{% if not t.confirmed %} <a class="pill pill-amber" href="{% url 'held_gifts_review' %}" title="Held until confirmed: allocated to a fund, but not yet in the ledger or any balance, and a pledge cannot be matched to it. Click to confirm.">unconfirmed</a>{% endif %}</td>
-        <td class="num mono {% if t.signed_cash_amount < 0 %}row-debit{% endif %}">{% if t.is_cash_neutral %}<span class="cr-dr-badge" title="This bank record has no cash effect. Cash was counted on the original receipt.">MEMO</span> <s class="muted" title="No additional cash movement">{{ t.amount|money }}</s>{% else %}<span class="cr-dr-badge" title="{% if t.signed_cash_amount < 0 %}Debit — money out, or an offsetting reversal{% else %}Credit — money in{% endif %}">{% if t.signed_cash_amount < 0 %}DR{% else %}CR{% endif %}</span> {% if t.signed_cash_amount < 0 %}({{ t.amount|money }}){% else %}{{ t.amount|money }}{% endif %}{% endif %}</td>
-        <td class="num mono muted u-xs" title="Balance up to and including this entry, in chronological order, under the current filters">{{ running_balances|get_item:t.id|money }}</td>
-        {% if can_enter_data %}<td class="num u-nowrap">
+        {% if is_treasurer %}<td class="tx-select">{% if not t.is_reversed and not t.is_reversal %}<input type="checkbox" name="ids" value="{{ t.id }}" class="txchk" form="txbulk" aria-label="Select transaction {{ t.id }}" data-amount="{{ t.amount|unlocalize }}" data-direction="{{ t.direction }}">{% endif %}</td>{% endif %}
+        <td class="tx-date">{{ t.date|date:"d M y" }}{% if t.service_sabbath and t.service_sabbath != t.date %}<br><span class="muted u-xs" title="Counted on this Sabbath">→ {{ t.service_sabbath|date:"d/m" }}</span>{% endif %}<div class="tx-meta"><span class="pill {% if t.channel == 'BANK' %}pill-blue{% elif t.channel == 'CASH' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_channel_display }}</span></div></td>
+        <td class="tx-payer">{% if t.member %}<a href="{% url 'member_detail' t.member.id %}">{{ t.display_name }}</a>{% if t.paid_by_display %}<br><span class="muted u-xs">paid by {{ t.paid_by_display }}</span>{% endif %}{% else %}{{ t.display_name }}{% endif %}{% if t.payer_phone %}<br><span class="muted mono u-xs">{{ t.payer_phone }}</span>{% endif %}</td>
+        <td class="tx-fund">{% if t.department %}{{ t.department.name }}{% if t.dev_group %} <span class="muted u-xs">· {{ t.dev_group.label }}</span>{% endif %}{% elif t.is_banking %}<span class="pill pill-grey">Deposit of counted cash</span>{% elif t.is_cash_neutral and t.is_reversal %}<span class="pill pill-grey">Bank record reversal</span>{% elif t.excluded_from_income and not t.is_bank_memo and t.expense_refund %}<a class="pill pill-grey" href="{% url 'expense_detail' t.expense_refund.expense_id %}#refunds" title="Money returned on an expense, not giving">expense refund</a>{% elif t.excluded_from_income %}<span class="pill pill-grey" title="Counted once via the envelope record; excluded from income to avoid double-counting">excluded · via envelope</span>{% else %}<span class="pill pill-amber" title="No fund assigned — needs allocation">needs allocation</span>{% endif %}</td>
+        <td class="tx-ref mono">{{ t.reference|default:"—" }}
+          {% if show_mpesa_ref and t.mpesa_ref and t.mpesa_ref != t.reference %}<div class="tx-meta">M-Pesa · {{ t.mpesa_ref }}</div>{% endif %}
+        </td>
+        <td class="tx-amount num mono {% if t.signed_cash_amount < 0 %}row-debit{% endif %}">{% if t.is_cash_neutral %}<span class="cr-dr-badge" title="This bank record has no cash effect. Cash was counted on the original receipt.">MEMO</span> <s class="muted" title="No additional cash movement">{{ t.amount|money }}</s>{% else %}<span class="cr-dr-badge" title="{% if t.signed_cash_amount < 0 %}Debit — money out, or an offsetting reversal{% else %}Credit — money in{% endif %}">{% if t.signed_cash_amount < 0 %}DR{% else %}CR{% endif %}</span> {% if t.signed_cash_amount < 0 %}({{ t.amount|money }}){% else %}{{ t.amount|money }}{% endif %}{% endif %}
+          <div class="tx-meta">{% if t.is_reversal %}<span class="pill pill-amber">Reversal</span>{% elif t.is_reversed %}<span class="pill pill-grey">Reversed {{ t.get_direction_display|lower }}</span>{% else %}{{ t.get_direction_display }}{% endif %}</div>
+        </td>
+        <td class="tx-balance num mono" title="Balance up to and including this entry, in chronological order, under the current filters">{{ running_balances|get_item:t.id|money }}</td>
+        <td class="tx-status"><span class="pill {% if t.allocation_status == 'REVIEW' %}pill-amber{% elif t.allocation_status == 'AUTO' %}pill-green{% else %}pill-grey{% endif %}">{{ t.get_allocation_status_display }}</span>{% if not t.confirmed %} <a class="pill pill-amber" href="{% url 'held_gifts_review' %}" title="Held until confirmed: allocated to a fund, but not yet in the ledger or any balance, and a pledge cannot be matched to it. Click to confirm.">unconfirmed</a>{% endif %}
+          {% if t.manual_receipt %} <span class="pill pill-brass" title="Manual receipt: receipted on paper (no system envelope); kept out of the review queue and the receipt-bank-giving pull">manual receipt</span>{% elif t.processed_via_envelope %} <span class="pill pill-grey" title="A system envelope was created for this contribution">receipted · envelope</span>{% endif %}
+          {% if t.is_reversed %}<span class="pill pill-grey">reversed</span>{% endif %}
+        </td>
+        {% if can_enter_data %}<td class="tx-menu no-print">
           <details class="dd tx-actions-dd">
             <summary title="Actions" aria-label="Actions for transaction {{ t.id }}">⋮</summary>
             <div class="dd-menu dd-right">
@@ -125,10 +142,9 @@
               <a href="{% url 'transaction_history' t.id %}">Audit history</a>
             </div>
           </details>
-          {% if t.manual_receipt %} <span class="pill pill-brass" title="Receipted manually on paper — no system envelope">manual receipt</span>{% elif t.processed_via_envelope %} <span class="pill pill-grey" title="A system envelope was created">receipted</span>{% endif %}{% if t.is_reversed %} <span class="pill pill-grey">reversed</span>{% endif %}{% if t.is_reversal %} <span class="pill pill-amber">reversal</span>{% endif %}
         </td>{% endif %}
       </tr>
-    {% empty %}<tr><td colspan="13"><div class="ws-empty"><div class="we-mark">≣</div><div class="we-title">No entries to show</div><div class="we-hint">{% if has_filters %}Nothing matches these filters — <a href="{% url 'transaction_list' %}">clear them</a>.{% else %}Import a bank statement or record a cash entry to begin.{% endif %}</div></div></td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="{% if is_treasurer %}9{% elif can_enter_data %}8{% else %}7{% endif %}"><div class="ws-empty"><div class="we-mark">≣</div><div class="we-title">No entries to show</div><div class="we-hint">{% if has_filters %}Nothing matches these filters. <a class="link" href="{{ request.path }}">Reset filters</a>{% elif date_default_applied %}No entries this month. <a class="link" href="?date_from=&amp;date_to=">Check all dates</a>{% else %}No entries have been recorded.{% endif %}</div></div></td></tr>{% endfor %}
     </tbody>
   </table>
 </div>
@@ -141,22 +157,30 @@
       btn=document.getElementById('txb-reverse'),
       btn2=document.getElementById('txb-sendreview'),
       form=document.getElementById('txbulk');
-  function rows(){return Array.prototype.slice.call(document.querySelectorAll('.txchk'));}
+  const rows=Array.from(document.querySelectorAll('.txchk'));
+  const bar=document.getElementById('tx-selection');
+  document.getElementById('tx-clear').addEventListener('click',function(){
+    rows.forEach(c=>c.checked=false);
+    upd();
+    all.focus();
+  });
   function selection(){
-    var checked=rows().filter(function(c){return c.checked;});
+    var checked=rows.filter(function(c){return c.checked;});
     const total=selectionAmount(checked,"{{ CURRENCY|escapejs }}");
     return {n:checked.length, total:total};
   }
   function upd(){
     var sel=selection();
+    bar.hidden=!sel.n;
     count.textContent=sel.n;
-    all.checked=sel.n>0 && sel.n===rows().length;
+    all.disabled=!rows.length;
+    all.checked=sel.n>0 && sel.n===rows.length;
     all.indeterminate=sel.n>0 && !all.checked;
     document.getElementById("txamount").textContent=sel.n ? " · Gross "+sel.total : "";
     if(btn)btn.disabled=(sel.n===0);
     if(btn2)btn2.disabled=(sel.n===0);
   }
-  if(all){all.addEventListener('change',function(){rows().forEach(function(c){c.checked=all.checked;});upd();});}
+  if(all){all.addEventListener('change',function(){rows.forEach(function(c){c.checked=all.checked;});upd();});}
   document.addEventListener('change',function(e){if(e.target&&e.target.classList.contains('txchk'))upd();});
 
   // Dynamic, informative confirmation showing exactly what's about to happen —
@@ -197,44 +221,24 @@
   upd();
 })();
 </script>{% endif %}
-{% include 'partials/pagination.html' %}
+{% include 'partials/pagination.html' with page_params=filters %}
+</div>
 
-<style>
-.tx-table tr.tx-debit td.row-debit{color:var(--danger)}
-.tx-more-filters{flex-basis:100%;order:99;margin-top:.3rem}
-.tx-more-filters>summary{cursor:pointer;font-size:.82rem;font-weight:600;color:var(--forest-ink-2);
-  padding:.3rem 0;user-select:none}
-.tx-more-filters[open]>summary{margin-bottom:.4rem}
-.tx-more-filters-grid{display:flex;gap:.6rem;flex-wrap:wrap;align-items:flex-end;
-  padding:.6rem;background:var(--paper-2);border-radius:var(--radius-sm)}
-.tx-check-f label{display:flex;align-items:center;gap:.35rem;font-size:.82rem;white-space:nowrap;
-  padding-bottom:.4rem}
-.tx-sort-toggle{display:flex;align-items:center;gap:.5rem;margin:.4rem 0}
-.tx-sort-link{font-size:.8rem;color:var(--ink-soft);text-decoration:none;padding:.15rem .5rem;
-  border-radius:6px}
-.tx-sort-link:hover{background:var(--forest-tint);color:var(--forest-ink-2)}
-.tx-sort-link.active{background:var(--forest);color:#fff;font-weight:600}
-.cr-dr-badge{display:inline-block;font-size:.62rem;font-weight:700;letter-spacing:.03em;
-  padding:.05rem .3rem;border-radius:4px;vertical-align:middle;margin-right:.15rem}
-td.row-debit .cr-dr-badge{background:var(--danger-soft);color:var(--danger)}
-td:not(.row-debit) .cr-dr-badge{background:var(--forest-soft);color:var(--forest-ink-2)}
-.tx-table tr.tx-reversed{color:var(--muted)}
-/* compact density so every column + action button stays visible on a dense ledger */
-.tx-table{font-size:.8rem}
-.tx-table th,.tx-table td{padding:.34rem .55rem!important;line-height:1.25}
-.tx-table .pill{font-size:.66rem;padding:.1rem .45rem}
-.tx-table td .link{font-size:.78rem;margin-right:.15rem}
-.tx-table td:last-child{white-space:nowrap}
-.tx-table .link-danger{font-size:.78rem}
-/* tighten the summary strip + toolbar on this page so the table is higher up */
-.ws-summary{margin-bottom:.8rem;gap:.5rem}
-.ws-summary .ws-metric{padding:.6rem .8rem}
-.ws-summary .ws-metric .wm-v{font-size:1.15rem}
-.ws-toolbar{padding:.6rem .7rem;margin-bottom:.8rem;gap:.5rem}
-</style>
 <script src="{% static 'js/member-search.js' %}"></script>
 <script>
 (function(){
+  const toggle=document.getElementById('tx-filters');
+  const mobile=window.matchMedia('(max-width:720px)');
+  function showControls(){
+    toggle.hidden=!mobile.matches;
+    toggle.form.classList.toggle('tx-collapsed',mobile.matches && toggle.getAttribute('aria-expanded')==='false');
+  }
+  toggle.addEventListener('click',function(){
+    toggle.setAttribute('aria-expanded',String(toggle.getAttribute('aria-expanded')!=='true'));
+    showControls();
+  });
+  mobile.addEventListener('change',showControls);
+  showControls();
   if(!window.MemberSearch || !document.getElementById('id_department_filter')) return;
   MemberSearch.enhance({
     selectId: 'id_department_filter',

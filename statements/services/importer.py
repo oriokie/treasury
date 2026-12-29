@@ -310,11 +310,22 @@ def _reversal_row_pair_list(rows):
     # the re-post back — so every candidate pair is weighed and the closest
     # taken first (see `_ref_pair_rank`), rather than whichever came first.
     linked = []
-    for idxs in buckets.values():
-        for n, i in enumerate(idxs):
-            for j in idxs[n + 1:]:
-                if reversal_link(rows[i], rows[j]) == "ref":
-                    linked.append((_ref_pair_rank(rows, i, j), i, j))
+    # Equal-value gifts are common. Only an opposite movement carrying a
+    # shared reference can pass this first test. Keep original indices for
+    # the ranking, even when a pair shares several identifiers.
+    by_ref = {}
+    for j, row in enumerate(rows):
+        amount = _row_amt(row)
+        if not amount:
+            continue
+        refs = _row_bank_refs(row)
+        candidates = set()
+        for ref in refs:
+            candidates.update(by_ref.get((-amount, ref), ()))
+            by_ref.setdefault((amount, ref), []).append(j)
+        for i in candidates:
+            if reversal_link(rows[i], row) == "ref":
+                linked.append((_ref_pair_rank(rows, i, j), i, j))
     for _rank, i, j in sorted(linked):
         if i in used or j in used:
             continue
