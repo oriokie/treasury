@@ -10,8 +10,8 @@
 {% endcomment %}
 {% if page_obj and page_obj.paginator.num_pages > 1 %}
 <nav class="pagination" aria-label="Pagination">
-  {% if page_obj.has_previous %}<a href="{% querystring page=page_obj.previous_page_number %}">‹ Prev</a>{% endif %}
+  {% if page_obj.has_previous %}<a href="{% querystring page_params|default:request.GET page=page_obj.previous_page_number %}">‹ Prev</a>{% endif %}
   <span class="current" aria-current="page">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
-  {% if page_obj.has_next %}<a href="{% querystring page=page_obj.next_page_number %}">Next ›</a>{% endif %}
+  {% if page_obj.has_next %}<a href="{% querystring page_params|default:request.GET page=page_obj.next_page_number %}">Next ›</a>{% endif %}
 </nav>
 {% endif %}

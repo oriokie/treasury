@@ -366,20 +366,24 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
     def get_queryset(self):
         order = ("date", "id") if self.request.GET.get("sort") == "oldest" else ("-date", "-id")
         qs = (Transaction.objects.select_related("department", "member", "dev_group",
-                                                  "bank_account", "reverses__original")
+                                                  "expense_refund", "reverses__original")
               .order_by(*order))
-        q = self.request.GET.get("q")
+        q = (self.request.GET.get("q") or "").strip()
         channel = self.request.GET.get("channel")
         status = self.request.GET.get("status")
         dept = self.request.GET.get("department")
         if q:
-            cond = (Q(payer_name__icontains=q) | Q(reference__icontains=q) |
+            cond = (Q(member__name__icontains=q) | Q(payer_phone__icontains=q) |
+                    Q(payer_name__icontains=q) | Q(reference__icontains=q) |
                     Q(core_ref__icontains=q) | Q(raw_narration__icontains=q) |
                     Q(mpesa_ref__icontains=q) | Q(bank_receipt__icontains=q))
             # let the same box find an entry by its amount, e.g. "250" or "1,250.50"
             try:
                 qstr = q.replace(",", "").strip()
                 amt = Decimal(qstr)
+                # Long phone numbers and numeric references are text searches.
+                if not amt.is_finite() or amt.copy_abs() >= 10 ** 10:
+                    raise InvalidOperation
                 if "." in qstr:
                     cond |= Q(amount=amt)            # decimals: exact
                 else:
@@ -393,10 +397,10 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
             qs = qs.filter(allocation_status=status)
         if dept == "none":
             qs = qs.filter(department__isnull=True)
+        elif dept == "unallocated":
+            qs = qs.active().filter(department__isnull=True, excluded_from_income=False)
         elif dept:
             qs = qs.filter(department_id=dept)
-        date_from = self.request.GET.get("date_from")
-        date_to = self.request.GET.get("date_to")
         # parse defensively: an invalid date string would otherwise raise and
         # break the page; ignore anything that isn't a real YYYY-MM-DD date.
         from core.utils import default_to_current_month
@@ -452,14 +456,23 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         from core.utils import default_to_current_month
         filters = self.request.GET.copy()
         df, dtv = default_to_current_month(self.request)
+        import datetime as dt
+        today = dt.date.today()
+        month_start = today.replace(day=1)
+        last_day = month_start - dt.timedelta(days=1)
+        ctx["period_start"], ctx["period_end"] = df, dtv
+        ctx["periods"] = [
+            (label, start.isoformat() if start else "", end.isoformat() if end else "",
+             (df, dtv) == (start, end))
+            for label, start, end in (
+                ("This month", month_start, today),
+                ("Last month", last_day.replace(day=1), last_day),
+                ("All dates", None, None))
+        ]
         filters["date_from"] = df.isoformat() if df else ""
         filters["date_to"] = dtv.isoformat() if dtv else ""
         ctx["filters"] = filters
         ctx["date_default_applied"] = not self.request.GET
-        ctx["unallocated_count"] = Transaction.objects.active().filter(
-            department__isnull=True, excluded_from_income=False).count()
-        ctx["noflund_total"] = Transaction.objects.active().filter(
-            department__isnull=True).count()
         from statements.models import BankAccount
         from django.contrib.auth.models import User
         ctx["bank_accounts"] = BankAccount.objects.filter(active=True).order_by("name")
@@ -467,12 +480,13 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                            .distinct().order_by("username"))
         # summary stats for the filtered set (header cards)
         from django.db.models import Sum, Count, Q as _Q
-        qs = self.get_queryset()
+        qs = self.object_list
         signed = Transaction.signed_cash_case()
         agg = qs.aggregate(
             credits=Sum(signed, filter=_Q(direction="CREDIT")),
             debits=Sum(signed, filter=_Q(direction="DEBIT")),
-            n=Count("id"),
+            unallocated=Count("id", filter=_Q(department__isnull=True, is_reversal=False,
+                                              is_reversed=False, excluded_from_income=False)),
             review=Count("id", filter=_Q(allocation_status="REVIEW")),
             # Held money is not "in review" — the rules allocated it
             # confidently and the confirmation setting kept it back. It was
@@ -482,7 +496,8 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         ctx["sum_credits"] = agg["credits"] or 0
         ctx["sum_debits"] = -(agg["debits"] or 0)
         ctx["sum_net"] = ctx["sum_credits"] - ctx["sum_debits"]
-        ctx["sum_count"] = agg["n"] or 0
+        ctx["sum_count"] = ctx["paginator"].count
+        ctx["unallocated_count"] = agg["unallocated"]
         ctx["sum_review"] = agg["review"] or 0
         ctx["sum_held"] = agg["held"] or 0
         ctx["sum_held_total"] = agg["held_total"] or 0
@@ -491,11 +506,14 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                                   "date_from", "date_to", "direction", "amount_min",
                                   "amount_max", "member", "bank_account", "imported_by",
                                   "reversed_only", "receipted_only", "manual_receipt_only"))
-        ctx["sort"] = self.request.GET.get("sort") or "newest"
-        ctx["running_balances"] = self._running_balances(ctx["transactions"], qs)
+        ctx["sort"] = "oldest" if filters.get("sort") == "oldest" else "newest"
+        ctx["running_balances"] = self._running_balances(
+            ctx["transactions"], qs, first_chronological=(
+                not ctx["page_obj"].has_previous() if ctx["sort"] == "oldest"
+                else not ctx["page_obj"].has_next()))
         return ctx
 
-    def _running_balances(self, page_items, filtered_qs):
+    def _running_balances(self, page_items, filtered_qs, *, first_chronological=False):
         """Balance after each transaction on the current page, computed
         chronologically (oldest to newest) and scoped to whatever filters
         are currently applied — so filtering to one fund shows that fund's
@@ -518,9 +536,11 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         chrono = sorted(page_list, key=lambda t: (t.date, t.id))
         earliest = chrono[0]
 
-        opening = filtered_qs.filter(
-            Q(date__lt=earliest.date)
-            | Q(date=earliest.date, id__lt=earliest.id)).signed_cash_total()
+        opening = Decimal(0)
+        if not first_chronological:
+            opening = filtered_qs.filter(
+                Q(date__lt=earliest.date)
+                | Q(date=earliest.date, id__lt=earliest.id)).signed_cash_total()
 
         balances = {}
         running = opening

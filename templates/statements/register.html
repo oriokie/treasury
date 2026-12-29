@@ -1,19 +1,19 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras %}
 {% block title %}Bank statement register · {{ SITE_NAME }}{% endblock %}
 {% block content %}
 <div class="rpt-mast">
-  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
+  <div class="fin-toolbar" style="justify-content:space-between;align-items:flex-end">
     <div>
       <div class="eyebrow">Banking · {{ SITE_NAME }}</div>
       <h1>Bank statement register</h1>
-      <div class="desc">Every line the bank has sent, exactly as the bank sent it — with a running balance.</div>
+      <div class="desc">Compare the running balance with the balance on your statement.</div>
     </div>
-    <div class="rpt-actions no-print"><div class="btn-row no-print">
-  {% if can_enter_data %}<a class="btn btn-sm" href="{% url 'bank_register_import' %}">⬆ Import statement</a>{% endif %}
+    {% if account %}<div class="mast-actions no-print">
+  {% if can_enter_data or can.import_statements %}<a class="btn btn-sm" href="{% url 'bank_register_import' %}?account={{ account.pk }}">Import statement</a>{% endif %}
   <a class="btn btn-ghost btn-sm" href="?account={{ account.id }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}&amp;q={{ q|urlencode }}&amp;export=xlsx">⤓ Excel</a>
   <a class="btn btn-ghost btn-sm" href="?account={{ account.id }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}&amp;q={{ q|urlencode }}&amp;export=csv">⤓ CSV</a>
   <a class="btn btn-ghost btn-sm" href="{% url 'bank_register_exceptions' %}{% if account %}?account={{ account.id }}{% endif %}">Exceptions{% if summary.open_exceptions %} <span class="pill pill-red u-xs">{{ summary.open_exceptions }}</span>{% endif %}</a>
-</div></div>
+</div>{% endif %}
   </div>
   <div class="rule"></div>
 </div>
@@ -22,33 +22,29 @@
 <div class="alert alert-warn">No bank account is set up yet. Add one in settings, then import a statement.</div>
 {% else %}
 
-<div class="info-panel">This register is a <strong>separate layer</strong>. Nothing here posts to the ledger, allocates
-  money or touches a fund balance — it is the <em>bank's</em> record, kept independently so the two can be checked
-  against each other. Importing here is always safe to repeat: a line already held is skipped.</div>
-
-<p class="help">Statement totals{% if start %} from {{ start|date:"d M Y" }}{% endif %}{% if end %} through {{ end|date:"d M Y" }}{% endif %}{% if not start and not end %} for all dates{% endif %}. Search narrows the lines shown.</p>
-<div class="grid cols-4 u-mb">
-  <div class="stat"><div class="lbl">Statement lines</div><div class="val mono">{{ summary.lines|intcomma }}</div>
-    <div class="foot">{% if summary.first_date %}{{ summary.first_date|date:"d M Y" }} – {{ summary.last_date|date:"d M Y" }}{% endif %}</div></div>
-  <div class="stat accent"><div class="lbl">Credits</div><div class="val mono">{{ summary.credits|money }}</div></div>
-  <div class="stat brass"><div class="lbl">Debits</div><div class="val mono">{{ summary.debits|money }}</div></div>
-  <div class="stat {% if summary.open_exceptions %}warn{% endif %}"><div class="lbl">Open exceptions · all dates</div>
-    <div class="val mono">{{ summary.open_exceptions }}</div>
-    <div class="foot"><a class="link" href="{% url 'bank_register_exceptions' %}?account={{ account.id }}">Review</a></div></div>
-</div>
+<p class="fin-context"><strong>{{ account.name }}</strong> · Statement totals{% if start %} from {{ start|date:"d M Y" }}{% endif %}{% if end %} through {{ end|date:"d M Y" }}{% endif %}{% if not start and not end %} for all dates{% endif %}.
+  Search narrows the lines shown. Imports here leave the ledger unchanged.</p>
+<dl class="fin-totals">
+  <div class="fin-figure"><dt>Opening · {{ CURRENCY }}</dt><dd>{{ opening|money }}</dd></div>
+  <div class="fin-figure"><dt>Credits</dt><dd>{{ summary.credits|money }}</dd></div>
+  <div class="fin-figure"><dt>Debits</dt><dd>{{ summary.debits|money }}</dd></div>
+  <div class="fin-figure fin-emphasis"><dt>Closing · {{ CURRENCY }}</dt><dd>{{ closing|money }}</dd></div>
+  <div class="fin-figure"><dt>Open exceptions · all dates</dt>
+    <dd><a class="link" href="{% url 'bank_register_exceptions' %}?account={{ account.pk }}">{{ summary.open_exceptions|intcomma }} <small>Review →</small></a></dd></div>
+</dl>
 
 {% if needs_opening %}
 <div class="alert alert-warn u-mb no-print">
   <strong>The running balance starts from zero.</strong> Your statements carry no running-balance column, so the
   register cannot tell what this account already held before its first line — and every balance below is out by that
-  amount. Say what it was:
+  amount. {% if can_enter_data %}Enter the balance before the first line.
   <form method="post" class="filter-bar u-mt">{% csrf_token %}
     <input type="hidden" name="account" value="{{ account.id }}">
     <input class="field mono" type="text" name="register_opening_balance" aria-label="Opening balance" placeholder="e.g. 50000.00" style="max-width:160px">
     <input class="field" type="date" name="register_opening_date" aria-label="Opening balance date" title="…as at (usually the day before your first statement line)">
     <button class="btn btn-sm">Save opening balance</button>
   </form>
-  <div class="help u-mt">Usually the closing balance on your last statement before the register begins.</div>
+  <div class="help u-mt">Usually the closing balance on your last statement before the register begins.</div>{% endif %}
 </div>
 {% endif %}
 
@@ -63,17 +59,17 @@
       — {{ ln.raw_narration|truncatechars:60 }}</li>
   {% endfor %}
   </ul>
-  <form method="post" class="u-mt no-print">{% csrf_token %}
+  {% if can_enter_data %}<form method="post" class="u-mt no-print">{% csrf_token %}
     <input type="hidden" name="account" value="{{ account.id }}">
     <input type="hidden" name="action" value="remove_duplicates">
     <button class="btn btn-sm" onclick="return confirm('Remove these duplicate lines from the register? The first copy of each stays.')">Remove the duplicate copies</button>
-  </form></div>
+  </form>{% endif %}</div>
 {% endif %}
 
-{% if summary.drift %}{% with gb=summary.drift_breaks %}
+{% if summary.drift_count %}{% with gb=summary.drift_breaks %}
 <div class="alert alert-warn u-mb"><strong>The register does not tally with the bank.</strong>
   Our running balance parts from the balance the bank printed at {{ gb.count }} point{{ gb.count|pluralize }}
-  ({{ summary.drift|length|intcomma }} line{{ summary.drift|length|pluralize }} are affected, because one gap throws out
+  ({{ summary.drift_count|intcomma }} line{{ summary.drift_count|pluralize }} are affected, because one gap throws out
   every line after it). Each point below is where it starts: the gap lies between that line and the one before it.
   <ul class="u-mt">
   {% for b in gb.breaks %}
@@ -92,36 +88,43 @@
   Import the statement covering the first gap, or undo an upload that brought in a line twice.</div>
 {% endwith %}{% endif %}
 
-{% if date_default_applied %}
-<div class="alert alert-info u-mb no-print">Showing <strong>this month</strong>. <a class="link" href="?account={{ account.id }}&amp;start=&amp;end=">See everything</a>.</div>
-{% endif %}
-
-<form method="get" class="filter-bar no-print u-mb">
-  {% if accounts|length > 1 %}<select class="field--select" name="account" aria-label="Bank account">
-    {% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>{% else %}
+<form method="get" class="ws-toolbar no-print">
+  {% if accounts|length > 1 %}<div class="f"><label for="reg-account">Bank account</label>
+    <select class="field--select" name="account" id="reg-account">
+    {% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account.id %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></div>{% else %}
     <input type="hidden" name="account" value="{{ account.id }}">{% endif %}
-  <input class="field" type="date" name="start" value="{{ start|date:'Y-m-d' }}" title="From">
-  <input class="field" type="date" name="end" value="{{ end|date:'Y-m-d' }}" title="To">
-  <input class="field" type="text" name="q" aria-label="Search by narration, payer or reference" value="{{ q }}" placeholder="Narration, payer or reference…">
-  <button class="btn btn-sm">Filter</button>
-  <span class="muted u-xs" style="margin-left:auto">Opening {{ CURRENCY }} {{ opening|money }} · Closing {{ CURRENCY }} {{ closing|money }}</span>
+  <div class="f grow"><label for="reg-search">Search statement</label>
+    <input class="field" type="search" name="q" id="reg-search" value="{{ q }}" placeholder="Narration, payer or reference…"></div>
+  <div class="f"><label for="reg-start">From</label><input class="field" type="date" name="start" id="reg-start" value="{{ start|date:'Y-m-d' }}"></div>
+  <div class="f"><label for="reg-end">To</label><input class="field" type="date" name="end" id="reg-end" value="{{ end|date:'Y-m-d' }}"></div>
+  <button class="btn btn-sm">Apply filters</button>
+  <a class="btn btn-sm btn-ghost" href="{% querystring register_params page=None start='' end='' %}">All dates</a>
+  {% if not date_default_applied %}<a class="link" href="{% querystring register_params page=None q=None start=month_start end=today %}">This month</a>{% endif %}
 </form>
-
-<div class="table-wrap"><table class="ledger compact">
+<div class="fin-table-head">
+  <h2>Statement lines <span>({{ summary.lines|intcomma }})</span></h2>
+  <span>{% if row_count %}{{ page_obj.start_index|intcomma }}–{{ page_obj.end_index|intcomma }} of {% endif %}{{ row_count|intcomma }}{% if q %} match{{ row_count|pluralize:",es" }} for “{{ q }}”{% endif %}</span>
+</div>
+<div class="table-wrap sticky"><table class="ledger compact">
 <thead><tr><th scope="col">Date</th><th scope="col">Narration</th><th scope="col">Payer</th><th scope="col">Reference</th>
   <th scope="col" class="num">In</th><th scope="col" class="num">Out</th><th scope="col" class="num">Running balance</th><th scope="col" class="num">Bank's own</th></tr></thead>
 <tbody>{% for r in rows %}<tr {% if r.drift %}class="row-mismatch"{% endif %}>
-  <td>{{ r.line.date|date:"d M y" }}</td>
-  <td class="u-xs">{{ r.line.raw_narration|default:"—"|truncatechars:52 }}</td>
+  <td class="u-nowrap">{{ r.line.date|date:"d M y" }}</td>
+  <td class="u-xs">{% if r.line.raw_narration|length > 52 %}<details><summary>{{ r.line.raw_narration|truncatechars:52 }}</summary>{{ r.line.raw_narration }}</details>{% else %}{{ r.line.raw_narration|default:"—" }}{% endif %}</td>
   <td class="u-xs">{{ r.line.payer_name|default:"—"|truncatechars:22 }}
     {% if r.line.payer_phone %}<div class="muted mono u-xs">{{ r.line.payer_phone }}</div>{% endif %}</td>
-  <td class="mono u-xs">{{ r.line.dedup_key|truncatechars:18 }}</td>
+  <td class="mono u-xs">{% if r.line.dedup_key|length > 18 or r.line.core_ref or r.line.reference %}
+    <details><summary>{{ r.line.dedup_key|truncatechars:18 }}</summary>
+      {{ r.line.dedup_key }}{% if r.line.core_ref %}<div>Core · {{ r.line.core_ref }}</div>{% endif %}
+      {% if r.line.reference %}<div>{{ r.line.reference }}</div>{% endif %}
+      {% if r.line.mpesa_ref %}<div>Channel · {{ r.line.mpesa_ref }}</div>{% endif %}
+    </details>{% else %}{{ r.line.dedup_key }}{% endif %}</td>
   <td class="num mono">{% if r.line.credit %}{{ r.line.credit|money }}{% endif %}</td>
   <td class="num mono">{% if r.line.debit %}{{ r.line.debit|money }}{% endif %}</td>
   <td class="num mono"><strong>{{ r.running|money }}</strong></td>
   <td class="num mono {% if r.drift %}row-debit{% endif %}">{% if r.line.bank_balance is not None %}{{ r.line.bank_balance|money }}{% if r.drift %}<div class="u-xs">off by {{ r.drift|floatformat:2 }}</div>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
-</tr>{% empty %}<tr><td colspan="8" class="empty">No statement lines in this window.</td></tr>{% endfor %}</tbody>
+</tr>{% empty %}<tr><td colspan="8" class="empty">{% if q %}No matching lines. <a class="link" href="{% querystring q=None page=None %}">Clear search</a>{% else %}No statement lines in this window.{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>
-{% include 'partials/pagination.html' %}
+{% include 'partials/pagination.html' with page_params=register_params %}
 {% endif %}
 {% endblock %}
