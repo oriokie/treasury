@@ -6,6 +6,10 @@ Generated from `core.version.WHATS_NEW` by `python manage.py release` — edit t
 entry there, not this file, or the next release will overwrite your change.
 Auto patch releases may also add notes via `core/auto_release_notes.json`.
 
+## 3.67.9
+
+Automated patch release covering: Show lock details for closed months and verify the selected year in the ledger test; Reconcile existing vouchers once, adapt dashboard charts, and improve 2FA and period controls.
+
 ## 3.67.8
 
 Automated patch release: Reorganize Transactions and speed up bank register browsing, imports and exception checks.
