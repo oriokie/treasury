@@ -279,6 +279,24 @@ class CommitmentTests(SolvencyFixture):
         with self.assertRaises(ValidationError):
             cases.close_case(live, user=self.treasurer, require_settled=True)
 
+    def test_forecast_uses_only_six_complete_months_and_starts_next_year(self):
+        end = dt.date(2026, 12, 31)
+        for month in range(6, 13):
+            Transaction.objects.create(date=dt.date(2026, month, 1), channel="BANK",
+                                       department=self.fund, member=self.mem.member,
+                                       amount=Decimal(100), confirmed=True, direction="CREDIT")
+        with patch.object(reporting, "payouts_total", return_value=Decimal(300)) as payouts:
+            forecast = solvency.forecast_scheme(self.scheme, months=2, as_of=end)
+        payouts.assert_called_once_with(dt.date(2026, 7, 1), end, self.scheme)
+        self.assertEqual(forecast.months[0].inflow, 100)
+        self.assertEqual(forecast.months[0].outflow, 50)
+        self.assertEqual([m.month for m in forecast.months], ["2027-01", "2027-02"])
+
+    def test_partial_month_skipped_and_leap_day_included(self):
+        window = (dt.date(2023, 9, 1), dt.date(2024, 2, 29))
+        for as_of in (dt.date(2024, 3, 16), dt.date(2024, 2, 29)):
+            self.assertEqual(solvency._completed_months(as_of, 6), window)
+
     def test_prefetch_keeps_payout_reads_constant(self):
         case = self._approved_case(5000)
         cases.record_payout(case, amount=500, user=self.clerk)
