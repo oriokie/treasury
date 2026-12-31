@@ -28,7 +28,8 @@ class RegistryView(BenevolentViewMixin, View):
 
     def get(self, request):
         f_scheme = request.GET.get("scheme") or ""
-        scheme = BenevolentScheme.objects.filter(pk=f_scheme).first() if f_scheme else None
+        from .query import positive_id
+        scheme = get_object_or_404(BenevolentScheme, pk=positive_id(f_scheme)) if f_scheme else None
         qs = reg_svc.registry(
             scheme=scheme,
             standing=request.GET.get("standing") or None,
@@ -55,7 +56,7 @@ class RegistryView(BenevolentViewMixin, View):
             "f_standing": request.GET.get("standing") or "",
             "f_status": request.GET.get("status") or "",
             "q": (request.GET.get("q") or "").strip(),
-            "total": qs.count(),
+            "total": page.paginator.count,
         })
 
 

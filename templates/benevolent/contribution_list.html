@@ -1,34 +1,38 @@
 {% extends 'base.html' %}{% load humanize treasury_extras %}
 {% block title %}Scheme contributions · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><div class="eyebrow">Benevolent · {{ SITE_NAME }}</div><h1>Scheme contributions</h1>
-  <div class="sub">Every contribution is an ordinary receipt into the scheme's fund — the same money the cash book,
-    bank reconciliation and giving statements already see</div></div>
-<div class="btn-row no-print"><a class="btn btn-ghost btn-sm" href="{% url 'benevolent_dashboard' %}">← Benevolent</a>
-  <a class="btn btn-ghost btn-sm" href="{% querystring export='xlsx' %}">⬇ Excel</a>
-  <a class="btn btn-ghost btn-sm" href="{% querystring export='csv' %}">⬇ CSV</a></div></div>
+<div class="rpt-mast"><div class="u-between btn-row"><div><div class="eyebrow">Benevolent · {{ SITE_NAME }}</div>
+<h1>Scheme contributions</h1>
+<div class="desc">{{ page_obj.paginator.count }} payment{{ page_obj.paginator.count|pluralize }} · {{ CURRENCY }} {{ total|money }} in this selection</div></div>
+<div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'benevolent_dashboard' %}">Benevolent</a>
+  <a class="btn btn-ghost btn-sm" href="{% querystring export='xlsx' %}">Excel</a>
+  <a class="btn btn-ghost btn-sm" href="{% querystring export='csv' %}">CSV</a></div></div><div class="rule"></div></div>
 
 <form method="get" class="filter-bar no-print u-mb">
+  <input type="search" class="field" name="q" value="{{ q }}" placeholder="Member, reference, period or case" aria-label="Find a contribution" maxlength="100">
+  <select class="field--select" name="kind" aria-label="Contribution type"><option value="">All types</option>
+    {% for value,label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <select class="field--select" name="scheme" aria-label="Scheme"><option value="">All schemes</option>
     {% for s in schemes %}<option value="{{ s.id }}" {% if f_scheme == s.id|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
   <select class="field--select" name="year" aria-label="Contribution year" title="Pick a year, or use the date range for anything more specific">
     <option value="">— Year —</option>
     {% for y in years %}<option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
   </select>
-  <input class="field" type="date" name="start" aria-label="Contribution start date" value="{{ start|date:'Y-m-d' }}" title="Or an exact date range instead of a year">
-  <input class="field" type="date" name="end" aria-label="Contribution end date" value="{{ end|date:'Y-m-d' }}">
+  <input class="field" type="date" onchange="this.form.elements.year.value=''" name="start" aria-label="Contribution start date" value="{{ start|date:'Y-m-d' }}" title="Or an exact date range instead of a year">
+  <input class="field" type="date" onchange="this.form.elements.year.value=''" name="end" aria-label="Contribution end date" value="{{ end|date:'Y-m-d' }}">
   <button class="btn btn-sm">Filter</button>
+  <a class="link" href="{% url 'benevolent_contribution_list' %}">Reset</a>
 </form>
 
 <div class="table-wrap"><table class="ledger">
 <thead><tr><th scope="col">Date</th><th scope="col">Scheme</th><th scope="col">Member</th><th scope="col">Paid by</th><th scope="col">Period</th><th scope="col">Channel</th><th scope="col" class="num">Amount</th><th scope="col"></th></tr></thead>
 <tbody>{% for c in contributions %}<tr{% if c.reversed_at %} class="is-reversed"{% endif %}>
   <td>{{ c.date|date:"d M y" }}</td>
-  <td class="muted">{{ c.scheme.code }}</td>
+  <td>{{ c.scheme.code }}<div class="muted u-xs">{{ c.get_kind_display }}</div></td>
   <td>{% if c.membership %}<a class="link" href="{% url 'benevolent_membership_detail' c.membership.id %}">{{ c.membership.member.name }}</a>{% else %}<span class="muted">Donation</span>{% endif %}</td>
   <td class="u-xs">{% if c.payer_type != 'SELF' %}<span class="pill pill-brass">{{ c.get_payer_type_display }}</span>{% if c.payer_name %} {{ c.payer_name }}{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
   <td class="mono">{{ c.period_label|default:"—" }}</td>
-  <td class="muted u-xs">{{ c.transaction.get_channel_display }}</td>
+  <td class="muted u-xs">{{ c.transaction.get_channel_display }}{% if c.transaction.reference %}<div class="mono">{{ c.transaction.reference }}</div>{% endif %}</td>
   <td class="num mono">{% if c.reversed_at %}<s>{{ c.amount|money }}</s>{% else %}{{ c.amount|money }}{% endif %}</td>
   <td class="num u-xs no-print">
     {% if c.reversed_at %}<span class="muted" title="{{ c.reversal_reason }}">reversed</span>

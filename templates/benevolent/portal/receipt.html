@@ -1,12 +1,12 @@
 {% extends 'benevolent/portal/_base.html' %}{% load humanize treasury_extras %}
 {% block portal_heading %}Receipt{% endblock %}
 {% block portal_desc %}For one contribution recorded in your name.{% endblock %}
-{% block portal_actions %}<a class="btn btn-sm" href="javascript:window.print()">Print</a>{% endblock %}
+{% block portal_actions %}<a class="btn btn-sm" href="javascript:window.print()">Print</a><a class="btn btn-sm btn-ghost" href="{% url 'portal_request_new' 'CORRECTION' %}?contribution={{ contribution.pk }}">Report a problem</a>{% endblock %}
 {% block portal_content %}
 <div class="panel">
-  <div class="pt-row"><span class="k">Received from</span><b>{{ member.name }}</b></div>
+  <div class="pt-row"><span class="k">Recorded for</span><b>{{ member.name }}</b></div>
   <div class="pt-row"><span class="k">Date</span><b>{{ contribution.date|date:"d M Y" }}</b></div>
-  <div class="pt-row"><span class="k">Scheme</span><b>{{ contribution.membership.scheme.name|default:"—" }}</b></div>
+  <div class="pt-row"><span class="k">Scheme</span><b>{{ contribution.scheme.name }}</b></div>
   <div class="pt-row"><span class="k">What for</span><b>{{ contribution.get_kind_display }}</b></div>
   {% if contribution.period_label %}<div class="pt-row"><span class="k">Period</span><b>{{ contribution.period_label }}</b></div>{% endif %}
   {% if contribution.case %}<div class="pt-row"><span class="k">Towards case</span><b>{{ contribution.case.number }}</b></div>{% endif %}

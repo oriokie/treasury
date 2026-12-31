@@ -1471,7 +1471,8 @@ class BenevolentContribution(models.Model):
         """Whether the underlying receipt still counts. A reversed or unconfirmed
         receipt is not a contribution — and needs no separate correction here."""
         t = self.transaction
-        return bool(t and t.confirmed and not t.is_reversed and not t.is_reversal)
+        return bool(t and t.confirmed and t.direction == "CREDIT" and not t.excluded_from_income
+                    and not t.is_reversed and not t.is_reversal)
 
 
 # ---------------------------------------------------------------------------
@@ -1678,7 +1679,7 @@ class BenevolentCase(models.Model):
     @property
     def beneficiary_display(self):
         if self.dependant_id:
-            return f"{self.dependant.name} ({self.dependant.get_relationship_display()})"
+            return f"{self.dependant.display_name} ({self.dependant.get_relationship_display()})"
         if self.beneficiary_name:
             return self.beneficiary_name
         if self.membership_id:
@@ -1690,18 +1691,25 @@ class BenevolentCase(models.Model):
         return self.membership.member.name if self.membership_id else (self.beneficiary_name or "—")
 
     # ---- money (computed from the payout documents) ----------------------
+    def _payout_rows(self):
+        # Applying select_related to a prefetched manager would discard the
+        # batch and issue another query for each property on every case.
+        if "payouts" in getattr(self, "_prefetched_objects_cache", {}):
+            return self.payouts.all()
+        return self.payouts.select_related("expense")
+
     @property
     def paid_total(self):
         """What has actually left the fund — only vouchers that count (approved
         or paid), which is exactly the condition the fund balance itself uses."""
-        return sum((p.amount for p in self.payouts.select_related("expense") if p.effective),
+        return sum((p.amount for p in self._payout_rows() if p.effective),
                    Decimal(0))
 
     @property
     def committed_total(self):
         """Vouchers raised and still live, but not yet approved. The money has
         not moved, but the authorisation is spoken for."""
-        return sum((p.amount for p in self.payouts.select_related("expense")
+        return sum((p.amount for p in self._payout_rows()
                     if p.expense_id and not p.effective and not p.is_rejected), Decimal(0))
 
     @property

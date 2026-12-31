@@ -89,6 +89,14 @@ def contribution_rows(qs, *, user):
     return header, rows
 
 
+def member_statement_rows(qs):
+    """Only fields on a member's own receipt. Never expose office notes or other members."""
+    return (["Date", "Scheme", "What for", "Period", "Reference", "Amount"], [
+        [_fmt_date(c.date), c.scheme.name, c.get_kind_display(), c.period_label or "",
+         c.transaction.reference or "", c.amount] for c in qs
+    ])
+
+
 def case_rows(qs, *, user):
     header = ["Number", "Old reference", "Scheme", "Member", "Beneficiary", "Relationship",
               "Event", "Event date", "Reported", "Status",

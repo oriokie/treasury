@@ -6,9 +6,11 @@
     <div>
       <div class="eyebrow">Benevolent · {{ SITE_NAME }}</div>
       <h1>Benevolent schemes</h1>
-      <div class="desc">Member welfare schemes — contributions in, benefits out, all through the church's own funds</div>
+      <div class="desc">Fund activity from {{ start|date:"d M Y" }} to {{ end|date:"d M Y" }}</div>
     </div>
-    <div class="rpt-actions no-print">{% if can.manage_benevolent_schemes %}<a class="btn btn-sm" href="{% url 'benevolent_scheme_new' %}">+ New scheme</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'benevolent_case_list' %}">All cases</a></div>
+    <div class="rpt-actions no-print">{% if can.manage_benevolent_schemes %}<a class="btn btn-sm" href="{% url 'benevolent_scheme_new' %}">+ New scheme</a>{% endif %} <a class="btn btn-ghost btn-sm" href="{% url 'benevolent_case_list' %}">All cases</a>
+      <a class="btn btn-ghost btn-sm" href="{% url 'benevolent_registry' %}">Member register</a>
+      <a class="btn btn-sm" href="{% url 'benevolent_contribution_list' %}?start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">Contributions</a></div>
   </div>
   <div class="rule"></div>
 </div>
@@ -17,6 +19,7 @@
   <input class="field" type="date" name="start" aria-label="Reporting period start date" value="{{ start|date:'Y-m-d' }}">
   <input class="field" type="date" name="end" aria-label="Reporting period end date" value="{{ end|date:'Y-m-d' }}">
   <button class="btn btn-sm">Apply</button>
+  <a class="link" href="{% url 'benevolent_dashboard' %}">Year to date</a>
 </form>
 
 {% if not rows %}
@@ -39,25 +42,33 @@
   <div class="stat"><div class="lbl">Benefits paid</div>
     <div class="val mono">{{ CURRENCY }} {{ totals.payouts|money }}</div>
     <div class="foot">In the period</div></div>
-  <div class="stat brass"><div class="lbl">Approved, not yet paid</div>
-    <div class="val mono">{{ CURRENCY }} {{ totals.committed|money }}</div>
-    <div class="foot">{{ totals.members }} member{{ totals.members|pluralize }} · {{ totals.open_cases }} open case{{ totals.open_cases|pluralize }}</div></div>
-  <div class="stat warn"><div class="lbl">Members' arrears</div>
+  <div class="stat warn"><div class="lbl">Members’ arrears</div>
     <div class="val mono">{{ CURRENCY }} {{ arrears|money }}</div>
-    <div class="foot"><a class="link" href="{% url 'engine_report' 'benevolent_arrears_report' %}">See who</a></div></div>
+    <div class="foot">As of {{ end|date:"d M Y" }} · <a class="link" href="{% url 'engine_report' 'benevolent_arrears_report' %}?end={{ end|date:'Y-m-d' }}">See who</a></div></div>
+</div>
+
+<div class="card u-mb">
+  <div class="hd">Current commitments</div>
+  <div class="bd btn-row">
+    <strong class="mono">{{ CURRENCY }} {{ totals.committed|money }}</strong> approved, awaiting payment
+    <a class="link" href="{% url 'benevolent_case_list' %}?status=open">{{ totals.open_cases }} open case{{ totals.open_cases|pluralize }}</a>
+    <a class="link" href="{% url 'benevolent_registry' %}?status=ACTIVE">{{ totals.members }} active membership{{ totals.members|pluralize }}</a>
+  </div>
 </div>
 
 {% if queues %}
-<div class="card u-mb"><div class="hd">Your queues <span class="muted u-xs">— shown only for what your role covers</span>
+<div class="card u-mb"><div class="hd">Your queues <span class="muted u-xs">· Live work across all periods</span>
   {% if is_committee_chair %}<span class="pill pill-amber u-xs" title="You chair at least one scheme's committee">Chair</span>{% endif %}</div><div class="bd">
 <div class="grid cols-4">
+  {% if "portal" in queues and mod.portal %}<a class="stat stat-link" href="{% url 'portal_admin_queue' %}?status=office">
+    <div class="lbl">Member requests</div><div class="val mono">{{ portal_queue_count|default:0 }}</div><div class="foot">Awaiting the office</div></a>{% endif %}
   {% if "intake" in queues %}<a class="stat stat-link" href="{% url 'benevolent_intake_queue' %}">
     <div class="lbl">Intake queue</div><div class="val mono">{{ queues.intake }}</div><div class="foot">Awaiting attribution</div></a>{% endif %}
   {% if "assessment" in queues %}<a class="stat stat-link" href="{% url 'benevolent_case_list' %}?status=SUBMITTED">
     <div class="lbl">Awaiting assessment</div><div class="val mono">{{ queues.assessment }}</div><div class="foot">Case Officer</div></a>{% endif %}
   {% if "approval" in queues %}<a class="stat stat-link" href="{% url 'benevolent_case_list' %}?status=ASSESSED">
     <div class="lbl">Awaiting approval</div><div class="val mono">{{ queues.approval }}</div><div class="foot">Yours to decide</div></a>{% endif %}
-  {% if "my_votes" in queues %}<a class="stat stat-link" href="{% url 'benevolent_case_list' %}?status=ASSESSED">
+  {% if "my_votes" in queues %}<a class="stat stat-link" href="{% url 'benevolent_case_list' %}?queue=votes">
     <div class="lbl">Awaiting your vote</div><div class="val mono">{{ queues.my_votes }}</div><div class="foot">Committee</div></a>{% endif %}
   {% if "pending_admission" in queues %}<a class="stat stat-link" href="{% url 'benevolent_registry' %}?status=PENDING">
     <div class="lbl">Pending admission</div><div class="val mono">{{ queues.pending_admission }}</div><div class="foot">Registration</div></a>{% endif %}
@@ -77,17 +88,18 @@
       <div class="muted u-xs">{{ r.scheme.get_kind_display }}</div></td>
   <td class="muted">{{ r.fund.name }}</td>
   <td class="num mono">{{ r.opening|money }}</td>
-  <td class="num mono">{{ r.contributions|money }}</td>
+  <td class="num mono"><a class="link" href="{% url 'benevolent_contribution_list' %}?scheme={{ r.scheme.pk }}&amp;start={{ start|date:'Y-m-d' }}&amp;end={{ end|date:'Y-m-d' }}">{{ r.contributions|money }}</a>
+    {% if r.unattributed %}<div class="u-xs muted">{{ r.unattributed|money }} to allocate</div>{% endif %}</td>
   <td class="num mono">{{ r.payouts|money }}</td>
-  <td class="num mono"><strong>{{ r.closing|money }}</strong></td>
-  <td class="num">{{ r.members }}</td>
-  <td class="num">{{ r.open_cases }}</td>
+  <td class="num mono"><strong>{{ r.closing|money }}</strong><div class="u-xs"><a class="link" href="{% url 'benevolent_fund_position' r.scheme.pk %}">Fund position</a></div></td>
+  <td class="num"><a class="link" href="{% url 'benevolent_registry' %}?scheme={{ r.scheme.pk }}&amp;status=ACTIVE">{{ r.members }}</a></td>
+  <td class="num"><a class="link" href="{% url 'benevolent_case_list' %}?scheme={{ r.scheme.pk }}&amp;status=open">{{ r.open_cases }}</a></td>
   <td><span class="pill {% if r.scheme.status == 'ACTIVE' %}pill-green{% elif r.scheme.status == 'SUSPENDED' %}pill-amber{% else %}pill-brass{% endif %} u-xs">{{ r.scheme.get_status_display }}</span></td>
   <td><a class="link" href="{% url 'benevolent_scheme_detail' r.scheme.id %}">Open</a></td>
 </tr>{% empty %}<tr><td colspan="10" class="empty">No schemes yet.</td></tr>{% endfor %}</tbody>
 </table></div>
-<p class="muted u-xs u-mt">Every figure above is the scheme fund's own balance, taken from the Financial
-  Metrics Registry — the same numbers the board pack and the statement of financial position show.</p>
+<p class="muted u-xs u-mt">Fund activity uses the selected dates. Memberships, open cases and commitments show current records.
+  Contributions include receipts still awaiting allocation. Open a scheme’s contributions to see the allocated payments.</p>
 
 {% if action %}
 <h2 class="u-mt">Needs attention</h2>

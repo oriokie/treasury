@@ -11,7 +11,7 @@
        itself from the live result, so the two screens could word the same
        member's standing differently on the same afternoon — and either could
        contradict the figures printed directly beneath it.{% endcomment %}
-    <span class="pill {% if row.standing.standing == 'GOOD' %}pill-green{% elif row.standing.standing == 'ARREARS' %}pill-red{% elif row.standing.standing == 'GRACE' %}pill-amber{% else %}pill-grey{% endif %}">{{ row.standing.label }}</span>
+    <span class="pill {% if row.standing.standing == 'GOOD' %}pill-green{% elif row.standing.standing == 'ARREARS' %}pill-red{% elif row.standing.standing == 'GRACE' %}pill-amber{% else %}pill-grey{% endif %}">{{ row.standing.label|default:"Check with the office" }}</span>
   </div>
 
   {% comment %} `reason`, singular, because that is what the engine returns.
@@ -38,7 +38,7 @@
 
   <div class="pt-cards u-mt">
     <div class="stat {% if row.arrears > 0 %}warn{% endif %}"><div class="lbl">Owing now</div>
-      <div class="val mono">{{ CURRENCY }} {{ row.arrears|money }}</div></div>
+      <div class="val mono">{% if row.arrears == None %}Unavailable{% else %}{{ CURRENCY }} {{ row.arrears|money }}{% endif %}</div></div>
     <div class="stat"><div class="lbl">Membership</div>
       <div class="val mono">{{ row.membership.get_status_display }}</div>
       <div class="foot">Since {{ row.membership.joined_on|date:"d M Y" }}</div></div>

@@ -19,7 +19,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction as db_tx
-from django.db.models import Q, Sum
+from django.db.models import Sum
 
 from benevolent.models import (BenevolentContribution, BenevolentScheme,
                                SchemeMembership, SchemePolicy)
@@ -65,9 +65,8 @@ def _effective_q(prefix="transaction__"):
     """THE definition of a contribution that counts — deliberately identical to
     the income-credit definition in core.metrics, so a contribution counts here
     exactly when the fund's receipts count it too."""
-    return Q(**{f"{prefix}confirmed": True,
-                f"{prefix}is_reversed": False,
-                f"{prefix}is_reversal": False})
+    from core.metrics import income_credit_filter
+    return income_credit_filter(prefix=prefix)
 
 
 def contributions_qs(scheme=None, membership=None, start=None, end=None,

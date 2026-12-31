@@ -4,15 +4,14 @@
 {% block portal_content %}
 <form method="post" class="panel u-mb">{% csrf_token %}
   <h3>How to reach me</h3>
-  <p class="muted">This is where messages are sent. It is separate from the number on the
-    church roll, which is what your bank and M-Pesa payments are matched against —
-    changing that goes through
-    <a class="link" href="{% url 'portal_request_new' 'PROFILE' %}">a request</a>.</p>
+  <p class="muted">For privacy, SMS and email updates go only to matching contact details on file, where the church has enabled that channel. Otherwise, check <a class="link" href="{% url 'portal_notifications' %}">Messages</a>.
+    Changing your contact here leaves payment matching unchanged.
+    <a class="link" href="{% url 'portal_request_new' 'PROFILE' %}">Request a change to the church roll</a>.</p>
 
   <label class="lbl u-mt" for="id_phone">Phone</label>
   <input class="field" type="text" name="contact_phone" id="id_phone" maxlength="32" value="{{ account.contact_phone }}">
   <label class="lbl u-mt" for="id_email">Email</label>
-  <input class="field" type="email" name="contact_email" id="id_email" value="{{ account.contact_email }}">
+  <input class="field" type="email" maxlength="120" name="contact_email" id="id_email" value="{{ account.contact_email }}">
   <label class="lbl u-mt" for="id_channel">How I prefer to hear from you</label>
   <select class="field" name="preferred_channel" id="id_channel">
     {% for value, label in channels %}<option value="{{ value }}" {% if account.preferred_channel == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -20,7 +19,7 @@
 
   <h3 class="u-mt">What to tell me about</h3>
   <label><input type="checkbox" name="notify_case_updates" {% if account.notify_case_updates %}checked{% endif %}> Progress on my requests and cases</label><br>
-  <label><input type="checkbox" name="notify_contributions" {% if account.notify_contributions %}checked{% endif %}> When a contribution of mine is recorded</label><br>
+  <label><input type="checkbox" name="notify_contributions" {% if account.notify_contributions %}checked{% endif %}> Recent receipts in Messages and renewal confirmations</label><br>
   <label><input type="checkbox" name="notify_dues_reminders" {% if account.notify_dues_reminders %}checked{% endif %}> Reminders when a contribution falls due</label><br>
   <label><input type="checkbox" name="notify_announcements" {% if account.notify_announcements %}checked{% endif %}> General scheme announcements</label>
 

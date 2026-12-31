@@ -110,7 +110,8 @@ class BenevolentNotification(models.Model):
         SKIPPED = "SKIPPED", "Skipped (no recipient / disabled)"
 
     event = models.CharField(max_length=32, choices=NotificationEvent.choices, db_index=True)
-    channel = models.CharField(max_length=6, choices=NotificationTemplate.Channel.choices)
+    channel = models.CharField(
+        max_length=6, choices=[*NotificationTemplate.Channel.choices, ("PORTAL", "Member portal")])
     membership = models.ForeignKey("SchemeMembership", null=True, blank=True,
                                    on_delete=models.SET_NULL, related_name="notifications")
     case = models.ForeignKey("BenevolentCase", null=True, blank=True,

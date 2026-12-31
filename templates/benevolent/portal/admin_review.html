@@ -60,7 +60,7 @@
     {% for d in documents %}
     <div style="display:flex;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid var(--line)">
       <span>{{ d.label|default:d.original_name }} <span class="muted">· {{ d.get_kind_display }}</span></span>
-      <a class="link" href="{{ d.file.url }}">Open</a></div>
+      <a class="link" href="?document={{ d.pk }}">Download</a></div>
     {% empty %}<p class="muted">Nothing attached.</p>{% endfor %}
   </div>
   <div class="panel">
@@ -73,7 +73,7 @@
   </div>
 </div>
 
-{% if req.is_open %}
+{% if req.awaiting_office %}
 <div class="panel">
   <h3>Decide</h3>
   {% if not may_decide %}
@@ -83,7 +83,7 @@
     Someone with that role must action it.</p>
   {% endif %}
 
-  <form method="post" class="u-mb">{% csrf_token %}
+  <form method="post" class="u-mb">{% csrf_token %}<input type="hidden" name="revision" value="{{ revision }}">
     <label class="lbl" for="id_message">Ask the member for more</label>
     <textarea class="field" name="message" id="id_message" rows="2"
               placeholder="e.g. Please attach the burial permit."></textarea>
@@ -94,7 +94,7 @@
   </form>
 
   {% if may_decide %}
-  <form method="post" class="u-mb">{% csrf_token %}
+  <form method="post" class="u-mb">{% csrf_token %}<input type="hidden" name="revision" value="{{ revision }}">
     {% if req.kind == 'ASSISTANCE' %}
       <label class="lbl" for="id_event_type">Which event type does this fall under?</label>
       <select class="field" name="event_type" id="id_event_type">
@@ -102,7 +102,7 @@
         {% for e in event_types %}<option value="{{ e.pk }}" {% if req.event_type_id == e.pk %}selected{% endif %}>{{ e.name }}</option>{% endfor %}
       </select>
       <label class="lbl u-mt" for="id_amount">Amount claimed (optional)</label>
-      <input class="field" type="number" step="0.01" name="amount" id="id_amount">
+      <input class="field" type="number" min="0" step="0.01" name="amount" id="id_amount">
       <p class="muted u-mt">Approving raises a DRAFT case. It still has to be assessed,
         pass eligibility and be approved on its own merits — this does not commit the
         scheme to anything.</p>
@@ -112,20 +112,22 @@
     <button class="btn u-mt" name="action" value="approve">Approve</button>
   </form>
 
-  <form method="post">{% csrf_token %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ revision }}">
     <label class="lbl" for="id_reason">Why this is being declined (shown to the member)</label>
     <textarea class="field" name="reason" id="id_reason" rows="2" required></textarea>
     <button class="btn btn-ghost u-mt" name="action" value="decline">Decline</button>
   </form>
   {% endif %}
 </div>
+{% elif req.status == 'INFO_NEEDED' %}
+<div class="panel"><h3>Waiting for the member</h3><p>The member can edit this request. Review it again after they reply or resubmit.</p></div>
 {% elif req.decision_note %}
 <div class="panel"><h3>Decision</h3><p>{{ req.decision_note|linebreaksbr }}</p>
   <p class="muted">By {{ req.reviewed_by }} on {{ req.reviewed_at|date:"d M Y H:i" }}</p></div>
 {% endif %}
 
 <div class="panel u-mt">
-  <form method="post">{% csrf_token %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ revision }}">
     <label class="lbl" for="id_internal">Office notes (never shown to the member)</label>
     <textarea class="field" name="internal_note" id="id_internal" rows="3">{{ req.internal_note }}</textarea>
     <button class="btn btn-ghost btn-sm u-mt" name="action" value="note">Save note</button>

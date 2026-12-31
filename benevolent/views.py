@@ -11,7 +11,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Min, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
@@ -26,6 +26,7 @@ from .forms import (ApproveForm, AttachmentForm, BenefitRuleForm, CaseForm,
 from .models import (BenevolentCase, BenevolentContribution, BenevolentEventType,
                      BenevolentScheme, SchemeBenefitRule, SchemeDependant,
                      SchemeMembership, SchemePolicy)
+from .query import contribution_selection, positive_id
 from .services import cases as case_svc
 from .services import contributions as contrib_svc
 from .services import reporting as report_svc
@@ -42,13 +43,9 @@ def _period(request):
     without needing to type two ISO dates by hand.
     """
     today = dt.date.today()
-    year_raw = request.GET.get("year")
-    if year_raw:
-        try:
-            y = int(year_raw)
-            return dt.date(y, 1, 1), dt.date(y, 12, 31)
-        except ValueError:
-            pass
+    year = positive_id(request.GET.get("year"), limit=9999)
+    if year and year > 1:
+        return dt.date(year, 1, 1), dt.date(year, 12, 31)
     try:
         start = dt.date.fromisoformat(request.GET.get("start") or "")
     except ValueError:
@@ -57,7 +54,11 @@ def _period(request):
         end = dt.date.fromisoformat(request.GET.get("end") or "")
     except ValueError:
         end = today
-    return start, end
+    if start > end:
+        start, end = end, start
+        messages.info(request, "The dates were reversed. Showing the earlier date first.")
+    # The financial registry looks back one day to calculate opening balances.
+    return max(dt.date.min + dt.timedelta(days=1), start), end
 
 
 # ---------------------------------------------------------------------------
@@ -68,24 +69,16 @@ class BenevolentDashboardView(BenevolentViewMixin, View):
     def get(self, request):
         start, end = _period(request)
         rows = report_svc.scheme_summary(start, end)
-        stats = report_svc.case_statistics(start, end)
-        recent = (BenevolentCase.objects.select_related("scheme", "event_type",
-                                                        "membership__member")
-                  .prefetch_related("payouts__expense")[:10])
         action = (BenevolentCase.objects
                   .filter(status__in=[BenevolentCase.Status.SUBMITTED,
                                       BenevolentCase.Status.ASSESSED,
                                       BenevolentCase.Status.APPROVED,
                                       BenevolentCase.Status.PARTLY_PAID])
-                  .select_related("scheme", "event_type", "membership__member")
+                  .select_related("scheme", "event_type", "membership__member", "dependant__member", "policy")
                   .prefetch_related("payouts__expense")
                   .order_by("event_date")[:12])
 
-        # Phase 9: "your queues" — contextual, role-aware counts. Each is only
-        # ever COMPUTED (never just hidden) when the viewer actually holds the
-        # matching right, so a Registration Officer's dashboard load never
-        # pays for a committee-vote query it will not show, and each uses a
-        # single grouped/filtered query rather than a per-case loop.
+        # These queues reflect current assignments even when looking at a past period.
         from core import roles
         queues = {}
         if roles.can_manage_benevolent_finance(request.user):
@@ -101,20 +94,18 @@ class BenevolentDashboardView(BenevolentViewMixin, View):
             queues["approval"] = BenevolentCase.objects.filter(
                 status=BenevolentCase.Status.ASSESSED).count()
         if roles.can_vote_benevolent(request.user):
-            # ASSESSED cases this specific person has not yet voted on — one
-            # query, not one per case.
-            queues["my_votes"] = (
-                BenevolentCase.objects.filter(status=BenevolentCase.Status.ASSESSED)
-                .exclude(committee_approvals__user=request.user).count())
+            from .services.committee import awaiting_vote_ids
+            queues["my_votes"] = len(awaiting_vote_ids(request.user))
+        if roles.can_manage_benevolent(request.user):
+            queues["portal"] = True  # count supplied by the shared sidebar
         if roles.can_register_benevolent_members(request.user):
             from benevolent.models import SchemeMembership
             queues["pending_admission"] = SchemeMembership.objects.filter(
                 status=SchemeMembership.Status.PENDING).count()
 
         return render(request, "benevolent/dashboard.html", {
-            "rows": rows, "totals": report_svc.totals(rows), "stats": stats,
-            "recent": recent, "action": action, "start": start, "end": end,
-            "schemes": BenevolentScheme.objects.all(),
+            "rows": rows, "totals": report_svc.totals(rows),
+            "action": action, "start": start, "end": end,
             "arrears": report_svc.arrears_total(as_of=end),
             "queues": queues,
             "is_committee_chair": roles.is_benevolent_committee_chair(request.user),
@@ -367,11 +358,11 @@ class MembershipListView(BenevolentViewMixin, View):
         f_scheme = request.GET.get("scheme") or ""
         f_status = request.GET.get("status") or ""
         qs = (SchemeMembership.objects.select_related("scheme", "member")
-              .order_by("scheme__name", "member__name"))
+              .order_by("scheme__name", "member__name", "pk"))
         if q:
             qs = qs.filter(Q(member__name__icontains=q) | Q(number__icontains=q))
         if f_scheme:
-            qs = qs.filter(scheme_id=f_scheme)
+            qs = qs.filter(scheme_id=positive_id(f_scheme) or 0)
         if f_status:
             qs = qs.filter(status=f_status)
         export = request.GET.get("export")
@@ -509,9 +500,9 @@ class ContributionListView(BenevolentViewMixin, View):
     def get(self, request):
         start, end = _period(request)
         f_scheme = request.GET.get("scheme") or ""
-        scheme = BenevolentScheme.objects.filter(pk=f_scheme).first() if f_scheme else None
-        qs = contrib_svc.contributions_qs(scheme=scheme, start=start, end=end) \
-            .select_related("scheme", "membership__member", "transaction")
+        qs, selection = contribution_selection(
+            contrib_svc.contributions_qs(start=start, end=end).select_related("scheme", "case"),
+            request.GET, office=True)
         export = request.GET.get("export")
         if export in ("xlsx", "csv"):
             from benevolent.exports import contribution_rows, export_response
@@ -523,14 +514,12 @@ class ContributionListView(BenevolentViewMixin, View):
                 church=SiteConfig.get().church_name)
         page = Paginator(qs, 50).get_page(request.GET.get("page"))
         this_year = dt.date.today().year
-        earliest = (contrib_svc.contributions_qs()
-                   .order_by("transaction__date")
-                   .values_list("transaction__date", flat=True).first())
-        first_year = earliest.year if earliest else this_year
+        earliest = contrib_svc.contributions_qs().aggregate(date=Min("transaction__date"))["date"]
+        first_year = min(this_year, earliest.year) if earliest else this_year
         years = list(range(this_year, first_year - 1, -1))
         return render(request, "benevolent/contribution_list.html", {
-            "page_obj": page, "contributions": page.object_list,
-            "total": contrib_svc.contributions_total(scheme=scheme, start=start, end=end),
+            **selection, "page_obj": page, "contributions": page.object_list,
+            "total": qs.aggregate(amount=Sum("transaction__amount", default=Decimal(0)))["amount"],
             "schemes": BenevolentScheme.objects.exclude(
                 status=BenevolentScheme.Status.DRAFT),
             "f_scheme": f_scheme, "start": start, "end": end,
@@ -601,16 +590,23 @@ class CaseListView(BenevolentViewMixin, View):
         f_scheme = request.GET.get("scheme") or ""
         f_status = request.GET.get("status") or ""
         qs = (BenevolentCase.objects
-              .select_related("scheme", "event_type", "membership__member")
+              .select_related("scheme", "event_type", "membership__member", "dependant__member", "policy")
               .prefetch_related("payouts__expense"))
+        my_votes = request.GET.get("queue") == "votes"
+        if my_votes:
+            from core.roles import can_vote_benevolent
+            from .services.committee import awaiting_vote_ids
+            qs = qs.filter(pk__in=awaiting_vote_ids(request.user)) if can_vote_benevolent(request.user) else qs.none()
         if q:
             qs = qs.filter(Q(number__icontains=q)
                            | Q(external_reference__icontains=q)
                            | Q(membership__member__name__icontains=q)
                            | Q(beneficiary_name__icontains=q))
         if f_scheme:
-            qs = qs.filter(scheme_id=f_scheme)
-        if f_status:
+            qs = qs.filter(scheme_id=positive_id(f_scheme) or 0)
+        if f_status == "open":
+            qs = qs.filter(status__in=BenevolentCase.OPEN_STATUSES)
+        elif f_status:
             qs = qs.filter(status=f_status)
         export = request.GET.get("export")
         if export in ("xlsx", "csv"):
@@ -623,7 +619,7 @@ class CaseListView(BenevolentViewMixin, View):
                 church=SiteConfig.get().church_name)
         page = Paginator(qs, 50).get_page(request.GET.get("page"))
         return render(request, "benevolent/case_list.html", {
-            "page_obj": page, "cases": page.object_list, "q": q,
+            "page_obj": page, "cases": page.object_list, "q": q, "my_votes": my_votes,
             "f_scheme": f_scheme, "f_status": f_status,
             "schemes": BenevolentScheme.objects.exclude(
                 status=BenevolentScheme.Status.DRAFT),
@@ -783,7 +779,8 @@ class CaseDetailView(BenevolentViewMixin, View):
     def get(self, request, pk):
         case = get_object_or_404(
             BenevolentCase.objects.select_related(
-                "scheme", "scheme__fund", "event_type", "membership__member", "policy")
+                "scheme", "scheme__fund", "event_type", "membership__member", "policy",
+                "dependant__member")
             .prefetch_related("payouts__expense", "attachments"), pk=pk)
         # a live preview for a case not yet assessed; for an assessed case the
         # FROZEN snapshot is what's shown — never a re-run, which could silently
@@ -799,7 +796,8 @@ class CaseDetailView(BenevolentViewMixin, View):
         return render(request, "benevolent/case_detail.html", {
             "case": case, "preview": preview,
             "snapshot": case.eligibility_snapshot or {},
-            "payouts": case.payouts.select_related("expense").all(),
+            "payouts": case.payouts.all(),
+            "case_officer": BenevolentCaseMixin.allow_check(request.user),
             "approve_form": ApproveForm(initial={"amount": case.assessed_amount}, auto_id="id_approve_%s"),
             "reject_form": RejectForm(auto_id="id_reject_%s"),
             "payout_form": PayoutForm(initial={"amount": case.available_to_voucher}, auto_id="id_payout_%s"),
@@ -865,7 +863,7 @@ class CaseActionView(BenevolentCaseMixin, View):
                                      reason=request.POST.get("reason", ""))
                 messages.success(request, f"{case.number} cancelled.")
             elif action == "close":
-                case_svc.close_case(case, user=request.user)
+                case_svc.close_case(case, user=request.user, require_settled=True)
                 messages.success(request, f"{case.number} closed.")
             else:
                 messages.error(request, "Unknown action.")
@@ -912,8 +910,9 @@ class CasePayoutView(BenevolentCaseMixin, View):
     """Raise the payment voucher. It enters the ordinary expense queue in
     PENDING — this module never approves its own payments."""
 
+    @transaction.atomic
     def post(self, request, pk):
-        case = get_object_or_404(BenevolentCase, pk=pk)
+        case = get_object_or_404(BenevolentCase.objects.select_for_update(), pk=pk)
         form = PayoutForm(request.POST)
         if not form.is_valid():
             messages.error(request, "Check the payout details.")
@@ -925,7 +924,7 @@ class CasePayoutView(BenevolentCaseMixin, View):
         # never overdraw. A church may legitimately approve against a levy still
         # being collected, so the default is to warn, not refuse.
         from benevolent.services import solvency as sol_svc
-        afford = sol_svc.can_fund_payout(case.scheme, d["amount"])
+        afford = sol_svc.can_fund_payout(case.scheme, d["amount"], case=case)
         if afford.level == "block":
             messages.error(request, afford.detail)
             return redirect("benevolent_case_detail", pk=pk)

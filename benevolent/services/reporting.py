@@ -98,22 +98,32 @@ def payouts_total(start=None, end=None, scheme=None):
     return sum((by_fund.get(f, Decimal(0)) for f in funds), Decimal(0))
 
 
-def approved_unpaid_total(scheme=None):
-    """Benefits approved but with no voucher yet posted — a COMMITMENT, not a
-    ledger liability.
+def commitments_by_scheme(schemes=None):
+    """Batch outstanding approvals, pending vouchers and any uncovered excess.
 
-    Stated carefully on purpose. The application recognises an expense when the
-    voucher is approved, at which point it is already in the ledger and already
-    reducing the fund. This figure is everything approved by the *case* decision
-    that has no effective voucher behind it yet, so it deliberately does NOT
-    appear on the balance sheet and does not contradict it. It is a memorandum
-    figure — what the scheme has promised and must still find the cash for.
+    A pending voucher usually uses part of the existing case approval. Only an
+    excess on *that case* reserves extra cash. Never net it against another case.
     """
-    qs = BenevolentCase.objects.filter(
+    from collections import defaultdict
+    rows = BenevolentCase.objects.filter(
         status__in=[BenevolentCase.Status.APPROVED, BenevolentCase.Status.PARTLY_PAID])
-    if scheme is not None:
-        qs = qs.filter(scheme=scheme)
-    return sum((c.outstanding for c in qs.prefetch_related("payouts__expense")), Decimal(0))
+    if schemes is not None:
+        rows = rows.filter(scheme_id__in=[s.pk for s in schemes])
+    amounts = defaultdict(lambda: [Decimal(0), Decimal(0), Decimal(0)])
+    for case in rows.only("scheme_id", "approved_amount").order_by().prefetch_related(
+            "payouts__expense").iterator(chunk_size=500):
+        outstanding, pending = case.outstanding, case.committed_total
+        total = amounts[case.scheme_id]
+        total[0] += outstanding
+        total[1] += pending
+        total[2] += max(Decimal(0), pending - outstanding)
+    return amounts
+
+
+def approved_unpaid_total(scheme=None):
+    """Case approval remaining after effective vouchers, including pending claims."""
+    totals = commitments_by_scheme([scheme] if scheme is not None else None)
+    return sum((row[0] for row in totals.values()), Decimal(0))
 
 
 def reserved_commitments_total(scheme=None, as_of=None):
@@ -170,6 +180,7 @@ def scheme_summary(start=None, end=None):
                       .values_list("scheme")
                       .annotate(t=Sum("transaction__amount")))
 
+    commitments = commitments_by_scheme(schemes)
     out = []
     for s in schemes:
         f = rows_by_fund.get(s.fund_id, {})
@@ -186,7 +197,7 @@ def scheme_summary(start=None, end=None):
             "closing": f.get("closing", Decimal(0)),
             "members": members.get(s.pk, 0),
             "open_cases": open_cases.get(s.pk, 0),
-            "committed": approved_unpaid_total(s),
+            "committed": commitments[s.pk][0],
         })
     return out
 

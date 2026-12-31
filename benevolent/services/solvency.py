@@ -59,6 +59,7 @@ class FundPosition:
     balance: Decimal = Decimal(0)              # what is in the fund now (registry)
     approved_unpaid: Decimal = Decimal(0)      # vouchered decisions not yet paid
     committed_unapproved: Decimal = Decimal(0) # vouchers raised, awaiting approval
+    pending_excess: Decimal = Decimal(0)      # pending above the relevant case authorisation
     reserved_open_cases: Decimal = Decimal(0)  # open cases likely to be approved
 
     @property
@@ -69,9 +70,8 @@ class FundPosition:
 
     @property
     def available_after_committed(self):
-        """Also less vouchers raised and awaiting approval — the tightest view of
-        cash that is genuinely uncommitted today."""
-        return self.available_after_approved - self.committed_unapproved
+        """Reserve only the part of pending vouchers outside existing approvals."""
+        return self.available_after_approved - self.pending_excess
 
     @property
     def available_after_reserved(self):
@@ -99,6 +99,7 @@ class FundPosition:
         return {
             "balance": str(_money(self.balance)),
             "approved_unpaid": str(_money(self.approved_unpaid)),
+            "pending_excess": str(_money(self.pending_excess)),
             "committed_unapproved": str(_money(self.committed_unapproved)),
             "reserved_open_cases": str(_money(self.reserved_open_cases)),
             "available_after_approved": str(_money(self.available_after_approved)),
@@ -140,17 +141,10 @@ def fund_position(scheme, *, as_of=None) -> FundPosition:
 
     pos = FundPosition(scheme=scheme, as_of=as_of)
     pos.balance = _money(reporting.scheme_balance(scheme))
-    pos.approved_unpaid = _money(reporting.approved_unpaid_total(scheme))
-
-    # vouchers raised and still awaiting approval (committed, not yet in ledger)
-    committed = Decimal(0)
-    for case in BenevolentCase.objects.filter(
-            scheme=scheme,
-            status__in=[BenevolentCase.Status.APPROVED,
-                        BenevolentCase.Status.PARTLY_PAID]
-    ).prefetch_related("payouts__expense"):
-        committed += _money(case.committed_total)
-    pos.committed_unapproved = committed
+    approved, pending, excess = reporting.commitments_by_scheme([scheme])[scheme.pk]
+    pos.approved_unpaid = _money(approved)
+    pos.committed_unapproved = _money(pending)
+    pos.pending_excess = _money(excess)
 
     from benevolent.models import BenevolentSettings
     if getattr(BenevolentSettings.get(), "reserve_open_cases", True):
@@ -171,7 +165,7 @@ class AffordabilityCheck:
     shortfall: Decimal = Decimal(0)
 
 
-def can_fund_payout(scheme, amount, *, as_of=None, cfg=None):
+def can_fund_payout(scheme, amount, *, case=None, as_of=None, cfg=None):
     """Can the fund afford one more payout of `amount`, right now?
 
     Deliberately advisory by default — a church may legitimately approve a
@@ -186,7 +180,12 @@ def can_fund_payout(scheme, amount, *, as_of=None, cfg=None):
     amount = _money(amount)
     cfg = cfg or BenevolentSettings.get()
     pos = fund_position(scheme, as_of=as_of)
-    available = pos.available_after_approved
+    available = pos.available_after_committed
+    # A voucher draws on its own approval. Do not require the fund to have
+    # another copy of the requested amount on top of that reservation.
+    if (case is not None and case.scheme_id == scheme.pk and
+            case.status in (BenevolentCase.Status.APPROVED, BenevolentCase.Status.PARTLY_PAID)):
+        available += min(amount, case.available_to_voucher)
 
     if amount <= available:
         return AffordabilityCheck(

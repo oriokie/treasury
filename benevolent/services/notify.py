@@ -19,6 +19,7 @@ rule `services/cases.py::_notify` already followed for staff notices.
 from __future__ import annotations
 
 import datetime as _dt
+import logging
 from decimal import Decimal
 
 from django.utils import timezone
@@ -210,6 +211,41 @@ _TOGGLE_FIELD = {
 }
 
 
+def _member_delivery(event, membership, cfg):
+    """None preserves delivery for a member who has no portal account.
+
+    Preferences can narrow office settings. A change of contact details alone
+    must never send a private notice to an address outside the register.
+    """
+    from benevolent.models import MemberAccount
+    from members.models import normalize_phone
+    if membership is None or event == NotificationEvent.PORTAL_INVITED:
+        return None
+    account = MemberAccount.objects.filter(member_id=membership.member_id).first()
+    if account is None or account.status == MemberAccount.Status.INVITED:
+        return None
+    if account.status != MemberAccount.Status.ACTIVE:
+        return {}
+    if event in (NotificationEvent.CASE_RECEIVED, NotificationEvent.CASE_DECIDED,
+                 NotificationEvent.PAYOUT_MADE, NotificationEvent.PORTAL_REQUEST_UPDATED):
+        if not account.notify_case_updates:
+            return {}
+    if event in (NotificationEvent.ARREARS_REMINDER, NotificationEvent.RENEWAL_REMINDER):
+        if not account.notify_dues_reminders:
+            return {}
+    if event == NotificationEvent.RENEWAL_CONFIRMED and not account.notify_contributions:
+        return {}
+    if account.preferred_channel == "SMS" and cfg.member_sms():
+        phone = normalize_phone(account.contact_phone)
+        if phone and phone == normalize_phone(membership.member.receipt_phone):
+            return {"SMS": phone}
+    if account.preferred_channel == "EMAIL" and cfg.member_email():
+        email = account.contact_email.strip()
+        if email and email.casefold() == (membership.email or "").strip().casefold():
+            return {"EMAIL": email}
+    return {"PORTAL": f"Account {account.pk}"}
+
+
 def send(event, *, membership=None, case=None, user=None, extra=None):
     """Render and attempt delivery on every enabled channel for this event.
 
@@ -233,10 +269,16 @@ def send(event, *, membership=None, case=None, user=None, extra=None):
     if field is not None and not getattr(cfg, field, False):
         return []
     results = []
-    for channel in ("SMS", "EMAIL"):
+    try:
+        delivery = _member_delivery(event, membership, cfg) if user is None else None
+    except Exception:
+        logging.getLogger(__name__).exception("Cannot determine member delivery preferences")
+        return []
+    channels = delivery if delivery is not None else {"SMS": None, "EMAIL": None}
+    for channel, destination in channels.items():
         try:
             n = _send_one(event, channel, cfg, membership=membership, case=case,
-                         user=user, extra=extra)
+                         user=user, extra=extra, destination=destination)
             if n is not None:
                 results.append(n)
         except Exception:  # noqa: BLE001 — never break the caller's workflow
@@ -244,13 +286,16 @@ def send(event, *, membership=None, case=None, user=None, extra=None):
     return results
 
 
-def _send_one(event, channel, cfg, *, membership, case, user, extra):
-    template = NotificationTemplate.objects.filter(
-        event=event, channel=channel, active=True).first()
+def _send_one(event, channel, cfg, *, membership, case, user, extra, destination=None):
+    templates = NotificationTemplate.objects.filter(event=event, active=True)
+    if channel == "PORTAL":
+        template = templates.order_by("channel").first()
+    else:
+        template = templates.filter(channel=channel).first()
     if template is None:
         return None
 
-    recipient = _recipient(channel, membership=membership, user=user)
+    recipient = destination or _recipient(channel, membership=membership, user=user)
     if not recipient:
         return None
 
@@ -279,7 +324,10 @@ def _attempt(notif, cfg=None):
     cfg = cfg or BenevolentSettings.get()
     notif.attempts += 1
 
-    if notif.channel == "SMS":
+    if notif.channel == "PORTAL":
+        notif.status = BenevolentNotification.Status.SENT
+        notif.sent_at = timezone.now()
+    elif notif.channel == "SMS":
         from core.services.sms import send_sms
         log = send_sms(notif.recipient, notif.body, SiteConfig.get())
         notif.sms_log = log
@@ -321,7 +369,14 @@ def retry_failed(max_attempts=3, limit=200):
           .filter(status=BenevolentNotification.Status.FAILED, attempts__lt=max_attempts)
           .order_by("created_at")[:limit])
     retried = 0
-    for notif in qs:
+    for notif in qs.select_related("membership__member"):
+        if not notif.user_id and notif.membership_id:
+            delivery = _member_delivery(notif.event, notif.membership, cfg)
+            if delivery is not None and delivery.get(notif.channel) != notif.recipient:
+                notif.status = BenevolentNotification.Status.SKIPPED
+                notif.last_error = "Contact or delivery preferences changed."
+                notif.save(update_fields=["status", "last_error"])
+                continue
         _attempt(notif, cfg)
         retried += 1
     return retried

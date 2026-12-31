@@ -45,6 +45,20 @@ def is_seated(scheme, user) -> bool:
     return CommitteeMember.objects.filter(scheme=scheme, user=user, active=True).exists()
 
 
+def awaiting_vote_ids(user):
+    """Use the same approval route and active roster as record_vote."""
+    from django.db.models import Exists, OuterRef
+    from benevolent.models import BenevolentCase
+    from .cases import approval_route
+
+    seats = CommitteeMember.objects.filter(scheme_id=OuterRef("scheme_id"), active=True)
+    candidates = (BenevolentCase.objects.filter(status=BenevolentCase.Status.ASSESSED)
+                  .filter(~Exists(seats) | Exists(seats.filter(user=user)))
+                  .exclude(committee_approvals__user=user)
+                  .select_related("policy", "scheme").order_by())
+    return [case.pk for case in candidates.iterator() if approval_route(case) == "COMMITTEE"]
+
+
 def chair(scheme):
     return roster(scheme).filter(role=CommitteeMember.Role.CHAIR).first()
 
