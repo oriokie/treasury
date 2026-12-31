@@ -16,6 +16,8 @@ def _txn_saved(sender, instance, **kwargs):
 
 @receiver(post_save, sender="cashbook.Expense")
 def _exp_saved(sender, instance, created=False, **kwargs):
+    if not created and getattr(instance, "_settling_recorded_voucher", False):
+        return
     if _ready():
         from ledger.services import posting
         posting.post_expense(instance)

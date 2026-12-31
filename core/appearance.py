@@ -18,6 +18,22 @@ LOOKS = {
         "theme": "DARK", "accent": "slate", "sidebar_style": "CHARCOAL",
         "font_family": "SYSTEM", "heading_font": "SANS", "card_style": "ROUNDED",
     },
+    "coast": {
+        "theme": "LIGHT", "accent": "cobalt", "sidebar_style": "MIDNIGHT",
+        "font_family": "LEGIBLE", "heading_font": "SANS", "card_style": "ROUNDED",
+    },
+    "cedar": {
+        "theme": "DARK", "accent": "pine", "sidebar_style": "FOREST",
+        "font_family": "SYSTEM", "heading_font": "SERIF", "card_style": "SQUARE",
+    },
+    "orchid": {
+        "theme": "SYSTEM", "accent": "violet", "sidebar_style": "CHARCOAL",
+        "font_family": "SYSTEM", "heading_font": "SANS", "card_style": "ROUNDED",
+    },
+    "savanna": {
+        "theme": "LIGHT", "accent": "copper", "sidebar_style": "BRASS",
+        "font_family": "SERIF", "heading_font": "SERIF", "card_style": "SQUARE",
+    },
 }
 HEX_COLOUR = re.compile(r"\A#[0-9a-fA-F]{6}\Z", re.ASCII)
 

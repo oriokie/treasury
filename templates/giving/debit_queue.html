@@ -89,7 +89,7 @@
 <script>
 (function(){
   const hints = {
-    match: "Exact totals first, then recent smaller payments. Select one or more to match this debit.",
+    match: "Match approved or paid vouchers. The bank records one withdrawal. Each voucher keeps its original fund charge.",
     already_accounted: "Use only when no expense needs linking. This closes the debit without creating an expense or charging a fund.",
     bank_charge: "Record a new bank fee. Leaving the fund blank charges Float / Cash on hand.",
     expense: "Create a new paid expense against the selected fund.",
@@ -108,7 +108,7 @@
       const selected = Array.from(exp.querySelectorAll("input:checked")).reduce((sum, o) => sum + cents(o.dataset.amount), 0);
       const diff = cents(form.dataset.amount) - selected;
       form.querySelector(".match-total").textContent = exp.childElementCount ?
-        "Selected " + (selected/100).toFixed(2) + (diff ? (diff > 0 ? " · Remaining " : " · Over by ") + (Math.abs(diff)/100).toFixed(2) : " · Exact match") :
+        "Selected " + money(selected/100) + (diff ? (diff > 0 ? " · Remaining " : " · Over by ") + money(Math.abs(diff)/100) : " · Exact match · Additional fund charge {{ CURRENCY|escapejs }} 0.00") :
         "";
       button.disabled = diff !== 0;
     }
@@ -201,7 +201,7 @@
         }
         exp.scrollTop = 0;
         note.hidden = !!data.choices.length;
-        note.textContent = "No matches. Try a different reference, payee or fund.";
+        note.textContent = "No matches. Check the reference, payee or fund. Pending vouchers need approval first.";
         updateMatch();
       }catch(error){
         if(controller.signal.aborted) return;

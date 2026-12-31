@@ -244,6 +244,39 @@ def reissue(inst, user, *, number="", on=None, comment=""):
     return copy
 
 
+def link_recorded_vouchers(txn, expenses):
+    """Settle already recognised vouchers in the caller's locked transaction.
+
+    The bank line remains a real outflow. Only each voucher carries a fund.
+    Keep the original bank narration, payment date and journal identity.
+    """
+    from cashbook.models import Expense
+    from giving.models import Transaction
+
+    if not expenses or sum(e.amount for e in expenses) != txn.amount:
+        raise ValidationError("The vouchers must cover the entire debit.")
+    for expense in expenses:
+        if expense.status not in (Expense.Status.APPROVED, Expense.Status.PAID) or expense.bank_transaction_id:
+            raise ValidationError("Select approved or paid vouchers without a bank match.")
+        expense.bank_transaction = txn
+        fields = ["bank_transaction"]
+        if expense.status == Expense.Status.APPROVED:
+            expense.status = Expense.Status.PAID
+            expense.paid_date = txn.date
+            fields.extend(["status", "paid_date"])
+        # Keep history and cache invalidation. This transition has no effect
+        # on the amount, date, account or fund of the posted journal.
+        expense._settling_recorded_voucher = True
+        try:
+            expense.save(update_fields=fields)
+        finally:
+            del expense._settling_recorded_voucher
+    txn.department = None
+    txn.allocation_status = Transaction.Status.MANUAL
+    txn.save(update_fields=["department", "allocation_status"])
+
+
+@db_tx.atomic
 def clear_for_bank_debit(txn, user, expenses=None):
     """Debit-queue integration: when an imported bank DEBIT is matched to
     expense voucher(s), clear their outstanding payment instruments with the
@@ -301,7 +334,6 @@ def auto_clear_cheques_for_debits(txns, user):
     are perfectly ordinary, and guessing between them would clear the wrong one.
     """
     from cashbook.models import Expense, PaymentInstrument
-    from giving.models import Transaction
     from statements.services.reconcile import _cheque_numbers
 
     outstanding = list(
@@ -327,8 +359,12 @@ def auto_clear_cheques_for_debits(txns, user):
             if inst.amount != txn.amount:
                 # the number matches but the money does not — leave it for a human
                 continue
-            expenses = inst.all_expenses
-            if expenses and sum(e.amount for e in expenses) != txn.amount:
+            if inst.bank_account_id and txn.bank_account_id and inst.bank_account_id != txn.bank_account_id:
+                continue
+            ids = [e.pk for e in inst.all_expenses]
+            expenses = list(Expense.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
+            if (len(expenses) != len(ids) or any(e.bank_transaction_id for e in expenses)
+                    or (expenses and sum(e.amount for e in expenses) != txn.amount)):
                 # A part payment is not proof that every voucher is settled.
                 continue
             try:
@@ -346,20 +382,8 @@ def auto_clear_cheques_for_debits(txns, user):
             # actually charged (expenses behind the instrument): a bare cheque
             # with no linked expense still clears for the trail, but its debit
             # stays in the queue so a fund is not left uncharged.
-            depts = set()
-            for exp in expenses:
-                if exp.bank_transaction_id is None:
-                    exp.bank_transaction = txn
-                if exp.status != Expense.Status.PAID:
-                    exp.status = Expense.Status.PAID
-                    exp.paid_date = txn.date
-                exp.save()
-                depts.add(exp.department_id)
-            if depts:
-                if len(depts) == 1 and inst.expense_id:
-                    txn.department = inst.expense.department
-                txn.allocation_status = Transaction.Status.MANUAL
-                txn.save(update_fields=["department", "allocation_status"])
+            if expenses:
+                link_recorded_vouchers(txn, expenses)
             cleared.append(inst)
             outstanding.remove(inst)
             break

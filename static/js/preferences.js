@@ -26,7 +26,7 @@
   const widgets = document.getElementById("widgetList");
   if (widgets) saved.dashboard_widgets = widgetOrder();
   const attrs = {
-    theme: "theme", accent: "accent", font_size: "font", font_family: "fontfamily",
+    theme: "theme", chart_palette: "palette", accent: "accent", font_size: "font", font_family: "fontfamily",
     sidebar_style: "sidebarstyle", layout_width: "width", card_style: "cards",
     density: "density", heading_font: "headings", figure_font: "figures", table_grid: "grid"
   };

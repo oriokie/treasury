@@ -107,3 +107,73 @@ class ChequePickerTests(TestCase):
         with self.assertNumQueries(1):
             result = suggest_instruments_for_debits([self.debit, ambiguous])
         self.assertEqual(result, {self.debit.pk: {"inst": good, "how": "number"}})
+
+    def test_existing_bank_payment_charges_one_fund_once_and_preserves_its_journal(self):
+        from reports.services import balances
+        from ledger.models import JournalEntry
+        from ledger.services.posting import ensure_chart
+        ensure_chart()
+        paid = self.day - timedelta(days=2)
+        exp = self.expense(3, method="BANK", paid_date=paid)
+        journal = JournalEntry.objects.get(source_type="expense", source_id=exp.pk)
+        expected = -self.debit.amount
+        self.assertEqual(balances.fund_balance(self.fund, self.day), expected)
+        self.client.post(self.resolve, {"kind": "match", "expense": exp.pk})
+        self.debit.refresh_from_db()
+        exp.refresh_from_db()
+        self.assertEqual(exp.bank_transaction_id, self.debit.pk)
+        self.assertEqual(exp.paid_date, paid)
+        self.assertIsNone(self.debit.department_id)
+        self.assertEqual(self.debit.allocation_status, "MANUAL")
+        self.assertTrue(JournalEntry.objects.filter(pk=journal.pk).exists())
+        self.assertFalse(JournalEntry.objects.filter(source_type="transaction", source_id=self.debit.pk).exists())
+        self.assertEqual(balances.fund_balance(self.fund, self.day), expected)
+        for day in [paid, self.day]:
+            self.assertEqual(balances.bank_position(day)["system_balance"], expected)
+        params = {"date_from": "", "date_to": ""}
+        url = reverse("transaction_list")
+        page = self.client.get(url, params)
+        self.assertContains(page, "Matched payment")
+        self.assertContains(page, reverse("expense_detail", args=[exp.pk]))
+        self.assertEqual(page.context["unallocated_count"], 0)
+        self.assertEqual(page.context["sum_net"], expected)
+        for scope in ("unallocated", self.fund.pk):
+            self.assertEqual(self.client.get(url, dict(params, department=scope)).context["sum_count"], 0)
+        self.assertContains(self.client.get(url, dict(params, export="csv")), "Matched payment")
+        self.assertEqual(self.client.post(self.resolve, {"kind": "match", "expense": exp.pk}).status_code, 404)
+
+    def test_cross_fund_payment_retains_voucher_split_and_bank_reference(self):
+        from reports.services.balances import fund_balance
+        other = Department.objects.create(name="Training")
+        a = self.expense(4, amount=1000, status="APPROVED")
+        b = self.expense(2, amount=Decimal("1100.25"), department=other)
+        narration = self.debit.raw_narration
+        self.client.post(self.resolve, {"kind": "match", "expense": [a.pk, b.pk]})
+        self.debit.refresh_from_db()
+        a.refresh_from_db()
+        self.assertEqual(a.status, "PAID")
+        self.assertEqual(a.paid_date, self.day)
+        self.assertEqual(self.debit.raw_narration, narration)
+        self.assertIsNone(self.debit.department_id)
+        self.assertEqual(fund_balance(self.fund), -a.amount)
+        self.assertEqual(fund_balance(other), -b.amount)
+        self.assertEqual(self.debit.matched_expenses.count(), 2)
+
+    def test_pending_voucher_cannot_be_approved_by_matching(self):
+        pending = self.expense(1, status="PENDING")
+        self.assertEqual(self.choices(), [])
+        self.client.post(self.resolve, {"kind": "match", "expense": pending.pk})
+        pending.refresh_from_db()
+        self.assertEqual(pending.status, "PENDING")
+        self.assertIsNone(pending.bank_transaction_id)
+
+    def test_generic_reconciliation_cannot_take_a_registered_payment_or_a_resolved_debit(self):
+        from statements.services import reconcile
+        exp = self.expense(0, voucher_no="000412")
+        self.instrument(exp)
+        self.assertEqual(reconcile.run_auto_reconcile(self.user)["auto"], 0)
+        self.assertIn(self.debit, reconcile.unmatched_debits())
+        self.client.post(self.resolve, {"kind": "already_accounted", "description": "Existing entry"})
+        self.assertNotIn(self.debit, reconcile.unmatched_debits())
+        exp.refresh_from_db()
+        self.assertIsNone(exp.bank_transaction_id)

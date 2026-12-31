@@ -1,13 +1,24 @@
 {% extends 'base.html' %}
 {% block title %}Two-factor · {{ SITE_NAME }}{% endblock %}
 {% block content %}
-<div class="ws-head"><div class="ws-titles"><h1>Two-factor authentication</h1>
-  <div class="ws-sub">This account is protected with an authenticator app</div></div></div>
+{% include "ui/page_header.html" with title="Two-factor authentication" subtitle="Manage your sign-in method and recovery codes" %}
 <div class="card u-narrow"><div class="bd">
-  <p>✅ Two-factor is <strong>on</strong>. You have <strong>{{ codes_remaining }}</strong> recovery code{{ codes_remaining|pluralize }} left.</p>
-  <div class="btn-row u-mt-sm">
-    <form method="post" action="{% url 'twofactor_recovery_regen' %}">{% csrf_token %}<button class="btn btn-ghost btn-sm">Generate new recovery codes</button></form>
-    <form method="post" action="{% url 'twofactor_disable' %}" onsubmit="return confirm('Turn off two-factor for your account? Your login will only need a password.');">{% csrf_token %}<button class="btn btn-ghost btn-sm link-danger">Turn off 2FA</button></form>
-  </div>
+  <p><span class="pill pill-green">On</span> <strong>{{ tf.get_method_display }}</strong>{% if tf.is_code_method %} · {{ tf.destination_masked }}{% endif %}</p>
+  <p>You have <strong>{{ codes_remaining }}</strong> recovery code{{ codes_remaining|pluralize }} left.
+     Generating new codes invalidates all previous codes.</p>
+  {% if tf.is_code_method %}
+  <form method="post" class="u-mb-sm">{% csrf_token %}
+    <button class="btn btn-ghost btn-sm" name="action" value="send_management">Send a confirmation code</button>
+  </form>
+  {% endif %}
+  <form method="post" action="{% url 'twofactor_recovery_regen' %}">{% csrf_token %}
+    <label for="manage-code">Fresh verification or recovery code</label>
+    <input id="manage-code" class="field" name="token" autocomplete="one-time-code" spellcheck="false" required maxlength="32" aria-describedby="code-hint">
+    <p class="help" id="code-hint">Use a new code for every change. A saved recovery code works once.</p>
+    <div class="btn-row u-mt-sm">
+      <button class="btn btn-sm" onclick="return confirm('Replace all your recovery codes?')">Generate new recovery codes</button>
+      <button formaction="{% url 'twofactor_disable' %}" class="btn btn-ghost btn-sm link-danger" onclick="return confirm('Turn off two-factor authentication? Your role may require you to enrol again.')">Turn off 2FA</button>
+    </div>
+  </form>
 </div></div>
 {% endblock %}

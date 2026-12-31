@@ -1,5 +1,8 @@
 {% extends 'finance/base.html' %}{% load humanize static treasury_extras %}
 {% block title %}Dashboard · {{ SITE_NAME }}{% endblock %}
+{% block finance_head %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/chart-palette.css' %}">
+{% endblock %}
 {% block content %}
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">

@@ -51,8 +51,10 @@ class DashboardUiTests(TestCase):
     def test_executive_sections_and_tokens(self):
         h = self.client.get("/executive/").content.decode()
         self.assertEqual(h.count('class="sec-h"'), 5)
-        # charts read tokens, no off-palette terracotta
-        self.assertIn("getPropertyValue('--danger')", h)
+        # Expense bars use the shared series colour instead of an action colour.
+        self.assertIn("chart-palette.css", h)
+        self.assertEqual(h.count("colourIndex:2"), 2)
+        self.assertNotIn("backgroundColor:danger", h)
         self.assertNotIn("#c0532b", h)
 
     def test_executive_card_typography(self):

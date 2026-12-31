@@ -1,6 +1,11 @@
 """Two-factor authentication flows: enrol, verify-at-login, manage, disable."""
 from django.contrib import messages
+from django.contrib.auth.decorators import login_not_required
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.db import transaction
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from django.shortcuts import redirect, render
 from django.views import View
 
@@ -85,45 +90,75 @@ def _sms_configured():
         return False
 
 
+@method_decorator(never_cache, name="dispatch")
+@method_decorator(sensitive_post_parameters("token"), name="dispatch")
 class TwoFactorSetupView(LoginRequiredMixin, View):
     template_name = "accounts/twofactor_setup.html"
 
     def _options(self):
         return {"sms_ok": _sms_configured(), "email_ok": _email_configured()}
 
+    def _challenge(self, request, tf):
+        return render(request, self.template_name, {
+            "awaiting_code": True, "method": tf.method, "dest": tf.destination_masked,
+            "tf": tf, "delivery_failed": not tf.otp_hash,
+        })
+
+    @transaction.atomic
     def get(self, request):
-        tf, _ = TwoFactor.objects.get_or_create(user=request.user)
+        tf, _ = TwoFactor.objects.select_for_update().get_or_create(user=request.user)
         if tf.confirmed:
             return render(request, "accounts/twofactor_manage.html",
                           {"tf": tf, "codes_remaining": len(tf.get_recovery_codes())})
+        if tf.is_code_method:
+            return self._challenge(request, tf)
         # default to the authenticator-app secret being ready
         if not tf.secret or not tf.secret_readable:
             import pyotp
             tf.set_secret(pyotp.random_base32())
-            tf.save()
+            tf.last_totp_step = None
+            tf.save(update_fields=["secret_enc", "last_totp_step"])
         uri = tf.provisioning_uri()
         ctx = {"secret": tf.secret, "qr": _qr_data_uri(uri), "uri": uri,
                "default_email": request.user.email or "", "tf": tf}
         ctx.update(self._options())
         return render(request, self.template_name, ctx)
 
+    @transaction.atomic
     def post(self, request):
-        tf, _ = TwoFactor.objects.get_or_create(user=request.user)
+        tf, _ = TwoFactor.objects.select_for_update().get_or_create(user=request.user)
         # Confirmed factors are managed via the explicit management actions.
         # The enrollment POST must never overwrite the enrolled destination,
         # secret, method or recovery codes on a direct/form-forged request.
-        if tf.confirmed:
-            return redirect("twofactor_setup")
         action = request.POST.get("action", "confirm")
+        if tf.confirmed:
+            if action == "send_management" and tf.is_code_method:
+                if tf.can_resend():
+                    ok, dest = tf.send_code()
+                    if ok:
+                        messages.success(request, f"A confirmation code was sent to {dest}.")
+                    else:
+                        messages.error(request, f"Could not send a confirmation code. {dest}")
+                else:
+                    messages.info(request, "Please wait before requesting a new code.")
+            return redirect("twofactor_setup")
+        if action == "restart":
+            if tf.is_code_method:
+                # Discard any unfinished delivery when switching back to an app.
+                # Keep the send timestamp so switching cannot reset the cooldown.
+                tf.method = TwoFactor.Method.TOTP
+                tf.phone = tf.delivery_email = tf.otp_hash = tf.secret_enc = ""
+                tf.otp_expires_at = None
+                tf.otp_attempts = 0
+                tf.save(update_fields=["method", "phone", "delivery_email", "otp_hash",
+                                       "secret_enc", "otp_expires_at", "otp_attempts"])
+            return redirect("twofactor_setup")
 
         # 1) the user asked us to send a code to a phone / email
         if action in ("send_sms", "send_email"):
             if not tf.can_resend():
                 messages.info(request, "Please wait a few seconds before requesting another code.")
-                ctx = {"awaiting_code": tf.is_code_method, "method": tf.method,
-                       "dest": tf.destination_masked, "tf": tf}
-                ctx.update(self._options())
-                return render(request, self.template_name, ctx)
+                return self._challenge(request, tf) if tf.is_code_method else redirect("twofactor_setup")
             if action == "send_sms":
                 if not _sms_configured():
                     messages.error(request, "SMS isn't configured on this server.")
@@ -151,23 +186,25 @@ class TwoFactorSetupView(LoginRequiredMixin, View):
                     return redirect("twofactor_setup")
                 tf.method = TwoFactor.Method.EMAIL
                 tf.delivery_email = email
-            tf.save()
+            # A previous secret or delivery is unrelated to this new challenge.
+            tf.secret_enc = tf.otp_hash = ""
+            tf.otp_expires_at = None
+            if tf.method == TwoFactor.Method.SMS:
+                tf.delivery_email = ""
+            else:
+                tf.phone = ""
+            tf.save(update_fields=["secret_enc", "method", "phone", "delivery_email",
+                                   "otp_hash", "otp_expires_at"])
             ok, dest = tf.send_code()
             if ok:
                 messages.success(request, f"We sent a code to {dest}. Enter it below.")
             else:
                 messages.error(request, f"Couldn't send a code — {dest}.")
-            ctx = {"awaiting_code": ok, "method": tf.method,
-                   "dest": tf.destination_masked, "tf": tf,
-                   "secret": tf.secret, "qr": _qr_data_uri(tf.provisioning_uri()),
-                   "uri": tf.provisioning_uri(),
-                   "default_email": request.user.email or ""}
-            ctx.update(self._options())
-            return render(request, self.template_name, ctx)
+            return self._challenge(request, tf)
 
-        # 2) confirm enrolment with the entered code (app code or delivered code)
-        token = request.POST.get("token", "")
-        ok = tf.verify_code(token) if tf.is_code_method else tf.verify(token)
+        if action != "confirm":
+            return redirect("twofactor_setup")
+        ok = tf.authenticate(request.POST.get("token", ""), enrolling=True)
         if ok:
             tf.confirmed = True
             tf.save(update_fields=["confirmed"])
@@ -176,15 +213,18 @@ class TwoFactorSetupView(LoginRequiredMixin, View):
             request.session[VERIFIED] = True
             messages.success(request, "Two-factor authentication is now on.")
             return render(request, "accounts/twofactor_codes.html", {"codes": codes})
-        messages.error(request, "That code didn't match — please try again.")
+        if not tf.is_code_method and tf.otp_attempts >= tf.APP_ATTEMPTS:
+            messages.error(request, "Too many attempts. Wait ten minutes before trying again.")
+        elif tf.is_code_method and tf.otp_attempts >= 5:
+            messages.error(request, "Request a new code to finish setup.")
+        else:
+            messages.error(request, "Enter a fresh code from your chosen method.")
         return redirect("twofactor_setup")
 
 
-from django.contrib.auth.decorators import login_not_required
-from django.utils.decorators import method_decorator
-
-
 @method_decorator(login_not_required, name="dispatch")
+@method_decorator(never_cache, name="dispatch")
+@method_decorator(sensitive_post_parameters("token"), name="dispatch")
 class TwoFactorVerifyView(View):
     # Runs DURING login — the password step has passed but the session is not yet
     # VERIFIED, so request.user is deliberately anonymous here. Exempt from the
@@ -232,7 +272,7 @@ class TwoFactorVerifyView(View):
                 if not ok:
                     messages.error(request, f"Couldn't send your code — {dest}.")
             else:
-                ctx["sent"] = True
+                ctx["sent"] = bool(tf.otp_hash)
         return render(request, self.template_name, ctx)
 
     def post(self, request):
@@ -252,7 +292,7 @@ class TwoFactorVerifyView(View):
                                        "another code.")
             return render(request, self.template_name,
                           {"method": tf.method, "dest": tf.destination_masked,
-                           "sent": True})
+                           "sent": bool(tf.otp_hash)})
 
         ok = tf.authenticate(request.POST.get("token", "")) if tf else False
         if ok:
@@ -291,22 +331,34 @@ class TwoFactorVerifyView(View):
                                  "two-factor.)" if secret_lost else ""))
         ctx = {"secret_lost": secret_lost}
         if tf and tf.is_code_method:
-            ctx.update({"method": tf.method, "dest": tf.destination_masked, "sent": True})
+            ctx.update({"method": tf.method, "dest": tf.destination_masked, "sent": bool(tf.otp_hash)})
         return render(request, self.template_name, ctx)
 
 
-class TwoFactorDisableView(LoginRequiredMixin, View):
+@method_decorator(never_cache, name="dispatch")
+@method_decorator(sensitive_post_parameters("token"), name="dispatch")
+class _ManageFactorView(LoginRequiredMixin, View):
+    @transaction.atomic
     def post(self, request):
-        TwoFactor.objects.filter(user=request.user).delete()
-        messages.success(request, "Two-factor authentication has been turned off.")
+        tf = TwoFactor.objects.select_for_update().filter(user=request.user, confirmed=True).first()
+        token = request.POST.get("token", "").strip()
+        if not tf or not token or not tf.authenticate(token):
+            messages.error(request, "Confirm this change with a fresh verification or recovery code.")
+            return redirect("twofactor_setup")
+        return self.change(request, tf)
+
+
+class TwoFactorDisableView(_ManageFactorView):
+    def change(self, request, tf):
+        tf.delete()
+        request.session.pop(VERIFIED, None)
+        messages.success(request, "Two-factor authentication was turned off. "
+                                  "If required by your role, set it up again to continue.")
         return redirect("twofactor_setup")
 
 
-class TwoFactorRecoveryRegenView(LoginRequiredMixin, View):
-    def post(self, request):
-        tf = getattr(request.user, "two_factor", None)
-        if not tf or not tf.confirmed:
-            return redirect("twofactor_setup")
+class TwoFactorRecoveryRegenView(_ManageFactorView):
+    def change(self, request, tf):
         codes = tf.reset_recovery_codes()
         tf.save(update_fields=["recovery_codes"])
         return render(request, "accounts/twofactor_codes.html",

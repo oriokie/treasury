@@ -6,13 +6,16 @@
 {% if awaiting_code %}
 <!-- A code was just sent (SMS/email): confirm enrolment -->
 <div class="card u-narrow"><div class="bd">
-  <p>We sent a 6-digit code to <strong>{{ dest }}</strong>. Enter it below to turn on two-factor by {{ method|lower }}.</p>
+  {% if delivery_failed %}<p>Delivery to <strong>{{ dest }}</strong> failed. Try again or choose another method.</p>
+  {% else %}<p>Enter the six-digit code sent to <strong>{{ dest }}</strong>. It expires after five minutes.</p>
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm">
     <div class="form-row"><label for="factor-token">6-digit code</label>
       <input id="factor-token" name="token" class="field" inputmode="numeric" autocomplete="one-time-code"
-             placeholder="123456" autofocus style="width:160px;font-size:1.2rem;letter-spacing:.2em"></div>
-    <div class="btn-row u-mt-sm"><button class="btn">Confirm &amp; turn on</button>
-      <a class="btn btn-ghost" href="{% url 'twofactor_setup' %}">Start over</a></div>
+             pattern="[0-9]{6}" required maxlength="6" placeholder="123456" autofocus style="width:160px;font-size:1.2rem;letter-spacing:.2em"></div>
+    <div class="btn-row u-mt-sm"><button class="btn">Confirm &amp; turn on</button></div>
+  </form>{% endif %}
+  <form method="post" class="u-mt-sm">{% csrf_token %}
+    <button class="btn btn-ghost" name="action" value="restart">Choose another method</button>
   </form>
   <form method="post" class="u-mt-sm">{% csrf_token %}
     <input type="hidden" name="action" value="{% if method == 'SMS' %}send_sms{% else %}send_email{% endif %}">
@@ -34,7 +37,7 @@
   <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirm">
     <div class="form-row"><label for="factor-token">Code from the app</label>
       <input id="factor-token" name="token" class="field" inputmode="numeric" autocomplete="one-time-code"
-             placeholder="123456" style="width:160px;font-size:1.2rem;letter-spacing:.2em"></div>
+             pattern="[0-9]{6}" required maxlength="6" placeholder="123456" style="width:160px;font-size:1.2rem;letter-spacing:.2em"></div>
     <div class="btn-row u-mt-sm"><button class="btn">Confirm &amp; turn on</button></div>
   </form>
 

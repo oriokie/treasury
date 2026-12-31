@@ -1029,7 +1029,7 @@ class ControlsView(TreasurerRequiredMixin, View):
         closes = [c for c in records.values() if c.finalized]
         latest = closes[0] if closes else None
         covered = bool(latest and year <= latest.year)
-        locks = {l.month: l for l in PeriodLock.objects.filter(year=year)}
+        locks = {l.month: l for l in PeriodLock.objects.filter(year=year).select_related("locked_by")}
         months = [{"num": m, "name": calendar.month_name[m], "lock": covered or locks.get(m)}
                   for m in range(1, 13)]
         checklist = None
@@ -1063,6 +1063,11 @@ class ControlsView(TreasurerRequiredMixin, View):
                 for r in rows)
         return render(request, self.template_name, {
             "opening_differences": opening_differences,
+            "locked_count": 12 if covered else len(locks),
+            "month_lock": locks.get(checklist_month),
+            "checklist_issues": sum(not i["ok"] and not i.get("advisory") for i in checklist or ()),
+            "checklist_passed": sum(i["ok"] for i in checklist or ()),
+            "can_scan_duplicates": ControlsDuplicatesView.allow_check(request.user),
             "year": year, "months": months, "covered_by_close": covered,
             "years": sorted({*range(today.year - 4, today.year + 2), year, close_year,
                              *records}, reverse=True),
@@ -1083,11 +1088,14 @@ class ControlsView(TreasurerRequiredMixin, View):
         from .models import PeriodLock, YearEndClose
         action = request.POST.get("action")
         annual = action in ("close_year", "reopen_year", "confirm_close", "cancel_close")
+        if not annual and action not in ("lock", "unlock"):
+            return HttpResponseBadRequest("Select a valid control action.")
         try:
             year = self._year(request.POST.get("close_year" if annual else "year"))
             if not annual:
                 month = int(request.POST.get("month"))
                 first = dt.date(year, month, 1)
+                close_year = self._year(request.POST.get("close_year") or year)
         except (TypeError, ValueError):
             return HttpResponseBadRequest("Select a valid year and month.")
         # The per-church singleton exists even when no year has been closed.
@@ -1096,21 +1104,28 @@ class ControlsView(TreasurerRequiredMixin, View):
         if annual:
             self._year_action(request, year, action, cfg.require_dual_yearend)
             return redirect(f"{reverse('controls')}?year={year}&close_year={year}#year-end")
-        if action == "lock":
-            PeriodLock.objects.get_or_create(
+        target = (f"{reverse('controls')}?year={year}&checklist_month={month}"
+                  f"&close_year={close_year}#checklist")
+        if YearEndClose.effective().filter(year__gte=year).exists():
+            messages.error(request, "A closed year covers this month. Re-open the year first.")
+        elif action == "lock":
+            _, created = PeriodLock.objects.get_or_create(
                 year=year, month=month,
                 defaults=dict(locked_by=request.user,
-                              note=request.POST.get("note", "")[:200]))
-            messages.success(request, f"Locked {first:%B %Y}.")
-        elif action == "unlock":
-            if not request.user.is_superuser:
-                messages.error(request, "Only an administrator can unlock a period.")
-            elif YearEndClose.effective().filter(year__gte=year).exists():
-                messages.error(request, "A closed year covers this month. Re-open the year first.")
+                              note=request.POST.get("note", "").strip()[:200]))
+            if created:
+                messages.success(request, f"Locked {first:%B %Y}.")
             else:
-                PeriodLock.objects.filter(year=year, month=month).delete()
+                messages.info(request, f"{first:%B %Y} is already locked.")
+        elif not request.user.is_superuser:
+            messages.error(request, "Only an administrator can unlock a period.")
+        else:
+            count, _ = PeriodLock.objects.filter(year=year, month=month).delete()
+            if count:
                 messages.success(request, f"Unlocked {first:%B %Y}.")
-        return redirect(f"{reverse('controls')}?year={year}")
+            else:
+                messages.info(request, f"{first:%B %Y} is already open.")
+        return redirect(target)
 
     def _year_action(self, request, year, action, dual):
         from .models import PeriodLock, YearEndClose, FundCarryForward
@@ -1234,20 +1249,21 @@ class ControlsView(TreasurerRequiredMixin, View):
             for m in range(1, 13)])
 
 
-def _duplicate_expenses():
+def _duplicate_expenses(year=None):
     """Likely duplicate expenses: same Sabbath week + same person paid (claimant)
     + same amount + same fund + same description. Grouping by the Sabbath (rather
     than the whole month) keeps the flag tight — only re-entries within the same
     counting week show up. Bank / M-Pesa charges are excluded — they're naturally
     identical across many payments and would flood the list with false positives."""
-    from django.db.models import Count, Min, Max
     from cashbook.models import Expense
     from core.utils import sabbath_of
-    # group in Python by the service Sabbath of each expense's date, since the
-    # Sabbath is derived (not a stored column on Expense)
-    rows = list(Expense.objects.exclude(category=Expense.Category.BANK_CHARGE)
-                .values("id", "date", "amount", "department__name",
-                        "description", "claimant"))
+    expenses = (Expense.objects.exclude(category=Expense.Category.BANK_CHARGE)
+                .exclude(status=Expense.Status.REJECTED))
+    if year:
+        expenses = expenses.filter(date__range=(dt.date(year, 1, 1) - dt.timedelta(days=6),
+                                               dt.date(year, 12, 31) + dt.timedelta(days=6)))
+    rows = expenses.values("id", "date", "amount", "department_id", "department__name",
+                           "description", "claimant", "payee", "voucher_no").iterator()
     # Bank / M-Pesa charges are naturally identical across many payments and would
     # flood the list with false positives. We already drop the BANK_CHARGE
     # category above; also drop anything whose description reads as a transaction
@@ -1257,23 +1273,24 @@ def _duplicate_expenses():
         return ("transaction charge" in d or "m-pesa charge" in d
                 or "mpesa charge" in d or "bank charge" in d
                 or "withdrawal charge" in d or "paybill charge" in d)
-    rows = [r for r in rows if not _is_charge(r["description"])]
     buckets = {}
     for r in rows:
-        sab = sabbath_of(r["date"])
-        key = (sab, r["amount"], r["department__name"], r["description"],
-               r["claimant"])
+        if _is_charge(r["description"]):
+            continue
+        key = (sabbath_of(r["date"]), r["amount"], r["department_id"],
+               " ".join(r["description"].casefold().split()),
+               " ".join((r["payee"] or r["claimant"]).casefold().split()))
         buckets.setdefault(key, []).append(r)
     out = []
     for key, grp in buckets.items():
-        if len(grp) < 2:
+        if len(grp) < 2 or (year and not any(r["date"].year == year for r in grp)):
             continue
-        sab, amount, fund, desc, claimant = key
+        first = grp[0]
         dates = sorted(r["date"] for r in grp)
-        out.append({"date": dates[-1], "first": dates[0], "amount": amount,
-                    "fund": fund, "description": desc,
-                    "claimant": claimant or "—", "count": len(grp),
-                    "sabbath": sab})
+        out.append({"date": dates[-1], "first": dates[0], "amount": first["amount"],
+                    "fund": first["department__name"], "description": first["description"],
+                    "claimant": first["payee"] or first["claimant"] or "—", "count": len(grp),
+                    "sabbath": key[0], "vouchers": grp})
     out.sort(key=lambda c: c["date"], reverse=True)
     return out[:50]
 
@@ -1282,17 +1299,20 @@ class ControlsDuplicatesView(TreasurerRequiredMixin, View):
     """Computes possible duplicates on demand (button-triggered) so the controls
     page itself loads fast and these heavier scans run only when asked for."""
     def get(self, request, kind):
+        try:
+            year = ControlsView._year(request.GET["year"]) if "year" in request.GET else None
+        except (ValueError, TypeError):
+            return HttpResponseBadRequest("Select a valid year.")
         if kind == "expenses":
             return render(request, "controls/_dup_expenses.html",
-                          {"dup_expenses": _duplicate_expenses()})
+                          {"dup_expenses": _duplicate_expenses(year), "year": year})
         if kind == "offerings":
             return render(request, "controls/_dup_offerings.html",
-                          {"dup_offerings": _duplicate_offerings()})
-        from django.http import HttpResponseBadRequest
+                          {"dup_offerings": _duplicate_offerings(year=year), "year": year})
         return HttpResponseBadRequest("unknown check")
 
 
-def _duplicate_offerings(window_days=7):
+def _duplicate_offerings(window_days=7, *, year=None):
     """Likely duplicate offerings - only signals that actually indicate a double
     count, so neither a shared paybill reference nor two genuinely separate gifts
     of the same amount weeks apart are flagged.
@@ -1313,11 +1333,14 @@ def _duplicate_offerings(window_days=7):
     from giving.models import Transaction
     from members.services.matching import name_key
 
-    rows = list(Transaction.objects.filter(
-                    direction=Transaction.Direction.CREDIT, is_reversal=False,
-                    is_reversed=False, excluded_from_income=False, confirmed=True)
-                .values("id", "date", "amount", "payer_name", "member__name",
-                        "channel", "reference", "core_ref", "mpesa_ref"))
+    credits = Transaction.objects.confirmed_credits().filter(
+        excluded_from_income=False, channel__in=[Transaction.Channel.BANK, Transaction.Channel.ENVELOPE])
+    if year:
+        overlap = dt.timedelta(days=window_days)
+        credits = credits.filter(date__range=(dt.date(year, 1, 1) - overlap,
+                                              dt.date(year, 12, 31) + overlap))
+    rows = credits.values("id", "date", "amount", "payer_name", "member__name",
+                          "channel", "reference", "core_ref", "mpesa_ref").iterator()
 
     def _split_key(r):
         if r["core_ref"]:
@@ -1325,7 +1348,8 @@ def _duplicate_offerings(window_days=7):
         if r["mpesa_ref"]:
             return ("mref", r["mpesa_ref"].lower(), r["date"])
         if r["reference"]:
-            return ("ref", r["reference"].lower(), r["date"], r["channel"])
+            return ("ref", r["reference"].lower(), r["date"], r["channel"],
+                    name_key(r["payer_name"] or r["member__name"] or ""))
         return ("id", r["id"])
 
     collapsed = {}
@@ -1343,7 +1367,7 @@ def _duplicate_offerings(window_days=7):
         nk = name_key(name)
         if not nk or not g["amount"]:
             continue
-        by_name[nk].append(g)
+        by_name[nk, g["amount"]].append(g)
 
     out = []
     for nk, grp in by_name.items():
@@ -1352,6 +1376,8 @@ def _duplicate_offerings(window_days=7):
         used_env = set()
         for b in banks:
             for ev in envs:
+                if year and year not in (b["date"].year, ev["date"].year):
+                    continue
                 if id(ev) in used_env:
                     continue
                 if b["amount"] == ev["amount"] and \
@@ -1368,7 +1394,7 @@ def _duplicate_offerings(window_days=7):
                         "channel": "bank+envelope"})
                     break
 
-    out.extend(_duplicate_envelopes())
+    out.extend(_duplicate_envelopes(year))
     out.sort(key=lambda c: ((c.get("payer") or "~").upper(), c["date"]))
     return out[:100]
 
@@ -1423,13 +1449,13 @@ def _fuzzy_name_duplicates(base, seen_refs, threshold=0.86):
     return out
 
 
-def _duplicate_envelopes():
+def _duplicate_envelopes(year=None):
     """Same giver + same total on the same Sabbath, recorded as more than one
     envelope — a probable re-typed envelope."""
     from envelopes.models import Envelope
     from members.services.matching import name_key
-    rows = list(Envelope.objects.values("date", "total", "contributor_name",
-                                         "receipt_no"))
+    envelopes = Envelope.objects.filter(date__year=year) if year else Envelope.objects.all()
+    rows = envelopes.values("date", "total", "contributor_name", "receipt_no").iterator()
     byk = {}
     for r in rows:
         nk = name_key(r["contributor_name"])
@@ -1848,7 +1874,7 @@ class PreferenceUpdateView(LoginRequiredMixin, View):
     """Lightweight JSON endpoint to persist a single preference (or the widget
     order) live, without a page reload."""
     ALLOWED = {
-        "theme", "accent", "accent_custom", "sidebar", "sidebar_style", "font_size", "font_family",
+        "theme", "chart_palette", "accent", "accent_custom", "sidebar", "sidebar_style", "font_size", "font_family",
         "layout_width", "card_style", "landing_page", "rows_per_page",
         "density", "high_contrast", "reduced_motion", "large_targets",
         "focus_indicators", "toasts_enabled", "toast_duration",

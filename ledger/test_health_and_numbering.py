@@ -120,8 +120,10 @@ class PeriodCloseChecklistTests(TestCase):
     def test_locked_month_hides_checklist(self):
         from core.models import PeriodLock
         PeriodLock.objects.create(year=2026, month=6, locked_by=self.tr)
-        b = self.c.get("/controls/?checklist_month=6").content.decode()
+        b = self.c.get("/controls/?year=2026&checklist_month=6").content.decode()
         self.assertNotIn("Period-close checklist", b)
+        self.assertIn("Lock details — June 2026", b)
+        self.assertNotIn('value="lock"', b)
 
 
 class JournalNumberingTests(TestCase):

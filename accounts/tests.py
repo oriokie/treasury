@@ -86,8 +86,9 @@ class TwoFactorTests(TestCase):
         # wrong code stays on the gate
         bad = c.post("/2fa/verify/", {"token": "000000"})
         self.assertEqual(bad.status_code, 200)
-        # correct code completes login
-        good = c.post("/2fa/verify/", {"token": pyotp.TOTP(tf.secret).now()})
+        # The enrolment code was consumed. Use the next authenticator step.
+        app = pyotp.TOTP(tf.secret)
+        good = c.post("/2fa/verify/", {"token": app.at((tf.last_totp_step + 1) * app.interval)})
         self.assertEqual(good.status_code, 302)
 
     def test_recovery_code_single_use(self):

@@ -1,5 +1,8 @@
 {% extends 'finance/base.html' %}{% load humanize static treasury_extras %}
 {% block title %}Executive dashboard · {{ SITE_NAME }}{% endblock %}
+{% block finance_head %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/chart-palette.css' %}">
+{% endblock %}
 {% block content %}
 <div class="rpt-mast">
   <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap">
@@ -195,19 +198,18 @@ function loadInsights(){
 (function(){
   const data = JSON.parse(document.getElementById("chartData").textContent);
   const charts = financeCharts("{{ CURRENCY|escapejs }}");
-  const danger = getComputedStyle(document.documentElement).getPropertyValue('--danger').trim();
   if (window.Chart) Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   const year = data.receipts_vs_expenses_year;
   charts.plot("givingTrend", data.giving_trend.labels, [{label:"Giving", data:data.giving_trend.values}], "line");
   charts.plot("receiptsVsExpensesYear", year.labels, [
-    {label:"Receipts", data:year.receipts}, {label:"Expenses", data:year.expenses, backgroundColor:danger}
+    {label:"Receipts", data:year.receipts}, {label:"Expenses", data:year.expenses, colourIndex:2}
   ]);
   charts.plot("deptSpend", data.department_spending.labels, [
     {label:"Expenses", data:data.department_spending.values}
   ], "horizontal");
   charts.plot("monthlyIncome", data.monthly_income.labels, [{label:"Income", data:data.monthly_income.values}]);
   charts.plot("monthlyExpense", data.monthly_expenses.labels, [
-    {label:"Expenses", data:data.monthly_expenses.values, backgroundColor:danger}
+    {label:"Expenses", data:data.monthly_expenses.values, colourIndex:2}
   ]);
   charts.ring("trustBalances", data.trust_balances.labels, data.trust_balances.values);
 })();
@@ -249,7 +251,7 @@ function loadInsights(){
 @media(max-width:760px){.exec-twocol{grid-template-columns:1fr}}
 .chan-bar{display:flex;height:26px;border-radius:7px;overflow:hidden;background:var(--paper-2);margin-bottom:.7rem}
 .chan-seg{height:100%}
-.seg-bank{background:var(--forest)}.seg-cash{background:var(--brass)}.seg-env{background:var(--blue)}
+.seg-bank{background:var(--chart-1)}.seg-cash{background:var(--chart-3)}.seg-env{background:var(--chart-2)}
 .chan-legend{display:flex;gap:1.2rem;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}
 .chan-legend .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.3rem;vertical-align:middle}
 .chan-legend strong{color:var(--ink)}

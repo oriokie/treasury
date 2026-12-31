@@ -12,7 +12,8 @@
     {% include 'registration/_identity.html' %}
     <h1>Enter your code</h1>
     <p class="sf-sub">
-      {% if method == "SMS" %}We sent a 6-digit code by text to <strong>{{ dest }}</strong>.
+      {% if method and not sent %}Request a new code for <strong>{{ dest }}</strong> or use a saved recovery code.
+      {% elif method == "SMS" %}We sent a 6-digit code by text to <strong>{{ dest }}</strong>.
       {% elif method == "EMAIL" %}We emailed a 6-digit code to <strong>{{ dest }}</strong>.
       {% else %}Enter the current 6-digit code from your authenticator app.{% endif %}
       {% if secret_lost %}You can also use a recovery code.{% endif %}
