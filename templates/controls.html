@@ -43,7 +43,7 @@
 </div>
 
 <div class="card u-mt-lg" id="checklist">
-<div class="hd u-between"><span>Period-close checklist — {{ checklist_month_name }} {{ year }}</span>
+<div class="hd u-between"><span>{% if checklist %}Period-close checklist{% else %}Lock details{% endif %} — {{ checklist_month_name }} {{ year }}</span>
   {% if checklist %}
     {% if checklist_issues %}<span class="pill pill-amber">{{ checklist_issues }} to review</span>
     {% elif checklist_passed != checklist|length %}<span class="pill pill-grey">Advisory items</span>
