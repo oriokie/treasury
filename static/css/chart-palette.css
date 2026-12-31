@@ -1,0 +1,64 @@
+/* Chart.js needs resolved colours, independent of the interface accent.
+   The first three channels always represent receipts, trust and expenses. */
+:root {
+  --day-1:#08745d; --night-1:#56dab3;
+  --day-2:#a16800; --night-2:#f3c257;
+  --day-3:#bc3945; --night-3:#ff8883;
+  --day-4:#3068b9; --night-4:#73b9ff;
+  --day-5:#8050b0; --night-5:#d1a3ff;
+  --day-6:#007d94; --night-6:#46cde4;
+  --day-7:#a43778; --night-7:#ff94c9;
+  --day-8:#626f38; --night-8:#b1d86d;
+  --day-9:#584ab5; --night-9:#a9afff;
+  --day-10:#bf571f; --night-10:#ffa565;
+  --day-11:#4d637b; --night-11:#b9cad9;
+  --day-12:#008579; --night-12:#62eee0;
+}
+html[data-palette="ocean"] {
+  --day-1:#185dba; --night-1:#76baff;
+  --day-2:#007d83; --night-2:#50dbc7;
+  --day-3:#b5376b; --night-3:#ff95bd;
+  --day-4:#976716; --night-4:#f8c364;
+  --day-5:#6747b2; --night-5:#b59aff;
+  --day-6:#518327; --night-6:#b2e878;
+  --day-7:#b34e18; --night-7:#ff995d;
+  --day-8:#884387; --night-8:#e69fff;
+  --day-9:#30728e; --night-9:#71daff;
+  --day-10:#4e5e77; --night-10:#abc7d9;
+  --day-11:#9e392f; --night-11:#ff8e80;
+  --day-12:#197556; --night-12:#6ad998;
+}
+html[data-palette="distinct"] {
+  --day-1:#00589b; --night-1:#59bfff;
+  --day-2:#006f54; --night-2:#57dfa9;
+  --day-3:#b34800; --night-3:#ff9b4b;
+  --day-4:#78408e; --night-4:#e9acff;
+  --day-5:#86700c; --night-5:#ffdf62;
+  --day-6:#007c99; --night-6:#64e4ed;
+  --day-7:#a5275f; --night-7:#ff95b4;
+  --day-8:#394553; --night-8:#dce5ed;
+  --day-9:#4a6d11; --night-9:#c5dd75;
+  --day-10:#9c3e38; --night-10:#ff817b;
+  --day-11:#544fae; --night-11:#a3adff;
+  --day-12:#7c5537; --night-12:#e8c29b;
+}
+:root {
+  --chart-1:var(--day-1); --chart-2:var(--day-2); --chart-3:var(--day-3);
+  --chart-4:var(--day-4); --chart-5:var(--day-5); --chart-6:var(--day-6);
+  --chart-7:var(--day-7); --chart-8:var(--day-8); --chart-9:var(--day-9);
+  --chart-10:var(--day-10); --chart-11:var(--day-11); --chart-12:var(--day-12);
+}
+html[data-theme="dark"] {
+  --chart-1:var(--night-1); --chart-2:var(--night-2); --chart-3:var(--night-3);
+  --chart-4:var(--night-4); --chart-5:var(--night-5); --chart-6:var(--night-6);
+  --chart-7:var(--night-7); --chart-8:var(--night-8); --chart-9:var(--night-9);
+  --chart-10:var(--night-10); --chart-11:var(--night-11); --chart-12:var(--night-12);
+}
+@media (prefers-color-scheme:dark) {
+html[data-theme="system"] {
+  --chart-1:var(--night-1); --chart-2:var(--night-2); --chart-3:var(--night-3);
+  --chart-4:var(--night-4); --chart-5:var(--night-5); --chart-6:var(--night-6);
+  --chart-7:var(--night-7); --chart-8:var(--night-8); --chart-9:var(--night-9);
+  --chart-10:var(--night-10); --chart-11:var(--night-11); --chart-12:var(--night-12);
+}
+}

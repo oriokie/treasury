@@ -1255,6 +1255,7 @@ class UserPreference(models.Model):
         "plum": "#6b3b6e", "teal": "#157f7b", "rust": "#a4502b",
         "indigo": "#3f4d9c", "slate": "#41565f",
         "marine": "#145d82", "berry": "#89364c",
+        "pine": "#006758", "cobalt": "#224bb3", "violet": "#7044b3", "copper": "#934322",
     }
 
     user = models.OneToOneField("auth.User", on_delete=models.CASCADE,
@@ -1262,6 +1263,10 @@ class UserPreference(models.Model):
 
     # --- Appearance ---
     theme = models.CharField(max_length=8, choices=Theme.choices, default=Theme.LIGHT)
+    chart_palette = models.CharField(
+        max_length=12, default="CLASSIC",
+        choices=[("CLASSIC", "Classic"), ("OCEAN", "Ocean"), ("DISTINCT", "Distinct")],
+        help_text="Dashboard chart colours adapt to your light or dark theme.")
     accent = models.CharField(max_length=16, default="forest",
         help_text="Preset key (e.g. 'forest') or 'custom'.")
     accent_custom = models.CharField(max_length=7, blank=True, default="",

@@ -95,18 +95,18 @@ def period_close_checklist(year, month):
     # 5. No draft or pending journals (unresolved review-queue / unapproved items)
     from giving.models import Transaction
     from cashbook.models import Expense
-    pending_txn = Transaction.objects.filter(
-        date__gte=start, date__lte=end,
-        allocation_status=Transaction.Status.REVIEW).count()
+    from django.db.models import Count
+    pending = Transaction.objects.active().filter(
+        date__range=(start, end), allocation_status=Transaction.Status.REVIEW
+    ).aggregate(receipts=Count("pk", filter=Transaction.review_credits()),
+                debits=Count("pk", filter=Transaction.review_debits()))
     pending_exp = Expense.objects.filter(
         date__gte=start, date__lte=end, status=Expense.Status.PENDING).count()
     items.append({
-        "key": "pending_entries", "label": "No draft or pending journals",
-        "ok": pending_txn == 0 and pending_exp == 0,
-        "detail": (f"{pending_txn} unallocated receipt(s) and {pending_exp} "
-                   "unapproved expense(s) dated this month are still pending."
-                   if (pending_txn or pending_exp) else
-                   "No unallocated receipts or unapproved expenses this month."),
+        "key": "pending_entries", "label": "Receipts, bank debits and expenses reviewed",
+        "ok": not (pending["receipts"] or pending["debits"] or pending_exp),
+        "detail": (f'{pending["receipts"]} unallocated receipt(s), {pending["debits"]} bank debit(s) '
+                   f'awaiting classification and {pending_exp} unapproved expense(s) this month.'),
     })
 
     # 6. Trial balance balances

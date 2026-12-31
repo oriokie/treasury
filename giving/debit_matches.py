@@ -17,7 +17,8 @@ def matches(debit, query=""):
     """Rank exact totals before recent partials. Never guess a subset of unrelated vouchers."""
     numbers = _cheque_numbers(_narration(debit))
     candidates = []
-    eligible = Expense.objects.filter(bank_transaction=None).exclude(status=Expense.Status.REJECTED)
+    eligible = Expense.objects.filter(
+        bank_transaction=None, status__in=(Expense.Status.APPROVED, Expense.Status.PAID))
     live = PaymentInstrument.objects.filter(
         status__in=(*PaymentInstrument.OUTSTANDING_STATES, PaymentInstrument.Status.CLEARED))
     payments = live.filter(bank_transaction=None, expense__isnull=False, amount__lte=debit.amount)
@@ -77,7 +78,8 @@ def matches(debit, query=""):
         if (payment.status in PaymentInstrument.OUTSTANDING_STATES
                 and (not payment.date_issued or payment.date_issued > debit.date)):
             continue
-        if (any(e.bank_transaction_id or e.status == Expense.Status.REJECTED for e in expenses)
+        if (any(e.bank_transaction_id or e.status not in (Expense.Status.APPROVED, Expense.Status.PAID)
+                for e in expenses)
                 or sum(e.amount for e in expenses) != payment.amount):
             continue
         add(expenses, payment.amount, payment.match_date, payment.method,

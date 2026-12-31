@@ -250,7 +250,8 @@ class ChequeAutoClearingTests(TestCase):
         self.assertEqual(exp.bank_transaction_id, debit.pk)
         self.assertEqual(debit.allocation_status, "MANUAL",
                          "a fully-reconciled cheque debit should leave the queue")
-        self.assertEqual(debit.department_id, dept.pk)
+        self.assertEqual(exp.department_id, dept.pk)
+        self.assertIsNone(debit.department_id, "Only the expense carries the fund charge")
 
     def test_an_amount_only_match_is_never_auto_applied(self):
         """Two cheques for the same amount are perfectly ordinary, and guessing

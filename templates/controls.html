@@ -1,49 +1,99 @@
-{% extends 'base.html' %}{% load humanize treasury_extras %}
+{% extends 'finance/base.html' %}{% load humanize treasury_extras static %}
 {% block title %}Treasury controls · {{ SITE_NAME }}{% endblock %}
+{% block finance_head %}{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/controls.css' %}">
+{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Treasury controls</h1><div class="sub">Period locking, <a href="#year-end">year-end close</a> and duplicate review</div></div>
-<form method="get"><select name="year" class="field--select" aria-label="Financial year" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></form></div>
-
-<div class="card"><div class="hd">Accounting period locks — {{ year }}</div><div class="bd">
-  <div class="info-panel">Locking a month prevents entries dated in it from being created, edited or reversed. Only an administrator can unlock a period.</div>
-  {% if covered_by_close %}<p>These months are covered by a year-end close. An administrator must <a href="#year-end">re-open the year</a> before making changes.</p>{% endif %}
+<div class="control-desk">
+<div class="rpt-mast">
+  <div class="fin-toolbar">
+    <div><div class="eyebrow">Accounting · {{ SITE_NAME }}</div>
+      <h1>Treasury controls</h1>
+      <div class="desc">Review each month before locking it. Check the year-end balances separately.</div>
+    </div>
+    <form method="get" class="btn-row">
+      <label for="financial-year">Financial year</label>
+      <select id="financial-year" name="year" class="field--select" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+      <input type="hidden" name="checklist_month" value="{{ checklist_month }}">
+      <noscript><button class="btn btn-sm">Apply</button></noscript>
+    </form>
+  </div>
+  <div class="rule"></div>
+</div>
+<nav class="fin-sections" aria-label="Treasury controls">
+  <a href="#months">Months · {{ year }}</a>
+  <a href="#checklist">{{ checklist_month_name }} review</a>
+  <a href="#year-end">Year-end close · {{ close_year }}</a>
+  {% if can_scan_duplicates %}<a href="#duplicates">Duplicate checks</a>{% endif %}
+</nav>
+<div class="card" id="months">
+  <div class="hd u-between">Accounting period locks — {{ year }}<span class="pill pill-grey">{{ locked_count }} of 12 locked</span></div>
+  <div class="bd">
+  {% if covered_by_close %}<p>These months are covered by a year-end close. An administrator must <a href="#year-end">re-open the year</a> before making changes.</p>
+  {% else %}<p class="help u-mt-0">Choose a month to review the checklist or see who locked it. Only an administrator can unlock a period.</p>{% endif %}
   <div class="lock-grid">
     {% for m in months %}
-      <div class="lock-cell {% if m.lock %}locked{% endif %}">
-        <div class="lock-month">{{ m.name }}</div>
-        {% if m.lock %}
-          <div class="lock-state">🔒 Locked</div>
-          {% if request.user.is_superuser and not covered_by_close %}<form method="post">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ m.num }}"><button name="action" value="unlock" class="btn btn-xs btn-ghost">Unlock</button></form>{% endif %}
-        {% else %}
-          <div class="lock-state muted">Open</div>
-          <a href="?year={{ year }}&checklist_month={{ m.num }}#checklist" class="btn btn-xs btn-ghost">Checklist</a>
-          <form method="post" onsubmit="{% if checklist_month == m.num and not checklist_all_clear %}return confirm('Some close-checklist items for {{ m.name }} are not clear yet — lock this month anyway?');{% endif %}">{% csrf_token %}<input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ m.num }}"><button name="action" value="lock" class="btn btn-xs">Lock</button></form>
-        {% endif %}
-      </div>
+      <a href="?year={{ year }}&amp;close_year={{ close_year }}&amp;checklist_month={{ m.num }}#checklist" class="lock-cell{% if m.lock %} locked{% endif %}" {% if checklist_month == m.num %}aria-current="true"{% endif %}>
+        <strong>{{ m.name }}</strong>
+        <span>{% if m.lock %}Locked{% else %}Open{% endif %}</span>
+      </a>
     {% endfor %}
   </div>
-</div></div>
+  </div>
+</div>
 
-{% if checklist %}
-<div class="card u-mt-lg" id="checklist"><div class="hd u-between">Period-close checklist — {{ checklist_month_name }} {{ year }}
-  {% if checklist_all_clear %}<span class="pill pill-green">✓ All clear</span>{% else %}<span class="pill pill-amber">Needs review</span>{% endif %}
+<div class="card u-mt-lg" id="checklist">
+<div class="hd u-between"><span>Period-close checklist — {{ checklist_month_name }} {{ year }}</span>
+  {% if checklist %}
+    {% if checklist_issues %}<span class="pill pill-amber">{{ checklist_issues }} to review</span>
+    {% elif checklist_passed != checklist|length %}<span class="pill pill-grey">Advisory items</span>
+    {% else %}<span class="pill pill-green">All clear</span>{% endif %}
+  {% else %}<span class="pill pill-grey">Locked</span>{% endif %}
 </div><div class="bd">
-  <div class="help u-mb-sm">Confirm each item before locking the month. None of these block locking outright — they're here so closing is a deliberate decision.</div>
-  <table class="ledger"><tbody>
-  {% for item in checklist %}<tr class="{% if not item.ok %}row-warn{% endif %}">
-    <td style="width:2rem">{% if item.ok %}✓{% elif item.advisory %}ℹ{% else %}⚑{% endif %}</td>
-    <td><strong>{{ item.label }}</strong><div class="help u-xs">{{ item.detail }}</div></td>
-  </tr>{% endfor %}
-  </tbody></table>
-</div></div>
+{% if checklist %}
+  <div class="help u-mb-sm">{{ checklist_passed }} of {{ checklist|length }} checks passed. Review outstanding items before you lock the month.</div>
+  <ul class="ctrl-checks">
+  {% for item in checklist %}
+    <li>
+      <span class="pill {% if item.ok %}pill-green{% elif item.advisory %}pill-grey{% else %}pill-amber{% endif %}">{% if item.ok %}Passed{% elif item.advisory %}Advisory{% else %}Review{% endif %}</span>
+      <div><strong>{{ item.label }}</strong><div class="help">{{ item.detail }}</div>
+      {% if item.key == 'pending_entries' and not item.ok %}
+        <div class="btn-row"><a class="link" href="{% url 'queue' %}">Review receipts</a><a class="link" href="{% url 'debit_queue' %}">Bank debits</a><a class="link" href="{% url 'expense_list' %}">Expenses</a></div>
+      {% endif %}</div>
+    </li>
+  {% endfor %}
+  </ul>
+  <form method="post" class="lock-confirm" onsubmit="return confirm('Lock {{ checklist_month_name }} {{ year }}?{% if not checklist_all_clear %} Some items still need review.{% endif %} Only an administrator can unlock this month.')">{% csrf_token %}
+    <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ checklist_month }}">
+    <input type="hidden" name="close_year" value="{{ close_year }}">
+    <label for="close-note">Review note (optional)</label>
+    <input id="close-note" name="note" class="field" maxlength="200" placeholder="Record the reason for any outstanding items">
+    <button class="btn" name="action" value="lock">Lock {{ checklist_month_name }} {{ year }}</button>
+  </form>
+  <p class="help">Locking prevents entries dated in this month from being created, changed or reversed.</p>
+{% else %}
+  {% if month_lock %}
+    <p>Locked by <strong>{{ month_lock.locked_by.get_full_name|default:month_lock.locked_by.username }}</strong> on {{ month_lock.locked_at|date:"d M Y, H:i" }}.</p>
+    {% if month_lock.note %}<p class="lock-note">{{ month_lock.note }}</p>{% endif %}
+  {% endif %}
+  {% if covered_by_close %}<a href="#year-end" class="link">View year-end records</a>
+  {% elif request.user.is_superuser %}
+    <form method="post" onsubmit="return confirm('Unlock {{ checklist_month_name }} {{ year }} and allow entries to change?')">{% csrf_token %}
+      <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="month" value="{{ checklist_month }}"><input type="hidden" name="close_year" value="{{ close_year }}">
+      <button name="action" value="unlock" class="btn btn-sm btn-ghost">Unlock {{ checklist_month_name }} {{ year }}</button>
+    </form>
+  {% endif %}
 {% endif %}
+</div></div>
 
 <div class="card u-mt-lg" id="year-end"><div class="hd">Year-end close &amp; carry-forward</div><div class="bd">
   <div class="info-panel">Each fund’s closing balance on 31 December becomes its opening balance on 1 January automatically. <strong>Do not enter it again.</strong> Closing records the balances and locks entries through the end of the year. January entries can continue while you finish the review.</div>
   <form method="get" action="#year-end" class="btn-row u-mb-sm">
-    <label class="u-small u-strong">Year to close
-      <select name="close_year" class="field--select" style="width:auto;margin-left:.4rem" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == close_year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+    <input type="hidden" name="year" value="{{ year }}"><input type="hidden" name="checklist_month" value="{{ checklist_month }}">
+    <label for="closing-year" class="u-small u-strong">Year to close
+      <select id="closing-year" name="close_year" class="field--select" style="width:auto;margin-left:.4rem" onchange="this.form.submit()">{% for y in years %}<option value="{{ y }}" {% if y == close_year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
     </label>
+    <noscript><button class="btn btn-sm">Show balances</button></noscript>
     {% if is_closed %}<span class="pill pill-green u-ml-sm">Closed</span>
     {% elif pending_close %}<span class="pill pill-amber">Awaiting confirmation</span>
     {% else %}<span class="pill pill-grey">Preview</span>{% endif %}
@@ -95,27 +145,24 @@
   {% if closes %}
   <div class="sec u-mt">Closed years</div>
   <div class="table-wrap"><table class="ledger compact"><thead><tr><th scope="col">Year</th><th scope="col">Closed by</th><th scope="col">When</th><th scope="col" class="num">Total carried forward</th></tr></thead><tbody>
-    {% for c in closes %}<tr><td><a href="?close_year={{ c.year }}#year-end">{{ c.year }}</a></td><td>{{ c.closed_by.get_full_name|default:c.closed_by.username }}{% if c.confirmed_by %} · confirmed by {{ c.confirmed_by.get_full_name|default:c.confirmed_by.username }}{% endif %}</td><td class="mono">{{ c.confirmed_at|default:c.closed_at|date:"d/m/Y" }}</td><td class="num mono">{{ c.total_carried|money }}</td></tr>{% endfor %}
+    {% for c in closes %}<tr><td><a href="?year={{ year }}&amp;checklist_month={{ checklist_month }}&amp;close_year={{ c.year }}#year-end">{{ c.year }}</a></td><td>{{ c.closed_by.get_full_name|default:c.closed_by.username }}{% if c.confirmed_by %} · confirmed by {{ c.confirmed_by.get_full_name|default:c.confirmed_by.username }}{% endif %}</td><td class="mono">{{ c.confirmed_at|default:c.closed_at|date:"d/m/Y" }}</td><td class="num mono">{{ c.total_carried|money }}</td></tr>{% endfor %}
   </tbody></table></div>
   {% endif %}
 </div></div>
 
-<div class="card u-mt-lg"><div class="hd u-between">Possible duplicate expenses
-  <button type="button" class="btn btn-ghost btn-sm" hx-get="{% url 'controls_duplicates' 'expenses' %}" hx-target="#dupExpensesPanel" hx-indicator="#dupExpensesPanel" hx-swap="innerHTML">Run check</button></div><div class="bd">
-  <div id="dupExpensesPanel"><p class="help u-mt-0">This scan runs on demand. Click <strong>Run check</strong> to look for duplicate expenses.</p></div>
+{% if can_scan_duplicates %}
+<section id="duplicates" class="u-mt-lg">
+<h2>Duplicate checks · {{ year }}</h2>
+<p class="help">Check records that touch {{ year }}, including matches across December and January. Review the suggestions before making changes.</p>
+<div class="card"><div class="hd u-between">Possible duplicate expenses
+  <a class="btn btn-ghost btn-sm" href="{% url 'controls_duplicates' 'expenses' %}?year={{ year }}" hx-get="{% url 'controls_duplicates' 'expenses' %}?year={{ year }}" hx-target="#dupExpensesPanel" aria-controls="dupExpensesPanel" hx-swap="innerHTML">Run check</a></div><div class="bd">
+  <div id="dupExpensesPanel" aria-live="polite"><p class="help u-mt-0">Compare vouchers in the same Sabbath week.</p></div>
 </div></div>
-
 <div class="card u-mt-lg"><div class="hd u-between">Possible duplicate offerings
-  <button type="button" class="btn btn-ghost btn-sm" hx-get="{% url 'controls_duplicates' 'offerings' %}" hx-target="#dupOfferingsPanel" hx-indicator="#dupOfferingsPanel" hx-swap="innerHTML">Run check</button></div><div class="bd">
-  <div id="dupOfferingsPanel"><p class="help u-mt-0">This scan runs on demand. Click <strong>Run check</strong> to look for duplicate offerings.</p></div>
+  <a class="btn btn-ghost btn-sm" href="{% url 'controls_duplicates' 'offerings' %}?year={{ year }}" hx-get="{% url 'controls_duplicates' 'offerings' %}?year={{ year }}" hx-target="#dupOfferingsPanel" aria-controls="dupOfferingsPanel" hx-swap="innerHTML">Run check</a></div><div class="bd">
+  <div id="dupOfferingsPanel" aria-live="polite"><p class="help u-mt-0">Compare bank receipts with envelopes and check for repeated envelopes.</p></div>
 </div></div>
-<style>
-.lock-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.6rem}
-.lock-cell{border:1px solid var(--line);border-radius:10px;padding:.6rem;text-align:center}
-.lock-cell.locked{background:var(--card-head);border-color:var(--brass)}
-.lock-month{font-weight:600;font-size:.9rem}
-.lock-state{font-size:.8rem;margin:.25rem 0 .4rem}
-.btn-xs{padding:.12rem .5rem;font-size:.75rem}
-.ledger.compact td,.ledger.compact th{padding:.3rem .5rem;font-size:.86rem}
-</style>
+</section>
+{% endif %}
+</div>
 {% endblock %}

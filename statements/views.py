@@ -834,22 +834,13 @@ class AutoReconcileView(ReadAccessMixin, View):
     template_name = "statements/auto_reconcile.html"
 
     def get(self, request):
-        from giving.models import Transaction
-        from cashbook.models import Expense
         open_matches = ReconciliationMatch.objects.filter(
             status__in=[ReconciliationMatch.Status.AUTO, ReconciliationMatch.Status.REVIEW]
         ).select_related("transaction", "expense", "expense__department")
         recent = ReconciliationMatch.objects.filter(
             status=ReconciliationMatch.Status.CONFIRMED).select_related(
             "transaction", "expense")[:15]
-        # how many debits remain unmatched (no link, no open suggestion)
-        linked = set(Expense.objects.filter(bank_transaction__isnull=False)
-                     .values_list("bank_transaction_id", flat=True))
-        suggested = set(ReconciliationMatch.objects.filter(
-            status__in=[ReconciliationMatch.Status.AUTO, ReconciliationMatch.Status.REVIEW,
-                        ReconciliationMatch.Status.CONFIRMED]).values_list("transaction_id", flat=True))
-        unmatched = (Transaction.objects.active().filter(direction=Transaction.Direction.DEBIT)
-                     .exclude(id__in=linked | suggested).count())
+        unmatched = recon.unmatched_debits().count()
         return render(request, self.template_name, {
             "matches": open_matches, "recent": recent, "unmatched": unmatched,
         })

@@ -247,6 +247,8 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                       "Confirmed", "Entry status", "Amount"]
 
             def _receipt_status(t):
+                if t.has_vouchers:
+                    return "Payment linked to voucher(s)"
                 if t.is_banking:
                     return "Deposit of counted cash"
                 if t.is_bank_memo:
@@ -289,7 +291,8 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                      first.payer_name or (first.member.name if first.member else ""),
                      first.member.name if first.member_id else "",
                      first.payer_phone or (first.member.receipt_phone if first.member_id else "") or "",
-                     _combined_fund_label(members),
+                     ("Matched payment" if first.has_vouchers and not first.department_id
+                      else _combined_fund_label(members)),
                      _dev_group_label(members),
                      first.reference or "", first.mpesa_ref or "", first.core_ref or "",
                      first.bank_receipt or "", _receipt_status(first),
@@ -365,7 +368,10 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
 
     def get_queryset(self):
         order = ("date", "id") if self.request.GET.get("sort") == "oldest" else ("-date", "-id")
-        qs = (Transaction.objects.select_related("department", "member", "dev_group",
+        from django.db.models import Exists, OuterRef
+        vouchers = Expense.objects.filter(bank_transaction_id=OuterRef("pk"))
+        qs = (Transaction.objects.annotate(has_vouchers=Exists(vouchers))
+              .select_related("department", "member", "dev_group",
                                                   "expense_refund", "reverses__original")
               .order_by(*order))
         q = (self.request.GET.get("q") or "").strip()
@@ -398,7 +404,8 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         if dept == "none":
             qs = qs.filter(department__isnull=True)
         elif dept == "unallocated":
-            qs = qs.active().filter(department__isnull=True, excluded_from_income=False)
+            qs = qs.active().filter(department__isnull=True, excluded_from_income=False,
+                                    has_vouchers=False)
         elif dept:
             qs = qs.filter(department_id=dept)
         # parse defensively: an invalid date string would otherwise raise and
@@ -485,7 +492,7 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
         agg = qs.aggregate(
             credits=Sum(signed, filter=_Q(direction="CREDIT")),
             debits=Sum(signed, filter=_Q(direction="DEBIT")),
-            unallocated=Count("id", filter=_Q(department__isnull=True, is_reversal=False,
+            unallocated=Count("id", filter=_Q(department__isnull=True, has_vouchers=False, is_reversal=False,
                                               is_reversed=False, excluded_from_income=False)),
             review=Count("id", filter=_Q(allocation_status="REVIEW")),
             # Held money is not "in review" — the rules allocated it
@@ -506,6 +513,15 @@ class TransactionListView(PrefPaginationMixin, ReadAccessMixin, ListView):
                                   "date_from", "date_to", "direction", "amount_min",
                                   "amount_max", "member", "bank_account", "imported_by",
                                   "reversed_only", "receipted_only", "manual_receipt_only"))
+        # Fetch the audit links only for this page, in one query for all
+        # linked bank lines. A split payment must still only occupy one row.
+        linked = {t.pk: t for t in ctx["transactions"] if t.has_vouchers}
+        if linked:
+            for t in linked.values():
+                t.vouchers = []
+            for voucher in Expense.objects.filter(bank_transaction_id__in=linked).values(
+                    "pk", "voucher_no", "bank_transaction_id", "department__name"):
+                linked[voucher["bank_transaction_id"]].vouchers.append(voucher)
         ctx["sort"] = "oldest" if filters.get("sort") == "oldest" else "newest"
         ctx["running_balances"] = self._running_balances(
             ctx["transactions"], qs, first_chronological=(
@@ -1671,6 +1687,10 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             return redirect("debit_queue")
         kind = request.POST.get("kind")
 
+        if Expense.objects.filter(bank_transaction=txn).exists():
+            messages.error(request, "A voucher is already linked to this debit. Review its history.")
+            return redirect("debit_queue")
+
         if kind in ("bank_charge", "expense"):
             from departments.models import is_directly_chargeable
             dept = _dept_from_post(request)
@@ -1800,43 +1820,29 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             if not valid_payment_selection(txn, exps):
                 messages.error(request, "Check the bank account and select all vouchers for each payment.")
                 return redirect("debit_queue")
-            for exp in exps:
-                exp.bank_transaction = txn
-                if exp.status != Expense.Status.PAID:
-                    exp.status = Expense.Status.PAID
-                    exp.paid_date = txn.date
-                exp.save()
+            if any(e.status not in (Expense.Status.APPROVED, Expense.Status.PAID) for e in exps):
+                messages.error(request, "Approve pending vouchers before matching the payment.")
+                return redirect("debit_queue")
             # Payment Register integration: the matched expenses' outstanding
             # payment instruments are cleared with THIS DEBIT'S DATE as the
             # cleared date (the bank's clearance date) and linked to the debit
             # for the reconciliation trail — no duplicate records, and
             # historical reconciliations pick the right date automatically.
-            from cashbook.services.payments import clear_for_bank_debit
+            from cashbook.services.payments import clear_for_bank_debit, link_recorded_vouchers
             try:
+                link_recorded_vouchers(txn, exps)
                 cleared_insts = clear_for_bank_debit(txn, request.user, exps)
             except ValidationError as exc:
                 db_tx.set_rollback(True)
                 messages.error(request, " ".join(exc.messages))
                 return redirect("debit_queue")
             dept_ids = {e.department_id for e in exps}
-            if len(dept_ids) == 1:
-                txn.department = exps[0].department
-            else:
-                # one withdrawal spanning several funds: the per-fund split is held
-                # by the linked expenses (each reduces its own fund); the debit line
-                # itself is left unallocated and flagged as a multi-fund payment.
-                txn.department = None
-                names = ", ".join(sorted({e.department.name for e in exps}))
-                txn.raw_narration = (txn.raw_narration or "") + \
-                    f"\n[Split across {len(dept_ids)} funds: {names}]"
-            txn.allocation_status = Transaction.Status.MANUAL
-            txn.save()
             note = (f" across {len(dept_ids)} funds" if len(dept_ids) > 1 else "")
             pay_note = (f" {len(cleared_insts)} payment instrument(s) marked "
                         f"cleared on {txn.date:%d %b}." if cleared_insts else "")
             messages.success(
                 request, f"Matched {len(exps)} expense(s) totalling {total:,.2f}{note} "
-                         f"to this debit.{pay_note}")
+                         f"to this debit. No additional fund charge.{pay_note}")
 
         elif kind == "clear_instrument":
             # the debit IS the clearance of a known outstanding instrument:
@@ -1844,7 +1850,7 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             # the instrument's source expense(s) if still unpaid
             from cashbook.models import PaymentInstrument
             from cashbook.services.payments import apply_event
-            inst = PaymentInstrument.objects.filter(
+            inst = PaymentInstrument.objects.select_for_update().filter(
                 pk=request.POST.get("instrument")).first()
             if not inst:
                 messages.error(request, "Choose the payment instrument this debit clears.")
@@ -1876,19 +1882,12 @@ class DebitResolveView(DebitClassifyRequiredMixin, View):
             except Exception as exc:  # noqa: BLE001 — surface validation errors
                 messages.error(request, str(exc))
                 return redirect("debit_queue")
-            depts = set()
-            for exp in vouchers:
-                if exp.bank_transaction_id is None:
-                    exp.bank_transaction = txn
-                if exp.status != Expense.Status.PAID:
-                    exp.status = Expense.Status.PAID
-                    exp.paid_date = txn.date
-                exp.save()
-                depts.add(exp.department_id)
-            if len(depts) == 1 and inst.expense_id:
-                txn.department = inst.expense.department
-            txn.allocation_status = Transaction.Status.MANUAL
-            txn.save()
+            if vouchers:
+                from cashbook.services.payments import link_recorded_vouchers
+                link_recorded_vouchers(txn, vouchers)
+            else:
+                txn.allocation_status = Transaction.Status.MANUAL
+                txn.save(update_fields=["allocation_status"])
             messages.success(request,
                 f"{inst.get_method_display()} {inst.instrument_number or inst.pk} "
                 f"marked cleared on {txn.date:%d %b %Y}.")

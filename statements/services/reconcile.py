@@ -86,42 +86,47 @@ def candidates_for(debit, expenses):
     return best, best_reason, best_exp
 
 
+def unmatched_debits():
+    """One row per open bank debit regardless of how many vouchers it settled."""
+    return (Transaction.objects.filter(Transaction.review_debits(), matched_expenses__isnull=True)
+            .exclude(recon_matches__status__in=(ReconciliationMatch.Status.AUTO,
+                                                ReconciliationMatch.Status.REVIEW,
+                                                ReconciliationMatch.Status.CONFIRMED)))
+
+
+def _standalone_vouchers():
+    # A registered payment may cover several funds. Leave the whole instrument
+    # to the debit queue or numbered cheque import, never score its parts.
+    from cashbook.models import PaymentInstrument
+    live = PaymentInstrument.objects.filter(
+        status__in=(*PaymentInstrument.OUTSTANDING_STATES, PaymentInstrument.Status.CLEARED))
+    return (Expense.objects.filter(bank_transaction=None,
+                                   status__in=(Expense.Status.APPROVED, Expense.Status.PAID))
+            .exclude(payments__in=live).exclude(covering_payments__in=live))
+
+
 @db_tx.atomic
 def _link(debit, expense, user=None):
     """Link an expense to its bank debit (mirrors the manual debit-match)."""
     # Suggestions can outlive a close, reversal, edit or another match.
     debit = Transaction.objects.select_for_update().get(pk=debit.pk)
-    expense = Expense.objects.select_for_update().get(pk=expense.pk)
+    expense = _standalone_vouchers().select_for_update().filter(pk=expense.pk).first()
+    if not expense:
+        raise ValidationError("Review this voucher and any registered payment in Bank debits.")
     require_open_periods(debit.date, expense.date)
     if (debit.is_reversed or debit.is_reversal or debit.direction != Transaction.Direction.DEBIT
-            or expense.status == Expense.Status.REJECTED or debit.amount != expense.amount
-            or expense.bank_transaction_id or Expense.objects.filter(bank_transaction=debit).exists()):
+            or debit.channel != Transaction.Channel.BANK or debit.allocation_status != Transaction.Status.REVIEW
+            or debit.amount != expense.amount or Expense.objects.filter(bank_transaction=debit).exists()):
         raise ValidationError("The debit or expense has changed. Review this match again.")
-    expense.bank_transaction = debit
-    if expense.status != Expense.Status.PAID:
-        expense.status = Expense.Status.PAID
-        expense.paid_date = debit.date
-    expense.save()
-    if debit.department_id is None:
-        debit.department = expense.department
-    debit.allocation_status = Transaction.Status.MANUAL
-    debit.save(update_fields=["department", "allocation_status"])
+    from cashbook.services.payments import link_recorded_vouchers
+    link_recorded_vouchers(debit, [expense])
 
 
 def run_auto_reconcile(user=None):
     """Scan unreconciled debits, create ReconciliationMatch rows, auto-link the
     high-confidence ones. Returns a summary dict."""
-    # debits not already linked to an expense and without an open suggestion
-    linked_debit_ids = set(Expense.objects.filter(bank_transaction__isnull=False)
-                           .values_list("bank_transaction_id", flat=True))
-    open_match_debit_ids = set(ReconciliationMatch.objects.filter(
-        status__in=[ReconciliationMatch.Status.AUTO, ReconciliationMatch.Status.REVIEW,
-                    ReconciliationMatch.Status.CONFIRMED]).values_list("transaction_id", flat=True))
-    debits = list(Transaction.objects.active().filter(direction=Transaction.Direction.DEBIT)
-                  .exclude(id__in=linked_debit_ids | open_match_debit_ids))
-    # candidate expenses: recorded but not yet tied to a bank line
-    expenses = list(Expense.objects.filter(bank_transaction__isnull=True)
-                    .exclude(status=Expense.Status.REJECTED))
+    debits = list(unmatched_debits())
+    expenses = list(_standalone_vouchers())
     locked = blocked_reasons((obj.date for rows in (debits, expenses) for obj in rows),
                              check_sabbath=False)
     auto = review = skipped = stale = 0
@@ -180,10 +185,15 @@ def reject(match):
         raise ValidationError("This match has already been reviewed.")
     # if it had been auto-linked, unlink the expense
     if match.status == ReconciliationMatch.Status.AUTO and match.expense:
-        exp = match.expense
-        if exp.bank_transaction_id == match.transaction_id:
-            require_open_periods(exp.date, match.transaction.date)
+        debit = Transaction.objects.select_for_update().get(pk=match.transaction_id)
+        exp = Expense.objects.select_for_update().get(pk=match.expense_id)
+        if exp.bank_transaction_id == debit.pk:
+            require_open_periods(exp.date, debit.date)
             exp.bank_transaction = None
             exp.save(update_fields=["bank_transaction"])
+            if not Expense.objects.filter(bank_transaction=debit).exists():
+                debit.department = None
+                debit.allocation_status = Transaction.Status.REVIEW
+                debit.save(update_fields=["department", "allocation_status"])
     match.status = ReconciliationMatch.Status.REJECTED
     match.save(update_fields=["status"])

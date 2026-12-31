@@ -1,6 +1,6 @@
 {% extends 'base.html' %}{% load humanize static %}
 {% block title %}Appearance & Preferences · {{ SITE_NAME }}{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{% static 'css/preferences.css' %}">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{% static 'css/chart-palette.css' %}"><link rel="stylesheet" href="{% static 'css/preferences.css' %}">{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Appearance &amp; Preferences</h1>
   <div class="sub">Only your workspace changes. Your preferences follow your account across devices.</div></div>
@@ -63,6 +63,20 @@
       </div>
       <span id="accentHint" class="ph">Use six hex digits after #. Pale colours darken for readability.</span>
       </div></div>
+
+    <div class="pref-row"><div class="pl">
+      <span class="pref-label" id="pref-chart_palette">Dashboard chart colours</span>
+      <div class="ph">Choose colours for both dashboards. Distinct uses blue and orange for receipts and expenses. The preview follows your theme.</div>
+    </div><div class="palette-choice">
+      <div class="seg" role="group" aria-labelledby="pref-chart_palette" data-pref="chart_palette">
+        {% for value, label in form.chart_palette.field.choices %}
+        {% if value %}<button type="button" data-val="{{ value }}" {% if pref.chart_palette == value %}class="on"{% endif %}>{{ label }}</button>{% endif %}
+        {% endfor %}
+      </div>
+      <div class="palette-example" aria-label="Chart legend preview">
+        <span>Receipts</span><span>Trust</span><span>Expenses</span>
+      </div>
+    </div></div>
 
     <div class="pref-row"><div class="pl"><span class="pref-label" id="pref-sidebar">Sidebar</span><div class="ph">Choose a desktop layout. Small screens use the navigation menu.</div></div>
       <div class="seg" role="group" aria-labelledby="pref-sidebar" data-pref="sidebar">

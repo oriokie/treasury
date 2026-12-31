@@ -56,6 +56,7 @@ class TwoFactor(models.Model):
     recovery_codes = models.TextField(blank=True, default="[]")
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+    last_totp_step = models.PositiveBigIntegerField(null=True, blank=True, editable=False)
 
     def __str__(self):
         return f"2FA for {self.user}"
@@ -120,19 +121,28 @@ class TwoFactor(models.Model):
         Never raises — an unreadable secret simply fails to verify."""
         import pyotp
         from django.utils import timezone
-        if not self.secret_readable:
+        if self.method != self.Method.TOTP or not self.secret_readable:
             return False
         token = (token or "").strip().replace(" ", "")
-        if not token:
+        if len(token) != 6 or not token.isascii() or not token.isdigit():
             return False
-        try:
-            ok = pyotp.TOTP(self.secret).verify(token, valid_window=1)
-        except Exception:
-            return False
-        if ok:
-            self.last_used_at = timezone.now()
-            self.save(update_fields=["last_used_at"])
-        return ok
+        now = timezone.now()
+        app = pyotp.TOTP(self.secret)
+        # Record the actual accepted interval, including clock skew. A
+        # conditional write also serializes stale requests on SQLite.
+        for offset in (0, -1, 1):
+            instant = now + dt.timedelta(seconds=offset * app.interval)
+            if app.verify(token, for_time=instant):
+                step = app.timecode(instant)
+                changed = type(self).objects.filter(
+                    models.Q(last_totp_step__isnull=True) | models.Q(last_totp_step__lt=step),
+                    pk=self.pk, method=self.Method.TOTP, secret_enc=self.secret_enc,
+                ).update(last_totp_step=step, last_used_at=now)
+                if changed:
+                    self.last_totp_step = step
+                    self.last_used_at = now
+                return bool(changed)
+        return False
 
     def provisioning_uri(self):
         import pyotp
@@ -208,6 +218,15 @@ class TwoFactor(models.Model):
         self.otp_attempts = 0
         self.save(update_fields=["otp_hash", "otp_expires_at", "otp_sent_at",
                                  "otp_attempts"])
+
+        def failed(reason):
+            type(self).objects.filter(pk=self.pk, otp_hash=self.otp_hash,
+                                      otp_expires_at=self.otp_expires_at).update(
+                otp_hash="", otp_expires_at=None)
+            self.otp_hash = ""
+            self.otp_expires_at = None
+            return False, reason
+
         from core.models import SiteConfig
         church = SiteConfig.get().church_name or "Church Treasury"
         body = (f"{church}: your verification code is {code}. "
@@ -218,16 +237,18 @@ class TwoFactor(models.Model):
                 log = send_sms(self.phone, body, system=True, sensitive=True)
                 ok = str(getattr(log, "status", "")).upper() in (
                     "SENT", "OK", "QUEUED", "SUCCESS")
-                return ok, (self.destination_masked if ok else "couldn't send the SMS")
+                return (True, self.destination_masked) if ok else failed("couldn't send the SMS")
             else:  # EMAIL
                 from django.core.mail import send_mail
                 from django.conf import settings as _s
-                send_mail(f"{church} verification code", body,
-                          getattr(_s, "DEFAULT_FROM_EMAIL", None) or None,
-                          [self.destination], fail_silently=False)
+                sent = send_mail(f"{church} verification code", body,
+                                 getattr(_s, "DEFAULT_FROM_EMAIL", None) or None,
+                                 [self.destination], fail_silently=False)
+                if not sent:
+                    return failed("email delivery failed")
                 return True, self.destination_masked
         except Exception:
-            return False, "couldn't send the code (delivery isn't configured)"
+            return failed("couldn't send the code (delivery isn't configured)")
 
     def verify_code(self, token):
         """True if `token` matches the in-flight code, isn't expired, and is
@@ -258,11 +279,13 @@ class TwoFactor(models.Model):
         self.refresh_from_db(fields=["otp_attempts"])
         return False
 
-    def authenticate(self, token):
-        """Verify a login token by whatever method this user uses, falling back
-        to a recovery code. The single entry point used by the verify view."""
+    def authenticate(self, token, *, enrolling=False):
+        """Check an unconfirmed factor only during enrolment. For sign-in or
+        management, require a confirmed factor and allow a recovery code."""
         if self.is_code_method:
-            return self.verify_code(token) or self.consume_recovery_code(token)
+            if self.confirmed == enrolling:
+                return False
+            return self.verify_code(token) or (not enrolling and self.consume_recovery_code(token))
 
         # Authenticator accounts do not receive an OTP. Use their existing
         # attempt and expiry fields for a fixed window across sessions. Lock
@@ -275,7 +298,7 @@ class TwoFactor(models.Model):
                 self.refresh_from_db(from_queryset=type(self).objects.select_for_update())
             except type(self).DoesNotExist:
                 return False
-            if not self.confirmed or self.method != self.Method.TOTP:
+            if self.confirmed == enrolling or self.method != self.Method.TOTP:
                 return False
             now = timezone.now()
             if not self.otp_expires_at or self.otp_expires_at <= now:
@@ -284,7 +307,7 @@ class TwoFactor(models.Model):
             if self.otp_attempts >= self.APP_ATTEMPTS + self.RECOVERY_ATTEMPTS:
                 return False
             ok = self.otp_attempts < self.APP_ATTEMPTS and self.verify(token)
-            if not ok:
+            if not ok and not enrolling:
                 ok = self.consume_recovery_code(token)
             if ok:
                 self.otp_attempts = 0
