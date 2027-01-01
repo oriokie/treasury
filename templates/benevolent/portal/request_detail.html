@@ -30,7 +30,7 @@
       <span>{{ m.body|linebreaksbr }}</span></div>
     {% empty %}<div class="pt-empty">No messages yet.</div>{% endfor %}
 
-    {% if req.is_open %}
+    {% if req.is_open and req.submitted_at %}
     <form method="post" class="u-mt no-print">{% csrf_token %}
       <label class="lbl" for="id_body">Reply</label>
       <textarea class="field" name="body" id="id_body" rows="3" required></textarea>

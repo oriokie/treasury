@@ -855,7 +855,8 @@ def cancel_case(case, *, user=None, reason=""):
     """Withdraw a case that should never have been raised. Only possible while
     nothing has been paid — once money has moved, the vouchers must be reversed
     through the cash book first, so the ledger and the case stay in step."""
-    if case.paid_total > 0:
+    case.refresh_from_db(from_queryset=BenevolentCase.objects.select_for_update())
+    if case.paid_total > 0 or case.committed_total > 0:
         raise ValidationError(
             f"{case.number} has payments against it. Reverse or reject the payment "
             f"voucher(s) in the cash book first; the case will follow automatically.")
@@ -895,6 +896,8 @@ def record_payout(case, *, amount, date=None, user, payee_name="", method=None,
     """
     from cashbook.models import Expense
 
+    # Serialize partial vouchers for one approval and discard any stale prefetch.
+    case.refresh_from_db(from_queryset=BenevolentCase.objects.select_for_update())
     _require_status(case, [BenevolentCase.Status.APPROVED, BenevolentCase.Status.PARTLY_PAID],
                     "paid")
     date = date or _dt.date.today()
@@ -909,9 +912,10 @@ def record_payout(case, *, amount, date=None, user, payee_name="", method=None,
     # voucher — otherwise several pending vouchers could each be raised for the
     # full amount and the case would overpay the moment they were all approved.
     # A rejected voucher releases its amount again, automatically.
-    if amount > case.available_to_voucher:
+    available = case.available_to_voucher
+    if amount > available:
         raise ValidationError(
-            f"{amount} exceeds the {case.available_to_voucher} still available on "
+            f"{amount} exceeds the {available} still available on "
             f"{case.number} (approved {case.approved_amount}, paid {case.paid_total}, "
             f"already on a pending voucher {case.committed_total}).")
 
@@ -973,8 +977,13 @@ def fund_from_balance(case, *, user, reason=""):
 
 
 @db_tx.atomic
-def close_case(case, *, user=None, note=""):
-    """Close a fully-settled case. Cases are closed, never deleted."""
+def close_case(case, *, user=None, note="", require_settled=False):
+    """Close a case, preserving historical closures and late levy collection."""
+    case.refresh_from_db(from_queryset=BenevolentCase.objects.select_for_update())
+    if require_settled and (case.status != BenevolentCase.Status.PAID or case.outstanding):
+        raise ValidationError("Settle the approved amount before closing this case.")
+    if case.committed_total:
+        raise ValidationError("Resolve pending payment vouchers before closing this case.")
     if case.status not in (BenevolentCase.Status.PAID, BenevolentCase.Status.PARTLY_PAID,
                            BenevolentCase.Status.APPROVED):
         raise ValidationError(
@@ -999,6 +1008,8 @@ def sync_case_from_expense(expense):
     if payout is None:
         return None
     case = payout.case
+    # An expense may have been loaded alongside an old case or cached payouts.
+    case.refresh_from_db()
     before = case.status
     case.refresh_status()
     if case.status != before:

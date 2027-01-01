@@ -1,27 +1,23 @@
 {% extends 'benevolent/portal/_base.html' %}{% load humanize treasury_extras %}
 {% block portal_heading %}Contribution statement{% endblock %}
-{% block portal_desc %}{{ member.name }} — {{ year }}. Generated {{ generated_at|date:"d M Y H:i" }}.{% endblock %}
+{% block portal_desc %}{{ member.name }} · {{ year|default:"All years" }} · {{ count }} payment{{ count|pluralize }}. Generated {{ generated_at|date:"d M Y H:i" }}.{% endblock %}
 {% block portal_actions %}
 <a class="btn btn-sm" href="javascript:window.print()">Print</a>
-<a class="btn btn-ghost btn-sm" href="?year={{ year }}&export=xlsx">Excel</a>
-<a class="btn btn-ghost btn-sm" href="?year={{ year }}&export=csv">CSV</a>
+<a class="btn btn-ghost btn-sm" href="{% querystring export='xlsx' page=None %}">Excel</a>
+<a class="btn btn-ghost btn-sm" href="{% querystring export='csv' page=None %}">CSV</a>
 {% endblock %}
 {% block portal_content %}
-<form method="get" class="filter-bar no-print u-mb">
-  <select class="field" name="year" aria-label="Contribution statement year"><option value="">All years</option>
-    {% for y in years %}<option value="{{ y }}" {% if year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
-  </select>
-  <button class="btn btn-sm">Show</button>
-</form>
+{% include "benevolent/portal/_contribution_filters.html" %}
 <div class="panel">
+<div class="pt-row"><span class="k">Selected payments</span><b class="mono">{{ CURRENCY }} {{ total|money }}</b></div>
 <table class="table pt-stack">
-  <thead><tr><th scope="col">Date</th><th scope="col">Scheme</th><th scope="col">What for</th><th scope="col">Period</th><th scope="col" class="num">Amount</th></tr></thead>
+  <thead><tr><th scope="col">Date</th><th scope="col">Scheme</th><th scope="col">What for</th><th scope="col">Period / reference</th><th scope="col" class="num">Amount</th></tr></thead>
   <tbody>
   {% for c in rows %}
   <tr><td data-label="Date">{{ c.date|date:"d M Y" }}</td>
-    <td data-label="Scheme">{{ c.membership.scheme.name|default:"—" }}</td>
+    <td data-label="Scheme">{{ c.scheme.name }}</td>
     <td data-label="What for">{{ c.get_kind_display }}</td>
-    <td data-label="Period">{{ c.period_label|default:"—" }}</td>
+    <td data-label="Period / reference">{{ c.period_label|default:"—" }}{% if c.transaction.reference %}<div class="muted u-xs">{{ c.transaction.reference }}</div>{% endif %}</td>
     <td data-label="Amount" class="num mono">{{ CURRENCY }} {{ c.amount|money }}</td></tr>
   {% empty %}<tr><td colspan="5"><div class="pt-empty"><div class="big">Nothing recorded for this period.</div><div class="sm">Choose another year above, or tell the office if this looks wrong.</div></div></td></tr>{% endfor %}
   </tbody>

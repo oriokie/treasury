@@ -28,13 +28,13 @@
 {% if selected_audience %}
 <div class="alert {% if recipient_count %}alert-info{% else %}alert-warn{% endif %} u-mt">
   <strong>{{ recipient_count }}</strong> member{{ recipient_count|pluralize }} in this audience,
-  <strong>{{ with_phone }}</strong> with a phone number on file{% if no_phone_count %}
-  ({{ no_phone_count }} with none){% endif %}.
+  <strong>{{ with_phone }}</strong> eligible for SMS{% if excluded %} · {{ excluded }} excluded by preferences{% endif %}{% if no_phone_count %}
+  ({{ no_phone_count }} without a phone){% endif %}.
   {% if recipients %}<details class="u-mt-sm"><summary class="link u-xs">See who</summary>
     <table class="ledger compact u-mt-sm"><thead><tr><th scope="col">Member</th><th scope="col">Phone</th><th scope="col">Why</th></tr></thead>
-    <tbody>{% for m, reason in recipients %}<tr>
+    <tbody>{% for m, reason, phone, skipped in recipients %}<tr>
       <td>{{ m.member.name }}</td>
-      <td class="mono u-xs">{{ m.member.receipt_phone|default:"— none on file —" }}</td>
+      <td class="mono u-xs">{% if skipped %}Skipped{% else %}{{ phone|default:"— none on file —" }}{% endif %}</td>
       <td class="muted u-xs">{{ reason }}</td>
     </tr>{% endfor %}</tbody></table>
   </details>{% endif %}

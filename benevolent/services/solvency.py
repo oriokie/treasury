@@ -33,6 +33,7 @@ report starts lying:
 """
 from __future__ import annotations
 
+import calendar
 import datetime as _dt
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -59,6 +60,7 @@ class FundPosition:
     balance: Decimal = Decimal(0)              # what is in the fund now (registry)
     approved_unpaid: Decimal = Decimal(0)      # vouchered decisions not yet paid
     committed_unapproved: Decimal = Decimal(0) # vouchers raised, awaiting approval
+    pending_excess: Decimal = Decimal(0)      # pending above the relevant case authorisation
     reserved_open_cases: Decimal = Decimal(0)  # open cases likely to be approved
 
     @property
@@ -69,9 +71,8 @@ class FundPosition:
 
     @property
     def available_after_committed(self):
-        """Also less vouchers raised and awaiting approval — the tightest view of
-        cash that is genuinely uncommitted today."""
-        return self.available_after_approved - self.committed_unapproved
+        """Reserve only the part of pending vouchers outside existing approvals."""
+        return self.available_after_approved - self.pending_excess
 
     @property
     def available_after_reserved(self):
@@ -99,6 +100,7 @@ class FundPosition:
         return {
             "balance": str(_money(self.balance)),
             "approved_unpaid": str(_money(self.approved_unpaid)),
+            "pending_excess": str(_money(self.pending_excess)),
             "committed_unapproved": str(_money(self.committed_unapproved)),
             "reserved_open_cases": str(_money(self.reserved_open_cases)),
             "available_after_approved": str(_money(self.available_after_approved)),
@@ -140,17 +142,10 @@ def fund_position(scheme, *, as_of=None) -> FundPosition:
 
     pos = FundPosition(scheme=scheme, as_of=as_of)
     pos.balance = _money(reporting.scheme_balance(scheme))
-    pos.approved_unpaid = _money(reporting.approved_unpaid_total(scheme))
-
-    # vouchers raised and still awaiting approval (committed, not yet in ledger)
-    committed = Decimal(0)
-    for case in BenevolentCase.objects.filter(
-            scheme=scheme,
-            status__in=[BenevolentCase.Status.APPROVED,
-                        BenevolentCase.Status.PARTLY_PAID]
-    ).prefetch_related("payouts__expense"):
-        committed += _money(case.committed_total)
-    pos.committed_unapproved = committed
+    approved, pending, excess = reporting.commitments_by_scheme([scheme])[scheme.pk]
+    pos.approved_unpaid = _money(approved)
+    pos.committed_unapproved = _money(pending)
+    pos.pending_excess = _money(excess)
 
     from benevolent.models import BenevolentSettings
     if getattr(BenevolentSettings.get(), "reserve_open_cases", True):
@@ -171,7 +166,7 @@ class AffordabilityCheck:
     shortfall: Decimal = Decimal(0)
 
 
-def can_fund_payout(scheme, amount, *, as_of=None, cfg=None):
+def can_fund_payout(scheme, amount, *, case=None, as_of=None, cfg=None):
     """Can the fund afford one more payout of `amount`, right now?
 
     Deliberately advisory by default — a church may legitimately approve a
@@ -186,7 +181,12 @@ def can_fund_payout(scheme, amount, *, as_of=None, cfg=None):
     amount = _money(amount)
     cfg = cfg or BenevolentSettings.get()
     pos = fund_position(scheme, as_of=as_of)
-    available = pos.available_after_approved
+    available = pos.available_after_committed
+    # A voucher draws on its own approval. Do not require the fund to have
+    # another copy of the requested amount on top of that reservation.
+    if (case is not None and case.scheme_id == scheme.pk and
+            case.status in (BenevolentCase.Status.APPROVED, BenevolentCase.Status.PARTLY_PAID)):
+        available += min(amount, case.available_to_voucher)
 
     if amount <= available:
         return AffordabilityCheck(
@@ -246,6 +246,17 @@ class Forecast:
         return None
 
 
+def _completed_months(as_of, count):
+    """Inclusive window ending at the latest complete calendar month."""
+    if count < 1:
+        raise ValueError("At least one complete month is required.")
+    end = as_of
+    if as_of.day != calendar.monthrange(as_of.year, as_of.month)[1]:
+        end = as_of.replace(day=1) - _dt.timedelta(days=1)
+    year, month = divmod(end.year * 12 + end.month - count, 12)
+    return _dt.date(year, month + 1, 1), end
+
+
 def _avg_monthly(scheme, *, kind, months_back=6, as_of=None):
     """A simple trailing average of a monthly cash flow, used as the forecast's
     run-rate. `kind` is 'inflow' (contributions received) or 'outflow' (benefits
@@ -253,19 +264,12 @@ def _avg_monthly(scheme, *, kind, months_back=6, as_of=None):
     the reports show, not a parallel count."""
     from benevolent.services import reporting
     as_of = as_of or _dt.date.today()
-    start = (as_of.replace(day=1) - _dt.timedelta(days=1))
-    # step back months_back whole months
-    y, m = as_of.year, as_of.month
-    m -= months_back
-    while m <= 0:
-        m += 12
-        y -= 1
-    window_start = _dt.date(y, m, 1)
+    window_start, window_end = _completed_months(as_of, months_back)
     if kind == "inflow":
-        total = _money(reporting.contributions_total(window_start, as_of, scheme))
+        total = _money(reporting.contributions_total(window_start, window_end, scheme))
     else:
-        total = _money(reporting.payouts_total(window_start, as_of, scheme))
-    return total / Decimal(max(1, months_back))
+        total = _money(reporting.payouts_total(window_start, window_end, scheme))
+    return total / Decimal(months_back)
 
 
 def forecast_scheme(scheme, *, months=6, as_of=None):
@@ -279,18 +283,21 @@ def forecast_scheme(scheme, *, months=6, as_of=None):
     from benevolent.services import reporting
     as_of = as_of or _dt.date.today()
 
+    start, end = _completed_months(as_of, 6)
     inflow_rate = _avg_monthly(scheme, kind="inflow", as_of=as_of)
     outflow_rate = _avg_monthly(scheme, kind="outflow", as_of=as_of)
     approved_unpaid = _money(reporting.approved_unpaid_total(scheme))
 
     fc = Forecast(
         scheme=scheme,
-        basis=(f"Projected at the trailing 6-month average: {inflow_rate:,.0f} in and "
+        basis=(f"Using the six complete months from {start:%b %Y} to {end:%b %Y}, "
+               f"the fund averaged {inflow_rate:,.0f} in and "
                f"{outflow_rate:,.0f} out per month, with {approved_unpaid:,.0f} of "
                f"approved-but-unpaid benefits landing in the first month."))
     balance = _money(reporting.scheme_balance(scheme))
 
-    y, m = as_of.year, as_of.month
+    # The opening cash balance already includes this month's activity.
+    y, m = (as_of.year + 1, 1) if as_of.month == 12 else (as_of.year, as_of.month + 1)
     for i in range(months):
         opening = balance
         inflow = inflow_rate

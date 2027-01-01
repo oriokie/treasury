@@ -475,7 +475,9 @@ class SmsCenterView(BenevolentManageMixin, View):
         preview_audience = request.GET.get("audience") or ""
         preview_case = request.GET.get("case") or ""
         recipients = self._resolve_audience(scheme, preview_audience, preview_case)
-        with_phone = sum(1 for m, _ in recipients if m.member.receipt_phone)
+        audience = list(bulk_sms.sms_audience(recipients, reminders=preview_audience != "ALL_ACTIVE"))
+        with_phone = sum(bool(phone) for _, _, phone, _ in audience)
+        excluded = sum(skipped for _, _, _, skipped in audience)
         return render(request, self.template_name, {
             "scheme": scheme,
             "audiences": bulk_sms.AUDIENCES,
@@ -485,10 +487,10 @@ class SmsCenterView(BenevolentManageMixin, View):
                      .order_by("-event_date")),
             "selected_audience": preview_audience,
             "selected_case": preview_case,
-            "recipients": recipients,
+            "recipients": audience, "excluded": excluded,
             "recipient_count": len(recipients),
             "with_phone": with_phone,
-            "no_phone_count": len(recipients) - with_phone,
+            "no_phone_count": len(recipients) - with_phone - excluded,
         })
 
     def post(self, request, pk):
@@ -505,9 +507,10 @@ class SmsCenterView(BenevolentManageMixin, View):
             messages.warning(request, "Nobody matched that audience — nothing sent.")
             return redirect("benevolent_sms_center", pk=pk)
 
-        result = bulk_sms.send_bulk_sms(recipients, message, scheme=scheme)
+        result = bulk_sms.send_bulk_sms(recipients, message, scheme=scheme,
+                                        reminders=audience_key != "ALL_ACTIVE")
         summary = (f"{result.sent} sent, {result.failed} failed, "
-                  f"{result.no_phone} had no phone number on file "
+                  f"{result.opted_out} excluded by preferences, {result.no_phone} without a phone "
                   f"(of {len(recipients)} in the audience).")
         if result.sent:
             messages.success(request, summary)

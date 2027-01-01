@@ -144,6 +144,7 @@ class BulkSmsResult:
     sent: int = 0
     failed: int = 0
     no_phone: int = 0
+    opted_out: int = 0
     logs: list = field(default_factory=list)
 
     @property
@@ -167,7 +168,29 @@ def _format(template, membership, scheme, extra=None):
     return out
 
 
-def send_bulk_sms(members_with_reasons, message_template, *, scheme, extra=None):
+def sms_audience(members_with_reasons, *, reminders=False):
+    """Preview and send share one batched preference check."""
+    from benevolent.models import BenevolentSettings, MemberAccount
+    from members.models import normalize_phone
+
+    pairs = list(members_with_reasons)
+    accounts = {a.member_id: a for a in MemberAccount.objects.filter(
+        member_id__in=[m.member_id for m, _ in pairs])}
+    enabled = BenevolentSettings.get().member_sms()
+    for membership, reason in pairs:
+        account = accounts.get(membership.member_id)
+        phone = membership.member.receipt_phone
+        if account and account.status != MemberAccount.Status.INVITED:
+            wants = account.notify_dues_reminders if reminders else account.notify_announcements
+            if (not enabled or not wants or account.status != MemberAccount.Status.ACTIVE
+                    or account.preferred_channel != "SMS" or not normalize_phone(account.contact_phone)
+                    or normalize_phone(account.contact_phone) != normalize_phone(phone)):
+                yield membership, reason, "", True
+                continue
+        yield membership, reason, phone, False
+
+
+def send_bulk_sms(members_with_reasons, message_template, *, scheme, extra=None, reminders=False):
     """Send one message to each (membership, reason) pair, substituting
     {name}/{full_name}/{scheme}/{number} per recipient. Never raises — a
     failed or missing number for one person does not stop the rest; see
@@ -177,8 +200,11 @@ def send_bulk_sms(members_with_reasons, message_template, *, scheme, extra=None)
     from core.services.sms import send_sms
 
     result = BulkSmsResult()
-    for membership, _reason in members_with_reasons:
-        phone = membership.member.receipt_phone
+    for membership, _reason, phone, opted_out in sms_audience(
+            members_with_reasons, reminders=reminders):
+        if opted_out:
+            result.opted_out += 1
+            continue
         if not phone:
             result.no_phone += 1
             continue

@@ -19,7 +19,10 @@ from decimal import Decimal
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Sum
+from django.db import transaction
+from django.db.models import Count, Max, Q, Sum
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
 from django.http import FileResponse, Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -33,16 +36,36 @@ from .models import (BenevolentEventType, CaseEvent, MemberAccount,
                      PortalAccessLog, PortalDocument, PortalRequest,
                      SchemeDependant)
 from .services import portal as portal_svc
+from .query import contribution_selection, positive_id
 
 Action = PortalAccessLog.Action
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024      # 10 MB — a phone photo, comfortably
-ALLOWED_UPLOAD_TYPES = {
-    "application/pdf", "image/jpeg", "image/png", "image/heic", "image/webp",
+UPLOAD_FORMATS = {
+    ".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".png": "image/png", ".heic": "image/heic", ".webp": "image/webp",
 }
-ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".heic", ".webp"}
 
 
+def _supported_upload(upload, suffix):
+    """Check the file header as well as the filename, even for a blank browser MIME type."""
+    expected = UPLOAD_FORMATS.get(suffix)
+    if not expected or upload.content_type not in (None, "", expected, "application/octet-stream"):
+        return False
+    header = upload.read(16)
+    upload.seek(0)
+    if suffix == ".pdf":
+        return header.startswith(b"%PDF-")
+    if suffix == ".heic":
+        return header[4:8] == b"ftyp" and header[8:12] in (b"heic", b"heix", b"mif1")
+    if suffix == ".webp":
+        return header.startswith(b"RIFF") and header[8:12] == b"WEBP"
+    if suffix == ".png":
+        return header.startswith(b"\x89PNG\r\n\x1a\n")
+    return header.startswith(b"\xff\xd8\xff")
+
+
+@method_decorator(never_cache, name="dispatch")
 class PortalBase(PortalAccessMixin, TemplateView):
     """Shared context every portal page needs for its chrome."""
     log_action = None
@@ -63,10 +86,9 @@ class PortalBase(PortalAccessMixin, TemplateView):
         ctx["member"] = account.member
         ctx["portal_title"] = self.portal_title or "My scheme"
         ctx["memberships"] = sc.memberships()
-        ctx["open_request_count"] = sc.requests().filter(
-            status__in=list(PortalRequest.OPEN_STATUSES)).count()
-        ctx["action_needed_count"] = sc.requests().filter(
-            status=PortalRequest.Status.INFO_NEEDED).count()
+        ctx.update(sc.requests().aggregate(
+            open_request_count=Count("pk", filter=Q(status__in=PortalRequest.OPEN_STATUSES)),
+            action_needed_count=Count("pk", filter=Q(status=PortalRequest.Status.INFO_NEEDED))))
         ctx["portal_nav"] = self.nav_key()
         return ctx
 
@@ -119,7 +141,27 @@ class PortalUnavailableView(TemplateView):
 # Money — contributions, receipts, statements
 # ---------------------------------------------------------------------------
 
-class PortalContributionsView(PortalBase):
+class MemberContributions(PortalBase):
+    def selection(self):
+        rows = self.scope().contributions()
+        selected, filters = contribution_selection(rows, self.request.GET)
+        return rows, selected, filters
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        rows, selected, filters = self.selection()
+        ctx.update(filters)
+        ctx["rows"] = selected
+        ctx["years"] = [d.year for d in rows.dates("transaction__date", "year", order="DESC")]
+        ctx["schemes"] = (rows.order_by("scheme__name", "scheme_id")
+                          .values_list("scheme_id", "scheme__name").distinct())
+        ctx.update(selected.aggregate(
+            total=Sum("transaction__amount", default=Decimal(0)), count=Count("pk"),
+            last_on=Max("transaction__date")))
+        return ctx
+
+
+class PortalContributionsView(MemberContributions):
     template_name = "benevolent/portal/contributions.html"
     portal_title = "My contributions"
     log_action = Action.VIEW_CONTRIBUTIONS
@@ -129,40 +171,14 @@ class PortalContributionsView(PortalBase):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        rows = self.scope().contributions()
-
-        year = self.request.GET.get("year") or ""
-        if year.isdigit():
-            rows = rows.filter(transaction__date__year=int(year))
-        scheme_id = self.request.GET.get("scheme") or ""
-        if scheme_id.isdigit():
-            rows = rows.filter(membership__scheme_id=int(scheme_id))
-
-        ctx["year"], ctx["scheme_id"] = year, scheme_id
-        ctx["years"] = _contribution_years(self.scope())
-        ctx["total"] = rows.aggregate(s=Sum("transaction__amount"))["s"] or Decimal("0")
-        ctx["count"] = rows.count()
-        # The date of the most recent gift in the current selection. A member's
-        # first question about their own record is nearly always "did my last
-        # payment land", so it is answered on the page rather than left to be
-        # inferred from the top row of the table.
-        ctx["last_on"] = rows.order_by("-transaction__date").values_list(
-            "transaction__date", flat=True).first()
-
-        paginator = Paginator(rows, 25)
+        paginator = Paginator(ctx["rows"], 25)
+        paginator.count = ctx["count"]
         ctx["page"] = paginator.get_page(self.request.GET.get("page"))
         return ctx
 
 
-class PortalStatementView(PortalBase):
-    """A member's own contribution statement for a year.
-
-    Rendered as a print-ready page in the application's statement design
-    language, and downloadable as a spreadsheet through the module's existing
-    ``exports`` helpers — the same formatter the office uses, given a scoped
-    queryset. Reusing it means a member's statement and an officer's export of
-    the same rows cannot disagree about what a column means.
-    """
+class PortalStatementView(MemberContributions):
+    """Print and export the same selection with only member-facing columns."""
     template_name = "benevolent/portal/statement.html"
     portal_title = "Contribution statement"
 
@@ -175,38 +191,27 @@ class PortalStatementView(PortalBase):
             return self._export(fmt)
         return super().get(request, *args, **kwargs)
 
-    def _rows(self):
-        year = self.request.GET.get("year")
-        rows = self.scope().contributions()
-        if year and str(year).isdigit():
-            rows = rows.filter(transaction__date__year=int(year))
-        return rows, (int(year) if year and str(year).isdigit() else None)
-
     def _export(self, fmt):
         from core.models import SiteConfig
-        from .exports import contribution_rows, export_response
-        rows, year = self._rows()
-        header, data = contribution_rows(rows, user=self.request.user)
+        from .exports import member_statement_rows, export_response
+        _, rows, filters = self.selection()
+        year = filters["year"]
+        header, data = member_statement_rows(rows)
         portal_svc.log_access(
             self.account, Action.DOWNLOAD_STATEMENT, request=self.request,
             detail=f"{fmt} statement for {year or 'all years'}")
         return export_response(
             fmt,
-            filename=f"statement-{self.account.member.name}-{year or 'all'}".replace(" ", "-"),
+            filename=f"statement-{self.account.pk}-{year or 'all'}",
             title=f"Contribution statement — {year or 'all years'}",
             header=header, rows=data,
             church=SiteConfig.get().church_name)
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        rows, year = self._rows()
-        ctx["rows"] = rows
-        ctx["year"] = year or "All years"
-        ctx["total"] = rows.aggregate(s=Sum("transaction__amount"))["s"] or Decimal("0")
         ctx["generated_at"] = timezone.now()
-        ctx["years"] = _contribution_years(self.scope())
         portal_svc.log_access(self.account, Action.DOWNLOAD_STATEMENT,
-                              request=self.request, detail=f"viewed {year or 'all'}")
+                              request=self.request, detail=f"viewed {ctx['year'] or 'all'}")
         return ctx
 
 
@@ -242,10 +247,7 @@ def _year_range(request, years):
     raw = (request.GET.get("year") or "").strip()
     if raw == "all":
         return "all", None, None
-    if raw.isdigit():
-        y = int(raw)
-    else:
-        y = years[0] if years else timezone.localdate().year
+    y = positive_id(raw, limit=9999) or (years[0] if years else timezone.localdate().year)
     return str(y), _dt.date(y, 1, 1), _dt.date(y, 12, 31)
 
 
@@ -442,7 +444,7 @@ class PortalStandingView(PortalBase):
             try:
                 arrears = contrib_svc.arrears_for(m, policy)
             except Exception:
-                arrears = Decimal("0")
+                arrears = None
             try:
                 schedule = contrib_svc.dues_schedule(m, policy)
             except Exception:
@@ -596,8 +598,8 @@ class PortalRequestCreateView(PortalBase):
         ctx["dependants"] = sc.dependants().filter(removed_on__isnull=True)
         ctx["relationships"] = SchemeDependant.Relationship.choices
         ctx["event_types"] = BenevolentEventType.objects.filter(
-            scheme__in=[m.scheme_id for m in sc.memberships()], active=True
-        ).order_by("name")
+            scheme__in=[m.scheme_id for m in ctx["memberships"]], active=True
+        ).select_related("scheme").order_by("name")
         ctx["today"] = _dt.date.today()
         ctx["form"] = self.request.POST or None
         # `v` holds the values the form renders. Empty when starting a request
@@ -605,7 +607,15 @@ class PortalRequestCreateView(PortalBase):
         # asking to correct a particular person, and filled from the request
         # itself when amending one — which is what lets one template serve all
         # three instead of copies that would drift apart.
-        ctx.setdefault("v", self._prefill_from_query(kind, sc))
+        if self.request.method == "POST":
+            values = self.request.POST.dict()
+            ctx["v"] = {key: values.get(key, "") for key in (
+                "subject", "detail", "event_date", "deceased_name", "op", "relationship",
+                "name", "phone", "date_of_birth", "new_name", "new_phone", "what")}
+            for key in ("membership", "dependant", "event_type"):
+                ctx["v"][key] = positive_id(values.get(key))
+        else:
+            ctx["v"] = self._prefill_from_query(kind, sc)
         ctx.setdefault("is_edit", False)
         return ctx
 
@@ -626,6 +636,16 @@ class PortalRequestCreateView(PortalBase):
         """
         params = self.request.GET
         values = {}
+        if kind == PortalRequest.Kind.CORRECTION:
+            receipt = positive_id(params.get("contribution"))
+            if receipt:
+                row = sc.contributions().filter(pk=receipt).first()
+                if row:
+                    values.update(subject="Check my contribution", what=(
+                        f"{row.scheme.name} · {row.date:%d %b %Y} · {row.amount:,.2f} "
+                        f"· receipt #{row.pk}"), membership=(
+                            row.membership_id if row.membership_id and
+                            row.membership.member_id == sc.member.pk else None))
         if kind != PortalRequest.Kind.HOUSEHOLD:
             return values
         if params.get("op") in {"add", "update", "remove"}:
@@ -634,11 +654,11 @@ class PortalRequestCreateView(PortalBase):
         if not raw:
             return values
         try:
-            dep = sc.dependant(int(raw))
+            dep = sc.dependant(positive_id(raw))
         except (TypeError, ValueError, PermissionDenied):
             return values
         values.update({
-            "dependant": dep.pk,
+            "membership": dep.membership_id, "dependant": dep.pk,
             # `display_name` so a dependant who is also on the church roll shows
             # the name the church actually holds, which is the one being corrected.
             "name": dep.display_name,
@@ -660,14 +680,14 @@ class PortalRequestCreateView(PortalBase):
         membership = None
         if post.get("membership"):
             try:
-                membership = sc.membership(int(post["membership"]))
+                membership = sc.membership(positive_id(post["membership"]))
             except (ValueError, PermissionDenied):
-                membership = None
+                raise ValidationError("Choose one of your memberships.")
 
         dependant = None
         if post.get("dependant"):
             try:
-                dependant = sc.dependant(int(post["dependant"]))
+                dependant = sc.dependant(positive_id(post["dependant"]))
             except (ValueError, PermissionDenied):
                 dependant = None
 
@@ -675,7 +695,11 @@ class PortalRequestCreateView(PortalBase):
         if post.get("event_type"):
             allowed = [m.scheme_id for m in sc.memberships()]
             event_type = BenevolentEventType.objects.filter(
-                pk=post["event_type"], scheme_id__in=allowed).first()
+                pk=positive_id(post["event_type"]), active=True, scheme_id__in=allowed).first()
+            if event_type is None:
+                raise ValidationError("Choose an available event type.")
+        if post.get("event_date") and not _parse_date(post["event_date"]):
+            raise ValidationError("Enter a valid event date.")
 
         payload = {}
         if kind == PortalRequest.Kind.HOUSEHOLD:
@@ -704,6 +728,7 @@ class PortalRequestCreateView(PortalBase):
             "payload": payload,
         }
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         kind = self._kind()
         sc = self.scope()
@@ -759,6 +784,8 @@ class PortalRequestEditView(PortalRequestCreateView):
         ctx["is_edit"] = True
         if not req.member_may_edit:
             ctx["locked"] = True
+        if self.request.method == "POST":
+            return ctx
         payload = req.payload or {}
         # Names here match the form's field names, so the template asks for the
         # value under the same name it posts back.
@@ -789,18 +816,17 @@ class PortalRequestEditView(PortalRequestCreateView):
             return redirect("portal_request_detail", pk=req.pk)
         return super().get(request, *args, **kwargs)
 
+    @transaction.atomic
     def post(self, request, *args, **kwargs):
         req = self._req()
         sc = self.scope()
         post = request.POST
-        fields = self._fields_from(post, sc, req.kind)
-        # `_fields_from` returns None for a cleared selector, which
-        # `update_request` reads as "leave alone". On an edit the member really
-        # has cleared it, so say so explicitly.
-        for key in ("dependant", "event_type", "event_date"):
-            if fields[key] is None:
-                fields[key] = False
         try:
+            fields = self._fields_from(post, sc, req.kind)
+            # Distinguish a cleared selector (False) from an omitted edit (None).
+            for key in ("dependant", "event_type", "event_date"):
+                if fields[key] is None:
+                    fields[key] = False
             portal_svc.update_request(
                 req, actor=request.user,
                 submit=post.get("action") == "submit", **fields)
@@ -818,7 +844,7 @@ class PortalRequestEditView(PortalRequestCreateView):
             f"{req.reference} " +
             ("has been sent to the church office."
              if req.status == PortalRequest.Status.SUBMITTED
-             else "has been updated and is still a draft."))
+             else "has been saved. Send it to the office when you are ready."))
         return redirect("portal_request_detail", pk=req.pk)
 
 
@@ -833,7 +859,7 @@ class PortalRequestDetailView(PortalBase):
         ctx = super().get_context_data(**kwargs)
         req = self.scope().request(self.kwargs["pk"])
         ctx["req"] = req
-        ctx["documents"] = req.documents.filter(withdrawn_at__isnull=True)
+        ctx["documents"] = self.scope().documents().filter(request=req)
         ctx["messages_thread"] = req.messages.select_related("author")
         return ctx
 
@@ -852,10 +878,6 @@ class PortalRequestDetailView(PortalBase):
                 portal_svc.add_message(
                     req, body=request.POST.get("body", ""),
                     user=request.user, from_member=True)
-                # a reply to "more information needed" is the member handing it
-                # back, so re-submit it rather than leaving it in their court
-                if req.status == PortalRequest.Status.INFO_NEEDED:
-                    portal_svc.submit_request(req, actor=request.user)
                 messages.success(request, "Your reply has been sent.")
             elif action == "upload":
                 _attach_uploads(request, self.account, req)
@@ -870,6 +892,7 @@ class PortalRequestDetailView(PortalBase):
 # Documents
 # ---------------------------------------------------------------------------
 
+@transaction.atomic
 def _attach_uploads(request, account, req=None):
     """Take whatever files came with this form.
 
@@ -882,13 +905,22 @@ def _attach_uploads(request, account, req=None):
     kind = request.POST.get("document_kind") or PortalDocument.Kind.OTHER
     if kind not in PortalDocument.Kind.values:
         kind = PortalDocument.Kind.OTHER
+    if not files:
+        return 0
+    if req is not None:
+        portal_svc._lock_request(req)
+        if req.account_id != account.pk or not req.is_open:
+            raise ValidationError("Documents can only be added to an open request.")
+    if len(files) > 10:
+        messages.error(request, "Choose up to ten documents at a time.")
+        return 0
     saved = 0
-    for upload in files[:10]:
+    for upload in files:
         if upload.size > MAX_UPLOAD_BYTES:
             messages.error(request, f"{upload.name} is too large (limit 10 MB).")
             continue
         suffix = ("." + upload.name.rsplit(".", 1)[-1].lower()) if "." in upload.name else ""
-        if suffix not in ALLOWED_UPLOAD_EXTENSIONS:
+        if not _supported_upload(upload, suffix):
             messages.error(
                 request,
                 f"{upload.name} is not a supported file. Send a PDF or a photo.")
@@ -897,10 +929,12 @@ def _attach_uploads(request, account, req=None):
             account=account, request=req, kind=kind,
             label=(request.POST.get("document_label") or "").strip()[:140],
             file=upload, original_name=upload.name[:200],
-            content_type=(upload.content_type or "")[:100],
+            content_type=UPLOAD_FORMATS[suffix],
             size_bytes=upload.size)
         saved += 1
     if saved:
+        if req is not None:
+            req.save(update_fields=["updated_at"])
         messages.success(request, f"{saved} document(s) uploaded.")
     return saved
 
@@ -923,6 +957,16 @@ class PortalDocumentListView(PortalBase):
         return redirect("portal_documents")
 
 
+def document_response(doc):
+    try:
+        handle = doc.file.open("rb")
+    except (FileNotFoundError, ValueError):
+        raise Http404("That file is no longer available.")
+    return FileResponse(handle, as_attachment=True, content_type="application/octet-stream",
+                        filename=doc.original_name or doc.file.name.rsplit("/", 1)[-1])
+
+
+@method_decorator(never_cache, name="dispatch")
 class PortalDocumentActionView(PortalAccessMixin, View):
     """Withdraw or download one of the member's own documents."""
 
@@ -935,16 +979,23 @@ class PortalDocumentActionView(PortalAccessMixin, View):
             raise Http404
         portal_svc.log_access(self.account, Action.DOWNLOAD_DOCUMENT,
                               request=request, object_ref=f"document:{doc.pk}")
-        try:
-            handle = doc.file.open("rb")
-        except (FileNotFoundError, ValueError):
-            raise Http404("That file is no longer available.")
-        return FileResponse(handle, as_attachment=True,
-                            filename=doc.original_name or doc.file.name.rsplit("/", 1)[-1])
+        return document_response(doc)
 
+    @transaction.atomic
     def post(self, request, pk, action=None):
         doc = self.scope().document(pk)
         if action == "withdraw":
+            if doc.request_id:
+                try:
+                    portal_svc._lock_request(doc.request)
+                except ValidationError as exc:
+                    messages.error(request, " ".join(exc.messages))
+                    return redirect("portal_documents")
+            doc = (self.scope().documents().select_related(None)
+                   .select_for_update().filter(pk=pk).first())
+            if doc is None:
+                messages.info(request, "That document has already been removed.")
+                return redirect("portal_documents")
             if not doc.may_withdraw:
                 messages.error(
                     request,
@@ -953,8 +1004,10 @@ class PortalDocumentActionView(PortalAccessMixin, View):
             else:
                 doc.withdrawn_at = timezone.now()
                 doc.save(update_fields=["withdrawn_at"])
+                if doc.request_id:
+                    doc.request.save(update_fields=["updated_at"])
                 messages.success(request, "Document removed.")
-        return redirect(request.POST.get("next") or "portal_documents")
+        return redirect("portal_documents")
 
 
 # ---------------------------------------------------------------------------
@@ -976,6 +1029,7 @@ class PortalNotificationsView(PortalBase):
         # Committee updates a member is entitled to: the decisions on their own
         # cases, not the committee's deliberations on anyone's.
         ctx["case_updates"] = sc.cases().exclude(status="DRAFT")[:10]
+        ctx["payment_updates"] = sc.contributions()[:5] if self.account.notify_contributions else []
         return ctx
 
 
@@ -1003,8 +1057,23 @@ class PortalProfileView(PortalBase):
         # where to reach *them*. The name and number on the church roll are a
         # different thing entirely and go through an approved PROFILE request —
         # the roll's phone number is what bank payments are matched against.
-        account.contact_phone = (post.get("contact_phone") or "").strip()[:32]
-        account.contact_email = (post.get("contact_email") or "").strip()[:254]
+        from django.core.validators import validate_email
+        from members.models import normalize_phone
+        raw_phone = (post.get("contact_phone") or "").strip()
+        email = (post.get("contact_email") or "").strip()
+        phone = normalize_phone(raw_phone)
+        try:
+            if email:
+                validate_email(email)
+            if len(email) > 120:
+                raise ValidationError("Use a contact email of at most 120 characters.")
+            if raw_phone and not phone:
+                raise ValidationError("Enter a valid Kenyan phone number.")
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect("portal_profile")
+        account.contact_phone = phone or ""
+        account.contact_email = email
         channel = post.get("preferred_channel")
         if channel in MemberAccount.Channel.values:
             account.preferred_channel = channel
@@ -1018,17 +1087,6 @@ class PortalProfileView(PortalBase):
             "notify_dues_reminders", "notify_announcements"])
         messages.success(request, "Your preferences have been saved.")
         return redirect("portal_profile")
-
-
-def _contribution_years(scope):
-    """The years this member actually has contributions in.
-
-    Read off the underlying transaction date, since the contribution's own
-    `date` is a property with no column behind it to query.
-    """
-    return sorted(
-        {d.year for d in scope.contributions()
-         .values_list("transaction__date", flat=True) if d}, reverse=True)
 
 
 def _parse_date(value):

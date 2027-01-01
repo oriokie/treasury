@@ -25,7 +25,8 @@
     <tr><td>Fund balance now</td><td class="num mono"><strong>{{ position.balance|money }}</strong></td></tr>
     <tr><td class="muted">less approved, not yet paid</td><td class="num mono muted">({{ position.approved_unpaid|money }})</td></tr>
     <tr class="subtotal"><td>Available after approvals</td><td class="num mono {% if position.available_after_approved < 0 %}neg{% endif %}">{{ position.available_after_approved|money }}</td></tr>
-    <tr><td class="muted">less vouchers awaiting approval</td><td class="num mono muted">({{ position.committed_unapproved|money }})</td></tr>
+    <tr><td class="muted">Pending vouchers (already included up to each approval)</td><td class="num mono muted">{{ position.committed_unapproved|money }}</td></tr>
+    {% if position.pending_excess %}<tr><td>Less pending amounts above case approvals</td><td class="num mono neg">({{ position.pending_excess|money }})</td></tr>{% endif %}
     <tr class="subtotal"><td>Uncommitted cash</td><td class="num mono {% if position.available_after_committed < 0 %}neg{% endif %}">{{ position.available_after_committed|money }}</td></tr>
     {% if position.reserved_open_cases %}
     <tr><td class="muted">less reserve for open cases</td><td class="num mono muted">({{ position.reserved_open_cases|money }})</td></tr>

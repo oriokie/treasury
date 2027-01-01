@@ -2,22 +2,11 @@
 {% block portal_heading %}My contributions{% endblock %}
 {% block portal_desc %}Everything the church has recorded in your name. If something is missing or wrong, tell us — do not simply pay again.{% endblock %}
 {% block portal_actions %}
-<a class="btn btn-sm" href="{% url 'portal_statement' %}">Statement</a>
+<a class="btn btn-sm" href="{% url 'portal_statement' %}{% querystring page=None export=None %}">Statement</a>
 <a class="btn btn-ghost btn-sm" href="{% url 'portal_request_new' 'CORRECTION' %}">Something is wrong</a>
 {% endblock %}
 {% block portal_content %}
-<form method="get" class="filter-bar no-print u-mb">
-  <div class="fb-field"><label for="f-year">Year</label>
-    <select class="field" name="year" id="f-year"><option value="">All years</option>
-      {% for y in years %}<option value="{{ y }}" {% if year == y|stringformat:"s" %}selected{% endif %}>{{ y }}</option>{% endfor %}
-    </select></div>
-  <div class="fb-field"><label for="f-scheme">Scheme</label>
-    <select class="field" name="scheme" id="f-scheme"><option value="">All schemes</option>
-      {% for m in memberships %}<option value="{{ m.scheme_id }}" {% if scheme_id == m.scheme_id|stringformat:"s" %}selected{% endif %}>{{ m.scheme.name }}</option>{% endfor %}
-    </select></div>
-  <button class="btn btn-sm">Apply</button>
-  <div class="fb-spacer"></div>
-</form>
+{% include "benevolent/portal/_contribution_filters.html" %}
 
 <div class="pt-cards">
   <div class="stat accent"><div class="lbl">Total shown</div>
@@ -33,15 +22,15 @@
 
 <div class="panel">
 <table class="table pt-stack">
-  <thead><tr><th scope="col">Date</th><th scope="col">Scheme</th><th scope="col">What for</th><th scope="col">Period</th>
+  <thead><tr><th scope="col">Date</th><th scope="col">Scheme</th><th scope="col">What for</th><th scope="col">Period / reference</th>
     <th scope="col" class="num">Amount</th><th scope="col" class="no-print"></th></tr></thead>
   <tbody>
   {% for c in page %}
   <tr>
     <td data-label="Date">{{ c.date|date:"d M Y" }}</td>
-    <td data-label="Scheme">{{ c.membership.scheme.name|default:"—" }}</td>
+    <td data-label="Scheme">{{ c.scheme.name }}</td>
     <td data-label="What for">{{ c.get_kind_display }}{% if c.case %} · case {{ c.case.number }}{% endif %}</td>
-    <td data-label="Period">{{ c.period_label|default:"—" }}</td>
+    <td data-label="Period / reference">{{ c.period_label|default:"—" }}{% if c.transaction.reference %}<div class="muted u-xs">{{ c.transaction.reference }}</div>{% endif %}</td>
     <td data-label="Amount" class="num mono">{{ CURRENCY }} {{ c.amount|money }}</td>
     <td data-label="" class="no-print u-right"><a class="btn btn-xs btn-ghost" href="{% url 'portal_receipt' c.pk %}">Receipt</a></td>
   </tr>
@@ -57,9 +46,9 @@
 
 {% if page.has_other_pages %}
 <div class="u-mt no-print">
-  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page.previous_page_number }}&year={{ year }}&scheme={{ scheme_id }}">← Newer</a>{% endif %}
+  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="{% querystring page=page.previous_page_number %}">← Newer</a>{% endif %}
   <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page.next_page_number }}&year={{ year }}&scheme={{ scheme_id }}">Older →</a>{% endif %}
+  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="{% querystring page=page.next_page_number %}">Older →</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

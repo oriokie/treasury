@@ -1,0 +1,18 @@
+<form method="get" class="filter-bar no-print u-mb">
+  <div class="fb-field"><label for="f-year">Year</label>
+    <select class="field" name="year" id="f-year"><option value="">All years</option>
+      {% for y in years %}<option value="{{ y }}" {% if year == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+    </select></div>
+  <div class="fb-field"><label for="f-scheme">Scheme</label>
+    <select class="field" name="scheme" id="f-scheme"><option value="">All schemes</option>
+      {% for pk, name in schemes %}<option value="{{ pk }}" {% if scheme_id == pk|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></div>
+  <div class="fb-field"><label for="f-kind">Type</label>
+    <select class="field" name="kind" id="f-kind"><option value="">All types</option>
+      {% for value, label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <div class="fb-field"><label for="f-search">Find a payment</label>
+    <input class="field" type="search" id="f-search" name="q" maxlength="100" placeholder="Reference, period or case" value="{{ q }}"></div>
+  <button class="btn btn-sm">Apply</button>
+  {% if q or year or scheme_id or kind %}<a class="link" href="{{ request.path }}">Clear</a>{% endif %}
+</form>

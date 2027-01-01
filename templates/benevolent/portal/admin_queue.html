@@ -5,30 +5,37 @@
   <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap">
     <div><div class="eyebrow">Benevolent · Member portal</div>
       <h1>Member requests</h1>
-      <div class="desc">What members have sent in. Nothing here has changed a record —
-        each one is a claim awaiting a decision.</div></div>
+      <div class="desc">Review submitted requests and follow up on replies. Drafts stay with the member.</div></div>
     <div class="rpt-actions no-print"><a class="btn btn-ghost btn-sm" href="{% url 'portal_admin_accounts' %}">Portal accounts</a></div>
   </div>
   <div class="rule"></div>
 </div>
 
-<div class="grid cols-4 u-mb">
-  <div class="stat accent"><div class="lbl">Awaiting the office</div>
-    <div class="val mono">{{ awaiting }}</div>
-    <div class="foot">Submitted or under review</div></div>
+<div class="grid cols-3 u-mb">
+  <a class="stat stat-link accent" href="{% querystring status='office' page=None %}">
+    <div class="lbl">Awaiting the office</div><div class="val mono">{{ awaiting }}</div>
+    <div class="foot">Submitted or under review</div></a>
+  <a class="stat stat-link" href="{% querystring status='INFO_NEEDED' page=None %}">
+    <div class="lbl">Waiting for a member</div><div class="val mono">{{ waiting_member }}</div>
+    <div class="foot">More information requested</div></a>
+  <a class="stat stat-link" href="{% querystring status='all' page=None %}">
+    <div class="lbl">All requests</div><div class="val mono">{{ total_requests }}</div>
+    <div class="foot">Includes closed requests</div></a>
 </div>
 
 <form method="get" class="filter-bar no-print u-mb">
+  <input class="field" type="search" name="q" value="{{ q }}" placeholder="Member, number, subject or reference" aria-label="Search member requests">
   <select class="field" name="status" aria-label="Request status">
     <option value="open" {% if status == 'open' %}selected{% endif %}>Open</option>
-    <option value="" {% if not status %}selected{% endif %}>All</option>
+    <option value="office" {% if status == 'office' %}selected{% endif %}>Awaiting the office</option>
+    <option value="all" {% if status == 'all' or not status %}selected{% endif %}>All</option>
     {% for value, label in statuses %}<option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <select class="field" name="kind" aria-label="Request type"><option value="">Any type</option>
     {% for value, label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <button class="btn btn-sm">Filter</button>
 </form>
 
-<div class="panel">
+<div class="panel table-wrap">
 <table class="table">
   <thead><tr><th scope="col">Reference</th><th scope="col">Member</th><th scope="col">Type</th><th scope="col">About</th><th scope="col">Sent</th><th scope="col">Status</th></tr></thead>
   <tbody>
@@ -46,9 +53,9 @@
 
 {% if page.has_other_pages %}
 <div class="u-mt no-print">
-  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="?page={{ page.previous_page_number }}&status={{ status }}&kind={{ kind }}">← Previous</a>{% endif %}
+  {% if page.has_previous %}<a class="btn btn-ghost btn-sm" href="{% querystring page=page.previous_page_number %}">← Previous</a>{% endif %}
   <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="?page={{ page.next_page_number }}&status={{ status }}&kind={{ kind }}">Next →</a>{% endif %}
+  {% if page.has_next %}<a class="btn btn-ghost btn-sm" href="{% querystring page=page.next_page_number %}">Next →</a>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

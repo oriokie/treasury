@@ -1,12 +1,18 @@
 {% extends 'benevolent/portal/_base.html' %}{% load humanize treasury_extras %}
-{% block portal_heading %}Good day, {{ member.name }}{% endblock %}
-{% block portal_desc %}Your contributions, your standing, and anything you have asked the church for.{% endblock %}
+{% block portal_heading %}Welcome, {{ member.name }}{% endblock %}
+{% block portal_desc %}Check your payments, cover and requests to the church office.{% endblock %}
 {% block portal_actions %}
 <a class="btn btn-sm" href="{% url 'portal_request_new' 'ASSISTANCE' %}">Ask for assistance</a>
 <a class="btn btn-ghost btn-sm" href="{% url 'portal_request_new' 'DEATH' %}">Report a death</a>
 {% endblock %}
 {% block portal_content %}
 
+<nav class="pt-shortcuts no-print" aria-label="Member shortcuts">
+  <a href="{% url 'portal_contributions' %}">Payments &amp; receipts</a>
+  <a href="{% url 'portal_household' %}">My household</a>
+  <a href="{% url 'portal_requests' %}?status=open">Open requests <strong>{{ open_request_count }}</strong></a>
+  <a href="{% url 'portal_cases' %}">Track cases</a>
+</nav>
 {% if not rows %}
 <div class="pt-panel"><p class="muted" style="margin:0">You are not enrolled in a welfare scheme yet.
   Speak to the church office if you think this is wrong.</p></div>
@@ -24,17 +30,17 @@
   <div class="pt-cards u-mt">
     <div class="stat accent"><div class="lbl">Contributed to date</div>
       <div class="val mono">{{ CURRENCY }} {{ row.contributed|money }}</div>
-      <div class="foot">Everything recorded in your name</div></div>
+      <div class="foot">Payments recorded for this scheme</div></div>
     <div class="stat {% if row.arrears > 0 %}warn{% endif %}"><div class="lbl">Owing</div>
-      <div class="val mono">{{ CURRENCY }} {{ row.arrears|money }}</div>
-      <div class="foot">{% if row.arrears > 0 %}Please clear this to stay covered{% else %}Nothing outstanding{% endif %}</div></div>
+      <div class="val mono">{% if row.arrears == None %}Unavailable{% else %}{{ CURRENCY }} {{ row.arrears|money }}{% endif %}</div>
+      <div class="foot">{% if row.arrears == None %}Check with the office{% elif row.arrears > 0 %}Review the dues on your standing page{% else %}Nothing outstanding{% endif %}</div></div>
     <div class="stat"><div class="lbl">Member since</div>
       <div class="val mono">{{ row.membership.joined_on|date:"M Y" }}</div>
       <div class="foot">No. {{ row.membership.number }}</div></div>
   </div>
   <div class="pt-actions u-mt no-print">
     <a class="btn btn-ghost btn-sm" href="{% url 'portal_standing' %}">What am I entitled to?</a>
-    <a class="btn btn-ghost btn-sm" href="{% url 'portal_statement' %}">My statement</a>
+    <a class="btn btn-ghost btn-sm" href="{% url 'portal_statement' %}?scheme={{ row.scheme.pk }}">My statement</a>
   </div>
 </div>
 {% endfor %}
@@ -43,7 +49,7 @@
   <div class="pt-panel">
     <h3>Recent contributions</h3>
     {% for c in recent_contributions %}
-    <div class="pt-row"><span class="k">{{ c.date|date:"d M Y" }} · {{ c.get_kind_display }}</span>
+    <div class="pt-row"><span class="k"><a class="link" href="{% url 'portal_receipt' c.pk %}">{{ c.date|date:"d M Y" }} · {{ c.get_kind_display }}</a><br>{{ c.scheme.name }}</span>
       <span class="mono">{{ CURRENCY }} {{ c.amount|money }}</span></div>
     {% empty %}<div class="pt-empty"><div class="big">Nothing recorded yet</div>
       <div class="sm">Contributions will appear here once the office posts them.</div></div>{% endfor %}

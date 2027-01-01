@@ -8,12 +8,13 @@
 {% else %}Tell us what looks wrong on your record, and we will check it against ours.{% endif %}
 {% endblock %}
 {% block portal_content %}
-{% if error %}<div class="panel u-mb" style="border-left:3px solid var(--danger)">{{ error }}</div>{% endif %}
+{% if error %}<div class="panel u-mb" role="alert" style="border-left:3px solid var(--danger)">{{ error }}</div>{% endif %}
 <form method="post" enctype="multipart/form-data" class="panel">{% csrf_token %}
 
   {% if memberships|length > 1 %}
   <label class="lbl" for="id_membership">Which scheme</label>
-  <select class="field" name="membership" id="id_membership">
+  <select class="field" name="membership" id="id_membership" required>
+    <option value="">Choose a scheme</option>
     {% for m in memberships %}<option value="{{ m.pk }}" {% if v.membership == m.pk %}selected{% endif %}>{{ m.scheme.name }}</option>{% endfor %}
   </select>
   {% endif %}
@@ -26,7 +27,7 @@
     <label class="lbl u-mt" for="id_dependant">Who has died?</label>
     <select class="field" name="dependant" id="id_dependant">
       <option value="">Someone not listed below</option>
-      {% for d in dependants %}<option value="{{ d.pk }}" {% if v.dependant == d.pk %}selected{% endif %}>{% if d.name %}{{ d.name }}{% else %}{{ d.member.name }}{% endif %} — {{ d.get_relationship_display }}</option>{% endfor %}
+      {% for d in dependants %}<option value="{{ d.pk }}" {% if v.dependant == d.pk %}selected{% endif %}>{% if d.name %}{{ d.name }}{% else %}{{ d.member.name }}{% endif %} — {{ d.get_relationship_display }}{% if memberships|length > 1 %} · {{ d.membership.scheme.name }}{% endif %}</option>{% endfor %}
     </select>
     <label class="lbl u-mt" for="id_deceased_name">If they are not listed, their name</label>
     <input class="field" type="text" name="deceased_name" id="id_deceased_name" maxlength="120" value="{{ v.deceased_name|default:'' }}">
@@ -38,7 +39,7 @@
     <label class="lbl u-mt" for="id_event_type">What kind of help?</label>
     <select class="field" name="event_type" id="id_event_type">
       <option value="">I am not sure — please advise</option>
-      {% for e in event_types %}<option value="{{ e.pk }}" {% if v.event_type == e.pk %}selected{% endif %}>{{ e.name }}</option>{% endfor %}
+      {% for e in event_types %}<option value="{{ e.pk }}" {% if v.event_type == e.pk %}selected{% endif %}>{{ e.name }}{% if memberships|length > 1 %} · {{ e.scheme.name }}{% endif %}</option>{% endfor %}
     </select>
     <label class="lbl u-mt" for="id_event_date">When did it happen?</label>
     <input class="field" type="date" name="event_date" id="id_event_date" max="{{ today|date:'Y-m-d' }}" value="{{ v.event_date|default:'' }}">
@@ -54,7 +55,7 @@
     <label class="lbl u-mt" for="id_dependant">Which person (for a correction or removal)</label>
     <select class="field" name="dependant" id="id_dependant">
       <option value="">—</option>
-      {% for d in dependants %}<option value="{{ d.pk }}" {% if v.dependant == d.pk %}selected{% endif %}>{% if d.name %}{{ d.name }}{% else %}{{ d.member.name }}{% endif %} — {{ d.get_relationship_display }}</option>{% endfor %}
+      {% for d in dependants %}<option value="{{ d.pk }}" {% if v.dependant == d.pk %}selected{% endif %}>{% if d.name %}{{ d.name }}{% else %}{{ d.member.name }}{% endif %} — {{ d.get_relationship_display }}{% if memberships|length > 1 %} · {{ d.membership.scheme.name }}{% endif %}</option>{% endfor %}
     </select>
     <label class="lbl u-mt" for="id_relationship">Relationship to you</label>
     <select class="field" name="relationship" id="id_relationship">
@@ -70,9 +71,9 @@
 
   {% if kind == 'PROFILE' %}
     <label class="lbl u-mt" for="id_new_name">Your name, as it should read</label>
-    <input class="field" type="text" name="new_name" id="id_new_name" maxlength="120" value="{% if is_edit %}{{ v.new_name }}{% else %}{{ member.name }}{% endif %}">
+    <input class="field" type="text" name="new_name" id="id_new_name" maxlength="120" value="{% if is_edit or form %}{{ v.new_name }}{% else %}{{ member.name }}{% endif %}">
     <label class="lbl u-mt" for="id_new_phone">Your phone number for the church roll</label>
-    <input class="field" type="text" name="new_phone" id="id_new_phone" maxlength="32" value="{% if is_edit %}{{ v.new_phone }}{% else %}{{ member.phone|default:'' }}{% endif %}">
+    <input class="field" type="text" name="new_phone" id="id_new_phone" maxlength="32" value="{% if is_edit or form %}{{ v.new_phone }}{% else %}{{ member.phone|default:'' }}{% endif %}">
     <p class="muted">This is the number the church matches your payments against, so it is
       checked before it changes. Where we send you messages is on
       <a class="link" href="{% url 'portal_profile' %}">your details page</a> and is yours to set.</p>

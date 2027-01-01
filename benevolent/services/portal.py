@@ -110,7 +110,7 @@ class Scope:
         return (contrib_svc.contributions_qs()
                 .filter(Q(membership__member=self.member)
                         | Q(transaction__member=self.member))
-                .select_related("membership", "membership__scheme", "case", "transaction")
+                .select_related("scheme", "membership", "case", "transaction")
                 .order_by("-transaction__date", "-id"))
 
     def contribution(self, pk):
@@ -214,7 +214,8 @@ class Scope:
         """
         from ..models import BenevolentNotification
         return (BenevolentNotification.objects
-                .filter(membership__member=self.member)
+                .filter(membership__member=self.member, user__isnull=True)
+                .exclude(event="COMMITTEE_VOTE_NEEDED")
                 .select_related("membership", "membership__scheme", "case")
                 .order_by("-created_at"))
 
@@ -250,6 +251,34 @@ def log_access(account, action, *, request=None, detail="", object_ref=""):
 # 2. Request lifecycle
 # ---------------------------------------------------------------------------
 
+def office_requests():
+    """Drafts, including withdrawn drafts, have never been handed to the office."""
+    return PortalRequest.objects.filter(submitted_at__isnull=False).exclude(
+        status=PortalRequest.Status.DRAFT)
+
+
+def _lock_request(req, *, office=False):
+    # Refresh the caller's object in place. Lock only the request, not the
+    # nullable joins on a scope queryset (unsupported by PostgreSQL).
+    previous = req.updated_at
+    req.refresh_from_db(from_queryset=PortalRequest.objects.select_for_update())
+    if previous != req.updated_at:
+        raise ValidationError("This request has changed. Refresh it before continuing.")
+    if office and (not req.awaiting_office or not req.submitted_at):
+        raise ValidationError("Only a request awaiting the office can be reviewed.")
+
+
+def _check_links(req):
+    if req.membership_id and req.membership.member_id != req.account.member_id:
+        raise ValidationError("Choose your own membership.")
+    if req.dependant_id and (req.dependant.membership_id != req.membership_id
+                             or req.dependant.removed_on):
+        raise ValidationError("Choose a current dependant from the selected scheme.")
+    if req.event_type_id and (not req.membership_id or not req.event_type.active
+                              or req.event_type.scheme_id != req.membership.scheme_id):
+        raise ValidationError("Choose an active event type from the selected scheme.")
+
+
 def _next_reference():
     return PortalRequestSequence.next_number(_dt.date.today().year)
 
@@ -267,13 +296,21 @@ def create_request(account, *, kind, subject, detail="", membership=None,
         dependant = sc.dependant(dependant.pk if hasattr(dependant, "pk") else dependant)
     if membership is None:
         # Most members are in exactly one scheme; don't make them pick.
-        membership = sc.memberships().first()
+        choices = list(sc.memberships()[:2])
+        if dependant is not None:
+            membership = dependant.membership
+        elif len(choices) == 1:
+            membership = choices[0]
+        elif choices and kind in (PortalRequest.Kind.DEATH, PortalRequest.Kind.ASSISTANCE,
+                                  PortalRequest.Kind.HOUSEHOLD):
+            raise ValidationError("Choose the scheme this request belongs to.")
 
     req = PortalRequest(
         reference=_next_reference(), account=account, membership=membership,
         kind=kind, subject=(subject or "").strip()[:140], detail=detail or "",
         event_type=event_type, event_date=event_date, dependant=dependant,
         deceased_name=(deceased_name or "").strip(), payload=payload or {})
+    _check_links(req)
     req.full_clean(exclude=["reference"])
     req.save()
     if submit:
@@ -303,6 +340,7 @@ def update_request(req, *, actor=None, subject=None, detail=None, membership=Non
     Fields left as None are untouched, so a caller may amend one thing without
     restating the rest.
     """
+    _lock_request(req)
     if req.status not in PortalRequest.MEMBER_EDITABLE:
         raise ValidationError(
             "That request is with the church office and can no longer be "
@@ -331,6 +369,7 @@ def update_request(req, *, actor=None, subject=None, detail=None, membership=Non
     if payload is not None:
         req.payload = payload or {}
 
+    _check_links(req)
     req.full_clean(exclude=["reference"])
     req.save()
     if submit:
@@ -341,8 +380,10 @@ def update_request(req, *, actor=None, subject=None, detail=None, membership=Non
 @db_tx.atomic
 def submit_request(req, *, actor=None):
     """Member hands it to the office."""
+    _lock_request(req)
     if req.status not in PortalRequest.MEMBER_EDITABLE:
         raise ValidationError("That request has already been submitted.")
+    _check_links(req)
     req.status = PortalRequest.Status.SUBMITTED
     req.submitted_at = timezone.now()
     req.save(update_fields=["status", "submitted_at", "updated_at"])
@@ -354,6 +395,7 @@ def submit_request(req, *, actor=None):
 def withdraw_request(req, *, actor=None, reason=""):
     """A member changing their mind. Allowed while the office has not decided —
     withdrawing after a decision would rewrite history, so it is refused."""
+    _lock_request(req)
     if not req.is_open:
         raise ValidationError("That request has already been decided.")
     req.status = PortalRequest.Status.WITHDRAWN
@@ -364,9 +406,9 @@ def withdraw_request(req, *, actor=None, reason=""):
 
 @db_tx.atomic
 def take_for_review(req, *, user):
-    if req.status not in {PortalRequest.Status.SUBMITTED,
-                          PortalRequest.Status.INFO_NEEDED}:
-        raise ValidationError("That request is not awaiting review.")
+    _lock_request(req, office=True)
+    if req.status != PortalRequest.Status.SUBMITTED:
+        raise ValidationError("That request is already under review.")
     req.status = PortalRequest.Status.UNDER_REVIEW
     req.reviewed_by = user
     req.save(update_fields=["status", "reviewed_by", "updated_at"])
@@ -376,8 +418,7 @@ def take_for_review(req, *, user):
 @db_tx.atomic
 def request_more_information(req, *, user, message):
     """Ask the member for something, rather than declining for want of it."""
-    if not req.is_open:
-        raise ValidationError("That request has already been decided.")
+    _lock_request(req, office=True)
     req.status = PortalRequest.Status.INFO_NEEDED
     req.reviewed_by = user
     req.save(update_fields=["status", "reviewed_by", "updated_at"])
@@ -397,8 +438,7 @@ def decline_request(req, *, user, reason):
     back through the door."""
     if not (reason or "").strip():
         raise ValidationError("Say why. A declined request must carry a reason.")
-    if not req.is_open:
-        raise ValidationError("That request has already been decided.")
+    _lock_request(req, office=True)
     req.status = PortalRequest.Status.DECLINED
     req.decision_note = reason.strip()
     req.reviewed_by = user
@@ -409,12 +449,21 @@ def decline_request(req, *, user, reason):
     return req
 
 
+@db_tx.atomic
 def add_message(req, *, body, user=None, from_member=False):
+    _lock_request(req)
+    if not req.is_open or not req.submitted_at:
+        raise ValidationError("Replies are available only on open, submitted requests.")
     body = (body or "").strip()
     if not body:
         raise ValidationError("Write something first.")
-    return PortalRequestMessage.objects.create(
+    message = PortalRequestMessage.objects.create(
         request=req, author=user, from_member=from_member, body=body)
+    if from_member and req.status == PortalRequest.Status.INFO_NEEDED:
+        submit_request(req, actor=user)
+    elif from_member:
+        req.save(update_fields=["updated_at"])
+    return message
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +471,7 @@ def add_message(req, *, body, user=None, from_member=False):
 # ---------------------------------------------------------------------------
 
 @db_tx.atomic
-def approve_request(req, *, user, note="", **kwargs):
+def approve_request(req, *, user, note="", event_type=None, **kwargs):
     """Approve, and apply.
 
     Every branch below ends in a call to an existing service. Nothing here
@@ -432,9 +481,10 @@ def approve_request(req, *, user, note="", **kwargs):
     legitimate. Reaching around them from a portal approval screen would
     produce records that look identical and are not.
     """
-    if not req.is_open:
-        raise ValidationError("That request has already been decided.")
-
+    _lock_request(req, office=True)
+    if req.kind == PortalRequest.Kind.ASSISTANCE and event_type is not None:
+        req.event_type = event_type
+    _check_links(req)
     applier = {
         PortalRequest.Kind.DEATH: _apply_death,
         PortalRequest.Kind.ASSISTANCE: _apply_assistance,
@@ -450,7 +500,7 @@ def approve_request(req, *, user, note="", **kwargs):
     if note:
         req.decision_note = note
     req.save(update_fields=["status", "reviewed_by", "reviewed_at",
-                            "decision_note", "case", "updated_at"])
+                            "decision_note", "event_type", "case", "updated_at"])
     _notify_member(req, "has been accepted")
     return req
 
@@ -598,7 +648,10 @@ def _apply_profile(req, *, user, **kw):
 def _attach_documents_to_case(req, case, *, user=None):
     """Mirror the member's uploads onto the case, so the assessor's existing
     document checklist sees them without knowing the portal exists."""
-    for doc in req.documents.filter(withdrawn_at__isnull=True, attachment__isnull=True):
+    documents = req.documents.filter(
+        account_id=req.account_id, withdrawn_at__isnull=True,
+        attachment__isnull=True).select_related("account__user")
+    for doc in documents:
         att = CaseAttachment.objects.create(
             case=case, file=doc.file,
             document_type=doc.get_kind_display(),
@@ -684,6 +737,8 @@ def overview(account):
 
     sc = scope(account)
     rows = []
+    totals = dict(sc.contributions().order_by().values_list("scheme_id")
+                  .annotate(total=Sum("transaction__amount")))
     for m in sc.memberships():
         policy = m.scheme.current_policy
         try:
@@ -693,17 +748,13 @@ def overview(account):
         try:
             arrears = contrib_svc.arrears_for(m, policy)
         except Exception:
-            arrears = Decimal("0")
+            arrears = None
         rows.append({
             "membership": m,
             "scheme": m.scheme,
             "standing": assessment,
             "arrears": arrears,
-            # Summed off the Transaction's amount column — `amount` on the
-            # contribution is a Python property and cannot be aggregated.
-            "contributed": (sc.contributions().filter(membership=m)
-                            .aggregate(s=Sum("transaction__amount"))["s"]
-                            or Decimal("0")),
+            "contributed": totals.get(m.scheme_id, Decimal("0")),
         })
 
     open_requests = sc.requests().filter(
@@ -711,7 +762,7 @@ def overview(account):
     return {
         "account": account,
         "rows": rows,
-        "open_requests": open_requests,
+        "open_requests": open_requests[:5],
         "needs_attention": open_requests.filter(
             status=PortalRequest.Status.INFO_NEEDED),
         "recent_cases": sc.cases()[:5],

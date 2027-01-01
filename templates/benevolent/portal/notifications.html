@@ -4,6 +4,15 @@
 {% block portal_actions %}<a class="btn btn-ghost btn-sm" href="{% url 'portal_profile' %}">How I am contacted</a>{% endblock %}
 {% block portal_content %}
 
+{% if payment_updates %}
+<div class="panel u-mb">
+  <h3>Recent payment receipts</h3>
+  {% for c in payment_updates %}
+    <div class="pt-row"><a class="link" href="{% url 'portal_receipt' c.pk %}">{{ c.date|date:"d M Y" }} · {{ c.scheme.name }}</a>
+      <span class="mono">{{ CURRENCY }} {{ c.amount|money }}</span></div>
+  {% endfor %}
+</div>
+{% endif %}
 {% if case_updates %}
 <div class="panel u-mb">
   <h3>Where your cases stand</h3>
