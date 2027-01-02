@@ -19,13 +19,14 @@ class FundBudgetTests(TestCase):
         self.u = User.objects.create_user("fb", password="x", is_superuser=True)
         self.u.groups.add(Group.objects.get_or_create(name="Treasurer")[0])
         self.c = Client(); self.c.force_login(self.u)
-        self.yr = dt.date.today().year
+        self.today = dt.date.today()
+        self.yr = self.today.year
         self.camp = Department.objects.create(name="Camp Meeting", fund_type="LOCAL",
             category="MINISTRY", goal_type="CAMP_EXPENSE",
             year_goal=Decimal("500000"), show_in_expenses=True)
         self.group = Department.objects.create(name="Youth Group", fund_type="LOCAL",
             category="MINISTRY", parent=self.camp, contribution_goal=Decimal("200000"))
-        Transaction.objects.create(date=dt.date(self.yr, 3, 1), channel="CASH",
+        Transaction.objects.create(date=self.today.replace(month=1, day=1), channel="CASH",
             direction="CREDIT", amount=Decimal("80000"), department=self.camp,
             allocation_status="MANUAL", confirmed=True)
 
@@ -55,11 +56,12 @@ class FundBudgetTests(TestCase):
 
     def test_expense_tagged_to_item_shows_actual(self):
         acc = self._add_item("Accommodation", "50000", "MATERIALS")
-        self.c.post("/expenses/new/", {
-            "date": f"{self.yr}-06-10", "department": str(self.camp.id),
+        response = self.c.post("/expenses/new/", {
+            "date": self.today.isoformat(), "department": str(self.camp.id),
             "description": "Tents", "amount": "20000", "category": "MATERIALS",
             "method": "CASH", "expenditure_type": "RECURRENT",
             "budget_line": str(acc.id), "override_balance": "1"})
+        self.assertEqual(response.status_code, 302)
         e = Expense.objects.get(description="Tents")
         self.assertEqual(e.budget_line_id, acc.id)
         b = self.c.get(self._url()).content.decode()

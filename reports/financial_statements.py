@@ -11,6 +11,7 @@ financial_position (summary). The Board Report is in reports/board_report.py.
 """
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from core import roles
@@ -33,6 +34,25 @@ def _n(v):
 # ===========================================================================
 # Income & Expenditure (Statement of Financial Activity)
 # ===========================================================================
+
+def _annual_statement_period(request):
+    """Use one year-to-date cut-off for both sides of the net assets bridge.
+
+    A year selector normally resolves to 31 December. For an ongoing year
+    that would include future depreciation on the position statement, while
+    the income statement only charges depreciation through today. Keep
+    historical years, explicit ranges, month filters and presets unchanged.
+    """
+    params = request.GET
+    if params.get("period", "").lower() not in ("", "annual"):
+        return None
+    if any(params.get(k) for k in ("start", "end", "month")):
+        return None
+    today = date.today()
+    if params.get("year") == str(today.year):
+        return today.replace(month=1, day=1), today
+    return None
+
 
 class IncomeExpenditureStatementSection(ComponentSection):
     """The full I&E statement, every figure from registry metrics. Mirrors the
@@ -152,6 +172,7 @@ registry.register(Report(
     description="Compare income and expenses for the period and review the surplus or deficit.",
     category="Financial statements",
     permission=_can_view_reports,
+    resolve_period=_annual_statement_period,
     filters=[Filter("consolidated", "Consolidate sub-accounts", kind="bool",
                     default=True)],
     sections=[
@@ -475,7 +496,7 @@ def _as_of_period(request):
     import datetime as _dt
     raw = request.GET.get("as_of")
     if not raw:
-        return None
+        return _annual_statement_period(request)
     try:
         day = _dt.date.fromisoformat(raw)
     except ValueError:

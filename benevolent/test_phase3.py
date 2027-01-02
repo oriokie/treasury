@@ -325,7 +325,7 @@ class StandingTests(RegistryFixture):
         self._new_version(exemption_age=70)
         m = self._register(
             self.mary, days_ago=300,
-            date_of_birth=dt.date(TODAY.year - 75, 6, 1))
+            date_of_birth=dt.date(TODAY.year - 75, 1, 1))
         r = standing_svc.refresh(m)
         self.assertEqual(r.standing, Standing.EXEMPT)
         self.assertIn("aged 75", r.reason)

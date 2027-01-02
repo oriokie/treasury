@@ -8,8 +8,9 @@ page — fixed to only start a new page lazily, right before the next item
 that actually needs it."""
 import datetime as dt
 import io
-from decimal import Decimal
 from collections import OrderedDict
+from decimal import Decimal
+from unittest.mock import patch
 from django.test import TestCase, Client
 from django.contrib.auth.models import User, Group
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -137,6 +138,14 @@ class ReceiptGridPdfViewTests(TestCase):
         self.assertEqual(r["Content-Type"], "application/zip")
 
 
+class _ArchiveDate(dt.date):
+    @classmethod
+    def today(cls):
+        # The March receipt must be in this year but outside this month.
+        return cls(2026, 6, 15)
+
+
+@patch("datetime.date", _ArchiveDate)
 class ReceiptArchiveDefaultPeriodTests(TestCase):
     """Bug fix: a fresh visit to the receipt archive (no date/period params
     at all) defaulted to "this month" (parse_period()'s normal fallback),
@@ -197,6 +206,7 @@ class ReceiptArchiveDefaultPeriodTests(TestCase):
         self._make_attachment(dt.date(2026, 3, 10))
         b = self.c.get("/expenses/receipts/").content.decode()
         self.assertIn("start=2026-01-01", b)
+        self.assertIn("end=2026-06-15", b)
         self.assertIn("export=pdf", b)
         self.assertIn("download=zip", b)
 

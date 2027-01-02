@@ -655,8 +655,10 @@ class WelfareSchemeCycle(BusinessWorkflowTest):
         # and the balance a treasurer reads on the scheme screen has to be the
         # balance the fund summary reports. Two screens, two code paths, one
         # fund — this is the seam a per-view test cannot see.
+        # The payout two months ago can belong to the previous calendar year.
+        # The scheme balance is current, but payouts are filtered by year.
         scheme_page = self.visit(self.office, "benevolent_scheme_detail",
-                                 args=[self.scheme.pk])
+                                 args=[self.scheme.pk], query=f"?year={PAYOUT_DATE.year}")
         self.assert_agree(
             "the welfare fund, on the scheme screen and on the fund summary",
             scheme_screen=money(scheme_page.context["balance"]),

@@ -1,6 +1,9 @@
 """The standalone `seed_benevolent_demo` command — seeds benevolent test
 data on its own, without requiring the full `seed_demo` to have run first.
 """
+import datetime as dt
+from unittest.mock import patch
+
 from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.test import TestCase
@@ -52,6 +55,25 @@ class SeedBenevolentDemoTests(TestCase):
         from benevolent.models import BenevolentCase
         call_command("seed_benevolent_demo")
         self.assertTrue(BenevolentCase.objects.filter(status="PAID").exists())
+
+    def test_first_saturday_in_january_has_coverage_for_december_claims(self):
+        from benevolent.models import BenevolentCase
+
+        sabbath = dt.date(2027, 1, 2)
+        with patch("benevolent.management.commands.seed_benevolent_demo.last_saturday",
+                   return_value=sabbath):
+            call_command("seed_benevolent_demo")
+
+        paid = BenevolentCase.objects.get(scheme__code="BEN", status="PAID")
+        medical = BenevolentCase.objects.get(scheme__code="MED")
+        for case in (paid, medical):
+            with self.subTest(scheme=case.scheme.code):
+                self.assertEqual(case.event_date.year, sabbath.year - 1)
+                policy = case.scheme.policy_on(case.event_date)
+                self.assertIsNotNone(policy)
+                self.assertEqual(case.policy, policy)
+                self.assertGreaterEqual((case.event_date - case.membership.joined_on).days,
+                                        policy.waiting_period_days)
 
     def test_works_fine_after_the_full_seed_demo_has_already_run(self):
         """Real-world compatibility: a developer who already ran the full

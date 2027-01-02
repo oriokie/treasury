@@ -711,9 +711,16 @@ class Command(BaseCommand):
                 scheme=scheme, name=name, code=code, requires_document=False,
                 triggers_on_death=(code == "BER_MEMBER"))
 
+        # Early in the year the sample claims can predate January, or fall
+        # inside the waiting period. Start both schemes early enough to cover
+        # the oldest claim and its full waiting period, including monthly dues.
+        event_date = sab - dt.timedelta(days=14)
+        waiting_days = 60
+        latest_join = event_date - dt.timedelta(days=waiting_days)
+        start = min(dt.date(sab.year, 1, 1), latest_join.replace(day=1))
         policy = SchemePolicy.objects.create(
-            scheme=scheme, effective_from=dt.date(sab.year, 1, 1),
-            membership_required=True, waiting_period_days=60, min_contributions=1,
+            scheme=scheme, effective_from=start,
+            membership_required=True, waiting_period_days=waiting_days, min_contributions=1,
             contribution_mode=SchemePolicy.ContributionMode.FIXED_PERIODIC,
             contribution_amount=Decimal("200"),
             contribution_frequency=SchemePolicy.Frequency.MONTHLY,
@@ -726,22 +733,21 @@ class Command(BaseCommand):
             SchemeBenefitRule.objects.create(
                 policy=policy, event_type=events[code], amount=Decimal(amt))
         scheme_svc.publish_policy(policy, user=treasurer)
-        scheme_svc.activate_scheme(scheme, user=treasurer, on=dt.date(sab.year, 1, 1))
+        scheme_svc.activate_scheme(scheme, user=treasurer, on=start)
 
-        joined = dt.date(sab.year, 1, 1)
         members = list(Member.objects.filter(active=True).order_by("id")[:8])
-        memberships = [scheme_svc.enrol(scheme, m, joined_on=joined, user=treasurer)
+        memberships = [scheme_svc.enrol(scheme, m, joined_on=start, user=treasurer)
                        for m in members]
 
         # dues up to the seeded Sabbath — two members are left a month behind, so
         # the arrears view has something real to show
         for i, ms in enumerate(memberships):
-            month = dt.date(sab.year, 1, 1)
+            month = start
             while month <= sab.replace(day=1):
                 if i >= 6 and month == sab.replace(day=1):
                     break
                 contrib_svc.record_contribution(
-                    scheme, date=month.replace(day=8), amount=Decimal("200"),
+                    scheme, date=min(month.replace(day=8), sab), amount=Decimal("200"),
                     membership=ms, user=treasurer, channel=Transaction.Channel.CASH)
                 month = (month.replace(day=28) + dt.timedelta(days=7)).replace(day=1)
 
@@ -750,7 +756,7 @@ class Command(BaseCommand):
             claimant = memberships[0]
             case = BenevolentCase.objects.create(
                 scheme=scheme, membership=claimant, event_type=events["BER_PARENT"],
-                event_date=sab - dt.timedelta(days=14),
+                event_date=event_date,
                 reported_date=sab - dt.timedelta(days=12),
                 beneficiary_name=f"Late parent of {claimant.member.name}",
                 description="Bereavement reported to the elders; burial permit received.",
@@ -770,14 +776,14 @@ class Command(BaseCommand):
             exp.paid_date = sab - dt.timedelta(days=7)
             exp.save()
 
-        self._seed_benevolent_phase2(treasurer, sab, scheme, memberships)
+        self._seed_benevolent_phase2(treasurer, sab, scheme, memberships, start)
 
         self.stdout.write(self.style.SUCCESS(
             f"Benevolent: 1 scheme, policy v1 (4 benefits), "
             f"{len(memberships)} members, 1 paid case"))
 
     # ---- Phase 2: settings, profiles, a committee/levy scheme --------------
-    def _seed_benevolent_phase2(self, treasurer, sab, main_scheme, memberships):
+    def _seed_benevolent_phase2(self, treasurer, sab, main_scheme, memberships, start):
         """Enough Phase 2 in the demo to see it working: the built-in profile
         library, sensible module settings, and a SECOND scheme configured the
         other way round — a per-case levy paying out what it collects, approved by
@@ -825,7 +831,7 @@ class Command(BaseCommand):
         BenevolentEventType.objects.create(scheme=med, name="Surgery", code="SURGERY")
 
         pol = SchemePolicy.objects.create(
-            scheme=med, effective_from=dt.date(sab.year, 1, 1),
+            scheme=med, effective_from=start,
             membership_required=True, waiting_period_days=30,
             registration_required=True,
             registration_approval=SchemePolicy.RegistrationApproval.AUTO,
@@ -845,9 +851,9 @@ class Command(BaseCommand):
             notes="Adopted by the church board. The scheme pays out what it collects, so "
                   "it can never become insolvent.")
         scheme_svc.publish_policy(pol, user=treasurer)
-        scheme_svc.activate_scheme(med, user=treasurer, on=dt.date(sab.year, 1, 1))
+        scheme_svc.activate_scheme(med, user=treasurer, on=start)
 
-        joined = dt.date(sab.year, 1, 15)
+        joined = start.replace(day=15)
         med_members = []
         for m in Member.objects.filter(active=True).order_by("id")[:6]:
             ms = scheme_svc.enrol(med, m, joined_on=joined, user=treasurer)
@@ -927,7 +933,7 @@ class Command(BaseCommand):
                 memberships[2], kind=MembershipExemption.Kind.LIFE,
                 reason="Founding member of the scheme; excused from dues by board "
                        "resolution 2019/3.",
-                from_date=dt.date(sab.year, 1, 1),
+                from_date=memberships[2].joined_on,
                 exempt_dues=True, exempt_levies=False, user=treasurer)
             ex.approved_by = treasurer      # demo only; the service requires two people
             ex.approved_at = timezone.now()

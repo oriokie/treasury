@@ -453,10 +453,13 @@ class ProposalIncomeTests(PlanFixture):
 
     def test_leader_proposes_income_and_months_and_approval_writes_both(self):
         from departments.models import BudgetProposal
-        self.income(self.yb, "Old income", self.m(jan=5))
+        # The leader form only offers the current and following years.
+        year = dt.date.today().year
+        budget, _ = Budget.objects.get_or_create(year=year, department=self.youth)
+        self.income(budget, "Old income", self.m(jan=5))
         self.client.force_login(self.lead)
         self.client.post(reverse("leader_budget_proposals"),
-                         {"department": self.youth.pk, "year": Y})
+                         {"department": self.youth.pk, "year": year})
         p = BudgetProposal.objects.get()
         self.assertEqual(p.income_total, D(5))
         self.client.post(reverse("leader_budget_proposal", args=[p.pk]), {
@@ -474,7 +477,7 @@ class ProposalIncomeTests(PlanFixture):
         self.client.post(reverse("budget_proposal_act", args=[p.pk]), {"action": "approve"})
         p.refresh_from_db()
         self.assertEqual(p.status, "APPROVED")
-        inc = BudgetIncomeLine.objects.get(budget=self.yb)
+        inc = BudgetIncomeLine.objects.get(budget=budget)
         self.assertEqual((inc.name, inc.when_label), ("Registration", "Jan"))
         self.assertEqual(BudgetLine.objects.get(name="Retreat").when_label, "Apr")
         self.assertEqual(BudgetLine.objects.get(name="Sabbaths").quarter, "Q3")
