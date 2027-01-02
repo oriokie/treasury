@@ -5,6 +5,7 @@ opposite half of the same question. A church whose members only hear from the
 treasurer when they are short is teaching them what a message from the
 treasurer means.
 """
+import datetime as dt
 from decimal import Decimal
 
 from django.contrib.auth.models import Group, User
@@ -31,7 +32,8 @@ class _Seed(TestCase):
         self.user = _treasurer()
         self.parent = Department.objects.create(name="Camp Meeting",
                                                 fund_type="LOCAL")
-        self.campaign = Campaign.objects.create(name="Camp 2026",
+        today = dt.date.today()
+        self.campaign = Campaign.objects.create(name=f"Camp {today.year}",
                                                 department=self.parent)
         self.done = Department.objects.create(
             name="CAMP_1", parent=self.parent, fund_type="LOCAL",
@@ -42,11 +44,11 @@ class _Seed(TestCase):
         self.untargeted = Department.objects.create(
             name="CAMP_3", parent=self.parent, fund_type="LOCAL")
         Transaction.objects.create(
-            date="2026-05-01", channel="CASH", direction="CREDIT",
+            date=today, channel="CASH", direction="CREDIT",
             amount=Decimal("10000"), department=self.done,
             allocation_status="MANUAL", confirmed=True)
         Transaction.objects.create(
-            date="2026-05-01", channel="CASH", direction="CREDIT",
+            date=today, channel="CASH", direction="CREDIT",
             amount=Decimal("2000"), department=self.short,
             allocation_status="MANUAL", confirmed=True)
         for name, group in (("Ann", "CAMP_1"), ("Ben", "CAMP_2"),

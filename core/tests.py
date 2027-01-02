@@ -186,11 +186,12 @@ class AssistantRevampTests(TestCase):
         self.local = Department.objects.create(name="Church Budget", fund_type=Department.FundType.LOCAL,
                                                opening_balance=Decimal("1000"))
         self.trust = Department.objects.create(name="Tithe", fund_type=Department.FundType.TRUST)
-        Transaction.objects.create(date=dt.date(2026, 5, 4), channel="CASH", direction="CREDIT",
+        today = dt.date.today()
+        Transaction.objects.create(date=today, channel="CASH", direction="CREDIT",
             amount=Decimal("9000"), department=self.local, allocation_status="MANUAL")
-        Transaction.objects.create(date=dt.date(2026, 5, 5), channel="BANK", direction="CREDIT",
+        Transaction.objects.create(date=today, channel="BANK", direction="CREDIT",
             amount=Decimal("4000"), department=self.trust, allocation_status="AUTO")
-        Expense.objects.create(date=dt.date(2026, 5, 6), department=self.local, description="chairs",
+        Expense.objects.create(date=today, department=self.local, description="chairs",
             amount=Decimal("70000"), category="CONSTRUCTION", expenditure_type="CAPITAL",
             status=Expense.Status.PAID, recorded_by=self.u)
         posting.rebuild()
@@ -377,11 +378,22 @@ class SettingsSaveTests(TestCase):
         self.assertEqual(cfg.pledge_public_submit_mode, "ACTIVE")
 
     def test_save_and_test_persists_before_testing(self):
+        from unittest.mock import patch
         from django.urls import reverse
         from core.models import SiteConfig
-        self.client.post(reverse("settings"), self._post_data(
-            llm_enabled="on", llm_provider="GROQ", llm_model="llama-3.3-70b-versatile",
-            llm_api_key="gsk_fake", test_llm="1"))
+
+        def check_saved(config):
+            # Inspect the database at the instant the connection would be tested.
+            saved = SiteConfig.objects.get(pk=config.pk)
+            self.assertTrue(saved.llm_enabled)
+            self.assertEqual(saved.llm_model, "llama-3.3-70b-versatile")
+            return True, "OK"
+
+        with patch("core.services.assistant.test_llm", side_effect=check_saved) as probe:
+            self.client.post(reverse("settings"), self._post_data(
+                llm_enabled="on", llm_provider="GROQ", llm_model="llama-3.3-70b-versatile",
+                llm_api_key="gsk_fake", test_llm="1"))
+        probe.assert_called_once()
         cfg = SiteConfig.get()
         self.assertTrue(cfg.llm_enabled)
         self.assertEqual(cfg.llm_model, "llama-3.3-70b-versatile")

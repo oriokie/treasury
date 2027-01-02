@@ -5,7 +5,6 @@ and the switch then breaks the reconciliation, the books disagree in production.
 So the load-bearing test here simulates the change and asserts the predicted
 difference equals the real one.
 """
-import calendar
 import datetime as dt
 from decimal import Decimal
 
@@ -31,8 +30,10 @@ class PreflightBase(TestCase):
         self.tr = User.objects.create_user("pf_tr", password="x")
         self.tr.groups.add(Group.objects.get_or_create(name=TREASURER)[0])
         self.client.force_login(self.tr)
-        self.year = dt.date.today().year
-        # anchors the asset opening date at 1 Jan of this year
+        # Exercise the default as-of-today view with a complete year of
+        # purchases, even when the test runs before the March acquisitions.
+        self.year = dt.date.today().year - 1
+        # Anchor the opening at 1 January of the fixture year.
         Transaction.objects.create(date=dt.date(self.year, 1, 5), amount=Decimal("1000"),
                                    direction="CREDIT", channel="CASH", confirmed=True,
                                    allocation_status="MANUAL", department=self.fund,
@@ -147,12 +148,11 @@ class PredictionAccuracyTests(PreflightBase):
     not a hypothetical one."""
 
     def _actual_cost_diff(self):
-        today = dt.date.today()
-        end = dt.date(today.year, today.month, calendar.monthrange(today.year, today.month)[1])
+        end = dt.date(self.year, 12, 31)
         DepreciationRun.objects.all().delete()
         posting.rebuild()
-        for m in range(1, today.month + 1):
-            runs.post_run(runs.generate_run(today.year, m))
+        for m in range(1, 13):
+            runs.post_run(runs.generate_run(self.year, m))
         return metrics.register_vs_ledger(end)["cost"]["diff"]
 
     def _build_mixed_estate(self):

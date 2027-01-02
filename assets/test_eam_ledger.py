@@ -150,7 +150,9 @@ class DisposalLedgerTests(TestCase):
         from departments.models import Department
         from giving.models import Transaction
         cls.fund = Department.objects.create(name="General", fund_type=Department.FundType.LOCAL)
-        Transaction.objects.create(date=dt.date(dt.date.today().year, 1, 5),
+        # Reconcile a completed year that includes the April disposal.
+        cls.year = dt.date.today().year - 1
+        Transaction.objects.create(date=dt.date(cls.year, 1, 5),
                                    amount=Decimal("1000"), direction="CREDIT", channel="CASH",
                                    allocation_status="MANUAL", confirmed=True,
                                    department=cls.fund, reference="SEEDTX")
@@ -158,22 +160,21 @@ class DisposalLedgerTests(TestCase):
     def _make_asset(self, cost, method="NONE", rate="0"):
         return FixedAsset.objects.create(
             name="Van", category="VEHICLE", cost=Decimal(cost), salvage_value=Decimal("0"),
-            acquired_on=dt.date(dt.date.today().year - 1, 1, 1),
-            in_service_on=dt.date(dt.date.today().year - 1, 1, 1),
+            acquired_on=dt.date(self.year - 1, 1, 1),
+            in_service_on=dt.date(self.year - 1, 1, 1),
             method=method, rate=Decimal(rate), department=self.fund, status="IN_SERVICE")
 
     def _reconcile(self):
         from assets.models import DepreciationRun
-        end = dt.date(dt.date.today().year, dt.date.today().month,
-                      calendar.monthrange(dt.date.today().year, dt.date.today().month)[1])
+        end = dt.date(self.year, 12, 31)
         DepreciationRun.objects.all().delete()
         posting.rebuild()
-        for m in range(1, dt.date.today().month + 1):
-            runs.post_run(runs.generate_run(dt.date.today().year, m))
+        for m in range(1, 13):
+            runs.post_run(runs.generate_run(self.year, m))
         return metrics.register_vs_ledger(end)
 
     def _dispose(self, asset, proceeds, on=None):
-        on = on or dt.date(dt.date.today().year, 4, 15)
+        on = on or dt.date(self.year, 4, 15)
         asset.disposed = True
         asset.disposed_on = on
         asset.disposal_proceeds = Decimal(proceeds)

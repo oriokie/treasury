@@ -408,8 +408,9 @@ class PolicyEngineTests(SchemeFixture):
         self.assertTrue(any("Capped" in w for w in r.entitlement.workings))
 
     def test_per_event_annual_limit(self):
-        old = self._case(event=self.hospital,
-                         event_date=TODAY - dt.timedelta(days=20))
+        # A previous December claim does not consume this year's allowance.
+        first = max(TODAY.replace(month=1, day=1), TODAY - dt.timedelta(days=20))
+        old = self._case(event=self.hospital, event_date=first)
         case_svc.submit_case(old, user=self.clerk)
         case_svc.assess_case(old, user=self.treasurer)
         case_svc.approve_case(old, amount=Decimal("5000"), user=self.treasurer)
@@ -419,6 +420,12 @@ class PolicyEngineTests(SchemeFixture):
                      membership=self.m_mary)
         self.assertFalse(r.eligible)
         self.assertIn("claim_frequency", [c.code for c in r.blocking_failures])
+
+        # The same approval must stop counting on 1 January of the next year.
+        january = dt.date(TODAY.year + 1, 1, 1)
+        fresh = evaluate(self.scheme, event_type=self.hospital, event_date=january,
+                         reported_date=january, membership=self.m_mary)
+        self.assertTrue(next(c for c in fresh.checks if c.code == "claim_frequency").passed)
 
     def test_arrears_block_when_the_policy_says_so(self):
         v2 = scheme_svc.new_version_from(

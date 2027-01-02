@@ -10,6 +10,7 @@ accounting figure to be wrong.
 import calendar
 import datetime as dt
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth.models import User, Group
 from django.test import TestCase
@@ -27,12 +28,15 @@ from reports.registry_test_utils import income_statement, position
 
 
 class StatementBase(TestCase):
+    def report_date(self):
+        return dt.date.today()
+
     def setUp(self):
         self.fund = Department.objects.create(name="General", fund_type=Department.FundType.LOCAL)
         self.tr = User.objects.create_user("st_tr", password="x")
         self.tr.groups.add(Group.objects.get_or_create(name=TREASURER)[0])
         self.client.force_login(self.tr)
-        self.year = dt.date.today().year
+        self.year = self.report_date().year
         Transaction.objects.create(date=dt.date(self.year, 1, 5), amount=Decimal("1000"),
                                    direction="CREDIT", channel="CASH", confirmed=True,
                                    allocation_status="MANUAL", department=self.fund,
@@ -45,11 +49,11 @@ class StatementBase(TestCase):
             rate=Decimal(rate), department=self.fund)
 
     def _post_everything(self):
-        today = dt.date.today()
+        through = self.report_date()
         DepreciationRun.objects.all().delete()
         posting.rebuild()
-        for m in range(1, today.month + 1):
-            runs.post_run(runs.generate_run(today.year, m))
+        for m in range(1, through.month + 1):
+            runs.post_run(runs.generate_run(through.year, m))
 
 
 class AssetFigureConsistencyTests(StatementBase):
@@ -251,6 +255,10 @@ class IncomeExpenditureAssetTests(StatementBase):
 
 
 class ChangesInNetAssetsTests(StatementBase):
+    def report_date(self):
+        # March additions and April disposals must already have occurred.
+        return dt.date(dt.date.today().year - 1, 12, 31)
+
     def _movement(self):
         from reports.services.net_assets import changes_in_net_assets
         return changes_in_net_assets(dt.date(self.year, 1, 1),
@@ -270,7 +278,7 @@ class ChangesInNetAssetsTests(StatementBase):
         self._asset("Old pews", "500000", dt.date(self.year - 3, 1, 1))
         self._post_everything()
         p = self._movement()
-        expected = (metrics.accumulated_depreciation(dt.date.today())
+        expected = (metrics.accumulated_depreciation(self.report_date())
                     - metrics.accumulated_depreciation(dt.date(self.year - 1, 12, 31)))
         self.assertEqual(p["depr"], expected)
 
@@ -321,12 +329,35 @@ class NetAssetsArticulationTests(StatementBase):
     register, and later by the accrual adjustment, because each statement
     assembled its own total. Both now read one registered definition."""
 
+    def test_annual_cutoff_agrees_at_rollover_and_preserves_explicit_dates(self):
+        from core.reporting import registry
+        from django.test import RequestFactory
+
+        def period(key, **query):
+            ctx = registry.get(key).build_context(RequestFactory().get("/", query))
+            return ctx.start, ctx.end
+
+        first = dt.date(2027, 1, 1)
+        with patch("reports.financial_statements.date", wraps=dt.date) as clock:
+            clock.today.return_value = first
+            for key in ("income_statement_v2", "financial_position_v2"):
+                self.assertEqual(period(key, period="ANNUAL", year=2027), (first, first))
+                self.assertEqual(period(key, year=2027), (first, first))
+                self.assertEqual(period(key, year=2026),
+                                 (dt.date(2026, 1, 1), dt.date(2026, 12, 31)))
+                self.assertEqual(period(key, year=2027, month=1), (first, dt.date(2027, 1, 31)))
+                self.assertEqual(period(key, year=2027, start="2026-12-20", end="2026-12-24"),
+                                 (dt.date(2026, 12, 20), dt.date(2026, 12, 24)))
+            self.assertEqual(period("financial_position_v2", year=2027, as_of="2026-12-30"),
+                             (dt.date(2026, 1, 1), dt.date(2026, 12, 30)))
+
     def test_the_bridge_ties_to_the_financial_position(self):
         self._asset("Church van", "1200000", dt.date(self.year - 1, 1, 1))
         self._post_everything()
         q = {"period": "ANNUAL", "year": str(self.year)}
         inc = income_statement(self.tr, **q)
         pos = position(self.tr, **q)
+        self.assertEqual(pos["as_of"], dt.date.today())
         self.assertEqual(inc["na_total"], pos["net_assets"],
                          "the income statement's bridge must reach the same net "
                          "assets the financial position reports")

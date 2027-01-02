@@ -663,10 +663,11 @@ class ConcurrentCasesTests(CaseFixture):
     def test_an_undecided_open_case_does_not_count_against_the_annual_claim_cap(self):
         self._new_version(max_claims_per_year=1)
         m = self._enrol(self.mary)
-        case1 = self._case(m, event_date=TODAY - dt.timedelta(days=5))
+        first = max(TODAY.replace(month=1, day=1), TODAY - dt.timedelta(days=5))
+        case1 = self._case(m, event_date=first)
         # a SECOND case in the same year, still in draft/submitted — not yet
         # decided, so it must not by itself block a fresh eligibility check
-        case2 = self._case(m, event_date=TODAY - dt.timedelta(days=1))
+        case2 = self._case(m, event_date=TODAY)
         r = evaluate(self.scheme, event_type=self.bereavement, event_date=TODAY,
                      membership=m, case=case2)
         freq = next(c for c in r.checks if c.code == "claim_frequency")
@@ -675,12 +676,13 @@ class ConcurrentCasesTests(CaseFixture):
     def test_once_one_case_is_decided_it_counts_against_the_cap_for_the_other(self):
         self._new_version(max_claims_per_year=1)
         m = self._enrol(self.mary)
-        case1 = self._case(m, event_date=TODAY - dt.timedelta(days=10))
+        first = max(TODAY.replace(month=1, day=1), TODAY - dt.timedelta(days=10))
+        case1 = self._case(m, event_date=first)
         case_svc.submit_case(case1, user=self.clerk)
         case_svc.assess_case(case1, user=self.treasurer)
         case_svc.approve_case(case1, amount=Decimal("20000"), user=self.treasurer)
 
-        case2 = self._case(m, event_date=TODAY - dt.timedelta(days=1))
+        case2 = self._case(m, event_date=TODAY)
         r = evaluate(self.scheme, event_type=self.bereavement, event_date=TODAY,
                      membership=m, case=case2)
         freq = next(c for c in r.checks if c.code == "claim_frequency")

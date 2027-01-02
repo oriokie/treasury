@@ -157,14 +157,14 @@ class DashboardTileTests(_Scheme):
     def test_the_tile_names_the_unattributed_amount(self):
         self._credit("1000")
         self._credit("250", attribute=False)
-        body = self.client.get("/benevolent/").content.decode()
+        body = self.client.get("/benevolent/", {"year": WHEN.year}).content.decode()
         self.assertIn("not yet attributed", body)
         self.assertIn("/benevolent/intake/", body)
 
     def test_the_tile_stays_quiet_when_everything_is_attributed(self):
         """No dangling "0 not yet attributed" when there is nothing to chase."""
         self._credit("1000")
-        body = self.client.get("/benevolent/").content.decode()
+        body = self.client.get("/benevolent/", {"year": WHEN.year}).content.decode()
         self.assertNotIn("not yet attributed", body)
 
     def test_the_registered_metric_is_unchanged(self):

@@ -55,8 +55,10 @@ from .base import TODAY, BusinessWorkflowTest, WorkflowError
 #: real appeal is open while the money comes in, and the public form only
 #: offers campaigns that have not ended.
 CAMPAIGN_START = dt.date(2026, 7, 1)
-CAMPAIGN_END = dt.date(2027, 6, 30)
-PLEDGE_END = dt.date(2026, 12, 31)
+# The gifts and the launch use the workflow calendar. Approval checks the
+# real clock, so the deadline must still be open when the suite runs.
+PLEDGE_END = dt.date(max(TODAY.year, dt.date.today().year), 12, 31)
+CAMPAIGN_END = dt.date(PLEDGE_END.year + 1, 6, 30)
 
 
 class AppealWorkflow(BusinessWorkflowTest):

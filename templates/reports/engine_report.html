@@ -108,7 +108,7 @@ document.addEventListener("click", function(e){
     {% endif %}
   {% endfor %}
   <button class="btn btn-sm">Apply</button>
-  {% if report.period_from_request and not report.resolves_own_period or report.key == "financial_position_v2" or report.key == "bank_position_v2" or report.key == "reconciliation_v2" %}
+  {% if report.period_from_request and not report.resolves_own_period or report.key == "income_statement_v2" or report.key == "financial_position_v2" or report.key == "bank_position_v2" or report.key == "reconciliation_v2" %}
     <span class="period-presets" role="group" aria-label="Quick periods">
       <button class="btn btn-xs btn-ghost" name="period" value="month">This month</button>
       <button class="btn btn-xs btn-ghost" name="period" value="quarter">This quarter</button>
